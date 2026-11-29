@@ -11,7 +11,7 @@
     "dependencies": {
         "@laravel/passkeys": "^0.4.1",
         "@tailwindcss/vite": "^4.3.5",
-        "autoprefixer": "^10.6.2",
+        "autoprefixer": "^10.7.0",
         "chart.js": "^4.6.1",
         "concurrently": "^10.0.7",
         "laravel-vite-plugin": "^3.2.1",
