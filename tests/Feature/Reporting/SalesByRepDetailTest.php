@@ -61,8 +61,8 @@ function repInvoice(Company $company, Contact $customer, ?Contact $rep, string $
         'contact_id' => $customer->id,
         'sales_rep_id' => $rep?->id,
         'invoice_no' => $no,
-        'invoice_date' => CarbonImmutable::now(),
-        'due_date' => CarbonImmutable::now(),
+        'invoice_date' => CarbonImmutable::now()->toDateString(),
+        'due_date' => CarbonImmutable::now()->toDateString(),
         'status' => $status,
     ]);
 }
