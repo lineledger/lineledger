@@ -3,12 +3,15 @@
 namespace App\Services;
 
 use App\Models\Attachment;
+use App\Rules\WithinAttachmentQuota;
+use App\Support\Storage\AttachmentQuota;
 use App\Support\Storage\StorageDisks;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\File;
+use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use RuntimeException;
 
@@ -35,7 +38,8 @@ class AttachmentService
     /**
      * Validation rules for a multi-file upload field. Defaults match the
      * transaction-attachment limits; the document repository passes its own
-     * larger cap and wider extension list.
+     * larger cap and wider extension list. The batch must also fit in the
+     * organization's attachment quota, when one is set.
      *
      * @param  array<int, string>|null  $allowedExtensions
      * @return array<string, array<int, mixed>>
@@ -46,15 +50,32 @@ class AttachmentService
             $field.'.*' => [
                 'file',
                 File::types($allowedExtensions ?? self::ALLOWED_EXTENSIONS)->max($maxKilobytes ?? self::MAX_KILOBYTES),
+                new WithinAttachmentQuota($field),
             ],
         ];
     }
 
     /**
      * @param  array<int, mixed>  $uploads
+     *
+     * @throws ValidationException when the files won't fit in the organization's
+     *                             attachment quota. The upload screens check this
+     *                             when they validate; this is the backstop, keyed
+     *                             to the field most of them use.
      */
     public function upload(Model $attachable, array $uploads, ?int $uploaderId = null): int
     {
+        $companyId = (int) $attachable->getAttribute('company_id');
+        $bytes = array_sum(array_map(
+            fn (mixed $upload): int => $upload instanceof TemporaryUploadedFile ? (int) $upload->getSize() : 0,
+            $uploads,
+        ));
+        $quota = app(AttachmentQuota::class);
+
+        if ($companyId > 0 && $bytes > 0 && ! $quota->allows($companyId, $bytes)) {
+            throw ValidationException::withMessages(['newAttachments.0' => $quota->refusal($companyId)]);
+        }
+
         $created = 0;
 
         DB::transaction(function () use ($attachable, $uploads, $uploaderId, &$created) {

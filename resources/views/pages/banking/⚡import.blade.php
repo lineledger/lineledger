@@ -172,7 +172,7 @@ new #[Title('Import statement')] class extends Component {
         $this->validate(
             ['upload' => ['required', 'file', \Illuminate\Validation\Rules\File::types([...$extensions, ...$sniffAliases])
                 ->extensions($extensions)
-                ->max($maxKb)]],
+                ->max($maxKb), new \App\Rules\WithinAttachmentQuota]],
             [],
             ['upload' => __('statement file')],
         );

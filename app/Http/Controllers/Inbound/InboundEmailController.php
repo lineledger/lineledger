@@ -11,6 +11,7 @@ use App\Models\Attachment;
 use App\Models\Company;
 use App\Models\InboxItem;
 use App\Models\User;
+use App\Support\Storage\AttachmentQuota;
 use App\Support\Storage\StorageDisks;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -116,6 +117,14 @@ class InboundEmailController extends Controller
             }
 
             $mime = $attachment['content_type'];
+
+            // Over the organization's attachment quota: drop the file, as for a
+            // disallowed type. The rest of the email may still fit.
+            if (! app(AttachmentQuota::class)->allows($company, strlen($binary))) {
+                Log::info('Inbound email attachment skipped: the organization is out of file storage.', ['company_id' => $company->id]);
+
+                continue;
+            }
 
             $item = InboxItem::create([
                 'source' => InboxItemSource::Email,

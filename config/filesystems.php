@@ -131,6 +131,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Attachment Quota
+    |--------------------------------------------------------------------------
+    |
+    | The most attachment storage each organization may use, in megabytes:
+    | receipts, bills, statements, documents and every other uploaded file.
+    | Unset or 0 means no limit, the default. Backups and logos don't count:
+    | backups expire on their own, and logos are small and capped per file.
+    | See App\Support\Storage\AttachmentQuota.
+    |
+    */
+
+    'attachment_quota_mb' => (int) env('ATTACHMENT_QUOTA_MB', 0),
+
+    /*
+    |--------------------------------------------------------------------------
     | Symbolic Links
     |--------------------------------------------------------------------------
     |
