@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An installation can limit each organization's file storage.**
+  `ATTACHMENT_QUOTA_MB` caps the attachments an organization keeps: receipts,
+  bills, statements, documents and every other uploaded file. An upload that
+  won't fit is refused, with how much of the limit is used, on every upload
+  screen, the bank statement import and emailed receipts; deleting files frees
+  space at once. The Documents page shows the usage. Backups and logos don't
+  count. Unset, there's no limit, as before.
 - **The signed-out pages name their site's country.** On an operator's
   per-country sites (`APP_URL_CA` / `_US` / `_GB`), the sign-in, registration
   and password pages show the site's country under the logo. They also say that
