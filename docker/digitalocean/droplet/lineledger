@@ -124,9 +124,10 @@ cmd_setup() {
         [ -n "$ip" ] || { rm -f .env; die "couldn't find this Droplet's public IP address"; }
         env_set APP_URL "http://$ip"
         env_set HTTP_PORT "${LINELEDGER_HTTP_PORT:-80}"
-        # Mail is set up in the app (Admin -> Email), and until then the first
-        # account signs in without verifying. Blank alert addresses mean the
-        # alerts go to this install's site admins.
+        # Mail is set up in the app (Admin -> Email). .env.example sets
+        # REQUIRE_EMAIL_VERIFICATION=false, so nobody waits on a verification
+        # link meanwhile. Blank alert addresses mean the alerts go to this
+        # install's site admins.
         env_set MAIL_HOST ""
         env_set SECURITY_ALERT_EMAIL ""
         env_set LEDGER_INTEGRITY_ALERT_EMAIL ""

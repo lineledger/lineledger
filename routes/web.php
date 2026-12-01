@@ -71,7 +71,9 @@ require __DIR__.'/docs.php';
 // company, or a whole restored ledger), so an account whose email address has
 // never been proven must not reach them. Without it a scripted signup can create
 // organizations, not merely a users row. EnsureUserHasCompany exempts the
-// verification routes so this gate resolves instead of looping.
+// verification routes so this gate resolves instead of looping. An operator can
+// waive it with REQUIRE_EMAIL_VERIFICATION=false (App\Http\Middleware\
+// EnsureEmailIsVerified); invitations still need the code that was emailed.
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('companies', 'pages::companies.picker')->name('companies.picker');
 

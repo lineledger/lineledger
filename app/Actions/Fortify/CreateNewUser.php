@@ -67,7 +67,8 @@ class CreateNewUser implements CreatesNewUsers
 
             // A fresh one-click install has no mail server yet, so this address
             // could never be verified. Let the site admin in; they set mail up
-            // in /admin/mail, and every later account still verifies.
+            // in /admin/mail, and every later account still verifies (unless
+            // REQUIRE_EMAIL_VERIFICATION=false, when none has to).
             if (! MailSettings::configured()) {
                 $user->forceFill(['email_verified_at' => now()]);
             }

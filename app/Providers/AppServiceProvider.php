@@ -17,6 +17,7 @@ use App\Http\Middleware\EnsureSiteAdmin;
 use App\Http\Middleware\RequireTwoFactorForFeature;
 use App\Http\Middleware\ResolvePortalCompany;
 use App\Listeners\Security\SecurityLogListener;
+use App\Listeners\Security\SendEmailVerificationWhenRequired;
 use App\Livewire\Hooks\BindCurrentCompanyHook;
 use App\Livewire\Permissions\MethodPermissionGate;
 use App\Models\Company;
@@ -38,6 +39,7 @@ use App\Support\Http\CanonicalUrl;
 use App\Support\MailSettings;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
+use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -96,6 +98,11 @@ class AppServiceProvider extends ServiceProvider
         // providers, so a hosting package that binds its own CompanyAccess has
         // already done so by now, and a plain bind here would replace it.
         $this->app->singletonIf(CompanyAccess::class, DefaultCompanyAccess::class);
+
+        // Laravel emails the verification link on Registered through this
+        // listener, which it resolves from the container by class name. Ours
+        // skips it while REQUIRE_EMAIL_VERIFICATION=false.
+        $this->app->bind(SendEmailVerificationNotification::class, SendEmailVerificationWhenRequired::class);
 
         // Who may do what, resolved once per request (and per queued job).
         $this->app->scoped(PermissionResolver::class);

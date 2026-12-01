@@ -157,4 +157,22 @@ return [
 
     'two_factor_remember_days' => env('AUTH_TWO_FACTOR_REMEMBER_DAYS', 60),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Require Email Verification
+    |--------------------------------------------------------------------------
+    |
+    | Whether an account must confirm its email address before it can create
+    | or join an organization (the `verified` middleware). On by default, so a
+    | .env without the line keeps requiring it. The self-hosting templates turn
+    | it off, because a new install often has no working mail yet.
+    |
+    | Off, nobody has to verify, but an address still only counts as proven
+    | once its owner follows a link sent to it. Anything that trusts an email
+    | address keeps asking for that proof. See App\Support\Security\EmailVerification.
+    |
+    */
+
+    'require_email_verification' => (bool) env('REQUIRE_EMAIL_VERIFICATION', true),
+
 ];

@@ -32,6 +32,9 @@ envs:
   - {key: PASSKEYS_USER_HANDLE_SECRET, type: SECRET, value: __PASSKEYS_USER_HANDLE_SECRET__}
   - {key: PASSPORT_PRIVATE_KEY, type: SECRET, value: __PASSPORT_PRIVATE_KEY__}
   - {key: PASSPORT_PUBLIC_KEY, value: __PASSPORT_PUBLIC_KEY__}
+  # New accounts don't have to confirm their email address. Set it to "true"
+  # in the app's settings to require it, once mail delivers.
+  - {key: REQUIRE_EMAIL_VERIFICATION, value: "false"}
   # Container filesystems are thrown away on every deploy; log to the platform.
   - {key: LOG_CHANNEL, value: stderr}
   - {key: DB_CONNECTION, value: mysql}

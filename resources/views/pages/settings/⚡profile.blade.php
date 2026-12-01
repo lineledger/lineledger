@@ -2,6 +2,7 @@
 
 use App\Concerns\ProfileValidationRules;
 /* @chisel-email-verification */
+use App\Support\Security\EmailVerification;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 /* @end-chisel-email-verification */
 use Flux\Flux;
@@ -68,17 +69,29 @@ new #[Title('Profile settings')] class extends Component {
         Session::flash('status', 'verification-link-sent');
     }
 
+    /**
+     * Whether to ask the user to verify. Not while verification is optional
+     * (REQUIRE_EMAIL_VERIFICATION=false): nothing waits on it, and the server
+     * may have no mail to send the link with.
+     */
     #[Computed]
     public function hasUnverifiedEmail(): bool
     {
-        return Auth::user() instanceof MustVerifyEmail && ! Auth::user()->hasVerifiedEmail();
+        return EmailVerification::required()
+            && Auth::user() instanceof MustVerifyEmail
+            && ! Auth::user()->hasVerifiedEmail();
     }
 
+    /**
+     * While verification is required, an account must verify before it can
+     * delete itself. While it's optional nobody verifies, so everyone can.
+     */
     #[Computed]
     public function showDeleteUser(): bool
     {
-        return ! Auth::user() instanceof MustVerifyEmail
-            || (Auth::user() instanceof MustVerifyEmail && Auth::user()->hasVerifiedEmail());
+        return ! EmailVerification::required()
+            || ! Auth::user() instanceof MustVerifyEmail
+            || Auth::user()->hasVerifiedEmail();
     }
     /* @end-chisel-email-verification */
 }; ?>

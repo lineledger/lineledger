@@ -10,6 +10,7 @@ use App\Http\Middleware\CheckSiteMaintenance;
 use App\Http\Middleware\EnsureApiAbility;
 use App\Http\Middleware\EnsureApiPermission;
 use App\Http\Middleware\EnsureCompanyMembership;
+use App\Http\Middleware\EnsureEmailIsVerified;
 use App\Http\Middleware\EnsureLegalAcceptance;
 use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureUserHasCompany;
@@ -91,6 +92,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->alias([
+            // Laravel's `verified`, unless REQUIRE_EMAIL_VERIFICATION=false.
+            'verified' => EnsureEmailIsVerified::class,
             'auth.api_key' => AuthenticateApiKey::class,
             'api.ability' => EnsureApiAbility::class,
             'api.permission' => EnsureApiPermission::class,

@@ -229,6 +229,12 @@ class Company extends Model
      * The addresses among $emails that belong to no member of this
      * organization, lower-cased: who an email reaches outside it.
      *
+     * Only a member's verified address counts as theirs. Anyone can type any
+     * address into their profile, and while REQUIRE_EMAIL_VERIFICATION=false
+     * nothing stops them using the app afterwards. Without this a member could
+     * take a customer's address and mail that customer as if it were a
+     * colleague, past the two-factor hold on customer email.
+     *
      * @param  iterable<mixed>  $emails
      * @return list<string>
      */
@@ -250,6 +256,7 @@ class Company extends Model
 
         $members = $this->members()
             ->whereIn(DB::raw('LOWER(users.email)'), array_values($lowered))
+            ->whereNotNull('users.email_verified_at')
             ->pluck('users.email')
             ->map(fn (mixed $email): string => mb_strtolower((string) $email))
             ->all();

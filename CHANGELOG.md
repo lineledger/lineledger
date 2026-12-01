@@ -67,6 +67,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or delete the organization, and members can still raise a support ticket and
   manage their own account. A card payment Stripe has already settled is still
   recorded. Its pages carry the notice the hosting layer gives.
+- **A self-hosted install can let people in without confirming their email.**
+  `REQUIRE_EMAIL_VERIFICATION=false` lets every account create or join an
+  organization straight away: registration sends no verification email,
+  changing an address doesn't lock anyone out, and the "verify your email"
+  page sends people on. New installs from the Docker `.env` template, the
+  Droplet and App Platform start with it off, so a server without working mail
+  doesn't strand anyone. Unset, it stays on: the hosted service and existing
+  installs keep requiring verification as before. With it off, an address
+  still only counts as verified once its owner follows a link sent to it (or a
+  site admin marks it), joining an organization still takes the invitation's
+  emailed link, and a password reset on an unverified account marks it
+  verified.
 
 ### Changed
 
@@ -158,6 +170,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     ([GHSA-2jv3-c2vg-rhc4](https://github.com/web-auth/webauthn-framework/security/advisories/GHSA-2jv3-c2vg-rhc4)),
     and a metadata BLOB that does not chain to a trust anchor was accepted
     ([GHSA-p653-gg6c-rrjw](https://github.com/web-auth/webauthn-framework/security/advisories/GHSA-p653-gg6c-rrjw)).
+- **Registering someone else's email address no longer leads to their
+  access.** Three places trusted an address without proof that its owner set
+  it:
+  - A password reset on an account whose address was never verified now signs
+    out its other sessions and revokes its OAuth (MCP) tokens, pending
+    authorization codes and passkeys, and the security log records it as
+    `account_reclaimed`. Before, someone who registered a person's address
+    first could keep a session or MCP connection open and share whatever that
+    person created or joined after reclaiming the account with a reset.
+    Two-factor authentication and API keys are left alone.
+  - Restoring a backup with `RESTORE_USER_MATCHING=instance` matches its users
+    only to accounts with a verified address. An unverified account is treated
+    like no account: its work is attributed to whoever restores, and it doesn't
+    become a member of the copy.
+  - Only a member's verified address counts as the organization's own when
+    deciding whether email goes outside it, so a member can't switch their
+    address to a customer's to get past the `customer_email` two-factor hold.
 
 ## [1.5.0-rc.5] - 2026-11-20
 

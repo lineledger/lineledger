@@ -470,7 +470,7 @@ unlock specific subsystems. Set the same keys in production via Forge → Site �
 | `QUEUE_CONNECTION` | Queue driver (backups, restores, recurring, mail) | `database` | `database` or `redis` |
 | `DB_QUEUE_RETRY_AFTER` / `REDIS_QUEUE_RETRY_AFTER` | Seconds before a reserved job is handed to another worker (default 90). Must exceed the worker's `--timeout` **and** the longest job — exports/restores run up to 1800 s, the QuickBooks GL replay up to 3600 s. Both shipped workers run `--timeout=120`, so set it on either path — Docker: [Optional services](#optional-services); Forge: [step 6](#one-time-setup) of the deploy guide | default | `3700` |
 | `SESSION_DRIVER` / `CACHE_STORE` | Session + cache backing | `database` | `database` or `redis` |
-| `MAIL_MAILER` + `MAIL_*` | Outgoing mail (invitations, statements, portal links, **email verification** — a new account can't create its organization until it verifies) | `log` (writes to log, sends nothing) | `smtp`/`resend`/`postmark` + verified sender |
+| `MAIL_MAILER` + `MAIL_*` | Outgoing mail (invitations, statements, portal links, **email verification** — a new account can't create its organization until it verifies, unless `REQUIRE_EMAIL_VERIFICATION=false`) | `log` (writes to log, sends nothing) | `smtp`/`resend`/`postmark` + verified sender |
 | `MAIL_FROM_ADDRESS` / `MAIL_FROM_NAME` | From identity on all mail | `hello@example.com` | an address on your verified sender domain |
 | `RESEND_API_KEY` | API key when `MAIL_MAILER=resend` (the one bundled API mailer) | — | your Resend key |
 | `RESEND_PER_SECOND` | Most emails sent through Resend in one second, shared by every worker; sends wait for a slot. Resend allows 10 a second per account, so leave room for anything else on the same account. `0` turns the limit off | `5` | `5` |
@@ -488,7 +488,8 @@ unlock specific subsystems. Set the same keys in production via Forge → Site �
 | `PASSKEYS_USER_HANDLE_SECRET` | Secret used to derive passkey user handles. Falls back to `APP_KEY` only when the line is **absent** — a present-but-empty value is used as-is, so leave it commented out rather than blank | any random string | a stable, secret random string (**don't rotate** — invalidates existing passkeys) |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile bot challenge on register, login and forgot-password. **Off until both keys are set**; `TURNSTILE_ENABLED=false` is a hard kill switch. Registration fails closed when Cloudflare is unreachable; login and password reset fail open. `PUBLIC_TURNSTILE_SITE_KEY` is accepted as an alias for the site key. See `config/turnstile.php` | — | a key pair minted per hostname in the Cloudflare dashboard |
 | `TWO_FACTOR_REQUIRED_FOR` | Features that need two-factor authentication, comma-separated: `customer_email` (every email to a customer or employee), `ai` (receipt OCR, AI categorization, AI bank import, AI daily insights), `invitations`, `api` (creating API keys, connecting an assistant over MCP) and `stripe_connect`. A listed feature runs only once the organization's owner, and whoever is using it, has two-factor authentication on. Until then the person is told to turn it on under Settings → Security, AI falls back to the built-in path, and scheduled customer email waits | empty (none) | empty, or e.g. `customer_email,api,stripe_connect` on a server shared by unrelated customers |
-| `RESTORE_USER_MATCHING` | Who the users in a restored backup are matched to by email. `instance`: any user on this server, so their work stays theirs and they become members of the copy. `restorer`: only the person restoring; everyone else's work is attributed to them, so a crafted backup can't confirm that someone else has an account here. Use `restorer` on a server shared by unrelated customers | `instance` | `instance` |
+| `RESTORE_USER_MATCHING` | Who the users in a restored backup are matched to by email. `instance`: any user on this server whose address is verified, so their work stays theirs and they become members of the copy. `restorer`: only the person restoring; everyone else's work is attributed to them, so a crafted backup can't confirm that someone else has an account here. Use `restorer` on a server shared by unrelated customers | `instance` | `instance` |
+| `REQUIRE_EMAIL_VERIFICATION` | Whether a new account must confirm its email address before it can create or join an organization. `false` lets everyone straight in: registration sends no verification email, and changing an address doesn't lock anyone out. Use it while a self-hosted server has no working mail; the [Docker](#self-hosting-with-docker) template, the Droplet and App Platform ship with it. An address still only counts as verified once its owner follows a link sent to it, or a site admin marks it, and what trusts an address keeps asking for that: an invitation needs its emailed link, a restore matches only verified accounts, and only members' verified addresses are exempt from the `customer_email` two-factor hold. A password reset on an account whose address was never verified signs out its other sessions and revokes its OAuth tokens and passkeys, since someone else may have registered it first; while this is `false` the reset also marks the address verified | `true` | `true` when strangers can reach the sign-up page; `false` on a private server until mail works |
 | `REGISTER_RATE_LIMIT` / `REGISTER_RATE_DECAY` | Per-IP throttle on account creation (attempts / decay minutes). Fortify ships `POST /register` unthrottled; this is enforced in `CreateNewUser` and skipped for the very first user so a fresh install can always be bootstrapped | `5` / `10` | `5` / `10` |
 | `STRIPE_KEY` / `STRIPE_SECRET` | Stripe API keys (publishable + secret) for Connect | test keys from <https://dashboard.stripe.com/test/apikeys> | live keys |
 | `STRIPE_CLIENT_ID` | Stripe **Connect** client ID (per-organization payouts for the portal) | test Connect client ID | live Connect client ID |
@@ -778,10 +779,11 @@ docker compose up -d
 Fetch from the tag you are deploying (`v1.5.0-rc.5` above), not `main` — the compose
 file, entrypoint and scripts on `main` may already describe the next release.
 
-**Set up mail before anyone else registers.** Email verification is enforced: a new
-account can't create its organization until it clicks the verification link. While
-`MAIL_HOST` is blank, mail is only written to the log, and just the first account (the
-site admin) gets in without verifying. Turn on two-factor authentication (the `/admin`
+**Set up mail before anyone else registers.** Invitations, password resets and alerts
+all go by email, and while `MAIL_HOST` is blank mail is only written to the log. The
+`.env` template sets `REQUIRE_EMAIL_VERIFICATION=false`, so nobody has to confirm their
+address in the meantime; set it to `true` once mail works if strangers can reach the
+sign-up page (see [Environment](#environment)). Turn on two-factor authentication (the `/admin`
 area requires it) and enter an SMTP server in `/admin` → Email, or point `MAIL_*` at a
 real mailer. For a trial run, start Mailpit
 (`docker compose --profile mail up -d`, then `MAIL_HOST=mailpit`, `MAIL_PORT=1025`;
@@ -1033,9 +1035,10 @@ organization owned by you, with every row then compared with the backup:
 php artisan backup:restore /var/backups/lineledger/acme/acme-20261120-020000Z.zip --owner=you@example.com --verify
 ```
 
-A restore onto another install matches people by email. Work by someone with
-no account there is attributed to whoever restores, and their personal
-settings are left out.
+A restore onto another install matches people by email. Only an account whose
+address is verified counts, so a stranger can't register a colleague's address
+and join the copy. Work by someone with no account there, or with an unverified
+one, is attributed to whoever restores, and their personal settings are left out.
 
 ### HTTPS / reverse proxy
 
@@ -1127,8 +1130,10 @@ There is nothing to configure before the first visit.
 3. **Set up email** in **Admin → Email**: any SMTP service (Postmark, Mailgun,
    Amazon SES, your email host). The site admin area needs two-factor
    authentication, so turn it on first in **Settings → Security**. Until then, invitations, password resets and
-   reminders aren't sent, and later accounts can't verify their address, so
-   keep registration closed (**Admin → Feature toggles**) until it works.
+   reminders aren't sent, so keep registration closed (**Admin → Feature
+   toggles**) until it works. Nobody has to confirm their email address on a
+   Droplet; once mail works you can require it with
+   `lineledger config REQUIRE_EMAIL_VERIFICATION true`.
 4. **Use your own domain** for HTTPS: point an `A` record at the Droplet's IP,
    then over SSH run `lineledger domain books.example.com`. The certificate
    is issued and renewed automatically. Until you do this, traffic isn't
@@ -1182,6 +1187,9 @@ It prints the app's URL and its `APP_KEY` when it finishes. Keep the key somewhe
 safe: App Platform holds a copy, but restoring a database dump anywhere else needs
 it. Register at the URL — **the first account becomes the site admin** — then
 close registration in `/admin` → Site settings if the install is just for you.
+New accounts don't have to confirm their email address (`REQUIRE_EMAIL_VERIFICATION`
+is `false`); set it to `true` under the app's Settings → App-Level Environment Variables to
+require it.
 
 `./deploy.sh --help` lists the options: `--region` (default `tor1`; the app,
 database and buckets all go there), `--spaces-region` if Spaces isn't offered in
@@ -1249,7 +1257,8 @@ Create a database and user; copy the generated password into `DB_PASSWORD`.
 Paste `.env.example`, then set every production value from the
 [Environment](#environment) table — at minimum `APP_KEY` (generate one),
 `APP_URL`, the `DB_*` block, a real `MAIL_*` mailer (email verification is
-enforced, so mail must send before the first user can create an organization),
+enforced unless you add `REQUIRE_EMAIL_VERIFICATION=false`, so mail must send before
+the first user can create an organization),
 `PASSKEYS_USER_HANDLE_SECRET`, the three alert addresses, and `DB_QUEUE_RETRY_AFTER`
 (step 6). Add the `STRIPE_*` keys for portal card payments and the `TURNSTILE_*`
 keys if the signup form is public. Set `APP_ENV=production` and `APP_DEBUG=false`.

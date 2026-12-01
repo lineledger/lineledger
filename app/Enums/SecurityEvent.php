@@ -18,6 +18,13 @@ enum SecurityEvent: string
 
     case EmailVerified = 'email_verified';
 
+    // A password reset on an account whose address had never been verified:
+    // its other sessions, OAuth tokens and passkeys were revoked, because
+    // whoever set the account up may not have owned the address. How many
+    // tokens and passkeys went is in the metadata. See
+    // ReclaimAccountOnPasswordReset.
+    case AccountReclaimed = 'account_reclaimed';
+
     case TwoFactorEnabled = 'two_factor_enabled';
     case TwoFactorDisabled = 'two_factor_disabled';
     case TwoFactorChallenged = 'two_factor_challenged';
