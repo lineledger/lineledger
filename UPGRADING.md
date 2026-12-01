@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.4.5` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.4.6` is one exact
   release; `1.4` follows the newest 1.4.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -31,7 +31,7 @@ newest first.
   migrations, then every backfill the release needs (since 1.1.0:
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
-  `currency:backfill-reversal-memos`; 1.4.1 through 1.4.5 add none; 1.5.0 adds
+  `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
   `access:sync-roles` and `deletions:purge-soft-deleted`). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
@@ -43,6 +43,59 @@ newest first.
   `APP_KEY` decrypts every stored secret and session; `PASSKEYS_USER_HANDLE_SECRET`
   anchors every registered passkey. Both stay exactly as they were, and both are in
   every backup you take.
+
+## 1.4.5 → 1.4.6
+
+Released 2026-12-01. A small patch for self-hosters. `php artisan user:verify
+<email>` marks an account's email verified from the server, for when its verification
+link can't arrive, and README → Self-hosting with Docker → "If the verification email
+never arrives" covers that and forgotten passwords on an install whose mail doesn't
+work. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` and Laravel 13 are unchanged. **No migrations, no backfills, no config or
+env changes, and no dependency updates.** `docker-compose.yml`, `backup.sh` and
+`restore.sh` are unchanged from 1.4.5; `.env.example` only gains a comment.
+
+**Coming from 1.4.4 or earlier?** Go straight to 1.4.6, but read the sections below for
+each release you skip first. 1.4.5 is a security patch.
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.4.6` in the filenames.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.4.6 (or stay on 1.4, which moves to 1.4.6 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.4.6 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.4.6 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.4.6`, and `php artisan list user` lists
+`user:verify` (Docker: prefix it with `docker compose exec app`).
+
+### Rolling back
+
+Nothing in the database changed, so you can deploy 1.4.5 again
+(`LINELEDGER_VERSION=1.4.5`, or `v1.4.5`) without a restore. Accounts already verified
+with `user:verify` stay verified.
 
 ## 1.4.4 → 1.4.5
 
