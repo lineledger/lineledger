@@ -88,6 +88,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never read, so the inbound-email webhook answered whenever an organization
   had turned email forwarding on. While it is `false`, the default, the
   webhook answers 404: set it to `true` if you forward documents by email.
+- **The Docker guide says what to do when the app container won't start.**
+  Compose reports every boot failure as `container lineledger-app-1 is
+  unhealthy`, which hides the reason. README → Self-hosting with Docker now
+  points to `docker compose logs app` and covers the usual causes: `APP_KEY`
+  never pasted into `.env`, a database password changed after the first boot,
+  and the 400 a browser gets on a host `APP_URL` doesn't name. CI now boots the
+  self-host stack on every image before publishing it, both without `APP_KEY`
+  and through the documented `key:generate` step.
 
 ### Fixed
 
