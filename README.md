@@ -732,9 +732,11 @@ curl -fsSLO "$base/backup.sh"
 curl -fsSLO "$base/restore.sh"
 chmod +x backup.sh restore.sh
 
-# Edit .env: set DB_PASSWORD, DB_ROOT_PASSWORD, APP_URL, and your mail settings,
-# and add DB_QUEUE_RETRY_AFTER=3700 (the worker runs --timeout=120; see Optional services).
-# Then generate the encryption key and paste it into .env as APP_KEY=...
+# Edit .env: set DB_PASSWORD, DB_ROOT_PASSWORD, APP_URL (the address you will browse
+# to, e.g. http://192.168.1.50:8080), and your mail settings, and add
+# DB_QUEUE_RETRY_AFTER=3700 (the worker runs --timeout=120; see Optional services).
+# Then generate the encryption key and paste it into .env as APP_KEY=... before the
+# first `up`: the app container won't start without it.
 docker compose run --rm --no-deps app php artisan key:generate --show
 
 docker compose up -d
@@ -770,6 +772,36 @@ is unrecoverable. The `.env` template documents both, plus the three alert-email
 addresses (`SECURITY_ALERT_EMAIL`, `LEDGER_INTEGRITY_ALERT_EMAIL`, `OPS_ALERT_EMAIL`)
 you should point at your own inbox. `backup.sh` copies `.env` alongside
 every backup for exactly this reason.
+
+### If the app container won't start
+
+`docker compose up -d` reports every boot failure the same way, as
+`dependency failed to start: container lineledger-app-1 is unhealthy`, and the queue
+and scheduler then never start. That message is Compose's, not the reason. The app
+container's entrypoint stopped and Docker is restarting it, often before the health
+check has run even once. The reason is in the container's log:
+
+```bash
+docker compose logs app
+```
+
+- **`ERROR: APP_KEY is not set.`** The key was never pasted into `.env`. This fails
+  about two seconds after MySQL turns healthy. Run
+  `docker compose run --rm --no-deps app php artisan key:generate --show`, add the
+  output to `.env` as `APP_KEY=base64:…`, back the `.env` up, then
+  `docker compose up -d` again.
+- **`Database not reachable yet: … Access denied`**, then `database never became ready`
+  two minutes later. `DB_PASSWORD` changed after the first boot. MySQL sets its
+  passwords only when it creates the `dbdata` volume, so put the original back. On a
+  fresh install with nothing in it yet, `docker compose down -v` deletes the volumes,
+  data included, and the next `up` starts over from the current `.env`.
+- **A migration or `app:upgrade` error.** Open an issue with the log attached.
+
+Once it is up, if a browser on another machine gets **400 Bad Request**, it is using a
+host that `APP_URL` doesn't name. The template's `http://localhost:8080` serves only
+`localhost`. Set `APP_URL` to the address people use, such as
+`http://192.168.1.50:8080`, or list extra hosts in `TRUSTED_HOSTS`, then run
+`docker compose up -d`.
 
 ### Upgrading
 
