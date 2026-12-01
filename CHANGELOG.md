@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.6] - 2026-12-01
+
+**Highlights.** A small patch for self-hosters. `php artisan user:verify` lets an
+account past "verify your email" when its link can't arrive, and the Docker guide
+now says what to do when a verification email or a password reset never comes. No
+migrations, no backfills and no configuration changes. See `UPGRADING.md`.
+
+### Added
+
+- **`php artisan user:verify <email>`.** A new account can't create its
+  organization until it confirms its email address, and when mail isn't set up or
+  isn't delivering, the link never comes. Site admins could already mark another
+  account verified from `/admin` → Users; this does it from the server, which also
+  covers a site admin stuck at the same page. It writes the security-log entry the
+  admin action writes, with the console as the actor, finds the address whatever
+  case it is typed in, and warns when the account is disabled and so still can't
+  sign in.
+
+### Changed
+
+- **The Docker guide covers emails that never arrive.** README → Self-hosting with
+  Docker → "If the verification email never arrives" gives the command, the admin
+  action, how to see the mailer's error from `/admin` → Email, and how to set a new
+  password from the server when no reset link can arrive. `docker/.env.example`
+  points to the command from its mail settings.
+
 ## [1.4.5] - 2026-11-30
 
 **Highlights.** A security patch. The Symfony components LineLedger runs on are
@@ -1818,7 +1844,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.4.5...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.4.6...HEAD
+[1.4.6]: https://github.com/lineledger/lineledger/compare/v1.4.5...v1.4.6
 [1.4.5]: https://github.com/lineledger/lineledger/compare/v1.4.4...v1.4.5
 [1.4.4]: https://github.com/lineledger/lineledger/compare/v1.4.3...v1.4.4
 [1.4.3]: https://github.com/lineledger/lineledger/compare/v1.4.2...v1.4.3

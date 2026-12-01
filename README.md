@@ -14,11 +14,14 @@ the GL.
 
 ## Status
 
-LineLedger is at **1.4.5**, released November 30, 2026, a security patch that updates
-the Symfony components LineLedger runs on to 8.1.12 and the passkey library to 5.3.17,
-lets invoices take a Customer PO # through the API and credit memos take negative
-quantities, and explains what to do when the Docker app container won't start. It
-follows 1.4.4 (November 17), a patch that gave the GIFI Statement the CRA's own codes
+LineLedger is at **1.4.6**, released December 1, 2026, a patch that adds
+`php artisan user:verify` to let an account past "verify your email" when its link
+can't arrive, and explains in the Docker guide what to do when a verification email or
+password reset never comes. It follows 1.4.5 (November 30), a security patch that
+updated the Symfony components LineLedger runs on to 8.1.12 and the passkey library to
+5.3.17, let invoices take a Customer PO # through the API and credit memos take
+negative quantities, and explained what to do when the Docker app container won't
+start, 1.4.4 (November 17), a patch that gave the GIFI Statement the CRA's own codes
 and names and let it download as a GIFI file for tax software, kept QuickBooks
 sub-accounts under their parents on import, made payment and tax pickers accept only
 what they offer, and added a next channel for release candidates, 1.4.3 (November 5),
@@ -68,7 +71,7 @@ Pick the route that fits; each links to its full guide further down.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.4.5/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.4.6/docker/digitalocean/droplet/install.sh | bash
    ```
 
 2. A few minutes after it boots, open `http://<droplet-ip>` and register. The first
@@ -580,6 +583,7 @@ Not scheduled — run these by hand when you need them:
 | `backup:import <file> --user=<id> [--sync] [--dry-run]` | Restore a backup ZIP into a **new** organization owned by the given user. `--dry-run` inspects the bundle without writing. |
 | `storage:check [--skip-probes]` | Audit the storage configuration and **prove** it: round-trips a throwaway object through every configured disk, then fetches it over plain HTTP with no credentials to confirm logos are public and attachments/backups are not. See [Object storage](#object-storage). |
 | `security:monitor [--window=] [--no-alert]` | Run the hourly anomaly scan by hand over a custom look-back window. |
+| `user:verify <email>` | Mark an account's email address verified, for when the verification link can't arrive (mail not set up or not delivering). Logged in the security log as a console action. Site admins can do the same from `/admin` → Users. See [If the verification email never arrives](#if-the-verification-email-never-arrives). |
 | `rates:fetch [--date=]` / `rates:health [--no-alert]` | Fetch FX rates for a specific date, or check freshness without emailing. `GET /health/fx` is the unauthenticated HTTP counterpart for an uptime monitor. |
 | `edit-locks:prune` | Delete released edit-lock rows untouched for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (the daily job, on demand). |
 | `proof:generate {test?} [--per-year=]` | Rebuild the public `/verification` proofs — all three scenarios, or `test-1` / `test-2` / `test-3`. See [Verification](#verification). |
@@ -729,7 +733,7 @@ No clone needed — fetch the compose bundle for the release, configure, and sta
 
 ```bash
 mkdir lineledger && cd lineledger
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.4.5/docker
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.4.6/docker
 curl -fsSLO "$base/docker-compose.yml"
 curl -fsSL  "$base/.env.example" -o .env
 curl -fsSLO "$base/backup.sh"
@@ -746,7 +750,7 @@ docker compose run --rm --no-deps app php artisan key:generate --show
 docker compose up -d
 ```
 
-Fetch from the tag you are deploying (`v1.4.5` above), not `main` — the compose
+Fetch from the tag you are deploying (`v1.4.6` above), not `main` — the compose
 file, entrypoint and scripts on `main` may already describe the next release.
 
 **Set up mail before anyone else registers.** Email verification is enforced: a new
@@ -757,7 +761,8 @@ area requires it) and enter an SMTP server in `/admin` → Email, or point `MAIL
 real mailer. For a trial run, start Mailpit
 (`docker compose --profile mail up -d`, then `MAIL_HOST=mailpit`, `MAIL_PORT=1025`;
 its inbox is at `127.0.0.1:8025`, loopback only, because it shows password-reset
-links with no login).
+links with no login). If someone's link never arrives, see
+[If the verification email never arrives](#if-the-verification-email-never-arrives).
 
 Open <http://localhost:8080> and register. **The first registered user becomes the
 site admin** (the cross-tenant `/admin` portal, behind 2FA + a password re-check)
@@ -807,6 +812,38 @@ host that `APP_URL` doesn't name. The template's `http://localhost:8080` serves 
 `http://192.168.1.50:8080`, or list extra hosts in `TRUSTED_HOSTS`, then run
 `docker compose up -d`.
 
+### If the verification email never arrives
+
+A new account can't create its organization until it confirms its email address, so
+when the link doesn't come, that person is stuck on "verify your email". Only the
+first account (the site admin) skips this, and only while no mail server is set. If
+the link was sent before mail worked, or mail isn't delivering, let the account in
+from the server, then reload the page:
+
+```bash
+docker compose exec app php artisan user:verify person@example.com
+```
+
+The security log records it. A site admin can do the same for other accounts from
+`/admin` → Users → Mark email verified.
+
+That gets the person in but doesn't fix mail, and invitations, password resets and
+alerts need it too. A site admin can send a test from `/admin` → Email, which shows
+the mailer's error. It is usually a wrong `MAIL_HOST`, user name or password, or a
+network that blocks outgoing mail ports such as 587.
+
+**A forgotten password** has the same problem, because the reset link comes by
+email. Without working mail, set a new password from the server. Type it inside
+tinker so it stays out of your shell history:
+
+```bash
+docker compose exec app php artisan tinker
+> $u = App\Models\User::where('email', 'person@example.com')->first(); $u->password = 'the new password'; $u->save();
+```
+
+The app hashes it when it saves. This skips the password-strength rules, so choose a
+strong one, and the account's two-factor authentication still applies.
+
 ### Upgrading
 
 Release notes and anything a specific version needs are in
@@ -814,7 +851,7 @@ Release notes and anything a specific version needs are in
 
 ```bash
 ./backup.sh                                # 1. DB dump + storage volume + .env into ./backups
-# 2. in .env, pin the release:  LINELEDGER_VERSION=1.4.5
+# 2. in .env, pin the release:  LINELEDGER_VERSION=1.4.6
 docker compose pull && docker compose up -d   # 3. new image; app:upgrade runs on boot
 docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and prove the books
 ```
@@ -822,14 +859,14 @@ docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and pro
 The app container's entrypoint runs `php artisan app:upgrade` on every boot —
 pending migrations, then the post-upgrade data steps the releases ship (since 1.1.0,
 the two `banking:backfill-*` commands; 1.2.0 through 1.3.1 add none; 1.4.0 adds
-`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.5 add none) — and the workers wait for it to become
+`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none) — and the workers wait for it to become
 healthy. Set `MIGRATE_ON_BOOT=false` in `.env` if you would rather the container
 boot on the old schema and run `docker compose exec app php artisan app:upgrade`
 yourself once the backup is confirmed. Step 4 is idempotent: with nothing left to
 migrate it just runs `integrity:check` and exits non-zero if the ledger doesn't
 reconcile, which is the moment to reach for `restore.sh`.
 
-Image tags: `1.4.5` (exact release), `1.4` (moves with patch releases on the 1.4
+Image tags: `1.4.6` (exact release), `1.4` (moves with patch releases on the 1.4
 line — the pin most self-hosters want), `latest` (newest final release, never
 `main`), `next` (newest release of any kind, release candidates included; see
 [Release channels](#release-channels)), and `edge` (`main`, amd64-only, if you want
@@ -840,7 +877,7 @@ that runs `app:upgrade`.
 
 ### Release channels
 
-LineLedger ships on two channels. **Stable** gets final releases (`1.4.5`), and
+LineLedger ships on two channels. **Stable** gets final releases (`1.4.6`), and
 is what every install follows unless you choose otherwise. **Next** gets release
 candidates as well (`1.5.0-rc.1`, then `-rc.2` …): the next minor release, tested
 on both databases but not yet run by many installs. Each final release reaches
@@ -998,7 +1035,7 @@ There is nothing to configure before the first visit.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.4.5/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.4.6/docker/digitalocean/droplet/install.sh | bash
    ```
 
    Pick a size with at least 2 GB of memory, and turn on **Backups** while
@@ -1053,7 +1090,7 @@ The only questions are your mail settings. You need [`doctl`](https://docs.digit
 brew install doctl jq        # or your platform's package manager
 doctl auth init              # paste a DigitalOcean API token with write access
 
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.4.5/docker/digitalocean
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.4.6/docker/digitalocean
 curl -fsSLO "$base/deploy.sh"
 curl -fsSLO "$base/app.yaml"
 chmod +x deploy.sh
@@ -1329,7 +1366,7 @@ things around it — take a backup before you click, and read
 [`UPGRADING.md`](UPGRADING.md) for anything the release needs beyond what
 `app:upgrade` does on its own. To upgrade by tag rather than by whatever is on
 `main`, swap the `git pull` line for
-`git fetch --tags origin && git checkout v1.4.5` (or point the Forge site at a
+`git fetch --tags origin && git checkout v1.4.6` (or point the Forge site at a
 release branch), so a deploy always lands on a version you chose. After the deploy,
 `php artisan app:upgrade --verify` proves the ledger still reconciles, and
 `proof:generate` refreshes `/verification` if you publish it.
