@@ -590,6 +590,107 @@ so nobody's page access changes; see `UPGRADING.md`.
   is older than the one installed. Naming a release still works, and points at
   the rollback steps first.
 
+## [1.4.5] - 2026-11-30
+
+**Highlights.** A security patch. The Symfony components LineLedger runs on are
+updated to 8.1.12 and the passkey library to 5.3.17, for advisories published in
+November 2026. Invoices also take a Customer PO # through the API, credit memos
+take negative quantities, and the Docker guide says what to do when the app
+container won't start. The open Dependabot updates come along, including
+Laravel 13.43. No migrations, no backfills and no configuration changes. An API
+integration that saved a zero-total credit memo as a draft now gets a 422. See
+`UPGRADING.md`.
+
+### Added
+
+- **Invoices take a Customer PO # through the API.** `POST` and `PATCH
+  /api/v1/invoices` accept `customer_po` (up to 100 characters) and the invoice
+  response returns it. It is the same "Customer PO #" the invoice form has always
+  had; the API used to drop it without saying so.
+
+### Changed
+
+- **Credit memo lines take a negative quantity.** When a credit memo refunds one
+  service and re-charges the customer for a substituted one, enter the re-charge
+  as its own line with a quantity of -1 at the service's price. Sales by Item
+  then counts that item as sold, in both quantity and amount, instead of the
+  credit memo hiding the sale. The web form and `POST`/`PATCH
+  /api/v1/credit-memos` both accept it; the API still refuses a quantity of zero
+  (`"0.00"` included) and keeps `unit_price_cents` at 0 or above. Quantities are
+  held to ±1,000,000 on both.
+- **A credit memo's total must be greater than zero before it is saved.** The
+  web form checks the Total it shows, tax included, on Save draft as well as on
+  Post credit memo, and puts the error on the lines before anything is saved.
+  It used to save the lines and then fail when the memo posted, which left an
+  edited posted memo with lines its journal entry did not match. The API
+  answers `422` naming `lines` ("The credit memo total must be greater than
+  zero."), checked on the pre-tax subtotal as invoices are. **An integration
+  that saved a zero-total credit memo as a draft (`"post": false`) now gets
+  that 422**; posting one always failed.
+- **Negative credit memo legs post as credits.** A credit memo line that nets
+  negative on its account (a negative quantity, or the negative unit price the
+  web form already accepted) now writes a credit to that account, and to tax
+  payable when the line is taxed, rather than a negative debit. This applies to
+  first posts and reposts, and voiding reverses it. A percentage discount on a
+  negative-quantity line is ignored, as on every document (the line-discount
+  rule is shared), so enter the re-charge at its net price.
+- **The Docker guide says what to do when the app container won't start.**
+  Compose reports every boot failure as `container lineledger-app-1 is
+  unhealthy`, which hides the reason. README → Self-hosting with Docker now
+  points to `docker compose logs app` and covers the usual causes: `APP_KEY`
+  never pasted into `.env`, a database password changed after the first boot,
+  and the 400 a browser gets on a host `APP_URL` doesn't name.
+- **Dependencies updated.** `laravel/framework` 13.43.0, `laravel/fortify`
+  1.43.0 with `laravel/passkeys` 0.3.0, `livewire/livewire` 4.4.9 and
+  `livewire/flux` 2.22.0, `laravel/mcp` 1.2.1, `laravel/tinker` 3.2.0,
+  `stripe/stripe-php` 23.1.0, `openspout/openspout` 5.15.2 and `setasign/fpdi`
+  2.6.10; `chart.js` 4.6.2 and `autoprefixer` 10.7.0 in the front end; and the
+  dependency-review (5.0.1) and CodeQL SARIF upload (4.39.5) actions in CI.
+
+### Security
+
+- **Symfony components updated to 8.1.12**: `http-kernel`, `http-foundation`,
+  `mailer`, `mime`, `routing`, `serializer`, `property-access`,
+  `property-info`, `string`, `type-info` and `var-dumper`, with
+  `egulias/email-validator` 4.0.5. Only `composer.lock` changed. The advisories
+  it fixes, all in versions before 8.1.12:
+  - Inline fragments let untrusted forwarded headers change the URLs that
+    `asset()` and `absolute_url()` build, an incomplete fix for CVE-2026-123339
+    ([CVE-2026-133743](https://symfony.com/cve-2026-133743)).
+  - A man in the middle could get around the mailer's `require_tls`
+    ([CVE-2026-133751](https://symfony.com/cve-2026-133751)) and inject replies
+    right after STARTTLS that the mailer trusted
+    ([CVE-2026-133755](https://symfony.com/cve-2026-133755)).
+  - The URL generator could still build URLs to another host, an incomplete fix
+    for CVE-2026-45065 ([CVE-2026-133746](https://symfony.com/cve-2026-133746)),
+    including through host placeholder values
+    ([CVE-2026-133754](https://symfony.com/cve-2026-133754)).
+  - The serializer, which passkey sign-in uses to read what the browser sends,
+    didn't enforce `#[Ignore]` on the class a discriminator map or
+    `object_to_populate` picks
+    ([CVE-2026-133752](https://symfony.com/cve-2026-133752)), and its CSV
+    encoder let a small payload crash PHP
+    ([CVE-2026-133761](https://symfony.com/cve-2026-133761)). LineLedger
+    doesn't decode CSV with it.
+- **`web-auth/webauthn-lib`, the passkey library, updated to 5.3.17.** Only
+  `composer.lock` changed. The advisories it fixes, all in versions before
+  5.3.13:
+  - CBOR data could make the server allocate memory before checking the length
+    it declares, a denial of service
+    ([GHSA-rxc4-cg58-jrpw](https://github.com/web-auth/webauthn-framework/security/advisories/GHSA-rxc4-cg58-jrpw)).
+  - The decoy credentials offered for unknown users could be told apart from
+    real ones, revealing which emails have an account
+    ([GHSA-8gvp-8vj9-p3q7](https://github.com/web-auth/webauthn-framework/security/advisories/GHSA-8gvp-8vj9-p3q7)).
+  - Attestation certificates sent as PEM text allowed forged packed and TPM
+    attestations and an unauthenticated denial of service
+    ([GHSA-c9p6-r72h-rp3x](https://github.com/web-auth/webauthn-framework/security/advisories/GHSA-c9p6-r72h-rp3x)).
+  - Three metadata-service checks: a REVOKED status report could be ignored
+    ([GHSA-p8cj-mmjr-5c2m](https://github.com/web-auth/webauthn-framework/security/advisories/GHSA-p8cj-mmjr-5c2m)),
+    the attestation trust path went unverified under the null AAGUID
+    ([GHSA-2jv3-c2vg-rhc4](https://github.com/web-auth/webauthn-framework/security/advisories/GHSA-2jv3-c2vg-rhc4)),
+    and a metadata BLOB that does not chain to a trust anchor was accepted
+    ([GHSA-p653-gg6c-rrjw](https://github.com/web-auth/webauthn-framework/security/advisories/GHSA-p653-gg6c-rrjw)).
+
 ## [1.4.4] - 2026-11-17
 
 **Highlights.** The GIFI Statement now uses the CRA's codes and names, and
@@ -2306,6 +2407,7 @@ general ledger as the single source of truth.
 [1.5.0-rc.3]: https://github.com/lineledger/lineledger/compare/v1.5.0-rc.2...v1.5.0-rc.3
 [1.5.0-rc.2]: https://github.com/lineledger/lineledger/compare/v1.5.0-rc.1...v1.5.0-rc.2
 [1.5.0-rc.1]: https://github.com/lineledger/lineledger/compare/v1.4.3...v1.5.0-rc.1
+[1.4.5]: https://github.com/lineledger/lineledger/compare/v1.4.4...v1.4.5
 [1.4.4]: https://github.com/lineledger/lineledger/compare/v1.4.3...v1.4.4
 [1.4.3]: https://github.com/lineledger/lineledger/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/lineledger/lineledger/compare/v1.4.1...v1.4.2
