@@ -3,7 +3,11 @@
     <flux:callout variant="warning" icon="envelope" class="mb-6" data-test="mail-not-configured-banner">
         <flux:callout.heading>{{ __('Email isn\'t set up yet') }}</flux:callout.heading>
         <flux:callout.text>
-            {{ __('LineLedger can\'t send invitations, password resets, reminders or alerts until it has a mail server, and new accounts can\'t verify their address. Keep registration closed until then.') }}
+            @if (\App\Support\Security\EmailVerification::required())
+                {{ __('LineLedger can\'t send invitations, password resets, reminders or alerts until it has a mail server, and new accounts can\'t verify their address. Keep registration closed until then.') }}
+            @else
+                {{ __('LineLedger can\'t send invitations, password resets, reminders or alerts until it has a mail server. Keep registration closed until then.') }}
+            @endif
             {{-- The site admin area needs 2FA (EnsureSiteAdmin), so point an admin without it at that step first. --}}
             @if (auth()->user()->hasEnabledTwoFactorAuthentication())
                 <flux:callout.link :href="route('admin.mail')" wire:navigate data-test="mail-banner-set-up">{{ __('Set up email') }}</flux:callout.link>

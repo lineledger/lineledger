@@ -8,8 +8,9 @@
 | A backup carries the users who worked in the organization (users.json).
 | Restoring it attributes their work to people on this server:
 |
-|   'instance'  (default) any user here whose email matches. Right for a
-|               self-hosted server, where everyone on it works together.
+|   'instance'  (default) any user here whose email matches and is verified.
+|               Right for a self-hosted server, where everyone on it works
+|               together. An unverified account is treated as unmatched.
 |   'restorer'  only the person restoring, by their own email. Everyone else
 |               in the backup is attributed to them, as an unmatched user
 |               always is. Use it on a server shared by unrelated customers,

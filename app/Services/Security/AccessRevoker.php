@@ -108,6 +108,46 @@ class AccessRevoker
     }
 
     /**
+     * A password reset has just proven, for the first time, who owns the
+     * account's email address: it was never verified, so whoever registered
+     * the account (or last changed its address) may not have been its owner.
+     * The person who followed the reset link is, and gets the account. Take
+     * away every other way in that doesn't need the new password: drop every
+     * session and the remember-me token, revoke OAuth (Passport) tokens with
+     * their refresh tokens and any authorization or device code still pending,
+     * and delete the passkeys.
+     *
+     * Without this, someone could register a person's address before they do,
+     * keep a session, passkey or MCP connection open, and share in whatever
+     * that person later creates or is invited to once they reclaim the account.
+     *
+     * Two-factor authentication stays: it signs nobody in without the new
+     * password, and clearing it on a reset would let anyone holding the
+     * mailbox skip it. API keys stay too: they belong to an organization,
+     * never to a person, and revoking them would break the owner's
+     * integrations.
+     *
+     * @return array{passkeys: int, oauth_tokens: int}
+     */
+    public function revokeForReclaimedAccount(User $user): array
+    {
+        $this->forgetSessions($user);
+
+        $oauthTokens = $this->revokePassportTokens($user);
+
+        foreach ([Passport::authCodeModel(), Passport::deviceCodeModel()] as $model) {
+            $model::query()
+                ->where('user_id', $user->id)
+                ->where('revoked', false)
+                ->update(['revoked' => true]);
+        }
+
+        $passkeys = $user->passkeys()->delete();
+
+        return ['passkeys' => $passkeys, 'oauth_tokens' => $oauthTokens];
+    }
+
+    /**
      * Pause the report emails a user scheduled — in one company, or in every
      * company when $company is null — recording why on each schedule. The send
      * job also re-checks the owner before every run; pausing here makes the
@@ -197,7 +237,10 @@ class AccessRevoker
             ->update(['revoked_at' => now()]);
     }
 
-    protected function revokePassportTokens(User $user): void
+    /**
+     * @return int how many access tokens were revoked
+     */
+    protected function revokePassportTokens(User $user): int
     {
         // Revoke by user_id directly rather than via $user->tokens(), whose
         // relation joins through the OAuth client/provider and would skip any
@@ -209,6 +252,8 @@ class AccessRevoker
             ->pluck('id');
 
         $this->revokeTokensById($tokenIds);
+
+        return $tokenIds->count();
     }
 
     /**

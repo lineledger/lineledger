@@ -13,6 +13,7 @@ use App\Http\Responses\RegisterResponse;
 use App\Http\Responses\TwoFactorLoginResponse;
 use App\Http\Responses\VerifyEmailResponse;
 use App\Models\User;
+use App\Support\Security\EmailVerification;
 use App\Support\SiteSettings;
 use Illuminate\Auth\Middleware\RedirectIfAuthenticated;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -119,7 +120,12 @@ class FortifyServiceProvider extends ServiceProvider
     private function configureViews(): void
     {
         Fortify::loginView(fn () => view('pages::auth.login'));
-        Fortify::verifyEmailView(fn () => view('pages::auth.verify-email'));
+        // Nobody is held here while verification is optional, so someone who
+        // lands on it anyway (an old bookmark) goes where verifying would have
+        // sent them: their organization, or onboarding.
+        Fortify::verifyEmailView(fn (Request $request) => EmailVerification::required()
+            ? view('pages::auth.verify-email')
+            : redirect($this->redirectPathForCurrentCompany($request, Fortify::redirects('email-verification'))));
         Fortify::twoFactorChallengeView(fn () => view('pages::auth.two-factor-challenge'));
         Fortify::confirmPasswordView(fn () => view('pages::auth.confirm-password'));
         Fortify::registerView(fn () => SiteSettings::registrationsEnabled() || ! User::query()->exists()

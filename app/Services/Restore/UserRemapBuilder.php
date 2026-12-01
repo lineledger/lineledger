@@ -12,7 +12,10 @@ use Illuminate\Support\Facades\DB;
  * Strategy (locked in the Phase 1 → Phase 2 contract):
  *
  *  1. Lower-case both sides and look up by email. Hits map to the matched
- *     target user's id.
+ *     target user's id. Only an account whose address is verified can match:
+ *     a match makes the account a member of the copy with the backup's role,
+ *     and while REQUIRE_EMAIL_VERIFICATION=false anyone could have registered
+ *     an unverified address. The importer matches themselves either way.
  *  2. Misses fall back to `$importingUser->id`, so every old user id has a
  *     destination and no `created_by_user_id` ever ends up null after the
  *     row transformer applies the map.
@@ -76,6 +79,9 @@ final class UserRemapBuilder
         } elseif ($matchByEmail && $loweredEmails !== []) {
             $rows = User::query()
                 ->whereIn(DB::raw('LOWER(email)'), $loweredEmails)
+                ->where(fn ($query) => $query
+                    ->whereNotNull('email_verified_at')
+                    ->orWhere('id', $importingUser->id))
                 ->get(['id', 'email']);
 
             foreach ($rows as $row) {
