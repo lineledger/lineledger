@@ -580,6 +580,7 @@ Not scheduled — run these by hand when you need them:
 | `backup:import <file> --user=<id> [--sync] [--dry-run]` | Restore a backup ZIP into a **new** organization owned by the given user. `--dry-run` inspects the bundle without writing. |
 | `storage:check [--skip-probes]` | Audit the storage configuration and **prove** it: round-trips a throwaway object through every configured disk, then fetches it over plain HTTP with no credentials to confirm logos are public and attachments/backups are not. See [Object storage](#object-storage). |
 | `security:monitor [--window=] [--no-alert]` | Run the hourly anomaly scan by hand over a custom look-back window. |
+| `user:verify <email>` | Mark an account's email address verified, for when the verification link can't arrive (mail not set up or not delivering). Logged in the security log as a console action. Site admins can do the same from `/admin` → Users. See [If the verification email never arrives](#if-the-verification-email-never-arrives). |
 | `rates:fetch [--date=]` / `rates:health [--no-alert]` | Fetch FX rates for a specific date, or check freshness without emailing. `GET /health/fx` is the unauthenticated HTTP counterpart for an uptime monitor. |
 | `edit-locks:prune` | Delete released edit-lock rows untouched for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (the daily job, on demand). |
 | `proof:generate {test?} [--per-year=]` | Rebuild the public `/verification` proofs — all three scenarios, or `test-1` / `test-2` / `test-3`. See [Verification](#verification). |
@@ -757,7 +758,8 @@ area requires it) and enter an SMTP server in `/admin` → Email, or point `MAIL
 real mailer. For a trial run, start Mailpit
 (`docker compose --profile mail up -d`, then `MAIL_HOST=mailpit`, `MAIL_PORT=1025`;
 its inbox is at `127.0.0.1:8025`, loopback only, because it shows password-reset
-links with no login).
+links with no login). If someone's link never arrives, see
+[If the verification email never arrives](#if-the-verification-email-never-arrives).
 
 Open <http://localhost:8080> and register. **The first registered user becomes the
 site admin** (the cross-tenant `/admin` portal, behind 2FA + a password re-check)
@@ -806,6 +808,38 @@ host that `APP_URL` doesn't name. The template's `http://localhost:8080` serves 
 `localhost`. Set `APP_URL` to the address people use, such as
 `http://192.168.1.50:8080`, or list extra hosts in `TRUSTED_HOSTS`, then run
 `docker compose up -d`.
+
+### If the verification email never arrives
+
+A new account can't create its organization until it confirms its email address, so
+when the link doesn't come, that person is stuck on "verify your email". Only the
+first account (the site admin) skips this, and only while no mail server is set. If
+the link was sent before mail worked, or mail isn't delivering, let the account in
+from the server, then reload the page:
+
+```bash
+docker compose exec app php artisan user:verify person@example.com
+```
+
+The security log records it. A site admin can do the same for other accounts from
+`/admin` → Users → Mark email verified.
+
+That gets the person in but doesn't fix mail, and invitations, password resets and
+alerts need it too. A site admin can send a test from `/admin` → Email, which shows
+the mailer's error. It is usually a wrong `MAIL_HOST`, user name or password, or a
+network that blocks outgoing mail ports such as 587.
+
+**A forgotten password** has the same problem, because the reset link comes by
+email. Without working mail, set a new password from the server. Type it inside
+tinker so it stays out of your shell history:
+
+```bash
+docker compose exec app php artisan tinker
+> $u = App\Models\User::where('email', 'person@example.com')->first(); $u->password = 'the new password'; $u->save();
+```
+
+The app hashes it when it saves. This skips the password-strength rules, so choose a
+strong one, and the account's two-factor authentication still applies.
 
 ### Upgrading
 
