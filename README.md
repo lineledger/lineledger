@@ -20,15 +20,18 @@ Desktop Enterprise and Delete as QuickBooks Desktop does it. On top of 1.5.0-rc.
 lets an assistant connected to the Business Q&A MCP server read what is on an invoice
 (every line, tax by code and the payments applied), search invoice lines and a
 customer's payments, and see a customer's or vendor's address and email. It carries everything
-in 1.4.4. Release candidates reach only installs on the [next channel](#release-channels). The newest stable release is **1.4.4**, released
-November 17, a patch that gives the GIFI Statement the CRA's own codes and names and
-lets it download as a GIFI file for tax software, keeps QuickBooks sub-accounts under
-their parents on import, makes payment and tax pickers accept only what they offer,
-and adds a next channel for release candidates. It follows 1.4.3 (November 5), a
-security patch that updated the Symfony components LineLedger runs on to 8.1.11, 1.4.2
-(also November 5), a security patch that made combined report groups, search,
-scheduled report emails and attachment downloads respect a Custom member's sections,
-and made Edit on a member work again,
+in 1.4.4. Release candidates reach only installs on the [next channel](#release-channels). The newest stable release is **1.4.5**, released
+November 30, a security patch that updates the Symfony components LineLedger runs on
+to 8.1.12 and the passkey library to 5.3.17, lets invoices take a Customer PO # through
+the API and credit memos take negative quantities, and explains what to do when the
+Docker app container won't start. It follows 1.4.4 (November 17), a patch that gave the
+GIFI Statement the CRA's own codes and names and let it download as a GIFI file for tax
+software, kept QuickBooks sub-accounts under their parents on import, made payment and
+tax pickers accept only what they offer, and added a next channel for release
+candidates, 1.4.3 (November 5), a security patch that updated the Symfony components
+LineLedger runs on to 8.1.11, 1.4.2 (also November 5), a security patch that made
+combined report groups, search, scheduled report emails and attachment downloads
+respect a Custom member's sections, and made Edit on a member work again,
 1.4.1 (November 2), a patch that made actions on an open page work again on any
 installation whose `APP_URL` isn't `localhost`, 1.4.0 (October 29), which added
 statutory accounts for UK companies and an Airy invoice layout, and fixed security,
@@ -844,14 +847,14 @@ docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and pro
 The app container's entrypoint runs `php artisan app:upgrade` on every boot —
 pending migrations, then the post-upgrade data steps the releases ship (since 1.1.0,
 the two `banking:backfill-*` commands; 1.2.0 through 1.3.1 add none; 1.4.0 adds
-`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.4 add none; 1.5.0 adds `access:sync-roles` and `deletions:purge-soft-deleted`) — and the workers wait for it to become
+`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.5 add none; 1.5.0 adds `access:sync-roles` and `deletions:purge-soft-deleted`) — and the workers wait for it to become
 healthy. Set `MIGRATE_ON_BOOT=false` in `.env` if you would rather the container
 boot on the old schema and run `docker compose exec app php artisan app:upgrade`
 yourself once the backup is confirmed. Step 4 is idempotent: with nothing left to
 migrate it just runs `integrity:check` and exits non-zero if the ledger doesn't
 reconcile, which is the moment to reach for `restore.sh`.
 
-Image tags: `1.4.4` (exact release), `1.4` (moves with patch releases on the 1.4
+Image tags: `1.4.5` (exact release), `1.4` (moves with patch releases on the 1.4
 line — the pin most self-hosters want), `latest` (newest final release, never
 `main`), `next` (newest release of any kind, release candidates included; see
 [Release channels](#release-channels)), and `edge` (`main`, amd64-only, if you want
@@ -862,7 +865,7 @@ that runs `app:upgrade`.
 
 ### Release channels
 
-LineLedger ships on two channels. **Stable** gets final releases (`1.4.4`), and
+LineLedger ships on two channels. **Stable** gets final releases (`1.4.5`), and
 is what every install follows unless you choose otherwise. **Next** gets release
 candidates as well (`1.5.0-rc.1`, then `-rc.2` …): the next minor release, tested
 on both databases but not yet run by many installs. Each final release reaches
