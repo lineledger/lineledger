@@ -7,8 +7,8 @@ How a maintainer cuts a release. `UPGRADING.md` is what operators do about one;
 
 | Branch | Holds | Tags cut from it | Channel |
 | --- | --- | --- | --- |
-| `main` | the stable line (1.4.x today) | `vX.Y.Z` | stable and next |
-| `next` | the next minor release (1.5.0 today) | `vX.Y.0-rc.N` | next only |
+| `main` | the stable line (1.5.x today) | `vX.Y.Z` | stable and next |
+| `next` | the next minor release (1.6.0 today) | `vX.Y.0-rc.N` | next only |
 
 - **Fixes for the stable line** go to `main` as usual. After each stable
   release, merge `main` into `next` so the next release carries the fix too.
@@ -21,9 +21,9 @@ How a maintainer cuts a release. `UPGRADING.md` is what operators do about one;
 
 | Tag | GitHub release | Image tags |
 | --- | --- | --- |
-| `v1.4.4` while 1.5.0 is a candidate | Latest | `1.4.4`, `1.4`, `latest` |
-| `v1.5.0-rc.1` | Pre-release, not Latest | `1.5.0-rc.1`, `next` |
-| `v1.5.0` | Latest | `1.5.0`, `1.5`, `latest`, `next` |
+| `v1.5.1` while 1.6.0 is a candidate | Latest | `1.5.1`, `1.5`, `latest` |
+| `v1.6.0-rc.1` | Pre-release, not Latest | `1.6.0-rc.1`, `next` |
+| `v1.6.0` | Latest | `1.6.0`, `1.6`, `latest`, `next` |
 
 `latest` and `next` go by version, not by push order:
 `.github/scripts/image-channels.sh` gives `latest` to the newest final release
@@ -74,7 +74,7 @@ release. So the release flags below matter as much as the tag.
    ```
 
    Use `--latest` only when this is the highest final version. A patch to an
-   older line (1.4.5 once 1.5.0 is out) gets `--latest=false`, or every stable
+   older line (1.4.7 now that 1.5.0 is out) gets `--latest=false`, or every stable
    Droplet would move back to it.
 7. Merge `main` into `next` by pull request.
 
