@@ -108,7 +108,12 @@ new #[Title('Site Admin — Feature toggles')] class extends Component {
             @foreach ($this->toggleableSections() as $section)
                 <div class="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border p-4" wire:key="section-{{ $section->value }}">
                     <div class="min-w-0">
-                        <flux:text class="font-medium">{{ $section->label() }}</flux:text>
+                        <div class="flex items-center gap-2">
+                            <flux:text class="font-medium">{{ $section->label() }}</flux:text>
+                            @if ($section->isExperimental())
+                                <flux:badge size="sm" color="amber" data-test="section-experimental-{{ $section->value }}">{{ __('Experimental') }}</flux:badge>
+                            @endif
+                        </div>
                         <flux:text class="mt-1 text-sm text-muted-foreground">{{ $section->description() }}</flux:text>
                     </div>
                     <flux:switch

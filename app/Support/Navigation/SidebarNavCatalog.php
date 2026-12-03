@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Route;
  * must remain stable. Group keys reuse the existing `data-sidebar-group` tokens
  * (e.g. "customers", "vendors") so saved expand/collapse cookies keep working.
  *
- * @phpstan-type NavItem array{key: string, label: string, icon: string, href: string, current: list<string>, route?: string, section?: bool}
+ * @phpstan-type NavItem array{key: string, label: string, icon: string, href: string, current: list<string>, route?: string, section?: bool, badge?: string}
  * @phpstan-type NavGroup array{key: string, label: string, items: list<NavItem>}
  */
 class SidebarNavCatalog
@@ -149,7 +149,10 @@ class SidebarNavCatalog
 
         if ($featuresPayroll && $can(Section::Payroll)) {
             $items = [
-                self::item('payroll.overview', __('Overview'), 'banknotes', 'payroll.index', ['payroll.index']),
+                // Flux renders a group heading as plain text, so the
+                // Experimental badge sits on the group's first link.
+                self::item('payroll.overview', __('Overview'), 'banknotes', 'payroll.index', ['payroll.index'],
+                    badge: Section::Payroll->isExperimental() ? __('Experimental') : null),
                 self::item('payroll.employee_setup', __('Employee setup'), 'identification', 'payroll.employees.index', ['payroll.employees.*']),
                 self::item('payroll.staff_calendar', __('Staff calendar'), 'calendar-days', 'payroll.staff-calendar', ['payroll.staff-calendar']),
                 self::item('payroll.pay_runs', __('Pay runs'), 'calendar-days', 'pay-runs.index', ['pay-runs.*']),
@@ -276,11 +279,12 @@ class SidebarNavCatalog
     /**
      * @param  list<string>  $current  Route patterns matched for the active state.
      * @param  array<string, mixed>  $params  Route parameters for the href.
+     * @param  string|null  $badge  A short label shown beside the link, such as Experimental.
      * @return NavItem
      */
-    protected static function item(string $key, string $label, string $icon, string $route, array $current, array $params = []): array
+    protected static function item(string $key, string $label, string $icon, string $route, array $current, array $params = [], ?string $badge = null): array
     {
-        return [
+        $item = [
             'key' => $key,
             'label' => $label,
             'icon' => $icon,
@@ -288,6 +292,12 @@ class SidebarNavCatalog
             'current' => $current,
             'route' => $route,
         ];
+
+        if ($badge !== null) {
+            $item['badge'] = $badge;
+        }
+
+        return $item;
     }
 
     /**

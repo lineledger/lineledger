@@ -72,6 +72,17 @@ enum Section: string
     }
 
     /**
+     * Whether the section is still experimental. An experimental section shows
+     * an Experimental badge wherever it can be switched on or reached, and
+     * Payroll asks the member to confirm they understand before it is turned
+     * on. Change this when a section is no longer experimental.
+     */
+    public function isExperimental(): bool
+    {
+        return $this === self::Payroll;
+    }
+
+    /**
      * All section values.
      *
      * @return array<int, string>

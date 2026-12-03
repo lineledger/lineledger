@@ -14,6 +14,10 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
             {{ __('Payroll runs Canadian payroll end to end: you set up each employee once, run pay on a schedule, and the app calculates every statutory deduction, posts the wages to your books, writes the cheques, and produces a pay statement for each employee. Around the pay run it also tracks hours, vacation, sick and other time off, and lets staff request leave and log time from the employee portal. Each remitting period it tells you what to send the CRA and records the payment; at year end it produces T4s and the rest. Payroll is a Canada-only feature and is turned off until you enable it. The examples below use our sample business, Demo Company Inc.') }}
         </flux:text>
 
+        <x-docs.callout type="warning" :heading="__('Payroll is experimental')">
+            {{ __('Payroll is still being tested. Check each pay run’s deductions against the CRA’s Payroll Deductions Online Calculator (PDOC) before you pay employees or send a remittance, and review T4, T4A, RL-1 and ROE slips before you file them. The Calculation check page shows which results have been confirmed against CRA figures.') }}
+        </x-docs.callout>
+
         {{-- ───────────────────────── Turning payroll on ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Turning payroll on') }}</flux:heading>
         <flux:text>
@@ -23,7 +27,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
         <p><strong>{{ __('To enable payroll:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Settings → Organizations and select your organization to open its edit page.') }}</li>
-            <li>{{ __('Scroll to the Features section and turn on Payroll.') }}</li>
+            <li>{{ __('Scroll to the Features section and turn on Payroll, then tick the box confirming you understand payroll is experimental.') }}</li>
             <li>{{ __('Select Save. The Payroll section now shows in the sidebar, and the full set of system payroll accounts is created for you: Wages & Salaries Expense and the employer-cost expense accounts, a payable for every deduction (CPP, EI, income tax, the Quebec set, RRSP, garnishments, benefits), Vacation Payable, Banked Time Payable, and Net Pay Clearing — the account that holds each employee’s net pay between posting the run and writing the cheque.') }}</li>
         </ol>
 

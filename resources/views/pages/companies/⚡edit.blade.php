@@ -81,6 +81,9 @@ new class extends Component
 
     public bool $featuresPayroll = false;
 
+    /** The member confirms payroll is experimental; required only by the save that turns payroll on. */
+    public bool $payrollExperimentalAcknowledged = false;
+
     public float $qhsfRatePct = 0.0;
 
     public float $cnesstRatePct = 0.0;
@@ -219,6 +222,20 @@ new class extends Component
         $this->populateCompanyData();
     }
 
+    /**
+     * Whether saving now would turn on payroll while it is experimental: the
+     * switch is on, but the organization doesn't have payroll yet (through its
+     * own flag or the site admin's override). Only then is the member asked
+     * to confirm they understand payroll is experimental.
+     */
+    public function turnsOnExperimentalPayroll(): bool
+    {
+        return Section::Payroll->isExperimental()
+            && $this->featuresPayroll
+            && $this->companyModel->jurisdiction === Country::Canada
+            && ! $this->companyModel->usesPayroll();
+    }
+
     public function updateCompany(): void
     {
         Gate::authorize('update', $this->companyModel);
@@ -285,13 +302,22 @@ new class extends Component
             $rules['qhsfRatePct'] = ['numeric', 'min:0', 'max:100'];
             $rules['cnesstRatePct'] = ['numeric', 'min:0', 'max:100'];
             $rules['wsdrfApplicable'] = ['boolean'];
+
+            // Turning experimental payroll on needs the member's confirmation.
+            // An organization that already has payroll (its own flag or the
+            // site admin's override) is never asked.
+            if ($this->turnsOnExperimentalPayroll()) {
+                $rules['payrollExperimentalAcknowledged'] = ['accepted'];
+            }
         }
 
         $rules['region'] = $regions !== []
             ? ['nullable', Rule::in(array_keys($regions))]
             : ['nullable', 'string', 'max:100'];
 
-        $validated = $this->validate($rules);
+        $validated = $this->validate($rules, [
+            'payrollExperimentalAcknowledged.accepted' => __('Confirm that you understand payroll is experimental before turning it on.'),
+        ]);
 
         $company = DB::transaction(function () use ($validated) {
             $company = Company::whereKey($this->companyModel->id)->lockForUpdate()->firstOrFail();
@@ -891,12 +917,21 @@ new class extends Component
                                 @endif
 
                                 @if ($companyModel->jurisdiction === Country::Canada && $companyModel->sectionEnabled(Section::Payroll))
-                                    <flux:switch
-                                        wire:model.live="featuresPayroll"
-                                        :label="__('Payroll')"
-                                        :description="__('Run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE.')"
-                                        data-test="company-features-payroll-input"
-                                    />
+                                    {{-- Written out so the label can carry the Experimental badge (flux:switch's own label can't). --}}
+                                    <flux:field variant="inline">
+                                        <flux:switch wire:model.live="featuresPayroll" data-test="company-features-payroll-input" />
+                                        <flux:label :badge="Section::Payroll->isExperimental() ? __('Experimental') : null">{{ __('Payroll') }}</flux:label>
+                                        <flux:description>{{ __('Run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE.') }}</flux:description>
+                                        <flux:error name="featuresPayroll" />
+                                    </flux:field>
+
+                                    @if ($this->turnsOnExperimentalPayroll())
+                                        <flux:checkbox
+                                            wire:model="payrollExperimentalAcknowledged"
+                                            :label="__('I understand payroll is experimental and I will check its results before paying employees or filing.')"
+                                            data-test="company-payroll-experimental-ack"
+                                        />
+                                    @endif
                                 @endif
 
                                 @if ($companyModel->sectionEnabled(Section::Inventory))

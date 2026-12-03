@@ -32,6 +32,7 @@ it('enables payroll from the setup wizard for a Canadian company and seeds payro
         ->set('country', 'CA')
         ->set('region', 'ON')
         ->set('featuresPayroll', true)
+        ->set('payrollExperimentalAcknowledged', true)
         ->call('createCompany')
         ->assertHasNoErrors();
 
@@ -79,6 +80,7 @@ it('enables payroll from settings and backfills payroll accounts on an existing 
 
     Livewire::test('pages::companies.edit', ['company' => $company])
         ->set('featuresPayroll', true)
+        ->set('payrollExperimentalAcknowledged', true)
         ->call('updateCompany')
         ->assertHasNoErrors();
 

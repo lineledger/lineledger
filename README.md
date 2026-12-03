@@ -151,12 +151,14 @@ database restored without it can't read them. Upgrading later? Read
   on bill posting.
 - **Fixed assets** — asset categories, depreciation, and a nightly job that drafts
   the period's depreciation entries.
-- **Payroll** *(Canada)* — employees, pay schedules, and pay runs with CPP / EI /
+- **Payroll** *(Canada, experimental)* — employees, pay schedules, and pay runs with CPP / EI /
   income-tax calculation (CRA T4127), full **Quebec** support (QPP / QPP2 / QPIP /
   EI-QC + federal abatement and Revenu Québec provincial tax), payroll cheques, a
   PD7A remittance worksheet, and T4 / T4A / RL-1 / ROE filings with CRA- and Revenu
-  Québec-ready XML. Rates need a yearly refresh — see
-  [Operating & maintenance](#operating--maintenance).
+  Québec-ready XML. Payroll is experimental: check results against the CRA's Payroll
+  Deductions Online Calculator (PDOC) before paying employees or filing, and an
+  organization confirms it understands this when it turns payroll on. Rates need a
+  yearly refresh — see [Operating & maintenance](#operating--maintenance).
 - **Time tracking & time off** — time entries, time-off policies with automatic
   accrual, and employee time-off requests.
 - **Employee self-serve portal** — magic-link portal at `/my-pay/{company}` where

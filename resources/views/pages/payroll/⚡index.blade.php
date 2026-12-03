@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\Section;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\PayrollSchedule;
@@ -57,9 +58,26 @@ new #[Title('Payroll')] class extends Component {
 
 <section class="w-full">
     <div class="mb-6">
-        <flux:heading size="xl" level="1">{{ __('Payroll') }}</flux:heading>
+        <div class="flex items-center gap-2">
+            <flux:heading size="xl" level="1">{{ __('Payroll') }}</flux:heading>
+            @if (Section::Payroll->isExperimental())
+                <flux:badge size="sm" color="amber">{{ __('Experimental') }}</flux:badge>
+            @endif
+        </div>
         <flux:subheading>{{ __('Canadian payroll — pay employees, calculate CPP/EI/income tax, and prepare your PD7A remittance.') }}</flux:subheading>
     </div>
+
+    @if (Section::Payroll->isExperimental())
+        <flux:callout variant="warning" icon="beaker" class="mb-6" data-test="payroll-experimental-notice">
+            <flux:callout.heading>{{ __('Payroll is experimental') }}</flux:callout.heading>
+            <flux:callout.text>
+                {{ __('Payroll is available for Canadian organizations only and is still being tested. Check each pay run’s deductions against the CRA’s Payroll Deductions Online Calculator (PDOC) before you pay employees or send a remittance, and review slips before you file them.') }}
+                @reaches('payroll.reports.verification')
+                    <flux:callout.link :href="route('payroll.reports.verification')" wire:navigate data-test="payroll-experimental-calculation-check">{{ __('Calculation check') }}</flux:callout.link>
+                @endreaches
+            </flux:callout.text>
+        </flux:callout>
+    @endif
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <a href="{{ route('payroll.employees.index') }}" wire:navigate class="rounded-lg border border-border p-5 transition hover:border-primary">
