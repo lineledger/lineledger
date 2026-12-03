@@ -844,11 +844,14 @@ host that `APP_URL` doesn't name. The template's `http://localhost:8080` serves 
 
 ### If the verification email never arrives
 
-A new account can't create its organization until it confirms its email address, so
-when the link doesn't come, that person is stuck on "verify your email". Only the
-first account (the site admin) skips this, and only while no mail server is set. If
-the link was sent before mail worked, or mail isn't delivering, let the account in
-from the server, then reload the page:
+This only happens while `REQUIRE_EMAIL_VERIFICATION` is on. The Docker `.env`
+template turns it off, so on a new install nobody waits for a link. An `.env` without
+the line keeps it on, which is how every install set up before the setting existed
+behaves. With it on, a new account can't create its organization until it confirms
+its email address, so when the link doesn't come, that person is stuck on "verify
+your email". Only the first account (the site admin) skips this, and only while no
+mail server is set. If the link was sent before mail worked, or mail isn't delivering,
+let the account in from the server, then reload the page:
 
 ```bash
 docker compose exec app php artisan user:verify person@example.com
