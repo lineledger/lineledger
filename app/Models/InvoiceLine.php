@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\RefusesRouteBinding;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -18,6 +19,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class InvoiceLine extends Model
 {
+    use RefusesRouteBinding;
+
     /**
      * @return BelongsTo<Invoice, $this>
      */

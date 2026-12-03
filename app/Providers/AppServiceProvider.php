@@ -10,6 +10,7 @@ use App\Exceptions\Access\CompanyReadOnlyException;
 use App\Exceptions\Security\TwoFactorRequiredException;
 use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\EnsureCompanyMembership;
+use App\Http\Middleware\EnsureEmailIsVerified;
 use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureSectionAccess;
 use App\Http\Middleware\EnsureSectionEnabled;
@@ -35,6 +36,7 @@ use App\Services\Currency\Providers\FrankfurterProvider;
 use App\Services\Currency\Providers\NullExchangeRateProvider;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\DefaultCompanyAccess;
+use App\Support\CurrentCompany;
 use App\Support\Http\CanonicalUrl;
 use App\Support\MailSettings;
 use Carbon\CarbonImmutable;
@@ -45,12 +47,14 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Events\Routing;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
@@ -152,7 +156,8 @@ class AppServiceProvider extends ServiceProvider
         //  - the portals: the portal company must be bound before the customer
         //    guard (persistent by default) resolves the session's Contact (see
         //    bootstrap/app.php), then the audience is checked;
-        //  - the site-admin portal.
+        //  - the site-admin portal;
+        //  - a confirmed email address, where the page asks for one.
         // BindCurrentCompanyHook then checks the company each component carries.
         Livewire::addPersistentMiddleware([
             ResolvePortalCompany::class,
@@ -162,9 +167,24 @@ class AppServiceProvider extends ServiceProvider
             EnsureSectionAccess::class,
             EnforceTwoFactor::class,
             EnsureSiteAdmin::class,
+            EnsureEmailIsVerified::class,
         ]);
 
+        // Mail views escape what they print for HTML only; this escapes it for
+        // Markdown too, so a name or message someone typed can't become a link
+        // or an image in mail this site sends in its own or a company's name.
+        Markdown::withSecuredEncoding();
+
         Company::observe(CompanyObserver::class);
+
+        // A queue worker is one process for every organization's jobs. Laravel
+        // resets scoped instances between them, not `current_company`, so start
+        // each job with none bound: a job that leaves one behind can never lend
+        // it to the next. `looping` runs only in a worker, so a job dispatched
+        // synchronously from a request keeps the request's organization.
+        Queue::looping(function (): void {
+            CurrentCompany::forget();
+        });
 
         // A changed membership, role or role permission changes what members
         // may do: drop anything resolved earlier in this request.
@@ -334,6 +354,30 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(60)->by('api-key:'.($token ?: $request->ip())),
             ];
         });
+
+        // MCP tools run whole reports, so a connection is limited like an API
+        // key, and an organization's connections together. The address limit is
+        // loose on purpose: hosted AI clients reach every organization from the
+        // same few addresses.
+        RateLimiter::for('mcp', function (Request $request) {
+            $token = $request->bearerToken() ?: $request->header('X-Api-Key');
+            $company = $request->route('company');
+
+            $limits = [
+                Limit::perMinute(1200)->by('mcp-ip:'.$request->ip()),
+                Limit::perMinute(120)->by('mcp-token:'.($token ? hash('sha256', (string) $token) : $request->ip())),
+            ];
+
+            if ($company !== null) {
+                $limits[] = Limit::perMinute(240)->by('mcp-company:'.mb_strtolower(is_string($company) ? $company : (string) data_get($company, 'slug')));
+            }
+
+            return $limits;
+        });
+
+        // The portals' sign-in pages are public and their addresses guessable:
+        // slow a walk through them without troubling a busy office.
+        RateLimiter::for('portal', fn (Request $request) => Limit::perMinute(120)->by('portal-ip:'.$request->ip()));
 
         // CSP violation reports are unauthenticated; cap per IP so a bad policy
         // rollout (or a hostile flood) can't fill the log. 10/min surfaces a real

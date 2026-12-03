@@ -99,7 +99,7 @@ abstract class DocumentDeletionHandler implements DeletionHandler
             'total_cents' => (int) $document->getAttribute($this->totalColumn()),
             'posted_at' => SnapshotValue::stamp($document->getAttribute('posted_at')),
             'voided_at' => SnapshotValue::stamp($document->getAttribute('voided_at')),
-            'lines' => $lines === null ? [] : LineSnapshot::fromTable($lines[0], $lines[1], (int) $document->getKey()),
+            'lines' => $lines === null ? [] : LineSnapshot::fromTable($lines[0], $lines[1], (int) $document->getKey(), (int) $document->getAttribute('company_id')),
             ...$this->extraSnapshot($document),
         ];
     }

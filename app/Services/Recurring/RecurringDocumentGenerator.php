@@ -66,7 +66,7 @@ class RecurringDocumentGenerator
             $doc = $this->lockFresh($document);
             $company = Company::query()->findOrFail($doc->company_id);
 
-            $reason = $this->blockingReason($doc);
+            $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($doc));
             if ($reason !== null) {
                 $this->pause($doc, $reason);
 
@@ -120,7 +120,7 @@ class RecurringDocumentGenerator
                 throw new RuntimeException('This recurring schedule is paused or ended.');
             }
 
-            $reason = $this->blockingReason($doc);
+            $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($doc));
             if ($reason !== null) {
                 throw new RuntimeException($reason);
             }

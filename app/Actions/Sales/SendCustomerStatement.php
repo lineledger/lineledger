@@ -9,6 +9,7 @@ use App\Exceptions\Security\TwoFactorRequiredException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Notifications\Sales\CustomerStatementNotification;
+use App\Support\Mail\Recipients;
 use App\Support\Reporting\StatementColumns;
 use App\Support\Security\SensitiveFeatureGate;
 use Carbon\CarbonImmutable;
@@ -47,6 +48,8 @@ final class SendCustomerStatement
     public function handle(Company $company, Contact $contact, CustomerStatementType $type, ?CarbonImmutable $start, CarbonImmutable $end, array $to, string $message, array $cc = [], ?array $columns = null): void
     {
         $this->gate->ensure(SensitiveFeature::CustomerEmail, $company, Auth::user());
+
+        Recipients::ensureWithinLimit('recipients', $to, $cc);
 
         $intendedPath = route('portal.statement', ['company' => $company->slug], absolute: false);
 

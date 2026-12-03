@@ -79,11 +79,37 @@ enum SecurityEvent: string
     // Company lifecycle: from the site admin portal, from an owner deleting
     // their own organization (CompanyDeleted, with the scheduled purge_at), and
     // from companies:purge-deleted (CompanyPurged, no user, actor "scheduler").
-    // SecurityLog::company_id is derived from the acting user's current company,
-    // which is not the target here — the affected company's id/slug/name live in
-    // the metadata. For CompanyPurged that metadata is the only surviving record
-    // of the company.
+    // The affected company's id/slug/name live in the metadata. For CompanyPurged
+    // that metadata is the only surviving record of the company.
     case CompanyDeleted = 'company_deleted';
     case CompanyRestored = 'company_restored';
     case CompanyPurged = 'company_purged';
+
+    /**
+     * Whether the event is the platform operator's, not an organization's: its
+     * row carries the operator's address, email and reasons, and is shown only
+     * in the site-admin portal.
+     */
+    public function isPlatform(): bool
+    {
+        return in_array($this, [
+            self::UserDisabled, self::UserEnabled, self::UserUpdatedByAdmin,
+            self::CompanyDeleted, self::CompanyRestored, self::CompanyPurged,
+        ], true);
+    }
+
+    /**
+     * Whether the event concerns a person's account rather than anything in an
+     * organization (signing in, their password, their two-factor).
+     */
+    public function isAccount(): bool
+    {
+        return in_array($this, [
+            self::LoginSucceeded, self::LoginFailed, self::LoginLockout, self::LoginFromNewDevice, self::LoggedOut,
+            self::OtherDeviceLoggedOut, self::SessionRevoked, self::PasswordChanged, self::PasswordResetRequested,
+            self::PasswordReset, self::EmailVerified, self::AccountReclaimed, self::TwoFactorEnabled,
+            self::TwoFactorDisabled, self::TwoFactorChallenged, self::TwoFactorPassed, self::TwoFactorFailed,
+            self::RecoveryCodeUsed, self::McpConnectionRevoked,
+        ], true);
+    }
 }

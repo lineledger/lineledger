@@ -38,6 +38,6 @@ class RemoveMember
             'company_id' => $company->id,
             'removed_user_id' => $member->id,
             'removed_user_email' => $member->email,
-        ]);
+        ], company: $company);
     }
 }

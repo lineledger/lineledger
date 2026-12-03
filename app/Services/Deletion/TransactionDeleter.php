@@ -193,7 +193,7 @@ final class TransactionDeleter
                 AuditMute::silence(function () use ($handler, $company, $work): void {
                     $this->journalPoster->recomputeAccounts(array_keys($work->accountIds));
 
-                    foreach (Contact::withoutGlobalScopes()->whereIn('id', array_keys($work->contactIds))->get() as $contact) {
+                    foreach (Contact::withoutGlobalScopes()->where('company_id', $company->id)->whereIn('id', array_keys($work->contactIds))->get() as $contact) {
                         $contact->recomputeArBalance();
                         $contact->recomputeApBalance();
                     }

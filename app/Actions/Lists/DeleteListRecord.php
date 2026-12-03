@@ -131,7 +131,10 @@ final class DeleteListRecord
                 }
 
                 foreach (Attachment::withoutGlobalScopes()->where('attachable_type', $locked::class)->where('attachable_id', $locked->getKey())->get() as $attachment) {
-                    $blobs[] = [(string) $attachment->disk, (string) $attachment->path];
+                    if ($attachment->hasOwnFile()) {
+                        $blobs[] = [(string) $attachment->disk, (string) $attachment->path];
+                    }
+
                     DB::table('attachments')->where('id', $attachment->id)->delete();
                 }
 

@@ -28,6 +28,8 @@ use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\InvoiceReconciler;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Sales\PaymentRequestScheduleStatus;
+use App\Support\Mail\Recipients;
+use App\Support\Access\CurrentViewer;
 use App\Support\Money;
 use App\Support\Tax\LineTaxBreakdown;
 use Carbon\CarbonImmutable;
@@ -198,9 +200,15 @@ new #[Title('Invoice')] class extends Component {
     /**
      * Persist a toggle change immediately so the layout sticks for the company.
      * Only the mapped line columns are written, leaving header-field flags intact.
+     * A member who can only look changes what they see here, not the company's
+     * layout (a property hook runs outside the method permission gate).
      */
     public function updatedFieldVisibility(): void
     {
+        if (! CurrentViewer::permits(Activity::Invoices, PermissionAction::Modify)) {
+            return;
+        }
+
         $payload = [];
 
         foreach (self::VISIBILITY_MAP as $key => $column) {
@@ -236,9 +244,9 @@ new #[Title('Invoice')] class extends Component {
             'sendMessage' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $to = $this->parseEmails($this->sendToEmail, 'sendToEmail');
-        $cc = $this->parseEmails($this->sendCc, 'sendCc');
-        $bcc = $this->parseEmails($this->sendBcc, 'sendBcc');
+        $to = Recipients::parse($this->sendToEmail, 'sendToEmail');
+        $cc = Recipients::parse($this->sendCc, 'sendCc');
+        $bcc = Recipients::parse($this->sendBcc, 'sendBcc');
 
         if ($to === []) {
             throw ValidationException::withMessages(['sendToEmail' => __('Enter at least one recipient.')]);
@@ -250,35 +258,14 @@ new #[Title('Invoice')] class extends Component {
             $cc[] = $me;
         }
 
+        Recipients::ensureWithinLimit('sendToEmail', $to, $cc, $bcc);
+
         // A human filled in this modal and clicked Send, so it goes out regardless of
         // the customer's automated-email preference, which is left untouched.
         $action->handle($this->company, $this->invoice, $to, (string) $this->sendMessage, $cc, $bcc, bypassOptIn: true);
 
         Flux::modal('send-invoice')->close();
         Flux::toast(variant: 'success', text: __('Invoice sent to :email.', ['email' => implode(', ', $to)]));
-    }
-
-    /**
-     * Split a comma-separated address field into a validated, de-duplicated list,
-     * failing the given field if any address is malformed.
-     *
-     * @return list<string>
-     */
-    private function parseEmails(?string $raw, string $field): array
-    {
-        $emails = collect(explode(',', (string) $raw))
-            ->map(fn (string $email): string => trim($email))
-            ->filter()
-            ->unique()
-            ->values();
-
-        foreach ($emails as $email) {
-            if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                throw ValidationException::withMessages([$field => __(':email is not a valid email address.', ['email' => $email])]);
-            }
-        }
-
-        return $emails->all();
     }
 
     #[Requires(null, PermissionAction::Delete)]

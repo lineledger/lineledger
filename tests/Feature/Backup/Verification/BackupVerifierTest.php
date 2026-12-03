@@ -185,7 +185,7 @@ it('catches a restored logo that is still the original organization\'s file', fu
     $sourceLogo = $this->company->logo_path;
 
     app(TrialRestore::class)->run($this->zip, function (RestoreTrace $trace) use ($bundle, $report, $sourceLogo): void {
-        Storage::disk(StorageDisks::logos())->put($sourceLogo, 'logo-bytes');
+        Storage::disk(StorageDisks::logos())->put($sourceLogo, tinyPng('logo-bytes'));
         DB::table('companies')->where('id', $trace->companyId)->update(['logo_path' => $sourceLogo]);
 
         app(LedgerChecks::class)->check($bundle, $trace, $report);

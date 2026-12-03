@@ -5,20 +5,28 @@ use App\Models\Company;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Layout('layouts.portal')] #[Title('Sign in')] class extends Component
 {
-    public Company $company;
+    /** The slug only: this page is public, and a model would carry its id. */
+    #[Locked]
+    public string $companySlug = '';
 
     public string $email = '';
 
     public bool $sent = false;
 
+    private function company(): Company
+    {
+        return Company::query()->where('slug', $this->companySlug)->firstOrFail();
+    }
+
     public function mount(Company $company): void
     {
-        $this->company = $company;
+        $this->companySlug = $company->slug;
 
         if (auth('customer')->check()) {
             $this->redirectRoute('portal.dashboard', ['company' => $company->slug], navigate: false);
@@ -30,7 +38,7 @@ new #[Layout('layouts.portal')] #[Title('Sign in')] class extends Component
         $this->validate(['email' => ['required', 'email']]);
 
         // Throttle by company + email + IP to prevent magic-link email bombing.
-        $key = 'portal-login:'.$this->company->id.'|'.mb_strtolower($this->email).'|'.request()->ip();
+        $key = 'portal-login:'.$this->company()->id.'|'.mb_strtolower($this->email).'|'.request()->ip();
 
         if (RateLimiter::tooManyAttempts($key, maxAttempts: 5)) {
             throw ValidationException::withMessages([
@@ -40,7 +48,7 @@ new #[Layout('layouts.portal')] #[Title('Sign in')] class extends Component
 
         RateLimiter::increment($key, decaySeconds: 900);
 
-        $action->handle($this->company, $this->email);
+        $action->handle($this->company(), $this->email);
 
         // Enumeration-safe: always report success whether or not a customer matched.
         $this->sent = true;

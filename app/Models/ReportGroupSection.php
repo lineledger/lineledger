@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\RefusesRouteBinding;
 use App\Enums\ReportStatement;
 use App\Support\Reporting\CashFlowBucket;
 use App\Support\Reporting\IncomeStatementBucket;
@@ -34,6 +35,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class ReportGroupSection extends Model
 {
+    use RefusesRouteBinding;
+
     /**
      * @return BelongsTo<ReportGroup, $this>
      */

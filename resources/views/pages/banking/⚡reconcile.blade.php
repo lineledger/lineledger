@@ -581,6 +581,7 @@ new #[Title('Reconcile')] class extends Component {
         }
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function toggleMark(int $lineId): void
     {
         if (! $this->current) {
@@ -706,6 +707,7 @@ new #[Title('Reconcile')] class extends Component {
         Flux::toast(variant: 'success', text: __('Attachment removed.'));
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function cancelReconciliation(): void
     {
         if (! $this->current) {
@@ -722,6 +724,7 @@ new #[Title('Reconcile')] class extends Component {
         }
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function undoLast(): void
     {
         $last = $this->lastCompleted;
@@ -1008,6 +1011,7 @@ new #[Title('Reconcile')] class extends Component {
                 <flux:button variant="primary" icon="check-circle">{{ __('Reconcile') }}</flux:button>
             </flux:modal.trigger>
 
+            @callable($this, 'undoLast')
             <flux:button
                 variant="filled"
                 icon="arrow-uturn-left"
@@ -1017,6 +1021,7 @@ new #[Title('Reconcile')] class extends Component {
             >
                 {{ __('Undo last reconciliation') }}
             </flux:button>
+            @endcallable
         </div>
 
         <div class="overflow-x-auto rounded-lg border border-border">
@@ -1175,6 +1180,7 @@ new #[Title('Reconcile')] class extends Component {
                 >
                     {{ __('Leave') }}
                 </flux:button>
+                @callable($this, 'cancelReconciliation')
                 <flux:button
                     size="sm"
                     variant="danger"
@@ -1183,6 +1189,7 @@ new #[Title('Reconcile')] class extends Component {
                 >
                     {{ __('Cancel') }}
                 </flux:button>
+                @endcallable
             </div>
         </div>
 

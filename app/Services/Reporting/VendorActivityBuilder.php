@@ -66,7 +66,9 @@ class VendorActivityBuilder
     {
         return DB::table('journal_lines as jl')
             ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
-            ->join('contacts as c', 'c.id', '=', 'jl.contact_id')
+            ->join('contacts as c', fn (JoinClause $join) => $join
+                ->on('c.id', '=', 'jl.contact_id')
+                ->on('c.company_id', '=', 'je.company_id'))
             // Matches only when this entry is the reversal a void posted.
             ->leftJoin('journal_entries as voided', function (JoinClause $join): void {
                 $join->on('voided.id', '=', 'je.reverses_entry_id')

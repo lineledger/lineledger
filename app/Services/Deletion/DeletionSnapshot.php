@@ -26,6 +26,7 @@ final class DeletionSnapshot
         $entry->loadMissing('lines.account', 'lines.contact', 'lines.classification', 'lines.location');
 
         $taxCodes = TaxCode::withoutGlobalScopes()
+            ->where('company_id', $entry->company_id)
             ->whereIn('id', $entry->lines->pluck('tax_code_id')->filter()->unique()->all())
             ->pluck('code', 'id');
 

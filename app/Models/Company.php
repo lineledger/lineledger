@@ -410,6 +410,19 @@ class Company extends Model
             && $date->lessThanOrEqualTo($this->lock_date);
     }
 
+    /**
+     * Whether this company requires two-factor authentication of the user (its
+     * owner and administrators) and they haven't turned it on. The Owner by
+     * role as well: a read-only organization leaves even the Owner view-only
+     * permissions, but they can still export its backup and delete it.
+     */
+    public function awaitsTwoFactorFrom(User $user): bool
+    {
+        return $this->require_two_factor
+            && ! $user->hasEnabledTwoFactorAuthentication()
+            && ($user->permissions($this)->requiresTwoFactor() || $user->ownsCompany($this));
+    }
+
     public function lockMode(): PeriodLockMode
     {
         return $this->lock_mode ?? PeriodLockMode::Block;

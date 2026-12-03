@@ -69,12 +69,16 @@ function uniqueColumnsRestore(User $owner, string $restorePath): CompanyRestore
     $source = app('current_company');
     app()->forgetInstance('current_company');
 
+    // A restore that worked deletes its upload; the next one here reuses it.
+    $bundle = Storage::disk('local')->get($restorePath);
+
     try {
         app(CompanyImporter::class)->import($restore);
     } catch (Throwable) {
         // The importer records the failure on the row; asserted below.
     } finally {
         app()->instance('current_company', $source);
+        Storage::disk('local')->put($restorePath, $bundle);
     }
 
     $restore->refresh();

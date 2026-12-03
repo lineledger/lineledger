@@ -40,7 +40,7 @@ class StatementImportProcessor
 
         $attachment = $import->attachment()->first();
 
-        if ($attachment === null) {
+        if ($attachment === null || ! $attachment->hasOwnFile()) {
             throw new RuntimeException("Statement import #{$import->id} has no uploaded file.");
         }
 

@@ -146,7 +146,7 @@ new #[Title('Users and roles')] class extends Component {
     /**
      * Invitations not yet accepted, with the roles each grants.
      *
-     * @return list<array{code: string, email: string, roles: list<string>, expired: bool, expires: string}>
+     * @return list<array{id: int, email: string, roles: list<string>, expired: bool, expires: string}>
      */
     #[Computed]
     public function invitations(): array
@@ -159,7 +159,7 @@ new #[Title('Users and roles')] class extends Component {
             ->orderBy('email')
             ->get()
             ->map(fn (CompanyInvitation $i): array => [
-                'code' => $i->code,
+                'id' => $i->id,
                 'email' => $i->email,
                 'roles' => DB::table('company_invitation_roles')->where('company_invitation_id', $i->id)->pluck('role_id')
                     ->map(fn ($id): ?string => $roles->get((int) $id)?->displayName())->filter()->sort()->values()->all(),
@@ -230,13 +230,13 @@ new #[Title('Users and roles')] class extends Component {
     }
 
     #[Requires(Activity::Invitations, PermissionAction::Delete)]
-    public function cancelInvitation(string $code, CancelInvitation $cancel): void
+    public function cancelInvitation(int $id, CancelInvitation $cancel): void
     {
         if (! $this->steppedUp()) {
             return;
         }
 
-        $invitation = CompanyInvitation::query()->where('company_id', $this->company->id)->where('code', $code)->firstOrFail();
+        $invitation = CompanyInvitation::query()->where('company_id', $this->company->id)->findOrFail($id);
         $cancel->handle($this->company, Auth::user(), $invitation);
 
         Flux::toast(variant: 'success', text: __('Invitation cancelled.'));
@@ -431,7 +431,7 @@ new #[Title('Users and roles')] class extends Component {
                 <flux:table data-test="invitation-list">
                     <flux:table.rows>
                         @foreach ($this->invitations as $invitation)
-                            <flux:table.row :key="'invitation-'.$invitation['code']">
+                            <flux:table.row :key="'invitation-'.$invitation['id']">
                                 <flux:table.cell>{{ $invitation['email'] }}</flux:table.cell>
                                 <flux:table.cell>
                                     <div class="flex flex-wrap gap-1">
@@ -446,7 +446,7 @@ new #[Title('Users and roles')] class extends Component {
                                 <flux:table.cell class="text-end">
                                     @if ($this->can(Activity::Invitations, PermissionAction::Delete))
                                         @callable($this, 'cancelInvitation')
-                                        <flux:button size="sm" variant="ghost" wire:click="cancelInvitation('{{ $invitation['code'] }}')" wire:confirm="{{ __('Cancel this invitation?') }}" data-test="cancel-invitation">{{ __('Cancel') }}</flux:button>
+                                        <flux:button size="sm" variant="ghost" wire:click="cancelInvitation({{ $invitation['id'] }})" wire:confirm="{{ __('Cancel this invitation?') }}" data-test="cancel-invitation">{{ __('Cancel') }}</flux:button>
                                         @endcallable
                                     @endif
                                 </flux:table.cell>

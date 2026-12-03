@@ -134,11 +134,9 @@ trait AnswersBusinessQuestions
 
         $key = app()->bound('current_api_key') ? app('current_api_key') : null;
 
-        if ($key instanceof CompanyApiKey && $key->created_by_user_id !== null) {
-            return User::query()->find($key->created_by_user_id)?->permissions($company) ?? PermissionSet::none();
-        }
-
-        return app(PermissionResolver::class)->forUnattributed($company);
+        return $key instanceof CompanyApiKey
+            ? app(PermissionResolver::class)->forApiKey($key, $company)
+            : app(PermissionResolver::class)->forUnattributed($company);
     }
 
     /**

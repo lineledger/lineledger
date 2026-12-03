@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\RefusesRouteBinding;
 use Database\Factories\ReportGroupAccountMapFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -17,6 +18,8 @@ class ReportGroupAccountMap extends Model
 {
     /** @use HasFactory<ReportGroupAccountMapFactory> */
     use HasFactory;
+
+    use RefusesRouteBinding;
 
     /**
      * @return BelongsTo<ReportGroup, $this>

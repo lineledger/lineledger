@@ -17,6 +17,7 @@ use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -254,8 +255,8 @@ class JournalPoster
     }
 
     /**
-     * Refuse an entry with a line on another organization's account. A journal
-     * line carries no company_id — it belongs to an organization only through
+     * Refuse an entry with a line on another organization's account, or naming
+     * its contact, class, location or fund. A journal line carries no company_id — it belongs to an organization only through
      * its entry — so nothing else stops a line from moving another
      * organization's balances and reports. post() runs this for every entry;
      * whatever rewrites a posted entry's lines in place (a document's repost(),
@@ -283,6 +284,25 @@ class JournalPoster
 
         if ($foreign) {
             throw new PostingValidationException(__('A line uses an account that belongs to another organization.'));
+        }
+
+        // The other records a line can name. One deleted since is left alone
+        // (there is no constraint on contact_id); one held by another
+        // organization is refused.
+        $foreign = JournalLine::query()
+            ->where('journal_entry_id', $entry->id)
+            ->where(function (Builder $lines) use ($entry): void {
+                foreach (['contact_id' => 'contacts', 'class_id' => 'classifications', 'location_id' => 'locations', 'fund_id' => 'funds'] as $column => $table) {
+                    $lines->orWhereExists(fn (QueryBuilder $records) => $records->select($table.'.id')
+                        ->from($table)
+                        ->whereColumn($table.'.id', 'journal_lines.'.$column)
+                        ->where($table.'.company_id', '!=', $entry->company_id));
+                }
+            })
+            ->exists();
+
+        if ($foreign) {
+            throw new PostingValidationException(__('A line uses a record that belongs to another organization.'));
         }
     }
 

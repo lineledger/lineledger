@@ -8,7 +8,6 @@ use App\Support\Storage\AttachmentQuota;
 use App\Support\Storage\StorageDisks;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\File;
 use Illuminate\Validation\ValidationException;
@@ -141,7 +140,7 @@ class AttachmentService
     {
         $this->assertBelongsTo($attachment, $expectedAttachable);
 
-        Storage::disk($attachment->disk)->delete($attachment->path);
+        $attachment->deleteFile();
         $attachment->delete();
     }
 

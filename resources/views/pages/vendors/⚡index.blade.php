@@ -16,6 +16,7 @@ use App\Models\Contact;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\AttachmentService;
+use App\Support\Access\ContactSignIn;
 use App\Support\Contacts\ContactLinkResolver;
 use App\Support\Currency;
 use Flux\Flux;
@@ -135,7 +136,7 @@ new #[Title('Vendors')] class extends Component
         // Livewire drop ?edit= on first render, so reload/back doesn't reopen the
         // form. Unknown or foreign ids (hidden by CompanyScope) are ignored.
         if ($this->editRequest !== null) {
-            if (Contact::whereKey($this->editRequest)->exists()) {
+            if (Contact::where('is_vendor', true)->whereKey($this->editRequest)->exists()) {
                 $this->openEdit($this->editRequest);
             }
 
@@ -175,7 +176,7 @@ new #[Title('Vendors')] class extends Component
 
     public function openEdit(int $id): void
     {
-        $c = Contact::findOrFail($id);
+        $c = Contact::where('is_vendor', true)->findOrFail($id);
 
         if (! $this->acquireEditLock($c, reopen: 'openEdit', reopenArgs: [$id])) {
             return;
@@ -320,8 +321,9 @@ new #[Title('Vendors')] class extends Component
         }
 
         if ($this->editingId) {
-            $contact = Contact::findOrFail($this->editingId);
+            $contact = Contact::where('is_vendor', true)->findOrFail($this->editingId);
             abort_unless($contact->company_id === $this->company->id, 403);
+            ContactSignIn::ensureMayChangeEmail($contact, $payload['email'], 'f_email');
             // Currency is fixed once the contact has transactions on the books.
             if ($contact->canChangeCurrency()) {
                 $payload['currency_code'] = $currency;
@@ -377,9 +379,9 @@ new #[Title('Vendors')] class extends Component
             'mergeConfirmed.accepted' => __('Please confirm you understand the merge cannot be undone.'),
         ]);
 
-        $loser = Contact::findOrFail($this->mergingId);
+        $loser = Contact::where('is_vendor', true)->findOrFail($this->mergingId);
         abort_unless($loser->company_id === $this->company->id, 403);
-        $survivor = Contact::findOrFail((int) $this->mergeTargetId);
+        $survivor = Contact::where('is_vendor', true)->findOrFail((int) $this->mergeTargetId);
 
         try {
             $merged = $this->guardEditLockedWrites([$loser, $survivor], fn () => app(MergeContacts::class)->handle($loser, $survivor));
@@ -458,7 +460,7 @@ new #[Title('Vendors')] class extends Component
     {
         return $this->mergingId === null
             ? null
-            : Contact::query()->whereBelongsTo($this->company)->find($this->mergingId);
+            : Contact::query()->whereBelongsTo($this->company)->where('is_vendor', true)->find($this->mergingId);
     }
 
     /**
@@ -549,7 +551,7 @@ new #[Title('Vendors')] class extends Component
     #[Computed]
     public function attachments()
     {
-        if (! $this->editingId) {
+        if (! $this->editingId || ! Contact::where('is_vendor', true)->whereKey($this->editingId)->exists()) {
             return collect();
         }
 
@@ -756,7 +758,7 @@ new #[Title('Vendors')] class extends Component
                     @endforeach
                 </flux:select>
 
-                @php($currencyLocked = $editingId && ! \App\Models\Contact::find($editingId)?->canChangeCurrency())
+                @php($currencyLocked = $editingId && ! \App\Models\Contact::where('is_vendor', true)->find($editingId)?->canChangeCurrency())
                 <flux:select wire:model="f_currency_code" :label="__('Currency')" :disabled="$currencyLocked" data-test="vendor-currency">
                     <flux:select.option value="">{{ $company->currency_code }} ({{ __('home') }})</flux:select.option>
                     @foreach ($company->currencies()->where('is_home', false)->where('is_active', true)->orderBy('currency_code')->pluck('currency_code') as $code)

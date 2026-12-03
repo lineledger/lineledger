@@ -12,9 +12,17 @@ use ZipArchive;
 /**
  * Unpacks a backup bundle onto local disk, safely. Shared by the importer and
  * the backup verifier so both read a bundle the same way.
+ *
+ * Anyone who can restore can build the ZIP, so it is unpacked against a budget
+ * (`backup.restore_max_unpacked_mb`, `backup.restore_max_entries`). The sizes
+ * the ZIP declares are checked first; the bytes written are counted as well,
+ * since a ZIP can declare less than it holds.
  */
 final class BundleExtractor
 {
+    /** A bundle may always unpack to this many times its own size. */
+    private const UNPACK_RATIO = 20;
+
     /**
      * Extract `$zipAbsolute` into `$extractedDir` and return the directory that
      * holds `manifest.json`. Throws on an unreadable archive or an unsafe entry.
@@ -32,10 +40,7 @@ final class BundleExtractor
 
         try {
             $this->assertSafeZipEntries($zip);
-
-            if (! $zip->extractTo($extractedDir)) {
-                throw new RuntimeException("Failed to extract backup ZIP to {$extractedDir}.");
-            }
+            $this->unpack($zip, $extractedDir, $this->budget($zip, $zipAbsolute, $extractedDir));
         } finally {
             $zip->close();
         }
@@ -89,6 +94,96 @@ final class BundleExtractor
                     "Refusing to extract unsafe archive entry: {$name}"
                 );
             }
+        }
+    }
+
+    /**
+     * How many bytes this bundle may unpack to.
+     *
+     * @throws BundleValidationException when what it declares is already more
+     */
+    private function budget(ZipArchive $zip, string $zipAbsolute, string $extractedDir): int
+    {
+        self::assertEntryCount($zip);
+
+        $budget = max(
+            max(1, (int) config('backup.restore_max_unpacked_mb')) * 1024 * 1024,
+            (int) filesize($zipAbsolute) * self::UNPACK_RATIO,
+        );
+
+        $declared = 0;
+
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $declared += max(0, (int) ($zip->statIndex($i)['size'] ?? 0));
+        }
+
+        $free = @disk_free_space($extractedDir);
+
+        if ($declared > $budget || ($free !== false && $declared > $free)) {
+            throw self::tooLarge();
+        }
+
+        return $budget;
+    }
+
+    /**
+     * @throws BundleValidationException
+     */
+    public static function assertEntryCount(ZipArchive $zip): void
+    {
+        if ($zip->numFiles > max(1, (int) config('backup.restore_max_entries'))) {
+            throw self::tooLarge();
+        }
+    }
+
+    public static function tooLarge(): BundleValidationException
+    {
+        return new BundleValidationException(__('This backup unpacks to more than this site accepts.'));
+    }
+
+    /**
+     * Write every entry as a plain file, stopping once `$budget` bytes are out.
+     */
+    private function unpack(ZipArchive $zip, string $extractedDir, int $budget): void
+    {
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = str_replace('\\', '/', (string) $zip->getNameIndex($i));
+            $target = $extractedDir.'/'.$name;
+            $directory = str_ends_with($name, '/') ? $target : dirname($target);
+
+            if (! is_dir($directory) && ! @mkdir($directory, 0755, true) && ! is_dir($directory)) {
+                throw new RuntimeException("Failed to extract backup ZIP to {$extractedDir}.");
+            }
+
+            if (str_ends_with($name, '/')) {
+                continue;
+            }
+
+            $source = $zip->getStreamIndex($i);
+            $sink = @fopen($target, 'wb');
+
+            if ($source === false || $sink === false) {
+                throw new RuntimeException("Failed to extract backup ZIP to {$extractedDir}.");
+            }
+
+            try {
+                // One byte past the budget is enough to know it was passed.
+                $written = stream_copy_to_stream($source, $sink, $budget + 1);
+            } finally {
+                fclose($source);
+                fclose($sink);
+            }
+
+            if ($written !== false && $written > $budget) {
+                throw self::tooLarge();
+            }
+
+            // A damaged entry reads short; one that lied about its size, long.
+            if ($written === false || $written !== (int) ($zip->statIndex($i)['size'] ?? -1)) {
+                throw new BundleValidationException("The backup is damaged: {$name} could not be read in full.");
+            }
+
+            $budget -= $written;
         }
     }
 

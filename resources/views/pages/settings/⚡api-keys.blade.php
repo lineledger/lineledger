@@ -248,7 +248,7 @@ new class extends Component {
             'api_key_id' => $result['key']->id,
             'label' => $result['key']->label,
             'expires_at' => $result['key']->expires_at?->toIso8601String(),
-        ]);
+        ], company: $company);
 
         $this->loadKeys();
         $this->reset('label');
@@ -292,7 +292,7 @@ new class extends Component {
             'label' => $key->label,
             'previous_abilities' => $previousAbilities,
             'abilities' => $key->abilities,
-        ]);
+        ], company: $company);
 
         $this->loadKeys();
         $this->closeKeyModal();
@@ -334,7 +334,7 @@ new class extends Component {
             'old_api_key_id' => $old->id,
             'new_api_key_id' => $result['key']->id,
             'label' => $result['key']->label,
-        ]);
+        ], company: $company);
 
         $this->loadKeys();
 
@@ -366,7 +366,7 @@ new class extends Component {
             'company_id' => $company->id,
             'api_key_id' => $key->id,
             'label' => $key->label,
-        ]);
+        ], company: $company);
 
         $this->loadKeys();
 

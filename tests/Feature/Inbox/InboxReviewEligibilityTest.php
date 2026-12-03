@@ -302,7 +302,7 @@ it('points to the vendor list when a bill has no vendor to choose', function () 
 
 it('suggests an active vendor over an earlier customer of the same name', function () {
     Storage::fake('local');
-    Storage::disk('local')->put('attachments/receipt.pdf', '%PDF-1.4 fake receipt');
+    Storage::disk('local')->put('attachments/'.$this->company->id.'/receipt.pdf', '%PDF-1.4 fake receipt');
     $this->company->forceFill(['settings' => ['inbox' => ['ocr_enabled' => true]]])->save();
 
     Contact::factory()->customer()->create(['display_name' => 'Staples Canada']);
@@ -314,7 +314,7 @@ it('suggests an active vendor over an earlier customer of the same name', functi
         'attachable_type' => $item->getMorphClass(),
         'attachable_id' => $item->id,
         'disk' => 'local',
-        'path' => 'attachments/receipt.pdf',
+        'path' => 'attachments/'.$this->company->id.'/receipt.pdf',
         'original_filename' => 'receipt.pdf',
         'mime_type' => 'application/pdf',
         'size_bytes' => 21,

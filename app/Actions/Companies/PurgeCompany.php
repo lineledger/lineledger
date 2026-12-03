@@ -65,6 +65,10 @@ class PurgeCompany
             ->where('company_id', $companyId)
             ->get(['disk', 'path'])
             ->map(fn (Attachment $a): array => ['disk' => $a->disk ?: 'local', 'path' => (string) $a->path])
+            // Only this organization's own files, on a disk that exists here.
+            ->filter(fn (array $a): bool => Attachment::ownsPath($companyId, $a['path'])
+                && is_array(config('filesystems.disks.'.$a['disk'])))
+            ->values()
             ->all();
 
         $backups = CompanyBackup::query()
@@ -97,9 +101,7 @@ class PurgeCompany
         // Only once the delete has committed: a rolled-back purge must not have
         // already destroyed the files of a company that still exists.
         foreach ($attachments as $attachment) {
-            if ($attachment['path'] !== '') {
-                Storage::disk($attachment['disk'])->delete($attachment['path']);
-            }
+            Storage::disk($attachment['disk'])->delete($attachment['path']);
         }
 
         // Sweep the company's upload tree for anything the rows didn't name.

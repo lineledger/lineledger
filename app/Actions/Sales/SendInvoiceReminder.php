@@ -80,7 +80,7 @@ final class SendInvoiceReminder
         $settings = $company->invoiceSettingsOrNew();
         $cc = $settings->email_cc_self && $settings->email_from_address ? [$settings->email_from_address] : [];
 
-        Notification::route('mail', [$email])->notify(new InvoiceReminderNotification(
+        $reminder = new InvoiceReminderNotification(
             invoice: $invoice,
             company: $company,
             payUrl: $payUrl,
@@ -89,7 +89,10 @@ final class SendInvoiceReminder
             replyToAddress: $settings->email_from_address,
             senderName: $settings->email_from_name,
             cc: $cc,
-        ));
+        );
+        $reminder->reminderLogId = (int) $log->id;
+
+        Notification::route('mail', [$email])->notify($reminder);
 
         return true;
     }

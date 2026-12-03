@@ -239,8 +239,8 @@ final class AdversarialBackupFixture
      */
     private static function files(Company $company, User $owner, array $ctx): void
     {
-        Storage::disk(StorageDisks::logos())->put('company-logos/backup-logo.png', 'logo-bytes');
-        Storage::disk(StorageDisks::logos())->put('company-logos/backup-document-logo.png', 'document-logo-bytes');
+        Storage::disk(StorageDisks::logos())->put('company-logos/backup-logo.png', tinyPng('logo-bytes'));
+        Storage::disk(StorageDisks::logos())->put('company-logos/backup-document-logo.png', tinyPng('document-logo-bytes'));
         $company->forceFill([
             'logo_path' => 'company-logos/backup-logo.png',
             'document_logo_path' => 'company-logos/backup-document-logo.png',

@@ -5,6 +5,7 @@ namespace App\Notifications\Sales;
 use App\Contracts\CustomerFacingNotification;
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Models\InvoiceReminderLog;
 use App\Services\Reporting\InvoicePdfRenderer;
 use App\Support\Locales;
 use Carbon\CarbonImmutable;
@@ -25,6 +26,12 @@ class InvoiceReminderNotification extends Notification implements CustomerFacing
     use Queueable;
 
     /**
+     * The log row that stops this tier going out twice. Not a constructor
+     * property: one queued before it existed must still unserialize.
+     */
+    public ?int $reminderLogId = null;
+
+    /**
      * @param  list<string>  $cc
      */
     public function __construct(
@@ -40,6 +47,17 @@ class InvoiceReminderNotification extends Notification implements CustomerFacing
         // Route-notified (a bare address), so there's no notifiable preference:
         // pin the document language here so Laravel renders the whole message in it.
         $this->locale = Locales::forDocument($invoice->contact, $company);
+    }
+
+    /**
+     * The reminder was cancelled before it was sent (a mail limit): give the
+     * tier back, so the next run sends it.
+     */
+    public function releaseClaim(): void
+    {
+        if ($this->reminderLogId !== null) {
+            InvoiceReminderLog::withoutGlobalScopes()->whereKey($this->reminderLogId)->delete();
+        }
     }
 
     public function sendingCompany(): Company

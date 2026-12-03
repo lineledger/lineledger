@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\RefusesRouteBinding;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +23,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class EstimateLine extends Model
 {
+    use RefusesRouteBinding;
+
     /**
      * @return BelongsTo<Estimate, $this>
      */

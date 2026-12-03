@@ -18,6 +18,7 @@ use App\Models\TimeEntry;
 use App\Support\Payroll\TimeEntryPayCodeCatalogue;
 use Flux\Flux;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -89,16 +90,16 @@ new #[Title('Time entries')] class extends Component {
     public function save(SaveTimeEntry $action): void
     {
         $validated = $this->validate([
-            'f_contact_id' => ['required', 'integer'],
+            'f_contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $this->company->id)],
             'f_date_worked' => ['required', 'date_format:Y-m-d'],
             'f_hours' => ['required', 'numeric', 'min:0', 'max:24'],
             'f_pay_code' => ['required', 'string', 'in:'.implode(',', array_keys($this->payCodes))],
             'f_description' => ['nullable', 'string', 'max:1000'],
             'f_billable' => ['boolean'],
-            'f_customer_id' => ['nullable', 'integer'],
-            'f_item_id' => ['nullable', 'integer'],
+            'f_customer_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $this->company->id)],
+            'f_item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $this->company->id)],
             'f_rate' => ['nullable', 'numeric', 'min:0'],
-            'f_class_id' => ['nullable', 'integer'],
+            'f_class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $this->company->id)],
         ]);
 
         $action->handle([

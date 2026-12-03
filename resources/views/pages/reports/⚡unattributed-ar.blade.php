@@ -125,9 +125,18 @@ new #[Title('Unattributed AR')] class extends Component
     {
         $ids = $this->selectedIds();
 
+        // The keys come from the browser: only the lines the page lists count.
         return $ids === []
             ? 0
-            : (int) DB::table('journal_lines')->whereIn('id', $ids)->sum(DB::raw('debit_cents - credit_cents'));
+            : (int) DB::table('journal_lines as jl')
+                ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
+                ->where('je.company_id', $this->company->id)
+                ->where('je.is_posted', true)
+                ->whereNull('je.voided_at')
+                ->whereIn('jl.id', $ids)
+                ->whereIn('jl.account_id', $this->arAccountIds())
+                ->whereNull('jl.contact_id')
+                ->sum(DB::raw('jl.debit_cents - jl.credit_cents'));
     }
 
     /**

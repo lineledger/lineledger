@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Notifications\Support\SupportTicketActivityNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Opens a new support ticket for a user and notifies every Site Admin.
@@ -21,6 +23,17 @@ final class OpenSupportTicket
 {
     public function handle(User $user, string $subject, SupportTicketType $type, string $body, ?Company $company = null): SupportTicket
     {
+        // Each ticket emails every site admin.
+        $key = 'support-ticket:'.$user->getKey();
+
+        if (RateLimiter::tooManyAttempts($key, 10)) {
+            throw ValidationException::withMessages([
+                'subject' => __('Too many attempts. Please try again in :seconds seconds.', ['seconds' => RateLimiter::availableIn($key)]),
+            ]);
+        }
+
+        RateLimiter::increment($key, 3600);
+
         $message = DB::transaction(function () use ($user, $subject, $type, $body, $company) {
             $ticket = SupportTicket::create([
                 'user_id' => $user->getKey(),

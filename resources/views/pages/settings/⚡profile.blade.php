@@ -7,7 +7,9 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 /* @end-chisel-email-verification */
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -42,6 +44,8 @@ new #[Title('Profile settings')] class extends Component {
         $user->fill($validated);
 
         if ($user->isDirty('email')) {
+            $this->throttleMail('profile-email-change', 'email', 5, 86400);
+
             $user->email_verified_at = null;
         }
 
@@ -64,9 +68,35 @@ new #[Title('Profile settings')] class extends Component {
             return;
         }
 
+        $this->throttleMail('profile-verification', 'email', 5, 3600);
+
         $user->sendEmailVerificationNotification();
 
         Session::flash('status', 'verification-link-sent');
+    }
+
+    /**
+     * Limit what makes this site write to an address nobody has confirmed, per
+     * account and per network address.
+     */
+    private function throttleMail(string $name, string $field, int $attempts, int $decaySeconds): void
+    {
+        $keys = [
+            $name.':user:'.Auth::id() => $attempts,
+            $name.':ip:'.request()->ip() => $attempts * 4,
+        ];
+
+        foreach ($keys as $key => $limit) {
+            if (RateLimiter::tooManyAttempts($key, $limit)) {
+                throw ValidationException::withMessages([
+                    $field => __('Too many attempts. Please try again in :seconds seconds.', ['seconds' => RateLimiter::availableIn($key)]),
+                ]);
+            }
+        }
+
+        foreach (array_keys($keys) as $key) {
+            RateLimiter::increment($key, $decaySeconds);
+        }
     }
 
     /**

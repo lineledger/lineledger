@@ -17,7 +17,10 @@ use Closure;
  *
  * Remapping drops what doesn't map rather than keep a source id: a list loses
  * the element, an object the key, and a single value becomes null. Copied
- * through, a source id names another organization's row on this instance.
+ * through, a source id names another organization's row on this instance. The
+ * same goes for a value that isn't an id but a query would read as one (`12.0`,
+ * `'12abc'`, `true`), and for a list or a value found where the path expects
+ * the other: only the ids the path reaches are remapped.
  */
 final class JsonIdPaths
 {
@@ -59,11 +62,16 @@ final class JsonIdPaths
         if ($segments === []) {
             $id = self::asId($value);
 
-            return $id === null ? $value : $map($id);
+            if ($id !== null) {
+                return $map($id);
+            }
+
+            return self::readsAsId($value) ? null : $value;
         }
 
         if (! is_array($value)) {
-            return $value;
+            // A list still encoded as text would carry its ids past the map.
+            return self::readsAsId($value) || (is_string($value) && strpbrk($value, '[{') !== false) ? null : $value;
         }
 
         $segment = array_shift($segments);
@@ -107,6 +115,19 @@ final class JsonIdPaths
         }
 
         return $value;
+    }
+
+    /** A value that isn't an id but a query, or a cast, could turn into one. */
+    private static function readsAsId(mixed $value): bool
+    {
+        return match (true) {
+            is_bool($value) => $value,
+            is_int($value) => $value > 0,
+            is_float($value) => $value >= 1,
+            is_array($value) => $value !== [],
+            is_string($value) => preg_match('/\A\s*\+?\s*\d/', $value) === 1,
+            default => false,
+        };
     }
 
     private static function asId(mixed $value): ?int

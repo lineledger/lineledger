@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   screen, the bank statement import and emailed receipts; deleting files frees
   space at once. The Documents page shows the usage. Backups and logos don't
   count. Unset, there's no limit, as before.
+- **Long jobs can have a queue of their own.** `HEAVY_QUEUE` names the queue for
+  backups, restores, QuickBooks ledger replays and bank statement imports, so one
+  organization's import doesn't hold up everyone's mail. It needs a worker of its
+  own; unset, they run on the default queue as before.
 - **The signed-out pages name their site's country.** On an operator's
   per-country sites (`APP_URL_CA` / `_US` / `_GB`), the sign-in, registration
   and password pages show the site's country under the logo. They also say that
@@ -187,6 +191,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Only a member's verified address counts as the organization's own when
     deciding whether email goes outside it, so a member can't switch their
     address to a customer's to get past the `customer_email` two-factor hold.
+- **Organizations sharing an installation are kept further apart.** Anyone who
+  runs LineLedger for people who don't all trust each other should upgrade; some
+  of these could reach another organization's data.
+  - Restoring a backup accepts only what a backup of this app contains: known
+    columns, numeric ids, the types the app has, and files in the new
+    organization's own folder. How much it may unpack to and how often someone may
+    start one are limited (`RESTORE_MAX_UNPACKED_MB`, `RESTORES_PER_HOUR`,
+    `BACKUPS_PER_DAY`), the files count toward `ATTACHMENT_QUOTA_MB`, a logo must
+    be an image, and backups have unguessable names.
+  - A queue worker starts each job with no organization bound, and a QuickBooks
+    ledger replay runs in its own.
+  - Lines, and the contacts, classes, items and funds they name, are always looked
+    up within the organization, and an entry naming another organization's is
+    refused when it posts.
+  - The security log files an event under the organization it happened in. An
+    organization no longer sees events about another one, or about the site's
+    operator. Sign-ins are listed for people in one organization only.
+- **Roles are enforced in more places.** A combined report group needs view access
+  to financial reports in every organization in it (and Print to export), and
+  meets each one's two-factor policy. Ticking, cancelling and undoing a bank
+  reconciliation, filing a tax return and changing the invoice columns need
+  Modify. The customer, vendor and employee pages open only their own kind of
+  contact.
+- **Changing the email address someone signs in to a portal with needs access to
+  their record,** wherever it is changed from, and so does merging them. The
+  change drops their portal password and unused sign-in links, and an employee is
+  told at the old address.
+- **API keys end with the account that made them.** Deleting an account revokes
+  its keys and withdraws its unaccepted invitations, as removing a member does.
+  A key whose maker is gone can do nothing; one made with no maker (the console)
+  keeps its scopes as its only limit.
+- **Invitations need a confirmed address**, and their codes never reach another
+  member's browser. A verification link confirms only the address it was sent to,
+  even if the address changes while it is being followed.
+- **Public forms are limited by who they reach.** Portal sign-in links: 3 an hour
+  per person and 60 per organization. Employee portal passwords: 10 tries an hour
+  per account. Verification mail, address changes and support tickets are limited
+  per account, and the MCP servers per connection and organization. A document or
+  statement goes to at most 10 addresses, CC and BCC included. A password reset
+  request answers the same for any address, and a portal nobody can sign in to is
+  not found.
+- **Text in emails is never read as Markdown**, so a name or message can't become
+  a link or a remote image.
 
 ## [1.5.0-rc.5] - 2026-11-20
 

@@ -109,7 +109,7 @@ class DeleteRole
             'role_name' => $role->name,
             'reassigned_to' => $reassignTo?->name,
             'holders_signed_out' => $signedOut,
-        ]);
+        ], company: $company);
     }
 
     /**

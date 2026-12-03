@@ -1049,11 +1049,11 @@ final class RowTransformer
     private static ?array $registryPositions = null;
 
     /**
-     * Model class => its table, as {@see self::morphTable()} resolved it.
+     * Model class => its table, for every backed-up model. Built once.
      *
-     * @var array<string, string|null>
+     * @var array<string, string>|null
      */
-    private static array $morphTables = [];
+    private static ?array $morphTables = null;
 
     /**
      * References deferred or orphaned by the row being transformed.
@@ -1083,7 +1083,7 @@ final class RowTransformer
         $this->orphans = [];
 
         // 1. Capture and drop the row's `id` — the target DB will auto-increment.
-        $oldId = $this->extractOldId($row);
+        $oldId = $this->extractOldId($table, $row);
 
         // 2. Swap `company_id`.
         if (array_key_exists('company_id', $row)) {
@@ -1091,9 +1091,8 @@ final class RowTransformer
         }
 
         // 3. User id remap.
-        $userId = $row['user_id'] ?? null;
-        $this->sourceUserId = is_int($userId) || (is_string($userId) && ctype_digit($userId)) ? (int) $userId : null;
-        $row = $this->remapUserColumns($row);
+        $this->sourceUserId = BundleRowGuard::id($table, 'user_id', $row['user_id'] ?? null);
+        $row = $this->remapUserColumns($table, $row);
 
         // 4. Parent FK remap.
         $row = $this->remapParentForeignKeys($table, $row);
@@ -1230,11 +1229,11 @@ final class RowTransformer
                 continue;
             }
 
-            $value = $row[$column];
+            $value = BundleRowGuard::id($table, $column, $row[$column]);
             $row[$column] = null;
 
-            if ((is_int($value) && $value > 0) || (is_string($value) && ctype_digit($value))) {
-                $this->deferred[$column] = ['table' => $parentTable, 'id' => (int) $value];
+            if ($value !== null && $value > 0) {
+                $this->deferred[$column] = ['table' => $parentTable, 'id' => $value];
             }
         }
     }
@@ -1242,43 +1241,34 @@ final class RowTransformer
     /**
      * @param  array<string, mixed>  $row
      */
-    private function extractOldId(array &$row): ?int
+    private function extractOldId(string $table, array &$row): ?int
     {
         if (! array_key_exists('id', $row)) {
             return null;
         }
 
-        $oldId = $row['id'];
+        $oldId = BundleRowGuard::id($table, 'id', $row['id']);
         unset($row['id']);
 
-        return is_int($oldId) || (is_string($oldId) && ctype_digit($oldId))
-            ? (int) $oldId
-            : null;
+        return $oldId;
     }
 
     /**
      * @param  array<string, mixed>  $row
      * @return array<string, mixed>
      */
-    private function remapUserColumns(array $row): array
+    private function remapUserColumns(string $table, array $row): array
     {
         foreach ($row as $column => $value) {
-            if (! $this->isUserColumn($column)) {
+            if (! $this->isUserColumn((string) $column)) {
                 continue;
             }
 
-            if ($value === null) {
-                continue;
+            $oldUserId = BundleRowGuard::id($table, (string) $column, $value);
+
+            if ($oldUserId !== null) {
+                $row[$column] = $this->userIdMap[$oldUserId] ?? $this->importingUserId;
             }
-
-            if (! is_int($value) && ! (is_string($value) && ctype_digit($value))) {
-                // Defensive: leave non-integer payloads alone.
-                continue;
-            }
-
-            $oldUserId = (int) $value;
-
-            $row[$column] = $this->userIdMap[$oldUserId] ?? $this->importingUserId;
         }
 
         return $row;
@@ -1306,17 +1296,13 @@ final class RowTransformer
                 continue;
             }
 
-            $value = $row[$column];
+            $value = BundleRowGuard::id($table, $column, $row[$column]);
 
             if ($value === null) {
                 continue;
             }
 
-            if (! is_int($value) && ! (is_string($value) && ctype_digit($value))) {
-                continue;
-            }
-
-            $row[$column] = $this->resolveReference($table, $column, $targetTable, (int) $value);
+            $row[$column] = $this->resolveReference($table, $column, $targetTable, $value);
         }
 
         return $row;
@@ -1334,66 +1320,41 @@ final class RowTransformer
             $typeCol = $pair['type'];
             $idCol = $pair['id'];
 
-            if (! array_key_exists($typeCol, $row) || ! array_key_exists($idCol, $row)) {
+            $type = BundleRowGuard::morphType($table, $typeCol, $row[$typeCol] ?? null);
+            $id = BundleRowGuard::id($table, $idCol, $row[$idCol] ?? null);
+
+            if ($id === null) {
                 continue;
             }
 
-            $type = $row[$typeCol];
-            $id = $row[$idCol];
-
-            if ($type === null || $id === null) {
-                continue;
-            }
-
-            if (! is_int($id) && ! (is_string($id) && ctype_digit($id))) {
-                continue;
-            }
-
-            $targetTable = is_string($type) ? self::morphTable($type) : null;
+            $targetTable = $type === null ? null : self::morphTable($type);
 
             if ($targetTable === null) {
-                // A class this instance doesn't have (a renamed model, a newer
-                // version's feature): the row it names can't be found here.
-                $this->orphans[$idCol] = ['table' => (string) $type, 'id' => (int) $id];
+                // A type this instance doesn't back up (a renamed model, a newer
+                // version's feature), or none: the row it names can't be found here.
+                $this->orphans[$idCol] = ['table' => (string) $type, 'id' => $id];
                 $row[$idCol] = null;
 
                 continue;
             }
 
-            $row[$idCol] = $this->resolveReference($table, $idCol, $targetTable, (int) $id);
+            $row[$idCol] = $this->resolveReference($table, $idCol, $targetTable, $id);
         }
 
         return $row;
     }
 
     /**
-     * Resolve an Eloquent model FQCN to its table name without booting a real
-     * instance against the DB. Returns null if the class can't be instantiated
-     * cleanly (defensive — never lets an unknown class crash the import).
+     * The table a polymorphic type names, from {@see BackupTableRegistry}; null
+     * for anything not backed up. Never resolved from the class itself: the
+     * name comes from the bundle, and building it would run any constructor the
+     * bundle asks for inside the shared queue worker.
      */
     public static function morphTable(string $fqcn): ?string
     {
-        if (array_key_exists($fqcn, self::$morphTables)) {
-            return self::$morphTables[$fqcn];
-        }
+        self::$morphTables ??= array_column(BackupTableRegistry::tables(), 'table', 'model');
 
-        if (! class_exists($fqcn)) {
-            return self::$morphTables[$fqcn] = null;
-        }
-
-        try {
-            $instance = new $fqcn;
-        } catch (Throwable) {
-            return self::$morphTables[$fqcn] = null;
-        }
-
-        if (! method_exists($instance, 'getTable')) {
-            return self::$morphTables[$fqcn] = null;
-        }
-
-        $table = $instance->getTable();
-
-        return self::$morphTables[$fqcn] = is_string($table) && $table !== '' ? $table : null;
+        return self::$morphTables[$fqcn] ?? null;
     }
 
     /**
@@ -1507,21 +1468,19 @@ final class RowTransformer
                 // membership is skipped on import, so a value that doesn't map
                 // becomes null (creator linkage is lost; Owner/Admin still manage)
                 // rather than violating the nullable company_members FK.
-                if (array_key_exists('created_by_member_id', $row) && $row['created_by_member_id'] !== null) {
-                    $oldMemberId = $row['created_by_member_id'];
+                $oldMemberId = BundleRowGuard::id($table, 'created_by_member_id', $row['created_by_member_id'] ?? null);
 
-                    $row['created_by_member_id'] = (is_int($oldMemberId) || (is_string($oldMemberId) && ctype_digit($oldMemberId)))
-                        ? $this->idMapper->get('company_members', (int) $oldMemberId)
-                        : null;
+                if ($oldMemberId !== null) {
+                    $row['created_by_member_id'] = $this->idMapper->get('company_members', $oldMemberId);
                 }
 
                 // The viewer allow-list holds company_members.id values. Remap
                 // each through IdMapper so shared-folder permissions survive the
                 // restore; drop ids that didn't map (removed members).
-                if (isset($row['viewer_member_ids']) && is_array($row['viewer_member_ids'])) {
+                if (isset($row['viewer_member_ids'])) {
                     $remapped = [];
 
-                    foreach ($row['viewer_member_ids'] as $memberId) {
+                    foreach ((array) $row['viewer_member_ids'] as $memberId) {
                         if (! is_int($memberId) && ! (is_string($memberId) && ctype_digit($memberId))) {
                             continue;
                         }
@@ -1542,11 +1501,13 @@ final class RowTransformer
                 // generic polymorphic pass skipped it. Bills and expenses
                 // restore before inbox items, so the id maps directly.
                 $kind = $row['promoted_document_type'] ?? null;
-                $documentId = $row['promoted_document_id'] ?? null;
+                $documentId = BundleRowGuard::id($table, 'promoted_document_id', $row['promoted_document_id'] ?? null);
                 $documentTable = is_string($kind) ? (self::INBOX_PROMOTED_DOCUMENT_TABLES[$kind] ?? null) : null;
 
-                if ($documentTable !== null && (is_int($documentId) || (is_string($documentId) && ctype_digit($documentId)))) {
-                    $row['promoted_document_id'] = $this->resolveReference($table, 'promoted_document_id', $documentTable, (int) $documentId);
+                if ($documentId !== null) {
+                    $row['promoted_document_id'] = $documentTable === null
+                        ? null
+                        : $this->resolveReference($table, 'promoted_document_id', $documentTable, $documentId);
                 }
                 break;
 
@@ -1554,10 +1515,8 @@ final class RowTransformer
                 // Follow the membership through IdMapper. A membership that was
                 // skipped (its user fell onto the importing user, who becomes
                 // the Owner and holds no role) maps to nothing: drop the row.
-                $oldMemberId = $row['company_member_id'] ?? null;
-                $newMemberId = (is_int($oldMemberId) || (is_string($oldMemberId) && ctype_digit($oldMemberId)))
-                    ? $this->idMapper->get('company_members', (int) $oldMemberId)
-                    : null;
+                $oldMemberId = BundleRowGuard::id($table, 'company_member_id', $row['company_member_id'] ?? null);
+                $newMemberId = $oldMemberId === null ? null : $this->idMapper->get('company_members', $oldMemberId);
 
                 if ($newMemberId === null) {
                     $skip = true;

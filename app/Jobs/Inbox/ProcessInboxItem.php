@@ -88,7 +88,7 @@ class ProcessInboxItem implements ShouldQueue
 
         $attachment = $item->attachment;
 
-        if ($attachment === null) {
+        if ($attachment === null || ! $attachment->hasOwnFile()) {
             return null;
         }
 

@@ -80,8 +80,12 @@ it('copies attachment blobs onto the target disk and updates the rows', function
         ->and($result['bytes'])->toBe(3 + 5)
         ->and($result['errors'])->toBe([]);
 
-    $expectedPathA = "attachments/{$this->company->id}/{$idA}_a.pdf";
-    $expectedPathB = "attachments/{$this->company->id}/{$idB}_b.pdf";
+    // Under the new organization's own folder, with a part nobody can guess.
+    $expectedPathA = (string) DB::table('attachments')->where('id', $idA)->value('path');
+    $expectedPathB = (string) DB::table('attachments')->where('id', $idB)->value('path');
+
+    expect($expectedPathA)->toMatch("#^attachments/{$this->company->id}/{$idA}_[0-9a-z]{26}_a\\.pdf$#")
+        ->and($expectedPathB)->toMatch("#^attachments/{$this->company->id}/{$idB}_[0-9a-z]{26}_b\\.pdf$#");
 
     Storage::disk('local')->assertExists($expectedPathA);
     Storage::disk('local')->assertExists($expectedPathB);
@@ -118,11 +122,13 @@ it('counts missing source files without failing the import', function () {
         ->and($result['missing'])->toBe(1)
         ->and($result['errors'])->toBe([]);
 
-    Storage::disk('local')->assertExists("attachments/{$this->company->id}/{$idPresent}_present.pdf");
+    Storage::disk('local')->assertExists((string) DB::table('attachments')->where('id', $idPresent)->value('path'));
 
-    // The missing row was left alone — its path still points at the bundle.
+    // The row stays, but never with the bundle's path or disk: it names a file
+    // in the organization's own folder that isn't there.
     $missingRow = DB::table('attachments')->where('id', $idMissing)->first();
-    expect($missingRow->path)->toBe($bundlePathMissing);
+    expect($missingRow->path)->toBe("attachments/{$this->company->id}/{$idMissing}_missing")
+        ->and($missingRow->disk)->toBe('local');
 });
 
 it('routes a bundle from another disk onto this install and tallies the substitution', function () {
@@ -148,9 +154,9 @@ it('routes a bundle from another disk onto this install and tallies the substitu
 
     $row = DB::table('attachments')->where('id', $id)->first();
     expect($row->disk)->toBe('local')
-        ->and($row->path)->toBe("attachments/{$this->company->id}/{$id}_from-s3.pdf");
+        ->and($row->path)->toMatch("#^attachments/{$this->company->id}/{$id}_[0-9a-z]{26}_from-s3\\.pdf$#");
 
-    Storage::disk('local')->assertExists("attachments/{$this->company->id}/{$id}_from-s3.pdf");
+    Storage::disk('local')->assertExists($row->path);
 });
 
 it('imports a local bundle onto object storage when that is what this install uses', function () {
@@ -175,7 +181,7 @@ it('imports a local bundle onto object storage when that is what this install us
     expect($result['copied'])->toBe(1)
         ->and($result['substituted_disk'])->toBe(1);
 
-    $target = "attachments/{$this->company->id}/{$id}_from-local.pdf";
+    $target = (string) DB::table('attachments')->where('id', $id)->value('path');
 
     // The bundle's recorded disk is history, not an instruction: a restore must
     // not scatter fresh files back onto the local filesystem.
@@ -259,9 +265,9 @@ it('refuses a bundle path that escapes the extracted dir via traversal', functio
         // The secret's bytes never landed in the company's attachment store.
         expect(Storage::disk('local')->allFiles("attachments/{$this->company->id}"))->toBe([]);
 
-        // The row was left untouched (still points at the bundle path).
+        // Nor does the row keep the path: it names a file of its own.
         $row = DB::table('attachments')->where('id', $id)->first();
-        expect($row->path)->toBe($hostilePath);
+        expect($row->path)->toBe("attachments/{$this->company->id}/{$id}_missing");
     } finally {
         @unlink($secret);
     }
@@ -285,7 +291,7 @@ it('refuses an absolute bundle path', function () {
             ->and(Storage::disk('local')->allFiles("attachments/{$this->company->id}"))->toBe([]);
 
         $row = DB::table('attachments')->where('id', $id)->first();
-        expect($row->path)->toBe($secret);
+        expect($row->path)->toBe("attachments/{$this->company->id}/{$id}_missing");
     } finally {
         @unlink($secret);
     }
@@ -293,7 +299,7 @@ it('refuses an absolute bundle path', function () {
 
 it('imports a company logo from the bundle onto the public disk', function () {
     mkdir($this->workDir.'/files/company-logo', 0755, true);
-    file_put_contents($this->workDir.'/files/company-logo/logo.png', 'PNG-BYTES');
+    file_put_contents($this->workDir.'/files/company-logo/logo.png', tinyPng('PNG-BYTES'));
 
     $returned = (new AttachmentImporter)->importCompanyLogo($this->company->id, $this->workDir);
 
@@ -302,7 +308,7 @@ it('imports a company logo from the bundle onto the public disk', function () {
     expect($returned)->toMatch('#^company-logos/[A-Za-z0-9]{40}\.png$#');
     Storage::disk('public')->assertExists($returned);
     Storage::disk('public')->assertMissing('company-logos/logo.png');
-    expect(Storage::disk('public')->get($returned))->toBe('PNG-BYTES');
+    expect(Storage::disk('public')->get($returned))->toBe(tinyPng('PNG-BYTES'));
 
     $fresh = DB::table('companies')->where('id', $this->company->id)->first();
     expect($fresh->logo_path)->toBe($returned);
@@ -310,7 +316,7 @@ it('imports a company logo from the bundle onto the public disk', function () {
 
 it('imports a company document logo from the bundle onto the public disk', function () {
     mkdir($this->workDir.'/files/company-document-logo', 0755, true);
-    file_put_contents($this->workDir.'/files/company-document-logo/doc.png', 'DOC-PNG-BYTES');
+    file_put_contents($this->workDir.'/files/company-document-logo/doc.png', tinyPng('DOC-PNG-BYTES'));
 
     $returned = (new AttachmentImporter)->importCompanyDocumentLogo($this->company->id, $this->workDir);
 
@@ -319,7 +325,7 @@ it('imports a company document logo from the bundle onto the public disk', funct
     expect($returned)->toMatch('#^company-logos/[A-Za-z0-9]{40}\.png$#');
     Storage::disk('public')->assertExists($returned);
     Storage::disk('public')->assertMissing('company-logos/doc.png');
-    expect(Storage::disk('public')->get($returned))->toBe('DOC-PNG-BYTES');
+    expect(Storage::disk('public')->get($returned))->toBe(tinyPng('DOC-PNG-BYTES'));
 
     $fresh = DB::table('companies')->where('id', $this->company->id)->first();
     expect($fresh->document_logo_path)->toBe($returned);

@@ -469,6 +469,8 @@ Route::prefix('{company}')
                 abort_unless(AttachmentAccess::viewerCanDownload($request->user(), $company, $attachment), 403);
             }
 
+            abort_unless($attachment->hasOwnFile() && Storage::disk($attachment->disk)->exists($attachment->path), 404);
+
             // Open safe types (PDF, raster images) inline in a new tab when asked;
             // everything else (and any unsafe type) is forced to download. nosniff
             // stops the browser second-guessing the declared content type.
@@ -583,7 +585,7 @@ Route::prefix('{company}')
 | guard resolves a Contact from the session.
 */
 Route::prefix('pay/{company}')
-    ->middleware('portal.company')
+    ->middleware(['throttle:portal', 'portal.company'])
     ->group(function () {
         Route::livewire('login', 'pages::portal.login')->name('portal.login');
         Route::get('login/{token}', [PortalSessionController::class, 'consume'])
@@ -614,7 +616,7 @@ Route::prefix('pay/{company}')
 | signed-in contact is an employee. No banking / EFT is ever collected here.
 */
 Route::prefix('my-pay/{company}')
-    ->middleware('portal.company')
+    ->middleware(['throttle:portal', 'portal.company'])
     ->group(function () {
         Route::livewire('login', 'pages::employee-portal.login')->name('employee-portal.login');
         Route::get('login/{token}', [EmployeePortalSessionController::class, 'consume'])

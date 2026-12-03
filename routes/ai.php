@@ -38,10 +38,10 @@ use Laravel\Mcp\Facades\Mcp;
 // provider boots.
 
 Mcp::web('mcp/business', BusinessQaServer::class)
-    ->middleware(['auth.api_key']);
+    ->middleware(['throttle:mcp', 'auth.api_key']);
 
 Mcp::web('mcp/business/{company}', BusinessQaServer::class)
-    ->middleware(['auth:api', 'mcp.company']);
+    ->middleware(['throttle:mcp', 'auth:api', 'mcp.company']);
 
 // Agentic (write-enabled) server: the propose→confirm tools. Same two
 // connection methods as the Q&A server; authorization is per-tool
@@ -49,7 +49,7 @@ Mcp::web('mcp/business/{company}', BusinessQaServer::class)
 // MCP_WRITE_ENABLED + per-company settings.mcp.agentic_writes), so no extra
 // route middleware is needed beyond the auth binding.
 Mcp::web('mcp/business-actions', BusinessActionsServer::class)
-    ->middleware(['auth.api_key']);
+    ->middleware(['throttle:mcp', 'auth.api_key']);
 
 Mcp::web('mcp/business-actions/{company}', BusinessActionsServer::class)
-    ->middleware(['auth:api', 'mcp.company']);
+    ->middleware(['throttle:mcp', 'auth:api', 'mcp.company']);

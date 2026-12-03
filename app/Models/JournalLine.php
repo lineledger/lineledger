@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Actions\Accounting\ReverseJournalEntry;
+use App\Concerns\RefusesRouteBinding;
 use App\Services\Posting\JournalPoster;
 use Closure;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -39,6 +40,8 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 ])]
 class JournalLine extends Model
 {
+    use RefusesRouteBinding;
+
     /**
      * Seed the denormalised posting state from the parent entry at insert time so
      * that lines attached to an already-posted entry (e.g. fabricated directly in

@@ -119,9 +119,9 @@ new #[Title('Audit Logs')] class extends Component {
     {
         [$start, $end] = $this->window();
 
-        return SecurityLog::query()
+        $entries = SecurityLog::query()
             ->with('user')
-            ->where('company_id', $this->company->id)
+            ->forOrganization($this->company)
             ->whereBetween('recorded_at', [$start, $end])
             ->when($this->eventFilter !== '', fn ($q) => $q->where('event', $this->eventFilter))
             ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
@@ -131,6 +131,10 @@ new #[Title('Audit Logs')] class extends Component {
             }))
             ->orderByDesc('id')
             ->paginate(50);
+
+        return $entries->setCollection(
+            $entries->getCollection()->filter(fn (SecurityLog $row): bool => $row->concerns($this->company))->values(),
+        );
     }
 
     /**
@@ -311,10 +315,10 @@ new #[Title('Audit Logs')] class extends Component {
                             <td class="px-3 py-2 font-mono text-xs">{{ $row->ip_address }}</td>
                             <td class="px-3 py-2 max-w-md truncate text-xs text-muted-foreground">{{ $row->user_agent }}</td>
                             <td class="px-3 py-2">
-                                @if ($row->metadata)
+                                @if ($row->organizationMetadata() !== [])
                                     <details>
                                         <summary class="cursor-pointer text-xs text-muted-foreground hover:underline">{{ __('Metadata') }}</summary>
-                                        <pre class="mt-2 max-h-64 max-w-2xl overflow-auto rounded bg-muted p-2 text-xs">{{ json_encode($row->metadata, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre>
+                                        <pre class="mt-2 max-h-64 max-w-2xl overflow-auto rounded bg-muted p-2 text-xs">{{ json_encode($row->organizationMetadata(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre>
                                     </details>
                                 @endif
                             </td>

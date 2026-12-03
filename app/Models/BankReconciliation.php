@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
-use Illuminate\Support\Facades\Storage;
 
 #[Fillable([
     'company_id',
@@ -42,7 +41,7 @@ class BankReconciliation extends Model
         // attachment blobs + rows so nothing is orphaned in storage.
         static::deleting(function (self $rec): void {
             foreach ($rec->attachments()->get() as $attachment) {
-                Storage::disk($attachment->disk)->delete($attachment->path);
+                $attachment->deleteFile();
                 $attachment->delete();
             }
         });

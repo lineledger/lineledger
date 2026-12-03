@@ -19,6 +19,7 @@ use App\Services\AttachmentService;
 use App\Services\Posting\ChequePoster;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ReceiptPoster;
+use App\Support\Access\CurrentViewer;
 use App\Support\Tax\LineTaxBreakdown;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
@@ -88,9 +89,15 @@ new #[Title('Credit memo')] class extends Component {
     /**
      * Persist a toggle change immediately so the layout sticks for the company.
      * Only the mapped line columns are written, leaving header-field flags intact.
+     * A member who can only look changes what they see here, not the company's
+     * layout (a property hook runs outside the method permission gate).
      */
     public function updatedFieldVisibility(): void
     {
+        if (! CurrentViewer::permits(Activity::CreditMemos, PermissionAction::Modify)) {
+            return;
+        }
+
         $payload = [];
 
         foreach (self::VISIBILITY_MAP as $key => $column) {

@@ -217,7 +217,10 @@ final class DeletionCleanup
                 continue;
             }
 
-            $work->blobs[] = ['disk' => (string) $attachment->disk, 'path' => (string) $attachment->path];
+            if ($attachment->hasOwnFile()) {
+                $work->blobs[] = ['disk' => (string) $attachment->disk, 'path' => (string) $attachment->path];
+            }
+
             DB::table('attachments')->where('id', $attachment->id)->delete();
         }
     }

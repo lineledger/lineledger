@@ -5,6 +5,7 @@ namespace App\Services\Access;
 use App\Contracts\CompanyAccess;
 use App\Enums\CompanyRole;
 use App\Models\Company;
+use App\Models\CompanyApiKey;
 use App\Models\Membership;
 use App\Models\MembershipRole;
 use App\Models\Role;
@@ -68,6 +69,20 @@ class PermissionResolver
         $this->memberships[$key] ??= $membership;
 
         return $this->sets[$key] ??= $this->restrict($membership->company, $this->resolve($membership));
+    }
+
+    /**
+     * The cap on an API key: its creator's permissions, or none once they are
+     * gone (the account was deleted, or left the organization). Null, its
+     * scopes alone, only for a key made with no creator.
+     */
+    public function forApiKey(CompanyApiKey $key, Company $company): ?PermissionSet
+    {
+        if ($key->created_by_user_id !== null) {
+            return User::query()->find($key->created_by_user_id)?->permissions($company) ?? PermissionSet::none();
+        }
+
+        return $key->unattributed ? $this->forUnattributed($company) : PermissionSet::none();
     }
 
     /**

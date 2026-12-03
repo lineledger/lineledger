@@ -6,6 +6,7 @@ use App\Enums\SensitiveFeature;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Notifications\Portal\PortalLoginLinkNotification;
+use App\Support\Security\PortalLinkThrottle;
 use App\Support\Security\SensitiveFeatureGate;
 use Illuminate\Support\Str;
 
@@ -36,7 +37,8 @@ final class RequestPortalLoginLink
             ->whereRaw('LOWER(email) = ?', [Str::lower(trim($email))])
             ->first();
 
-        if ($contact === null) {
+        // Over the limit answers as an unknown address does.
+        if ($contact === null || ! PortalLinkThrottle::attempt($contact)) {
             return;
         }
 

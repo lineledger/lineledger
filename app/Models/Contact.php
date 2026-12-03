@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Enums\AccountSubtype;
+use App\Support\Access\ContactSignIn;
 use App\Support\Locales;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
@@ -54,6 +55,34 @@ class Contact extends Model implements AuthenticatableContract, HasLocalePrefere
         'invoice_emails_enabled' => false,
         'reminder_emails_enabled' => false,
     ];
+
+    /**
+     * The email address signs the contact in to a portal, so changing it is
+     * checked against the member's permissions and drops what the old address
+     * could sign in with ({@see ContactSignIn}).
+     */
+    protected static function booted(): void
+    {
+        static::updating(function (Contact $contact): void {
+            if (! $contact->isDirty('email')) {
+                return;
+            }
+
+            ContactSignIn::ensureMayChangeEmail($contact, $contact->email);
+
+            if (mb_strtolower((string) $contact->email) !== mb_strtolower((string) $contact->getRawOriginal('email'))) {
+                $contact->portal_password = null;
+            }
+        });
+
+        static::updated(function (Contact $contact): void {
+            $previous = $contact->getPrevious()['email'] ?? null;
+
+            if ($contact->wasChanged('email') && mb_strtolower((string) $contact->email) !== mb_strtolower((string) $previous)) {
+                ContactSignIn::emailChanged($contact, $previous);
+            }
+        });
+    }
 
     /**
      * The `customer` guard authenticates Contacts. Password-based sign-in (the

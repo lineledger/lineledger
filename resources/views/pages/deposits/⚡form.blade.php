@@ -488,6 +488,7 @@ new #[Title('Make deposit')] class extends Component
             'deposit_date' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
             'otherLines.*.account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
+            'otherLines.*.contact_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)],
             'otherLines.*.amount' => ['nullable', 'string', new MoneyString],
             'otherLines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
             'otherLines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
@@ -570,7 +571,7 @@ new #[Title('Make deposit')] class extends Component
         foreach ($otherWithAmount as $line) {
             $lines[] = [
                 'account_id' => $line['account_id'],
-                'contact_id' => $line['contact_id'] ?: null,
+                'contact_id' => ($line['contact_id'] ?? null) ?: null,
                 'description' => $line['description'] ?: null,
                 'amount_cents' => Money::fromString($line['amount'])->cents,
                 'class_id' => $line['class_id'] ?? null,

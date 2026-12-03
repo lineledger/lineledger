@@ -7,6 +7,7 @@ use App\Models\Contact;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Merge\ContactReferenceRegistry;
+use App\Support\Access\ContactSignIn;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -44,6 +45,8 @@ final class MergeContacts
                 'merge' => __('Both contacts must belong to the current company.'),
             ]);
         }
+
+        ContactSignIn::ensureMayMerge($loser, $survivor);
 
         if (! $survivor->is_active || $survivor->trashed()) {
             throw ValidationException::withMessages([

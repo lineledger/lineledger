@@ -42,7 +42,8 @@ use Throwable;
  *  5. Walks {@see BackupTableRegistry::tables()} in order inside that
  *     transaction, wrapped by `AuditMute::silence`. Rows go through
  *     `RowTransformer` (id strip, company_id swap, user remap, FK remap,
- *     polymorphic remap, per-table quirks). Every insert is via
+ *     polymorphic remap, per-table quirks); {@see BundleRowGuard} fails the
+ *     restore on a row it couldn't have fully remapped. Every insert is via
  *     `DB::table()->insertGetId()` to skip `JournalLine::creating`'s clobber
  *     and `AccountingAuditLog`'s update/delete immutability guard uniformly.
  *     That also skips the model casts, so columns with an `encrypted` cast,
@@ -57,7 +58,8 @@ use Throwable;
  *
  * On any throw the transaction rolls back (Company shell included), the
  * restore goes to Failed with `error_message`, and the temp dir is cleaned up.
- * The uploaded ZIP is intentionally retained for debugging.
+ * The uploaded ZIP is kept for debugging until `backups:prune-expired` removes
+ * it; after a restore that worked it goes at once.
  */
 final class CompanyImporter
 {
@@ -90,6 +92,7 @@ final class CompanyImporter
         private readonly AttachmentImporter $attachments,
         private readonly LegacyRoleConverter $roleConverter,
         private readonly BundleExtractor $extractor,
+        private readonly BundleRowGuard $guard,
     ) {}
 
     /**
@@ -265,6 +268,8 @@ final class CompanyImporter
             $shellRow['created_at'] = $shellRow['created_at'] ?? $now;
             $shellRow['updated_at'] = $now;
 
+            $this->guard->assertColumns('companies', $shellRow);
+
             $shellPayload = $this->prepareRowForInsert(Company::class, $this->encryptColumns(Company::class, $shellRow));
 
             $stepResults = [];
@@ -364,6 +369,7 @@ final class CompanyImporter
 
                         foreach ($this->reader->read($jsonlPath) as $row) {
                             $result = $rowTransformer->transform($tableName, $row);
+                            $this->guard->assertColumns($tableName, $result['row']);
 
                             if (! $result['skip']) {
                                 $result['skip'] = $this->applyDanglingPolicy($tableName, $result);
@@ -381,6 +387,12 @@ final class CompanyImporter
 
                             if ($tableName === 'accounts' && $correctGifiCodes && isset($result['row']['gifi_code'])) {
                                 $result['row']['gifi_code'] = GifiCodeCorrections::correct((string) $result['row']['gifi_code']);
+                            }
+
+                            // Whatever the bundle's row said or left out, it
+                            // belongs to the new organization.
+                            if ($this->guard->hasColumn($tableName, 'company_id')) {
+                                $result['row']['company_id'] = (int) $newCompany->id;
                             }
 
                             $payload = $this->prepareRowForInsert($modelClass, $this->encryptColumns($modelClass, $result['row']));
@@ -467,6 +479,7 @@ final class CompanyImporter
                         $companyUpdate['row'],
                         $rowTransformer->remapJsonIds('companies', $companyUpdate['row']),
                     );
+                    $this->guard->assertColumns('companies', $companyUpdateRow);
                     $updateRow = $this->prepareRowForInsert(Company::class, $this->encryptColumns(Company::class, $companyUpdateRow));
 
                     // Don't overwrite the freshly-generated slug or the (about to
@@ -613,6 +626,8 @@ final class CompanyImporter
                 'step_results' => $stepResults,
                 'error_message' => null,
             ])->save();
+
+            $restore->discardUpload();
 
             return $restore->fresh() ?? $restore;
         } catch (Throwable $e) {

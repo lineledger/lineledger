@@ -106,6 +106,7 @@ new #[Title('Tax return')] class extends Component {
         ]);
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     #[GuardsEditLock]
     public function file(TaxReturnFiler $filer): void
     {
@@ -207,7 +208,9 @@ new #[Title('Tax return')] class extends Component {
         @php($hasOpenPayment = $taxReturn->payments->where('status', TaxReturnPaymentStatus::Posted)->isNotEmpty())
         <div class="flex flex-wrap items-center gap-2">
             @if ($taxReturn->status === TaxReturnStatus::Draft)
+                @callable($this, 'file')
                 <flux:button variant="primary" class="!hidden lg:!inline-flex" wire:click="file" wire:confirm="{{ __('File this return? The snapshot is permanent and the period will be locked for this agency.') }}" data-test="file-return-button">{{ __('File return') }}</flux:button>
+                @endcallable
             @elseif ($taxReturn->status === TaxReturnStatus::Filed && ! $hasOpenPayment)
                 @reaches('tax-returns.payments.create')
                 <flux:button variant="primary" icon="banknotes" class="!hidden lg:!inline-flex" :href="route('tax-returns.payments.create', ['company' => $company->slug, 'tax_return' => $taxReturn->id])" wire:navigate data-test="record-payment-link">
@@ -220,7 +223,9 @@ new #[Title('Tax return')] class extends Component {
                 <flux:button icon:trailing="chevron-down" data-test="tax-return-actions-menu">{{ __('Actions') }}</flux:button>
                 <flux:menu>
                     @if ($taxReturn->status === TaxReturnStatus::Draft)
+                        @callable($this, 'file')
                         <flux:menu.item class="lg:hidden" icon="document-check" wire:click="file" wire:confirm="{{ __('File this return? The snapshot is permanent and the period will be locked for this agency.') }}" data-test="file-return-menu-item">{{ __('File return') }}</flux:menu.item>
+                        @endcallable
                         @reaches('tax-returns.edit')
                         <flux:menu.item icon="pencil" :href="route('tax-returns.edit', ['company' => $company->slug, 'tax_return' => $taxReturn->id])" wire:navigate data-test="edit-tax-return-button">{{ __('Edit') }}</flux:menu.item>
                         @endreaches

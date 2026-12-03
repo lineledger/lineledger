@@ -90,7 +90,7 @@ class AssignMemberRoles
                 'lost' => array_map('strval', $before->lostIn($after)),
                 'gained' => array_map('strval', $after->lostIn($before)),
                 'escalated' => $after->lostIn($before) !== [],
-            ]);
+            ], company: $company);
         }
 
         if ($before->lostIn($after) !== []) {

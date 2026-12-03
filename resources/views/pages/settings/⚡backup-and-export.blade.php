@@ -8,6 +8,7 @@ use App\Livewire\Attributes\Requires;
 use App\Models\Company;
 use App\Models\CompanyBackup;
 use Flux\Flux;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Number;
@@ -70,6 +71,27 @@ new #[Title('Backup & Export')] class extends Component {
     public function createBackup(): void
     {
         abort_unless($this->userIsOwner(), 403);
+
+        // One at a time, and only so many a day: each can hold the queue for
+        // minutes. One whose worker died without saying so stops counting.
+        $running = CompanyBackup::query()
+            ->whereIn('status', [CompanyBackupStatus::Pending, CompanyBackupStatus::Running])
+            ->where('created_at', '>=', now()->subHours(2))
+            ->exists();
+
+        if ($running) {
+            Flux::toast(variant: 'warning', text: __('A backup is already being made. Wait for it to finish.'));
+
+            return;
+        }
+
+        $perDay = (int) config('backup.exports_per_day');
+
+        if ($perDay > 0 && ! RateLimiter::attempt('backup-export:'.$this->company->id, $perDay, fn (): bool => true, 86400)) {
+            Flux::toast(variant: 'warning', text: __('This organization has made its backups for today. Try again tomorrow.'));
+
+            return;
+        }
 
         $backup = CompanyBackup::create([
             'status' => CompanyBackupStatus::Pending,

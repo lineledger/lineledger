@@ -15,7 +15,7 @@ final class LineSnapshot
     /**
      * @return list<array<string, mixed>>
      */
-    public static function fromTable(string $table, string $foreignKey, int $documentId): array
+    public static function fromTable(string $table, string $foreignKey, int $documentId, int $companyId): array
     {
         $rows = DB::table($table)->where($foreignKey, $documentId)->get();
 
@@ -27,13 +27,13 @@ final class LineSnapshot
         $rows = array_key_exists('line_order', $first) ? $rows->sortBy('line_order')->values() : $rows;
 
         $ids = fn (string $column) => $rows->pluck($column)->filter()->unique()->values()->all();
-        $accounts = array_key_exists('account_id', $first) ? DB::table('accounts')->whereIn('id', $ids('account_id'))->get(['id', 'code', 'name'])->keyBy('id') : collect();
-        $items = array_key_exists('item_id', $first) ? DB::table('items')->whereIn('id', $ids('item_id'))->get(['id', 'name', 'sku'])->keyBy('id') : collect();
+        $accounts = array_key_exists('account_id', $first) ? DB::table('accounts')->where('company_id', $companyId)->whereIn('id', $ids('account_id'))->get(['id', 'code', 'name'])->keyBy('id') : collect();
+        $items = array_key_exists('item_id', $first) ? DB::table('items')->where('company_id', $companyId)->whereIn('id', $ids('item_id'))->get(['id', 'name', 'sku'])->keyBy('id') : collect();
         $taxIds = array_merge(
             array_key_exists('tax_code_id', $first) ? $ids('tax_code_id') : [],
             array_key_exists('secondary_tax_code_id', $first) ? $ids('secondary_tax_code_id') : [],
         );
-        $taxCodes = DB::table('tax_codes')->whereIn('id', $taxIds)->pluck('code', 'id');
+        $taxCodes = DB::table('tax_codes')->where('company_id', $companyId)->whereIn('id', $taxIds)->pluck('code', 'id');
 
         return $rows->map(function (object $row) use ($accounts, $items, $taxCodes): array {
             $line = (array) $row;

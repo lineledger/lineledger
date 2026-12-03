@@ -26,6 +26,6 @@ class CancelInvitation
             'company_id' => $company->id,
             'invitation_email' => $invitation->email,
             'role' => $invitation->role->value,
-        ]);
+        ], company: $company);
     }
 }

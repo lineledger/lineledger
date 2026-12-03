@@ -37,7 +37,10 @@ class ExportCompanyDataJob implements ShouldQueue
      */
     public int $tries = 1;
 
-    public function __construct(public CompanyBackup $backup) {}
+    public function __construct(public CompanyBackup $backup)
+    {
+        $this->onQueue(config('queue.heavy'));
+    }
 
     public function handle(CompanyExporter $exporter): void
     {

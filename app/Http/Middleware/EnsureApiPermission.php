@@ -5,11 +5,9 @@ namespace App\Http\Middleware;
 use App\Contracts\CompanyAccess;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
-use App\Models\User;
 use App\Services\Access\PermissionResolver;
 use App\Support\Access\ApiRoutePermissionMap;
 use App\Support\Access\ApiViewer;
-use App\Support\Access\PermissionSet;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,10 +20,10 @@ use Symfony\Component\HttpFoundation\Response;
  * its creator loses the permission.
  *
  * Runs after `auth.api_key` and `api.ability` (the key's own scopes) and
- * before route-model binding. Keys with no recorded creator (made before
- * creators were recorded, or minted from the console) keep their scopes as
- * the only limit, except that in a read-only organization every key, like
- * every member, can only read.
+ * before route-model binding. Keys made with no creator (before creators were
+ * recorded, or from the console) keep their scopes as the only limit, except
+ * that in a read-only organization every key, like every member, can only
+ * read. A key whose creator has since deleted their account can do nothing.
  */
 class EnsureApiPermission
 {
@@ -45,22 +43,18 @@ class EnsureApiPermission
             return $next($request);
         }
 
-        if ($key->created_by_user_id === null) {
-            $permissions = app(PermissionResolver::class)->forUnattributed($company);
+        $permissions = app(PermissionResolver::class)->forApiKey($key, $company);
 
-            if ($permissions === null) {
-                return $next($request);
-            }
-        } else {
-            $permissions = User::query()->find($key->created_by_user_id)?->permissions($company);
+        if ($permissions === null) {
+            return $next($request);
         }
 
         // What the key may see, for responses that carry figures its creator
         // might not be allowed (an account's balance): ApiViewer reads it.
-        app()->instance(ApiViewer::BINDING, $permissions ?? PermissionSet::none());
+        app()->instance(ApiViewer::BINDING, $permissions);
 
         foreach ($requirements as $anyOf) {
-            if ($permissions === null || ! $permissions->allowsAny($anyOf)) {
+            if (! $permissions->allowsAny($anyOf)) {
                 return response()->json([
                     'message' => app(CompanyAccess::class)->isReadOnly($company)
                         ? 'This organization is read-only: its API keys can only read.'

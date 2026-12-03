@@ -8,6 +8,7 @@ use App\Enums\RecurrenceEndType;
 use App\Enums\RecurrenceFrequency;
 use App\Models\RecurringJournalEntry;
 use App\Services\Recurring\NextRunDateCalculator;
+use App\Support\Accounting\CompanyReferences;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -75,6 +76,8 @@ final class SaveRecurringJournalEntry
                 $schedule->next_run_date = $this->calculator->first($schedule)->toDateString();
                 $schedule->save();
             }
+
+            CompanyReferences::ensure((int) $schedule->company_id, $data['lines']);
 
             $schedule->lines()->delete();
 

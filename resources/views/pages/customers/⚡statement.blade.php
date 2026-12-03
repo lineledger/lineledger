@@ -11,6 +11,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\InvoiceSetting;
 use App\Services\Reporting\CustomerStatementBuilder;
+use App\Support\Mail\Recipients;
 use App\Support\Reporting\ReportDatePresets;
 use App\Support\Reporting\StatementColumns;
 use Carbon\CarbonImmutable;
@@ -341,8 +342,8 @@ new #[Title('Customer statement')] class extends Component {
             'emailMessage' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $to = $this->parseEmails($this->toEmail, 'toEmail');
-        $cc = $this->parseEmails($this->ccEmail, 'ccEmail');
+        $to = Recipients::parse($this->toEmail, 'toEmail');
+        $cc = Recipients::parse($this->ccEmail, 'ccEmail');
 
         if ($to === []) {
             throw ValidationException::withMessages(['toEmail' => __('Enter at least one recipient.')]);
@@ -353,6 +354,8 @@ new #[Title('Customer statement')] class extends Component {
         if ($this->ccSelf && ($me = Auth::user()?->email) && ! in_array($me, [...$to, ...$cc], true)) {
             $cc[] = $me;
         }
+
+        Recipients::ensureWithinLimit('toEmail', $to, $cc);
 
         $action->handle(
             $this->company,
@@ -368,29 +371,6 @@ new #[Title('Customer statement')] class extends Component {
 
         Flux::modal('statement-email')->close();
         Flux::toast(variant: 'success', text: __('Statement sent to :email.', ['email' => implode(', ', $to)]));
-    }
-
-    /**
-     * Split a comma-separated address field into a validated, de-duplicated list,
-     * failing the given field if any address is malformed.
-     *
-     * @return list<string>
-     */
-    private function parseEmails(?string $raw, string $field): array
-    {
-        $emails = collect(explode(',', (string) $raw))
-            ->map(fn (string $email): string => trim($email))
-            ->filter()
-            ->unique()
-            ->values();
-
-        foreach ($emails as $email) {
-            if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                throw ValidationException::withMessages([$field => __(':email is not a valid email address.', ['email' => $email])]);
-            }
-        }
-
-        return $emails->all();
     }
 }; ?>
 

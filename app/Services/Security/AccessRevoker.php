@@ -2,10 +2,13 @@
 
 namespace App\Services\Security;
 
+use App\Enums\Activity;
 use App\Enums\DeadlineStatus;
+use App\Enums\PermissionAction;
 use App\Enums\Section;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
+use App\Models\CompanyInvitation;
 use App\Models\Deadline;
 use App\Models\DeadlineNotificationSetting;
 use App\Models\DeadlineOccurrence;
@@ -54,6 +57,7 @@ class AccessRevoker
             ->update(['approver_user_id' => null]);
 
         $this->unassignDeadlines($user, $company);
+        $this->cancelInvitations($user, $company);
     }
 
     /**
@@ -81,6 +85,10 @@ class AccessRevoker
         if (! DeadlineAssignees::canAct($user, $company)) {
             $this->unassignDeadlines($user, $company);
         }
+
+        if (! $user->permissions($company)->allows(Activity::Invitations, PermissionAction::Create)) {
+            $this->cancelInvitations($user, $company);
+        }
     }
 
     /**
@@ -105,6 +113,17 @@ class AccessRevoker
             ->update(['revoked_at' => now()]);
 
         $this->pauseReportSchedules($user, null, __('The schedule’s owner’s account is disabled.'));
+        $this->cancelInvitations($user);
+    }
+
+    /**
+     * The account is being deleted. Everything that acts in its name goes
+     * first: the key's creator becomes null with the row, and nothing would
+     * limit the key to what its creator may do any more.
+     */
+    public function revokeForAccountDeleted(User $user): void
+    {
+        $this->revokeForAccountDisabled($user);
     }
 
     /**
@@ -160,6 +179,19 @@ class AccessRevoker
             ->when($company !== null, fn ($query) => $query->where('company_id', $company?->id))
             ->where('is_active', true)
             ->update(['is_active' => false, 'paused_reason' => $reason]);
+    }
+
+    /**
+     * Withdraw the invitations the user sent that nobody has accepted: they
+     * were offered on authority the user no longer has.
+     */
+    protected function cancelInvitations(User $user, ?Company $company = null): void
+    {
+        CompanyInvitation::query()
+            ->where('invited_by', $user->id)
+            ->whereNull('accepted_at')
+            ->when($company !== null, fn ($query) => $query->where('company_id', $company?->id))
+            ->delete();
     }
 
     /**

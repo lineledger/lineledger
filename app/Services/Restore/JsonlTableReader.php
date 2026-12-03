@@ -2,6 +2,7 @@
 
 namespace App\Services\Restore;
 
+use App\Services\Restore\Exceptions\BundleValidationException;
 use Generator;
 use JsonException;
 use RuntimeException;
@@ -19,6 +20,9 @@ use RuntimeException;
  */
 final class JsonlTableReader
 {
+    /** Longest line read. A row is far smaller; without a bound one line could take all memory. */
+    public const MAX_LINE_BYTES = 32 * 1024 * 1024;
+
     /**
      * Yield each non-empty line of `$path` as an associative array.
      *
@@ -39,7 +43,11 @@ final class JsonlTableReader
         }
 
         try {
-            while (($line = fgets($handle)) !== false) {
+            while (($line = fgets($handle, self::MAX_LINE_BYTES)) !== false) {
+                if (strlen($line) >= self::MAX_LINE_BYTES - 1 && ! str_ends_with($line, "\n") && ! feof($handle)) {
+                    throw new BundleValidationException(sprintf('A row in %s is too long.', basename($path)));
+                }
+
                 $trimmed = trim($line);
 
                 if ($trimmed === '') {

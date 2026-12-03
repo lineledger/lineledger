@@ -63,7 +63,7 @@ new class extends Component {
             'name' => $this->company->name,
             'actor' => Auth::user()?->email,
             'purge_at' => $purgeAt->toIso8601String(),
-        ]);
+        ], company: $this->company);
 
         Flux::toast(variant: 'success', text: __('Company deleted. Its data will be permanently erased after :date.', [
             'date' => $purgeAt->isoFormat('LL'),

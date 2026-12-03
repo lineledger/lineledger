@@ -96,7 +96,7 @@ class InviteMember
             'invitation_email' => $invitation->email,
             'role' => $role->value,
             'roles' => $roles?->pluck('name')->all(),
-        ]);
+        ], company: $company);
 
         return $invitation;
     }

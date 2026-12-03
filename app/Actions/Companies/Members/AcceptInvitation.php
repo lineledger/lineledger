@@ -8,6 +8,7 @@ use App\Models\Membership;
 use App\Models\User;
 use App\Services\Access\LegacyRoleConverter;
 use App\Services\Audit\SecurityLogRecorder;
+use App\Support\Security\EmailVerification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -31,12 +32,17 @@ class AcceptInvitation
      */
     public function handle(CompanyInvitation $invitation, User $user): Membership
     {
-        $this->ensureAcceptable($invitation, $user);
-
         $company = $invitation->company;
 
         /** @var Membership $membership */
         $membership = DB::transaction(function () use ($invitation, $user, $company): Membership {
+            // Both as they stand now, and held until the membership exists: the
+            // address may have changed since this request loaded the user.
+            $this->ensureAcceptable(
+                CompanyInvitation::query()->lockForUpdate()->findOrFail($invitation->getKey()),
+                User::query()->lockForUpdate()->findOrFail($user->getKey()),
+            );
+
             $membership = $company->memberships()->firstOrCreate(
                 ['user_id' => $user->id],
                 ['role' => $invitation->role, 'sections' => $invitation->sections],
@@ -60,7 +66,7 @@ class AcceptInvitation
             $this->recorder->record(SecurityEvent::CompanyMemberJoined, $user, metadata: [
                 'company_id' => $company->id,
                 'role' => $invitation->role->value,
-            ]);
+            ], company: $company);
         }
 
         return $membership;
@@ -95,6 +101,10 @@ class AcceptInvitation
             $invitation->isAccepted() => __('This invitation has already been accepted.'),
             $invitation->isExpired() => __('This invitation has expired.'),
             Str::lower($invitation->email) !== Str::lower($user->email) => __('This invitation was sent to a different email address.'),
+            // The code alone is not proof: it must be the invited person's own,
+            // confirmed, address. Where verification is optional, the code they
+            // were emailed is the proof.
+            EmailVerification::required() && ! $user->hasVerifiedEmail() => __('Confirm your email address first, then accept the invitation.'),
             default => null,
         };
 

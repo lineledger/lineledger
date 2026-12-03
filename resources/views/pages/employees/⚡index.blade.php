@@ -6,6 +6,7 @@ use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Support\Access\ContactSignIn;
 use Flux\Flux;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -101,7 +102,7 @@ new #[Title('Employees')] class extends Component {
 
     public function openEdit(int $id): void
     {
-        $c = Contact::findOrFail($id);
+        $c = Contact::where('is_employee', true)->findOrFail($id);
 
         if (! $this->acquireEditLock($c, reopen: 'openEdit', reopenArgs: [$id])) {
             return;
@@ -165,8 +166,9 @@ new #[Title('Employees')] class extends Component {
         ];
 
         if ($this->editingId) {
-            $contact = Contact::findOrFail($this->editingId);
+            $contact = Contact::where('is_employee', true)->findOrFail($this->editingId);
             abort_unless($contact->company_id === $this->company->id, 403);
+            ContactSignIn::ensureMayChangeEmail($contact, $payload['email'], 'f_email');
             $contact->update([...$payload, 'is_employee' => true]);
         } else {
             Contact::create([...$payload, 'is_employee' => true]);

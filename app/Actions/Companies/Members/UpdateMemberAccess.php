@@ -57,7 +57,7 @@ class UpdateMemberAccess
                 'to_role' => $role->value,
                 'from_sections' => $previousSections,
                 'to_sections' => $newSections,
-            ]);
+            ], company: $company);
         }
 
         // Anything the member could do before and can't now is a reduction:

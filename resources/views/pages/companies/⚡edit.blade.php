@@ -6,7 +6,6 @@ use App\Actions\MasterData\EnsureDefaultFund;
 use App\Actions\Payroll\EnsurePayrollAccounts;
 use App\Enums\Activity;
 use App\Enums\AuditAction;
-use App\Enums\CompanyRole;
 use App\Enums\ContributionMethod;
 use App\Enums\Country;
 use App\Enums\LegalStructure;
@@ -28,6 +27,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -153,11 +153,11 @@ new class extends Component
 
     public array $companyData = [];
 
-    public array $members = [];
+    #[Locked]
+    public int $memberCount = 0;
 
-    public array $invitations = [];
-
-    public array $availableRoles = [];
+    #[Locked]
+    public int $invitationCount = 0;
 
     public bool $isCurrentCompany = false;
 
@@ -618,27 +618,11 @@ new class extends Component
             'is_personal' => $company->is_personal,
         ];
 
-        $this->members = $company->members()->get()->map(fn ($member) => [
-            'id' => $member->id,
-            'name' => $member->name,
-            'email' => $member->email,
-            'avatar' => $member->avatar ?? null,
-            'role' => $member->pivot->role->value,
-            'role_label' => $member->pivot->role->label(),
-        ])->toArray();
-
-        $this->invitations = $company->invitations()
-            ->whereNull('accepted_at')
-            ->get()
-            ->map(fn ($invitation) => [
-                'code' => $invitation->code,
-                'email' => $invitation->email,
-                'role' => $invitation->role->value,
-                'role_label' => $invitation->role->label(),
-                'created_at' => $invitation->created_at->toISOString(),
-            ])->toArray();
-
-        $this->availableRoles = CompanyRole::assignable();
+        // Counts only: every public property reaches the browser of anyone who
+        // can open this page, and who is listed is for Users and roles, which
+        // checks permission. An invitation's code is a secret.
+        $this->memberCount = $company->members()->count();
+        $this->invitationCount = $company->invitations()->whereNull('accepted_at')->count();
 
         $this->isCurrentCompany = $user->isCurrentCompany($company);
     }
@@ -1307,9 +1291,9 @@ new class extends Component
                 <flux:heading>{{ __('Users and roles') }}</flux:heading>
                 <flux:card class="flex flex-wrap items-center justify-between gap-4">
                     <flux:text>
-                        {{ __('Users: :count', ['count' => count($members)]) }}
-                        @if (count($invitations) > 0)
-                            · {{ __('Pending invitations: :count', ['count' => count($invitations)]) }}
+                        {{ __('Users: :count', ['count' => $memberCount]) }}
+                        @if ($invitationCount > 0)
+                            · {{ __('Pending invitations: :count', ['count' => $invitationCount]) }}
                         @endif
                     </flux:text>
                     <flux:button icon="users" :href="route('settings.users-and-roles', ['company' => $companyModel->slug])" wire:navigate data-test="manage-users-and-roles">{{ __('Manage users and roles') }}</flux:button>

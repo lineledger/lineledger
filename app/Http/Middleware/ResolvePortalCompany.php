@@ -3,8 +3,10 @@
 namespace App\Http\Middleware;
 
 use App\Models\Company;
+use App\Models\Contact;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\URL;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -15,6 +17,10 @@ use Symfony\Component\HttpFoundation\Response;
  * before the customer guard resolves a Contact from the session, so the Contact's
  * global CompanyScope confines the lookup to this company (a session carrying a
  * contact id from another tenant resolves to null).
+ *
+ * The pages are public, so a portal nobody can sign in to (an organization with
+ * no customer, or no employee, who has an address on file) answers as one that
+ * doesn't exist: otherwise any organization's name is a guess away.
  */
 class ResolvePortalCompany
 {
@@ -28,9 +34,21 @@ class ResolvePortalCompany
         abort_if($company === null, 404);
 
         app()->instance('current_company', $company);
+
+        abort_unless($this->isOpen($request, $company), 404);
+
         URL::defaults(['company' => $company->slug]);
 
         return $next($request);
+    }
+
+    protected function isOpen(Request $request, Company $company): bool
+    {
+        $contacts = Contact::query()->where('company_id', $company->id);
+
+        // Somebody could sign in, or is already.
+        return ($request->routeIs('employee-portal.*') ? $contacts->employeePortalEligible() : $contacts->portalEligible())->exists()
+            || Auth::guard('customer')->check();
     }
 
     protected function company(Request $request): ?Company

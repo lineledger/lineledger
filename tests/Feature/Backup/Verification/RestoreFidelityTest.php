@@ -155,8 +155,8 @@ it('gives the copy its own logo files, which outlive the original', function () 
     $this->source->delete();
     app(PurgeCompany::class)->handle(Company::withTrashed()->findOrFail($this->source->id));
 
-    expect($logos->get($this->copy->logo_path))->toBe('logo-bytes')
-        ->and($logos->get($this->copy->document_logo_path))->toBe('document-logo-bytes');
+    expect($logos->get($this->copy->logo_path))->toBe(tinyPng('logo-bytes'))
+        ->and($logos->get($this->copy->document_logo_path))->toBe(tinyPng('document-logo-bytes'));
 });
 
 it('remaps the ids held inside JSON columns', function () {

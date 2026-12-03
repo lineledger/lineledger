@@ -77,7 +77,7 @@ new #[Title('Inbox email')] class extends Component
 
         $recorder->record(SecurityEvent::InboundEmailSettingChanged, auth()->user(), metadata: [
             'enabled' => $this->inboundEnabled,
-        ]);
+        ], company: $this->company);
 
         Flux::toast(variant: 'success', text: __('Inbound email settings saved.'));
     }
@@ -97,7 +97,7 @@ new #[Title('Inbox email')] class extends Component
         $this->company->inbound_email_token = $this->freshToken();
         $this->company->save();
 
-        $recorder->record(SecurityEvent::InboundEmailTokenRotated, auth()->user());
+        $recorder->record(SecurityEvent::InboundEmailTokenRotated, auth()->user(), company: $this->company);
 
         Flux::toast(variant: 'success', text: __('A new forwarding address has been generated.'));
     }

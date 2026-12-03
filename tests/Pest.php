@@ -6,6 +6,7 @@ use App\Actions\Sales\SaveInvoice;
 use App\Contracts\CompanyAccess;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
+use App\Enums\Activity;
 use App\Enums\CompanyRole;
 use App\Enums\PredefinedRole;
 use App\Enums\Section;
@@ -28,12 +29,14 @@ use App\Models\ReportGroup;
 use App\Models\ReportGroupAccountMap;
 use App\Models\ReportGroupLine;
 use App\Models\Role;
+use App\Models\RolePermission;
 use App\Models\User;
 use App\Services\Access\PermissionResolver;
 use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Posting\ReceiptPoster;
+use App\Support\Access\Grant;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -568,6 +571,14 @@ function quickBooksSubAccountListingCsv(bool $asFile = false): string
 }
 
 /**
+ * A 1×1 PNG, with `$tag` after its end so two of them differ.
+ */
+function tinyPng(string $tag = ''): string
+{
+    return base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==').$tag;
+}
+
+/**
  * Grab the first seeded account of a given type for a company (no global scope).
  */
 function acctOfType(Company $company, AccountType $type): Account
@@ -720,4 +731,25 @@ function fakeClaudeJsonResponse(array $data, string $stopReason = 'end_turn', ar
         'stop_reason' => $stopReason,
         'content' => [...$leadingBlocks, ['type' => 'text', 'text' => json_encode($data)]],
     ];
+}
+
+/**
+ * A member of $company whose one role grants exactly what's listed:
+ * grantedMember($company, [Activity::Invoices->value => Grant::partial(PermissionAction::View)]).
+ *
+ * @param  array<string, Grant>  $grants  activity value => grant
+ */
+function grantedMember(Company $company, array $grants): User
+{
+    $user = User::factory()->create(['email_verified_at' => now()]);
+    $membership = $company->memberships()->create(['user_id' => $user->id, 'role' => CompanyRole::Custom, 'sections' => []]);
+    $role = Role::query()->create(['company_id' => $company->id, 'name' => 'Granted '.uniqid()]);
+
+    MembershipRole::query()->create(['company_id' => $company->id, 'company_member_id' => $membership->id, 'role_id' => $role->id]);
+
+    foreach ($grants as $activity => $grant) {
+        RolePermission::query()->create(['company_id' => $company->id, 'role_id' => $role->id, 'activity' => $activity, ...RolePermission::attributesFor(Activity::from($activity), $grant)]);
+    }
+
+    return $user;
 }

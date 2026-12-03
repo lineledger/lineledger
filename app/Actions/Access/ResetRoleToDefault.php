@@ -71,7 +71,7 @@ class ResetRoleToDefault
             'reset_to_default' => true,
             'lost' => array_map('strval', $before->lostIn($default)),
             'holders_signed_out' => $signedOut,
-        ]);
+        ], company: $company);
 
         return $role->refresh();
     }

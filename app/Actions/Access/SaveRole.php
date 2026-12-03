@@ -111,7 +111,7 @@ class SaveRole
             'lost' => $before === null ? [] : array_map('strval', $before->lostIn($saved->permissionSet())),
             'gained' => $before === null ? [] : array_map('strval', $saved->permissionSet()->lostIn($before)),
             'holders_signed_out' => $signedOut,
-        ]);
+        ], company: $company);
 
         return $saved;
     }

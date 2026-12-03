@@ -378,6 +378,7 @@ class OpenDocumentAgingBuilder
         }
 
         $names = DB::table('contacts')
+            ->where('company_id', $company->id)
             ->whereIn('id', array_keys($reconciling))
             ->pluck('display_name', 'id');
 

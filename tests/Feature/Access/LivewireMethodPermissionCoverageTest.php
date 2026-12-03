@@ -25,7 +25,7 @@ use Livewire\Attributes\Computed;
  *
  * Writes are found lexically, like LivewireTenantKeyGuardTest finds queries.
  */
-$writes = '/(->save\(|->update\(|->delete\(|::create\(|->create\(|->handle\(|->post\(|->void\(|->repost\(|forceDelete\(|->restore\(|updateOrCreate\(|firstOrCreate\(|->increment\(|->decrement\(|->attach\(|->detach\(|->sync\(|syncWithoutDetaching\(|Mail::|Notification::|->notify\(|dispatch\(|streamDownload\(|->download\(|Storage::|->store\(|->insert\(|->forceFill\(|->reverse\(|->merge\(|->send\(|->generate\(|->generateOne\(|->remove\(|->issue\(|->reissue\(|->recognize\(|->postAward\(|->stream\(|XlsxExporter|CsvExporter|PdfExporter)/';
+$writes = '/(->save\(|->update\(|->delete\(|::create\(|->create\(|->handle\(|->post\(|->void\(|->repost\(|forceDelete\(|->restore\(|updateOrCreate\(|firstOrCreate\(|->increment\(|->decrement\(|->attach\(|->detach\(|->sync\(|syncWithoutDetaching\(|Mail::|Notification::|->notify\(|dispatch\(|streamDownload\(|->download\(|Storage::|->store\(|->insert\(|->forceFill\(|->reverse\(|->merge\(|->send\(|->generate\(|->generateOne\(|->remove\(|->issue\(|->reissue\(|->recognize\(|->file\(|->undo\(|->cancel\(|->toggleMark\(|->complete\(|->approve\(|->convert\(|->apply\(|->postAward\(|->stream\(|XlsxExporter|CsvExporter|PdfExporter)/';
 $crossActivity = '/^(export|download|print|email|send|saveAsTemplate|createOtherName|createLine|quickAdd|create[A-Z].*Contact)/';
 $lifecycle = '/^(mount|boot|booted|hydrate|dehydrate|render|rendering|rendered|exception|updating|updated|placeholder)/';
 
@@ -132,6 +132,45 @@ it('declares what every writing method on a company page needs', function () use
     sort($undeclared);
 
     expect(array_values(array_unique($undeclared)))->toBe([]);
+});
+
+it('checks a permission in every property hook that writes on a view-level page', function () use ($pages, $writes) {
+    // A property update runs its updated*() hook without passing the method
+    // gate, so a hook that saves has to ask for itself.
+    $checks = '/(CurrentViewer::|Gate::authorize\(|->authorize\(|->permissions\(|abort_unless\(|canEdit)/';
+
+    $exempt = [
+        'pages::opening-balances.', // an owner-only route
+        'pages::accounts.index::updatedVisibleColumns', // the viewer's own columns
+        'pages::insights.index::updatedShowOnDashboard', // the viewer's own setting
+    ];
+    $unchecked = [];
+
+    foreach ($pages() as $page) {
+        if ($page['action'] !== PermissionAction::View) {
+            continue;
+        }
+
+        $class = app('livewire.factory')->resolveComponentClass($page['component']);
+
+        foreach ((new ReflectionClass($class))->getMethods() as $method) {
+            if (! preg_match('/^(updated|updating)/', $method->getName()) || $method->getFileName() === false) {
+                continue;
+            }
+
+            $lines = file($method->getFileName());
+            $body = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
+
+            if (preg_match($writes, $body) && ! preg_match($checks, $body)
+                && array_filter($exempt, fn (string $prefix): bool => str_starts_with($page['component'].'::'.$method->getName(), $prefix)) === []) {
+                $unchecked[] = $page['component'].'::'.$method->getName();
+            }
+        }
+    }
+
+    sort($unchecked);
+
+    expect(array_values(array_unique($unchecked)))->toBe([]);
 });
 
 it('only leaves the activity to the page where the page has one', function () use ($pages) {

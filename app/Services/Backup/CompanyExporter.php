@@ -72,11 +72,14 @@ final class CompanyExporter
                 );
             }
 
+            // The random part keeps the key from being worked out from the ids
+            // and the time.
             $zipRelativePath = sprintf(
-                'backups/%d/%d-%s.zip',
+                'backups/%d/%d-%s-%s.zip',
                 $company->id,
                 $backup->id,
                 CarbonImmutable::now('UTC')->format('Ymd-His'),
+                Str::lower(Str::random(24)),
             );
             // ZipArchive writes to a real filesystem path, and hash_file()/filesize()
             // need one too, so the archive is always assembled locally. Only the
