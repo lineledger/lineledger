@@ -39,7 +39,7 @@ class SwitchCompanyController extends Controller
             $recorder->record(SecurityEvent::CompanySwitched, $user, metadata: [
                 'from_company_slug' => $fromSlug,
                 'to_company_slug' => $company->slug,
-            ]);
+            ], company: $company);
         }
 
         return redirect()->route('dashboard', ['company' => $company->slug]);

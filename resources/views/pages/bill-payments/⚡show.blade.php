@@ -2,8 +2,11 @@
 
 use App\Enums\BillPaymentStatus;
 use App\Enums\BillType;
+use App\Enums\PermissionAction;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\GuardsEditLock;
+use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\BillPayment;
 use App\Models\Company;
@@ -14,6 +17,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Payment')] class extends Component {
+    use DeletesTransaction;
     use ShowsEditLock;
 
     public Company $company;
@@ -31,6 +35,7 @@ new #[Title('Payment')] class extends Component {
         $this->payment = $payment->load('contact', 'paidFromAccount', 'applications.bill', 'journalEntry');
     }
 
+    #[Requires(null, PermissionAction::Delete)]
     #[GuardsEditLock]
     public function void(BillPaymentPoster $poster): void
     {
@@ -89,15 +94,29 @@ new #[Title('Payment')] class extends Component {
                         </flux:menu.item>
                     @endif
                     @if ($payment->status !== BillPaymentStatus::Void)
+                        @reaches('bill-payments.edit')
                         <flux:menu.item icon="pencil" :href="route('bill-payments.edit', ['company' => $company->slug, 'payment' => $payment->id])" wire:navigate data-test="edit-payment-button">
                             {{ __('Edit') }}
                         </flux:menu.item>
+                        @endreaches
                     @endif
                     @if ($payment->status === BillPaymentStatus::Posted)
                         <flux:menu.separator />
+                        @callable($this, 'void')
                         <flux:menu.item icon="x-circle" variant="danger" wire:click="void" wire:confirm="{{ __('Void this payment? Applied bills will be reopened and a reversing GL entry will be posted.') }}" data-test="void-payment-button">
                             {{ __('Void') }}
                         </flux:menu.item>
+                        @endcallable
+                    @endif
+                    @if ($this->canOfferDelete)
+                        @if ($payment->status !== BillPaymentStatus::Posted)
+                            <flux:menu.separator />
+                        @endif
+                        @callable($this, 'prepareDelete')
+                        <flux:menu.item icon="trash" variant="danger" wire:click="prepareDelete" data-test="delete-transaction-button">
+                            {{ __('Delete') }}
+                        </flux:menu.item>
+                        @endcallable
                     @endif
                 </flux:menu>
             </flux:dropdown>
@@ -145,4 +164,6 @@ new #[Title('Payment')] class extends Component {
             </table>
         </div>
     @endif
+    <x-transaction-delete-dialog :preview="$deletionPreview" :document="$payment" />
+    <x-period-lock-override :company="$company" :message="$periodLockMessage" />
 </section>

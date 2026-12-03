@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Exceptions\Posting\PostedDocumentDeletionException;
+use App\Services\Deletion\TransactionDeleter;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -49,6 +51,14 @@ class JournalEntry extends Model
      */
     protected static function booted(): void
     {
+        // A posted entry leaves the ledger only with its document, through
+        // TransactionDeleter; anywhere else, void it. Drafts delete freely.
+        static::deleting(function (JournalEntry $entry): void {
+            if ($entry->isPosted() && ! TransactionDeleter::running()) {
+                throw PostedDocumentDeletionException::for($entry);
+            }
+        });
+
         static::saved(function (JournalEntry $entry): void {
             if ($entry->wasChanged('is_posted') || $entry->wasChanged('entry_date')) {
                 JournalLine::query()
@@ -107,12 +117,66 @@ class JournalEntry extends Model
     }
 
     /**
+     * Whether a void wrote this entry: it reverses an entry that was voided and
+     * that names this entry as its reversal. JournalPoster::void() gives the
+     * reversal no source of its own, so without this check it would look like a
+     * manual entry. It belongs to that void (of a document or of a manual
+     * entry), and the general journal must not void, reverse, rewrite or delete
+     * it on its own.
+     *
+     * A draft accrual reversal (Reverse) also carries reverses_entry_id, but its
+     * original is not voided, so it stays an ordinary manual entry.
+     */
+    public function isVoidReversal(): bool
+    {
+        if ($this->reverses_entry_id === null) {
+            return false;
+        }
+
+        $original = $this->reverses;
+
+        return $original !== null
+            && $original->isVoided()
+            && (int) $original->reversed_by_entry_id === (int) $this->id;
+    }
+
+    /**
+     * A manual entry the general journal fully manages (edit, void, reverse,
+     * delete): no source document, and not the reversal a void wrote. The one
+     * gate the journal page, the journal form and the API all ask.
+     */
+    public function isManualEntry(): bool
+    {
+        return $this->source_type === null && ! $this->isVoidReversal();
+    }
+
+    /**
+     * Source types whose entries the journal may delete like manual ones: a
+     * bank-feed entry (its statement line goes back to review) and a
+     * QuickBooks-imported one. Every other source owns its entry.
+     *
+     * @var list<string>
+     */
+    public const JOURNAL_DELETABLE_SOURCES = [BankStatementImport::class, 'qbd_import'];
+
+    /**
+     * Whether Delete on the journal page may remove this entry: a manual,
+     * bank-feed or imported entry, not the reversal a void wrote (that goes
+     * with the voided entry).
+     */
+    public function isDeletableInJournal(): bool
+    {
+        return ! $this->isVoidReversal()
+            && ($this->source_type === null || in_array($this->source_type, self::JOURNAL_DELETABLE_SOURCES, true));
+    }
+
+    /**
      * Whether the general journal may edit this entry at all: manual entries,
      * plus the source-linked types listed in {@see JOURNAL_EDITABLE_SOURCES}.
      */
     public function isEditableInJournal(): bool
     {
-        return $this->source_type === null
+        return $this->isManualEntry()
             || in_array($this->source_type, self::JOURNAL_EDITABLE_SOURCES, true);
     }
 

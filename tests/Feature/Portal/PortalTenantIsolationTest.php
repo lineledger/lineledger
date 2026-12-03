@@ -4,6 +4,7 @@ use App\Enums\Country;
 use App\Http\Middleware\ResolvePortalCompany;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\EmployeePayrollProfile;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Auth;
@@ -41,6 +42,7 @@ function portalSession(Contact $contact): array
 
 it('does not authenticate another organization’s customer on the customer portal', function () {
     $outsider = portalContactIn($this->other, ['is_customer' => true]);
+    portalContactIn($this->home, ['is_customer' => true]);
 
     $this->withSession(portalSession($outsider))
         ->get(route('portal.dashboard', ['company' => $this->home->slug]))
@@ -51,6 +53,8 @@ it('does not authenticate another organization’s customer on the customer port
 
 it('does not authenticate another organization’s employee on the employee portal', function () {
     $outsider = portalContactIn($this->other, ['is_employee' => true]);
+    $employee = portalContactIn($this->home, ['is_employee' => true]);
+    EmployeePayrollProfile::factory()->create(['company_id' => $this->home->id, 'contact_id' => $employee->id, 'is_active' => true]);
 
     $this->withSession(portalSession($outsider))
         ->get(route('employee-portal.dashboard', ['company' => $this->home->slug]))

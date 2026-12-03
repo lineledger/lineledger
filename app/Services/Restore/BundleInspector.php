@@ -2,10 +2,12 @@
 
 namespace App\Services\Restore;
 
+use App\Enums\Country;
 use App\Models\User;
 use App\Services\Backup\BackupTableRegistry;
 use App\Services\Backup\JsonlTableWriter;
 use App\Services\Restore\Exceptions\BundleValidationException;
+use App\Support\Companies\NewCompanyCountries;
 use App\Support\Currency;
 use JsonException;
 use ZipArchive;
@@ -24,6 +26,9 @@ use ZipArchive;
  */
 final class BundleInspector
 {
+    /** Most read of any one file: this runs in the upload's own request. */
+    private const MAX_FILE_BYTES = 16 * 1024 * 1024;
+
     public function __construct(
         private readonly UserRemapBuilder $userRemap,
     ) {}
@@ -60,6 +65,8 @@ final class BundleInspector
         }
 
         try {
+            BundleExtractor::assertEntryCount($zip);
+
             // Tolerate a bundle that was extracted then re-zipped (e.g. by macOS
             // Finder, which nests everything under a wrapping folder + __MACOSX).
             $prefix = BundleLayout::rootPrefix($this->entryNames($zip));
@@ -168,6 +175,23 @@ final class BundleInspector
     }
 
     /**
+     * One file's contents, or false when the bundle doesn't have it. The read
+     * itself is bounded: a ZIP can declare less than it holds.
+     *
+     * @throws BundleValidationException
+     */
+    private function readFile(ZipArchive $zip, string $name): string|false
+    {
+        $raw = $zip->getFromName($name, self::MAX_FILE_BYTES + 1);
+
+        if ($raw !== false && strlen($raw) > self::MAX_FILE_BYTES) {
+            throw BundleExtractor::tooLarge();
+        }
+
+        return $raw;
+    }
+
+    /**
      * Every archive-relative entry name in the ZIP, for root-prefix detection.
      *
      * @return list<string>
@@ -192,7 +216,7 @@ final class BundleInspector
      */
     private function readManifest(ZipArchive $zip, string $prefix): array
     {
-        $raw = $zip->getFromName($prefix.'manifest.json');
+        $raw = $this->readFile($zip, $prefix.'manifest.json');
 
         if ($raw === false) {
             throw new BundleValidationException(
@@ -307,7 +331,7 @@ final class BundleInspector
      */
     private function readUsers(ZipArchive $zip, string $prefix): array
     {
-        $raw = $zip->getFromName($prefix.'users.json');
+        $raw = $this->readFile($zip, $prefix.'users.json');
 
         if ($raw === false) {
             // Empty users.json is unusual but not fatal — degrade gracefully.
@@ -336,7 +360,7 @@ final class BundleInspector
      */
     private function readCompanyPreview(ZipArchive $zip, string $prefix): array
     {
-        $raw = $zip->getFromName($prefix.'data/companies.jsonl');
+        $raw = $this->readFile($zip, $prefix.'data/companies.jsonl');
 
         if ($raw === false) {
             throw new BundleValidationException(
@@ -376,6 +400,18 @@ final class BundleInspector
                 'Bundle home currency %s is not supported. Only two-decimal currencies can be restored.',
                 $currencyCode,
             ));
+        }
+
+        // The same countries the setup wizard offers. The inspection on upload
+        // and the one the importer repeats both run this, so neither skips it.
+        if (NewCompanyCountries::restricted()) {
+            $country = Country::tryFrom(mb_strtoupper((string) ($row['address_country'] ?? '')));
+
+            if ($country === null || ! NewCompanyCountries::allows($country)) {
+                throw new BundleValidationException($country === null
+                    ? __('This site creates organizations in: :countries. The organization in this backup has no country this site recognizes, so it can’t be restored here.', ['countries' => NewCompanyCountries::describe()])
+                    : NewCompanyCountries::restoreRefusal($country));
+            }
         }
 
         return [

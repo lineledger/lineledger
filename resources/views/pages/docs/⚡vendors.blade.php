@@ -29,7 +29,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('One person edits a record at a time') }}">
-            {{ __('Every form in this area — the vendor dialog, bills, bill payments, vendor credits, and expenses — is held by whoever opens it first. Anyone else who opens the same record sees who is editing instead of the form, and actions such as posting or voiding wait until they are done. Owners and Admins can take over. See') }}
+            {{ __('Every form in this area — the vendor dialog, bills, bill payments, vendor credits, and expenses — is held by whoever opens it first. Anyone else who opens the same record sees who is editing instead of the form, and actions such as posting or voiding wait until they are done. Anyone whose role can take over edit locks (Full Access, or the Owner) can take over. See') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Edit locks') }}</a>
             {{ __('for the details.') }}
         </x-docs.callout>
@@ -71,7 +71,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Deactivate or merge a vendor') }}</flux:heading>
         <flux:text>
-            {{ __('When you stop buying from a vendor, open the row’s actions menu (the … button) and choose Deactivate instead of deleting: they disappear from selectors but their history stays intact for your reports. Toggle Show inactive on the list to find them again, and choose Activate to bring them back.') }}
+            {{ __('When you stop buying from a vendor, open the row’s actions menu (the … button) and choose Deactivate: they disappear from selectors but their history stays intact for your reports. Toggle Show inactive on the list to find them again, and choose Activate to bring them back. A vendor entered by mistake, with nothing recorded against them, can then be deleted from the same menu.') }}
         </flux:text>
         <flux:text>
             {{ __('If the same supplier was entered twice — “Office Supply Co.” and “Office Supply Company” — choose Merge… on the duplicate, pick the vendor to Merge into (only active vendors in the same currency are offered), tick I understand this cannot be undone, and select Merge. All bills, payments, and other history move to the vendor you chose, and the duplicate is deactivated and removed from the list.') }}
@@ -160,7 +160,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="warning">
-            {{ __('A posted bill should never simply be deleted — that would leave a gap in your records. To cancel a posted bill, void it: the app reverses the ledger entry (and any stock it received) and keeps the voided bill on file for your audit trail. A voided bill cannot be edited.') }}
+            {{ __('To cancel a posted bill but keep it on file, void it: the app reverses the ledger entry (and any stock it received) and keeps the voided bill for your audit trail. A voided bill cannot be edited. If it should never have been entered, delete it instead (see Deleting a transaction in the Accounting guide); a bill with payments applied has to lose those first.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note">

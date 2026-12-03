@@ -1,11 +1,13 @@
 <?php
 
 use App\Enums\CompanyRestoreStatus;
+use App\Jobs\RestoreCompanyDataJob;
 use App\Models\CompanyRestore;
 use App\Models\User;
 use App\Support\Legal\LegalDocuments;
 use Illuminate\Http\Testing\File;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
@@ -199,4 +201,23 @@ it('stages the uploaded bundle on the backups disk so a worker elsewhere can rea
 
     Storage::disk('s3')->assertExists($restore->file_path);
     Storage::disk('local')->assertMissing($restore->file_path);
+});
+
+it('runs one restore at a time, and does not throw away one that is under way', function () {
+    Queue::fake();
+    Storage::fake('local');
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $first = Livewire::test('pages::companies.restore')->set('upload', makeValidBackupZip())->call('inspect')->call('confirm');
+    $restore = CompanyRestore::query()->where('requested_by_user_id', $user->id)->sole();
+    expect($restore->status)->toBe(CompanyRestoreStatus::Pending);
+
+    Livewire::test('pages::companies.restore')->set('upload', makeValidBackupZip())->call('inspect')->call('confirm');
+    expect(CompanyRestore::query()->where('status', CompanyRestoreStatus::Ready->value)->count())->toBe(1);
+    Queue::assertPushed(RestoreCompanyDataJob::class, 1);
+
+    $restore->update(['status' => CompanyRestoreStatus::Running]);
+    $first->call('cancel')->assertStatus(409);
+    expect($restore->fresh())->not->toBeNull();
 });

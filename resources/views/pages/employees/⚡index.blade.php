@@ -1,8 +1,12 @@
 <?php
 
+use Illuminate\Database\Eloquent\Builder;
+use App\Livewire\Concerns\DeletesListRecords;
+use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Support\Access\ContactSignIn;
 use Flux\Flux;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -11,6 +15,13 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 new #[Title('Employees')] class extends Component {
+    use DeletesListRecords;
+
+    protected function listRecordQuery(): Builder
+    {
+        return Contact::query()->where('is_employee', true);
+    }
+
     use HoldsEditLock;
     use WithPagination;
     public Company $company;
@@ -91,7 +102,7 @@ new #[Title('Employees')] class extends Component {
 
     public function openEdit(int $id): void
     {
-        $c = Contact::findOrFail($id);
+        $c = Contact::where('is_employee', true)->findOrFail($id);
 
         if (! $this->acquireEditLock($c, reopen: 'openEdit', reopenArgs: [$id])) {
             return;
@@ -115,6 +126,7 @@ new #[Title('Employees')] class extends Component {
         Flux::modal('employee-form')->show();
     }
 
+    #[RequiresSave('editingId')]
     public function save(): void
     {
         if ($this->editingId !== null && ! $this->ensureEditLockForSave(Contact::class, $this->editingId)) {
@@ -154,8 +166,9 @@ new #[Title('Employees')] class extends Component {
         ];
 
         if ($this->editingId) {
-            $contact = Contact::findOrFail($this->editingId);
+            $contact = Contact::where('is_employee', true)->findOrFail($this->editingId);
             abort_unless($contact->company_id === $this->company->id, 403);
+            ContactSignIn::ensureMayChangeEmail($contact, $payload['email'], 'f_email');
             $contact->update([...$payload, 'is_employee' => true]);
         } else {
             Contact::create([...$payload, 'is_employee' => true]);
@@ -245,6 +258,11 @@ new #[Title('Employees')] class extends Component {
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($employee->ap_balance_cents / 100, 2) }}</td>
                         <td class="px-4 py-2 text-right">
                             <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openEdit({{ $employee->id }})" />
+                            @if (! $employee->is_active)
+                                @callable($this, 'deleteListRecord')
+                                <flux:button variant="ghost" size="sm" icon="trash" wire:click="deleteListRecord({{ $employee->id }})" wire:confirm="{{ __('Delete :name for good? Only a record nothing uses can be deleted, and the audit log keeps a copy.', ['name' => $employee->display_name]) }}" data-test="delete-list-record" />
+                                @endcallable
+                            @endif
                         </td>
                     </tr>
                 @empty

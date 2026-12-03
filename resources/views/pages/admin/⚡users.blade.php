@@ -4,6 +4,7 @@ use App\Concerns\ProfileValidationRules;
 use App\Enums\SecurityEvent;
 use App\Models\User;
 use App\Support\Locales;
+use App\Support\Security\EmailVerification;
 use App\Services\Audit\SecurityLogRecorder;
 use App\Services\Security\AccessRevoker;
 use Flux\Flux;
@@ -466,9 +467,11 @@ new #[Title('Site Admin — Users')] class extends Component {
             </flux:select>
 
             {{-- @chisel-email-verification --}}
-            <flux:text class="text-sm text-muted-foreground">
-                {{ __('Changing the email clears its verified status and the user will need to confirm the new address.') }}
-            </flux:text>
+            @if (EmailVerification::required())
+                <flux:text class="text-sm text-muted-foreground">
+                    {{ __('Changing the email clears its verified status and the user will need to confirm the new address.') }}
+                </flux:text>
+            @endif
             {{-- @end-chisel-email-verification --}}
 
             <div class="flex justify-end gap-2">

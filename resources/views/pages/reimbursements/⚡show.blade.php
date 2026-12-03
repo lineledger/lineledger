@@ -1,7 +1,10 @@
 <?php
 
 use App\Enums\BillStatus;
+use App\Enums\PermissionAction;
 use App\Livewire\Attributes\GuardsEditLock;
+use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\Bill;
 use App\Models\Company;
@@ -13,6 +16,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Reimbursement')] class extends Component {
+    use DeletesTransaction;
     use ShowsEditLock;
 
     public Company $company;
@@ -30,6 +34,7 @@ new #[Title('Reimbursement')] class extends Component {
         $this->bill = $bill->load('lines.account', 'lines.taxCode', 'lines.secondaryTaxCode', 'contact', 'journalEntry');
     }
 
+    #[Requires(null, PermissionAction::Delete)]
     #[GuardsEditLock]
     public function void(BillPoster $poster): void
     {
@@ -45,21 +50,6 @@ new #[Title('Reimbursement')] class extends Component {
         $this->redirectRoute('reimbursements.index', ['company' => $this->company->slug], navigate: true);
     }
 
-    #[GuardsEditLock]
-    public function deleteDraft(): void
-    {
-        if ($this->bill->journal_entry_id) {
-            Flux::toast(variant: 'danger', text: __('A posted reimbursement cannot be deleted. Void it instead.'));
-
-            return;
-        }
-
-        $this->bill->lines()->delete();
-        $this->bill->delete();
-
-        Flux::toast(variant: 'success', text: __('Draft deleted.'));
-        $this->redirectRoute('reimbursements.index', ['company' => $this->company->slug], navigate: true);
-    }
 }; ?>
 
 <section class="w-full">
@@ -93,37 +83,50 @@ new #[Title('Reimbursement')] class extends Component {
 
         <div class="flex flex-wrap items-center gap-2">
             @if ($bill->status !== BillStatus::Void && $bill->status !== BillStatus::Draft && $bill->balanceCents() > 0)
+                @reaches('bill-payments.create')
                 <flux:button variant="primary" class="!hidden lg:!inline-flex" :href="route('bill-payments.create', ['company' => $company->slug, 'bill' => $bill->id])" wire:navigate data-test="pay-employee-button">
                     {{ __('Pay employee') }}
                 </flux:button>
+                @endreaches
             @endif
 
             <flux:dropdown align="end">
                 <flux:button icon:trailing="chevron-down" data-test="reimbursement-actions-menu">{{ __('Actions') }}</flux:button>
                 <flux:menu>
                     @if ($bill->status !== BillStatus::Void && $bill->status !== BillStatus::Draft && $bill->balanceCents() > 0)
+                        @reaches('bill-payments.create')
                         <flux:menu.item class="lg:hidden" icon="credit-card" :href="route('bill-payments.create', ['company' => $company->slug, 'bill' => $bill->id])" wire:navigate data-test="pay-employee-menu-item">
                             {{ __('Pay employee') }}
                         </flux:menu.item>
+                        @endreaches
                     @endif
                     <flux:menu.item icon="printer" :href="route('reimbursements.print', ['company' => $company->slug, 'bill' => $bill->id])" target="_blank" data-test="print-reimbursement-button">
                         {{ __('Print') }}
                     </flux:menu.item>
                     @if ($bill->status !== BillStatus::Void)
+                        @reaches('reimbursements.edit')
                         <flux:menu.item icon="pencil" :href="route('reimbursements.edit', ['company' => $company->slug, 'bill' => $bill->id])" wire:navigate data-test="edit-reimbursement-button">
                             {{ __('Edit') }}
                         </flux:menu.item>
+                        @endreaches
                     @endif
                     @if ($bill->status !== BillStatus::Void && $bill->status !== BillStatus::Draft)
                         <flux:menu.separator />
+                        @callable($this, 'void')
                         <flux:menu.item icon="x-circle" variant="danger" wire:click="void" wire:confirm="{{ __('Void this reimbursement?') }}" data-test="void-reimbursement-button">
                             {{ __('Void') }}
                         </flux:menu.item>
-                    @elseif ($bill->status === BillStatus::Draft)
-                        <flux:menu.separator />
-                        <flux:menu.item icon="trash" variant="danger" wire:click="deleteDraft" wire:confirm="{{ __('Delete this draft reimbursement?') }}" data-test="delete-reimbursement-button">
-                            {{ __('Delete draft') }}
+                        @endcallable
+                    @endif
+                    @if ($this->canOfferDelete)
+                        @if ($bill->status === BillStatus::Void || $bill->status === BillStatus::Draft)
+                            <flux:menu.separator />
+                        @endif
+                        @callable($this, 'prepareDelete')
+                        <flux:menu.item icon="trash" variant="danger" wire:click="prepareDelete" data-test="delete-transaction-button">
+                            {{ __('Delete') }}
                         </flux:menu.item>
+                        @endcallable
                     @endif
                 </flux:menu>
             </flux:dropdown>
@@ -183,4 +186,6 @@ new #[Title('Reimbursement')] class extends Component {
     </div>
 
     @if ($bill->memo) <flux:text class="mt-4 text-muted-foreground">{{ $bill->memo }}</flux:text> @endif
+    <x-transaction-delete-dialog :preview="$deletionPreview" :document="$bill" />
+    <x-period-lock-override :company="$company" :message="$periodLockMessage" />
 </section>

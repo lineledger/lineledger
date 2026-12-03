@@ -2,12 +2,16 @@
 
 use App\Actions\Sales\SendCustomerStatement;
 use App\Concerns\HasReportDateRange;
+use App\Enums\Activity;
 use App\Enums\CustomerStatementType;
+use App\Enums\PermissionAction;
 use App\Enums\Section;
+use App\Livewire\Attributes\Requires;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\InvoiceSetting;
 use App\Services\Reporting\CustomerStatementBuilder;
+use App\Support\Mail\Recipients;
 use App\Support\Reporting\ReportDatePresets;
 use App\Support\Reporting\StatementColumns;
 use Carbon\CarbonImmutable;
@@ -193,6 +197,7 @@ new #[Title('Customer statement')] class extends Component {
         return $this->columns !== $this->defaultColumns;
     }
 
+    #[Requires(Activity::Preferences, PermissionAction::Modify)]
     public function saveDefaultColumns(): void
     {
         abort_unless($this->canSaveDefault, 403);
@@ -328,6 +333,7 @@ new #[Title('Customer statement')] class extends Component {
         return $this->company->invoiceSettingsOrNew()->email_from_address;
     }
 
+    #[Requires(null, PermissionAction::Print)]
     public function emailStatement(SendCustomerStatement $action): void
     {
         $this->validate([
@@ -336,8 +342,8 @@ new #[Title('Customer statement')] class extends Component {
             'emailMessage' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $to = $this->parseEmails($this->toEmail, 'toEmail');
-        $cc = $this->parseEmails($this->ccEmail, 'ccEmail');
+        $to = Recipients::parse($this->toEmail, 'toEmail');
+        $cc = Recipients::parse($this->ccEmail, 'ccEmail');
 
         if ($to === []) {
             throw ValidationException::withMessages(['toEmail' => __('Enter at least one recipient.')]);
@@ -348,6 +354,8 @@ new #[Title('Customer statement')] class extends Component {
         if ($this->ccSelf && ($me = Auth::user()?->email) && ! in_array($me, [...$to, ...$cc], true)) {
             $cc[] = $me;
         }
+
+        Recipients::ensureWithinLimit('toEmail', $to, $cc);
 
         $action->handle(
             $this->company,
@@ -363,29 +371,6 @@ new #[Title('Customer statement')] class extends Component {
 
         Flux::modal('statement-email')->close();
         Flux::toast(variant: 'success', text: __('Statement sent to :email.', ['email' => implode(', ', $to)]));
-    }
-
-    /**
-     * Split a comma-separated address field into a validated, de-duplicated list,
-     * failing the given field if any address is malformed.
-     *
-     * @return list<string>
-     */
-    private function parseEmails(?string $raw, string $field): array
-    {
-        $emails = collect(explode(',', (string) $raw))
-            ->map(fn (string $email): string => trim($email))
-            ->filter()
-            ->unique()
-            ->values();
-
-        foreach ($emails as $email) {
-            if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                throw ValidationException::withMessages([$field => __(':email is not a valid email address.', ['email' => $email])]);
-            }
-        }
-
-        return $emails->all();
     }
 }; ?>
 
@@ -436,9 +421,11 @@ new #[Title('Customer statement')] class extends Component {
         <div class="grow"></div>
 
         @if ($this->canSaveDefault && $this->columnsDifferFromDefault())
+            @callable($this, 'saveDefaultColumns')
             <flux:button size="sm" variant="ghost" icon="bookmark" wire:click="saveDefaultColumns" data-test="statement-save-default-columns">
                 {{ __('Save as default columns') }}
             </flux:button>
+            @endcallable
         @endif
 
         <flux:button
@@ -576,6 +563,8 @@ new #[Title('Customer statement')] class extends Component {
                 <flux:heading size="lg">{{ __('Email statement') }}</flux:heading>
                 <flux:subheading>{{ __('They get a one-click link to view their statement online, with the PDF attached exactly as previewed.') }}</flux:subheading>
             </div>
+
+            <x-two-factor-required :feature="\App\Enums\SensitiveFeature::CustomerEmail" :company="$company" />
 
             @if (! $contact->invoice_emails_enabled)
                 <flux:callout icon="information-circle" data-test="statement-opted-out">

@@ -9,12 +9,15 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Component
 {
-    public Company $company;
+    /** The slug only: this page is public, and a model would carry its id. */
+    #[Locked]
+    public string $companySlug = '';
 
     public string $email = '';
 
@@ -22,9 +25,14 @@ new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Compo
 
     public bool $sent = false;
 
+    private function company(): Company
+    {
+        return Company::query()->where('slug', $this->companySlug)->firstOrFail();
+    }
+
     public function mount(Company $company): void
     {
-        $this->company = $company;
+        $this->companySlug = $company->slug;
 
         if (auth('customer')->check() && auth('customer')->user()?->is_employee) {
             $this->redirectRoute('employee-portal.dashboard', ['company' => $company->slug], navigate: false);
@@ -44,7 +52,7 @@ new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Compo
         ]);
 
         // Throttle by company + email + IP to slow credential stuffing.
-        $key = 'employee-portal-password:'.$this->company->id.'|'.mb_strtolower($this->email).'|'.request()->ip();
+        $key = 'employee-portal-password:'.$this->company()->id.'|'.mb_strtolower($this->email).'|'.request()->ip();
 
         if (RateLimiter::tooManyAttempts($key, maxAttempts: 5)) {
             throw ValidationException::withMessages([
@@ -54,8 +62,20 @@ new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Compo
 
         RateLimiter::increment($key, decaySeconds: 900);
 
+        // And by the account alone, so guesses spread over many addresses add
+        // up too. Counted for unknown emails as well: the answer is the same.
+        $accountKey = 'employee-portal-account:'.$this->company()->id.'|'.mb_strtolower(trim($this->email));
+
+        if (RateLimiter::tooManyAttempts($accountKey, maxAttempts: 10)) {
+            throw ValidationException::withMessages([
+                'email' => __('Too many attempts. Please try again in :seconds seconds.', ['seconds' => RateLimiter::availableIn($accountKey)]),
+            ]);
+        }
+
+        RateLimiter::increment($accountKey, decaySeconds: 3600);
+
         $contact = Contact::query()
-            ->where('company_id', $this->company->id)
+            ->where('company_id', $this->company()->id)
             ->employeePortalEligible()
             ->whereRaw('LOWER(email) = ?', [Str::lower(trim($this->email))])
             ->first();
@@ -69,11 +89,12 @@ new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Compo
         }
 
         RateLimiter::clear($key);
+        RateLimiter::clear($accountKey);
 
         Auth::guard('customer')->login($contact);
         session()->regenerate();
 
-        $this->redirectRoute('employee-portal.dashboard', ['company' => $this->company->slug], navigate: false);
+        $this->redirectRoute('employee-portal.dashboard', ['company' => $this->companySlug], navigate: false);
     }
 
     /** The magic-link flow — also serves as the forgot-password path. */
@@ -82,7 +103,7 @@ new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Compo
         $this->validate(['email' => ['required', 'email']]);
 
         // Throttle by company + email + IP to prevent magic-link email bombing.
-        $key = 'employee-portal-login:'.$this->company->id.'|'.mb_strtolower($this->email).'|'.request()->ip();
+        $key = 'employee-portal-login:'.$this->company()->id.'|'.mb_strtolower($this->email).'|'.request()->ip();
 
         if (RateLimiter::tooManyAttempts($key, maxAttempts: 5)) {
             throw ValidationException::withMessages([
@@ -92,7 +113,7 @@ new #[Layout('layouts.employee-portal')] #[Title('Sign in')] class extends Compo
 
         RateLimiter::increment($key, decaySeconds: 900);
 
-        $action->handle($this->company, $this->email);
+        $action->handle($this->company(), $this->email);
 
         // Enumeration-safe: always report success whether or not an employee matched.
         $this->sent = true;

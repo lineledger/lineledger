@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Actions\Sales\FulfillSalesOrder;
+use App\Concerns\RefusesRouteBinding;
 use App\Enums\InvoiceStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -17,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class SalesOrderLine extends Model
 {
+    use RefusesRouteBinding;
+
     /**
      * @return BelongsTo<SalesOrder, $this>
      */

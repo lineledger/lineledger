@@ -13,12 +13,17 @@ class ReportGroupPolicy
     }
 
     /**
-     * Shared with co-members: any user who can open Reports in every member
-     * company may view and run the group's reports.
+     * Shared with co-members: any user who can open the financial reports in
+     * every member company may view and run the group's reports.
      */
     public function view(User $user, ReportGroup $reportGroup): bool
     {
         return $reportGroup->isVisibleTo($user);
+    }
+
+    public function export(User $user, ReportGroup $reportGroup): bool
+    {
+        return $reportGroup->isExportableBy($user);
     }
 
     public function create(User $user): bool

@@ -9,6 +9,7 @@ use App\Models\TimeEntry;
 use App\Models\TimeOffPolicy;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\TimeEntryAuditPayload;
+use App\Support\Accounting\CompanyReferences;
 use App\Support\Payroll\BankedOvertimeRules;
 use App\Support\Payroll\TimeEntryPayCodeCatalogue;
 use Illuminate\Support\Facades\DB;
@@ -95,6 +96,10 @@ final class SaveTimeEntry
 
             if (array_key_exists('status', $data) && $data['status'] !== null) {
                 $attributes['status'] = $data['status'];
+            }
+
+            if (app()->bound('current_company')) {
+                CompanyReferences::ensure((int) app('current_company')->id, [$attributes], 'entry');
             }
 
             if ($entry && $entry->exists) {

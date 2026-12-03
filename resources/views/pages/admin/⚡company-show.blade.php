@@ -4,6 +4,7 @@ use App\Actions\Companies\DeleteCompany;
 use App\Actions\Companies\PurgeCompany;
 use App\Actions\Companies\RestoreCompany;
 use App\Enums\CompanyRole;
+use App\Enums\Section;
 use App\Enums\SecurityEvent;
 use App\Models\Company;
 use App\Services\Audit\SecurityLogRecorder;
@@ -151,6 +152,13 @@ new #[Title('Site Admin — Company')] class extends Component {
             <flux:callout.text>
                 {{ __('Members cannot reach this organization. Restore it to give access back, or permanently delete it below.') }}
             </flux:callout.text>
+            <flux:callout.text data-test="company-purge-schedule">
+                @if ($company->purge_at)
+                    {{ __('Its owner deleted it, so it will be permanently erased automatically after :date. Restoring it cancels that.', ['date' => $company->purge_at->isoFormat('LL')]) }}
+                @else
+                    {{ __('Held: it will not be erased automatically.') }}
+                @endif
+            </flux:callout.text>
         </flux:callout>
 
         @if ($company->members->isEmpty())
@@ -190,7 +198,12 @@ new #[Title('Site Admin — Company')] class extends Component {
     <div class="mt-6 space-y-3 rounded-lg border border-border p-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0">
-                <flux:heading size="sm">{{ __('Payroll access') }}</flux:heading>
+                <div class="flex items-center gap-2">
+                    <flux:heading size="sm">{{ __('Payroll access') }}</flux:heading>
+                    @if (Section::Payroll->isExperimental())
+                        <flux:badge size="sm" color="amber" data-test="payroll-access-experimental">{{ __('Experimental') }}</flux:badge>
+                    @endif
+                </div>
                 <flux:text class="mt-1 text-sm text-muted-foreground">
                     {{ __('Grant payroll to this company even when the platform-wide Payroll section is turned off. Implicitly enables the per-company payroll feature.') }}
                 </flux:text>

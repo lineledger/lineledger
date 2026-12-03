@@ -1,6 +1,8 @@
 <?php
 
 use App\Actions\Documents\SaveDocumentFolder;
+use App\Enums\PermissionAction;
+use App\Livewire\Attributes\Requires;
 use App\Models\Company;
 use App\Models\DocumentFolder;
 use App\Models\Membership;
@@ -45,12 +47,20 @@ new #[Title('Documents')] class extends Component {
             ->values();
     }
 
+    /** "1.2 GB of 2 GB used" across every attachment, or null when there's no limit. */
+    #[Computed]
+    public function storageUsage(): ?string
+    {
+        return app(\App\Support\Storage\AttachmentQuota::class)->usageSummary($this->company);
+    }
+
     public function openFolderModal(): void
     {
         $this->folderName = '';
         $this->showFolderModal = true;
     }
 
+    #[Requires(null, PermissionAction::Create)]
     public function createFolder(SaveDocumentFolder $action): void
     {
         $this->validate(['folderName' => ['required', 'string', 'max:255']]);
@@ -73,6 +83,9 @@ new #[Title('Documents')] class extends Component {
         <div>
             <flux:heading size="xl" level="1">{{ __('Documents') }}</flux:heading>
             <flux:subheading>{{ __('Your company document repository.') }}</flux:subheading>
+            @if ($this->storageUsage !== null)
+                <flux:text class="mt-1 text-sm" data-test="attachment-storage-usage">{{ __('File storage: :usage', ['usage' => $this->storageUsage]) }}</flux:text>
+            @endif
         </div>
 
         <div class="flex items-center gap-2">

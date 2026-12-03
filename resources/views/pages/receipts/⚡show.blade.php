@@ -1,10 +1,14 @@
 <?php
 
 use App\Actions\Sales\RecordCustomerRefund;
+use App\Enums\Activity;
 use App\Enums\ChequeStatus;
+use App\Enums\PermissionAction;
 use App\Enums\ReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\GuardsEditLock;
+use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\IssuesCustomerRefunds;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\Company;
@@ -20,6 +24,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Receipt')] class extends Component {
+    use DeletesTransaction;
     use IssuesCustomerRefunds;
     use ShowsEditLock;
 
@@ -32,24 +37,32 @@ new #[Title('Receipt')] class extends Component {
         return $this->receipt;
     }
 
+    protected function deletableDocument(): Model
+    {
+        return $this->receipt;
+    }
+
     public function mount(Company $company, CustomerReceipt $receipt): void
     {
         $this->company = $company;
         $this->receipt = $receipt->load('contact', 'depositToAccount', 'paymentMethod', 'applications.invoice', 'journalEntry', 'creditMemo', 'refundedReceipt', 'fromInvoice');
     }
 
+    #[Requires([Activity::Cheques, Activity::Receipts], PermissionAction::Create)]
     #[GuardsEditLock]
     public function submitRefund(RecordCustomerRefund $action): void
     {
         $this->processRefund($action);
     }
 
+    #[Requires(Activity::Cheques, PermissionAction::Delete)]
     #[GuardsEditLock]
     public function deleteRefundCheque(int $chequeId, ChequePoster $poster): void
     {
         $this->removeRefundCheque($chequeId, $poster);
     }
 
+    #[Requires(Activity::Receipts, PermissionAction::Delete)]
     #[GuardsEditLock]
     public function deleteRefundReceipt(int $receiptId, ReceiptPoster $poster): void
     {
@@ -94,6 +107,7 @@ new #[Title('Receipt')] class extends Component {
         return $this->receipt->refundReceipts()->where('status', '!=', ReceiptStatus::Void->value)->orderBy('id')->get();
     }
 
+    #[Requires(null, PermissionAction::Delete)]
     #[GuardsEditLock]
     public function void(ReceiptPoster $poster): void
     {
@@ -158,15 +172,29 @@ new #[Title('Receipt')] class extends Component {
                     </flux:menu.item>
                     {{-- A refund is removed and recorded again rather than edited. --}}
                     @if ($receipt->status !== ReceiptStatus::Void && ! $receipt->isRefund())
+                        @reaches('receipts.edit')
                         <flux:menu.item icon="pencil" :href="route('receipts.edit', ['company' => $company->slug, 'receipt' => $receipt->id])" wire:navigate data-test="edit-receipt-button">
                             {{ __('Edit') }}
                         </flux:menu.item>
+                        @endreaches
                     @endif
                     @if ($receipt->status === ReceiptStatus::Posted)
                         <flux:menu.separator />
+                        @callable($this, 'void')
                         <flux:menu.item icon="x-circle" variant="danger" wire:click="void" wire:confirm="{{ __('Void this receipt? It will be unapplied from invoices and a reversing GL entry posted.') }}" data-test="void-receipt-button">
                             {{ __('Void') }}
                         </flux:menu.item>
+                        @endcallable
+                    @endif
+                    @if ($this->canOfferDelete)
+                        @if ($receipt->status !== ReceiptStatus::Posted)
+                            <flux:menu.separator />
+                        @endif
+                        @callable($this, 'prepareDelete')
+                        <flux:menu.item icon="trash" variant="danger" wire:click="prepareDelete" data-test="delete-transaction-button">
+                            {{ __('Delete') }}
+                        </flux:menu.item>
+                        @endcallable
                     @endif
                 </flux:menu>
             </flux:dropdown>
@@ -262,4 +290,6 @@ new #[Title('Receipt')] class extends Component {
         :payment-methods="$this->refundPaymentMethods"
         :stripe-source="$receipt->stripe_payment_intent_id !== null"
     />
+    <x-transaction-delete-dialog :preview="$deletionPreview" :document="$receipt" />
+    <x-period-lock-override :company="$company" :message="$periodLockMessage" />
 </section>

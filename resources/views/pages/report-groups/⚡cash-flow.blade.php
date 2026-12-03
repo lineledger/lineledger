@@ -73,6 +73,8 @@ new #[Title('Combined Cash Flow Statement')] #[AuthorizesReportGroup] class exte
 
     public function exportCsv()
     {
+        Gate::authorize('export', $this->reportGroup);
+
         $r = $this->report;
         $rows = collect();
         $cents = fn (int $c): string => CsvExporter::cents($c);
@@ -118,6 +120,8 @@ new #[Title('Combined Cash Flow Statement')] #[AuthorizesReportGroup] class exte
 
     public function exportXlsx()
     {
+        Gate::authorize('export', $this->reportGroup);
+
         return app(XlsxExporter::class)->combinedCashFlow(
             "combined-cash-flow-{$this->startDate}-{$this->endDate}.xlsx",
             $this->reportGroup,
@@ -130,6 +134,8 @@ new #[Title('Combined Cash Flow Statement')] #[AuthorizesReportGroup] class exte
 
     public function exportPdf()
     {
+        Gate::authorize('export', $this->reportGroup);
+
         return app(PdfExporter::class)->download('pdf.reports.combined-cash-flow', [
             'group' => $this->reportGroup,
             'report' => $this->report,
@@ -152,6 +158,7 @@ new #[Title('Combined Cash Flow Statement')] #[AuthorizesReportGroup] class exte
             @can('update', $reportGroup)
                 <flux:button icon="cog-6-tooth" variant="ghost" :href="route('report-groups.cash-flow.sections', $reportGroup)" wire:navigate data-test="sections-config-link">{{ __('Sections') }}</flux:button>
             @endcan
+            @can('export', $reportGroup)
             <flux:dropdown align="end">
                 <flux:button variant="primary" icon="arrow-down-tray" icon:trailing="chevron-down">{{ __('Download') }}</flux:button>
                 <flux:menu>
@@ -160,6 +167,7 @@ new #[Title('Combined Cash Flow Statement')] #[AuthorizesReportGroup] class exte
                     <flux:menu.item icon="document" wire:click="exportPdf">{{ __('PDF') }}</flux:menu.item>
                 </flux:menu>
             </flux:dropdown>
+            @endcan
         </div>
     </div>
 

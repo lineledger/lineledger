@@ -55,6 +55,15 @@ new #[Title('Documentation — Self-hosting & upgrades')] class extends Componen
             <a class="underline" href="{{ route('docs.creating-a-company') }}" wire:navigate>{{ __('Create an organization') }}</a>
             {{ __('for restoring one into a new organization.') }}
         </flux:text>
+        <flux:text class="mt-3">
+            {{ __('Organization backups can also run on a schedule, from the command line, with no Owner involved. backup:export --all --output=/path/to/folder --keep=14 --verify, run nightly from cron (on Docker, through docker compose exec -T app php artisan), writes each organization’s ZIP into its own folder with a checksum beside it and keeps the newest 14.') }}
+        </flux:text>
+        <flux:text class="mt-3">
+            {{ __('--verify proves each new backup restores completely. It checks the ZIP itself (every table file and its hash, the attachment files, the references between records, balanced books, and an intact audit chain). Then it restores the backup inside a database transaction that is always rolled back, compares every restored row with the backup, and leaves nothing behind. Run it off-peak: the transaction holds its locks until it ends.') }}
+        </flux:text>
+        <flux:text class="mt-3">
+            {{ __('backup:verify checks any backup the same way, and backup:restore restores one into a new organization. A backup holds an organization’s whole ledger and its employees’ SINs, so keep the folder private.') }}
+        </flux:text>
 
         {{-- ─────────────────── Back up before you upgrade ────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Back up before you upgrade') }}</flux:heading>
@@ -100,18 +109,18 @@ cp .env ~/lineledger-env-$(date +%Y%m%d) &amp;&amp; chmod 600 ~/lineledger-env-$
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Read the release’s notes (see Where to read what changed below) and fetch the release’s docker-compose.yml, backup.sh, and restore.sh if the notes say they changed.') }}</li>
             <li>{{ __('Run ./backup.sh and confirm the three files landed.') }}</li>
-            <li>{{ __('In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.4.6. The line ships commented out, so uncomment it the first time.') }}</li>
+            <li>{{ __('In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.5.0. The line ships commented out, so uncomment it the first time.') }}</li>
             <li>{{ __('Pull the new image and recreate the containers. The app container runs app:upgrade on boot, and the queue and scheduler containers wait until the app is healthy, so the workers never run new code against the old database.') }}</li>
             <li>{{ __('Confirm and prove the books.') }}</li>
         </ol>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>./backup.sh
-# in .env:  LINELEDGER_VERSION=1.4.6
+# in .env:  LINELEDGER_VERSION=1.5.0
 docker compose pull &amp;&amp; docker compose up -d
 docker compose logs -f app        # wait for "LineLedger ready (role: app)"
 docker compose exec app php artisan app:upgrade --verify</code></pre>
 
         <flux:text>
-            {{ __('Pinning matters. The image tag 1.4.6 is one exact release; 1.4 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run.') }}
+            {{ __('Pinning matters. The image tag 1.5.0 is one exact release; 1.5 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run.') }}
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Run the upgrade step yourself') }}">
@@ -230,7 +239,8 @@ chmod 700 ~/lineledger-backup.sh
             <li>{{ __('SUPPORT_ENABLED=false removes Support from the account menus and turns off /support, for an installation whose support runs somewhere else. Tickets already raised are kept and stay readable under Site administration.') }}</li>
             <li>{{ __('APP_LOCALE sets the default language — en or fr — for anyone who has not picked one, and for documents of an organization or customer with no language set. It ships as en.') }}</li>
             <li>{{ __('APP_REGION (CA, US, or GB) picks which LineLedger marketing site the footer’s Legal link points to and, when files are on S3, which bucket region storage:check expects (ca-central-1 for CA, eu-west-2 for GB). Left blank it follows the host name: .ca is Canada, .uk is the United Kingdom, anything else the United States. It has nothing to do with the country of the organizations you host — any installation can hold Canadian, US, and UK organizations side by side.') }}</li>
-            <li>{{ __('APP_URL_CA, APP_URL_US, APP_URL_GB, and the matching MARKETING_URL_ settings name the project’s own hosted sites. The country switcher shown to signed-out visitors only appears on those hosts, so on your own domain you never need to change them.') }}</li>
+            <li>{{ __('APP_URL_CA, APP_URL_US, APP_URL_GB, and the matching MARKETING_URL_ settings name the project’s own hosted sites. The country switcher and the country label under the logo, shown to signed-out visitors, only appear on those hosts, so on your own domain you never need to change them.') }}</li>
+            <li>{{ __('COMPANY_COUNTRIES (CA, US, GB, comma-separated) limits the countries a new organization can be created in; left blank, all three are offered. The setup wizard and the organizations page list only those countries, and a restore refuses a backup of an organization from anywhere else. Organizations already on the installation are unaffected.') }}</li>
         </ul>
         <flux:text>
             {{ __('Languages for people and organizations are set inside the app; see') }}
@@ -270,7 +280,7 @@ chmod 700 ~/lineledger-backup.sh
         </ul>
 
         <x-docs.callout type="warning" heading="{{ __('One release at a time') }}">
-            {{ __('Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0, running each release’s steps in turn. Skipping a release skips its behaviour notes and the checks its section asks you to make, and leaves you upgrading two releases’ worth of database changes with one backup to fall back on.') }}
+            {{ __('Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0 → 1.5.0, running each release’s steps in turn. Skipping a release skips its behaviour notes and the checks its section asks you to make, and leaves you upgrading two releases’ worth of database changes with one backup to fall back on.') }}
         </x-docs.callout>
 
         <flux:text>

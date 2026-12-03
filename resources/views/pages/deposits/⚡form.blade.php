@@ -3,10 +3,12 @@
 use App\Actions\Banking\SaveDeposit;
 use App\Enums\AccountSubtype;
 use App\Enums\DepositStatus;
+use App\Enums\PermissionAction;
 use App\Enums\ReceiptStatus;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\LockedRows;
+use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -363,6 +365,7 @@ new #[Title('Make deposit')] class extends Component
         ]));
     }
 
+    #[Requires(null, PermissionAction::Print)]
     public function exportCsv()
     {
         $rows = $this->orderedReceipts();
@@ -382,6 +385,7 @@ new #[Title('Make deposit')] class extends Component
         );
     }
 
+    #[Requires(null, PermissionAction::Print)]
     public function exportXlsx()
     {
         $rows = $this->orderedReceipts();
@@ -408,6 +412,7 @@ new #[Title('Make deposit')] class extends Component
         );
     }
 
+    #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
         $rows = $this->orderedReceipts();
@@ -483,6 +488,7 @@ new #[Title('Make deposit')] class extends Component
             'deposit_date' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
             'otherLines.*.account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
+            'otherLines.*.contact_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)],
             'otherLines.*.amount' => ['nullable', 'string', new MoneyString],
             'otherLines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
             'otherLines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
@@ -565,7 +571,7 @@ new #[Title('Make deposit')] class extends Component
         foreach ($otherWithAmount as $line) {
             $lines[] = [
                 'account_id' => $line['account_id'],
-                'contact_id' => $line['contact_id'] ?: null,
+                'contact_id' => ($line['contact_id'] ?? null) ?: null,
                 'description' => $line['description'] ?: null,
                 'amount_cents' => Money::fromString($line['amount'])->cents,
                 'class_id' => $line['class_id'] ?? null,
@@ -791,9 +797,15 @@ new #[Title('Make deposit')] class extends Component
                             {{ __('Export') }}
                         </flux:button>
                         <flux:menu>
+                            @callable($this, 'exportPdf')
                             <flux:menu.item icon="document" wire:click="exportPdf" data-test="export-receipts-pdf">{{ __('PDF') }}</flux:menu.item>
+                            @endcallable
+                            @callable($this, 'exportCsv')
                             <flux:menu.item icon="document-text" wire:click="exportCsv" data-test="export-receipts-csv">{{ __('CSV') }}</flux:menu.item>
+                            @endcallable
+                            @callable($this, 'exportXlsx')
                             <flux:menu.item icon="table-cells" wire:click="exportXlsx" data-test="export-receipts-xlsx">{{ __('Excel') }}</flux:menu.item>
+                            @endcallable
                         </flux:menu>
                     </flux:dropdown>
                 @endif

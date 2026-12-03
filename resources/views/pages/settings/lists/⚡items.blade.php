@@ -1,8 +1,11 @@
 <?php
 
+use Illuminate\Database\Eloquent\Builder;
+use App\Livewire\Concerns\DeletesListRecords;
 use App\Actions\MasterData\SaveItem;
 use App\Enums\AccountSubtype;
 use App\Enums\ItemType;
+use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
 use App\Livewire\Concerns\ImportsCsvList;
 use App\Models\Account;
@@ -24,6 +27,13 @@ use Livewire\WithPagination;
 use Livewire\WithFileUploads;
 
 new #[Title('Items')] class extends Component {
+    use DeletesListRecords;
+
+    protected function listRecordQuery(): Builder
+    {
+        return Item::query();
+    }
+
     use HoldsEditLock;
     use WithPagination;
     use ImportsCsvList;
@@ -168,6 +178,7 @@ new #[Title('Items')] class extends Component {
         $this->f_components = array_values($this->f_components);
     }
 
+    #[RequiresSave('editingId')]
     public function save(): void
     {
         if ($this->editingId !== null && ! $this->ensureEditLockForSave(Item::class, $this->editingId)) {
@@ -405,6 +416,11 @@ new #[Title('Items')] class extends Component {
                             </td>
                             <td class="px-4 py-2 text-right">
                                 <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openEdit({{ $item->id }})" />
+                                @if (! $item->is_active)
+                                    @callable($this, 'deleteListRecord')
+                                    <flux:button variant="ghost" size="sm" icon="trash" wire:click="deleteListRecord({{ $item->id }})" wire:confirm="{{ __('Delete :name for good? Only a record nothing uses can be deleted, and the audit log keeps a copy.', ['name' => $item->name]) }}" data-test="delete-list-record" />
+                                    @endcallable
+                                @endif
                             </td>
                         </tr>
                     @empty

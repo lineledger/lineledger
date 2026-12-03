@@ -2,10 +2,13 @@
 
 use App\Enums\CompanyBackupStatus;
 use App\Enums\CompanyRole;
+use App\Enums\PermissionAction;
 use App\Jobs\ExportCompanyDataJob;
+use App\Livewire\Attributes\Requires;
 use App\Models\Company;
 use App\Models\CompanyBackup;
 use Flux\Flux;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Number;
@@ -64,9 +67,31 @@ new #[Title('Backup & Export')] class extends Component {
         );
     }
 
+    #[Requires(null, PermissionAction::View)]
     public function createBackup(): void
     {
         abort_unless($this->userIsOwner(), 403);
+
+        // One at a time, and only so many a day: each can hold the queue for
+        // minutes. One whose worker died without saying so stops counting.
+        $running = CompanyBackup::query()
+            ->whereIn('status', [CompanyBackupStatus::Pending, CompanyBackupStatus::Running])
+            ->where('created_at', '>=', now()->subHours(2))
+            ->exists();
+
+        if ($running) {
+            Flux::toast(variant: 'warning', text: __('A backup is already being made. Wait for it to finish.'));
+
+            return;
+        }
+
+        $perDay = (int) config('backup.exports_per_day');
+
+        if ($perDay > 0 && ! RateLimiter::attempt('backup-export:'.$this->company->id, $perDay, fn (): bool => true, 86400)) {
+            Flux::toast(variant: 'warning', text: __('This organization has made its backups for today. Try again tomorrow.'));
+
+            return;
+        }
 
         $backup = CompanyBackup::create([
             'status' => CompanyBackupStatus::Pending,
@@ -82,6 +107,7 @@ new #[Title('Backup & Export')] class extends Component {
         Flux::toast(variant: 'success', text: __('Backup queued — refresh in a minute.'));
     }
 
+    #[Requires(null, PermissionAction::View)]
     public function deleteBackup(int $id): void
     {
         abort_unless($this->userIsOwner(), 403);
@@ -162,6 +188,7 @@ new #[Title('Backup & Export')] class extends Component {
             </flux:text>
 
             <div class="flex justify-start">
+                @callable($this, 'createBackup')
                 <flux:button
                     variant="primary"
                     size="sm"
@@ -170,6 +197,7 @@ new #[Title('Backup & Export')] class extends Component {
                 >
                     {{ __('Create backup') }}
                 </flux:button>
+                @endcallable
             </div>
 
             <div class="border rounded-lg border-border overflow-hidden">
@@ -218,6 +246,7 @@ new #[Title('Backup & Export')] class extends Component {
                                     {{ __('Download') }}
                                 </flux:button>
                             @endif
+                            @callable($this, 'deleteBackup')
                             <flux:button
                                 variant="ghost"
                                 size="sm"
@@ -228,6 +257,7 @@ new #[Title('Backup & Export')] class extends Component {
                                 class="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50"
                                 data-test="backup-delete"
                             />
+                            @endcallable
                         </div>
                     </div>
                 @empty

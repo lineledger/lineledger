@@ -2,8 +2,10 @@
 
 namespace App\Jobs;
 
+use App\Contracts\CompanyAccess;
 use App\Models\Company;
 use App\Services\Insights\DailyInsightGenerator;
+use App\Support\CurrentCompany;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -39,12 +41,16 @@ class GenerateDailyInsightForCompany implements ShouldQueue
             return;
         }
 
-        // Defensive: BelongsToCompany's automatic company_id stamping on
-        // creating() looks at the bound `current_company` (see
-        // ExportCompanyDataJob for the same pattern).
-        app()->instance('current_company', $company);
+        // Read-only (CompanyAccess) since the command queued it: skipped, not failed.
+        if (app(CompanyAccess::class)->isReadOnly($company)) {
+            Log::info('Skipping daily insight: the organization is read-only.', ['company_id' => $company->id]);
 
-        $generator->generate($company, $company->currentDateTime());
+            return;
+        }
+
+        // BelongsToCompany stamps company_id from the bound organization. Only
+        // for this job: the worker goes on to other organizations' jobs.
+        CurrentCompany::during($company, fn () => $generator->generate($company, $company->currentDateTime()));
     }
 
     public function failed(Throwable $e): void

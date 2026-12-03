@@ -92,6 +92,17 @@ function runGenerate(): void
     test()->artisan('recurring:generate', ['--sync' => true])->assertSuccessful();
 }
 
+it('does not pause a schedule because another organization is bound', function () {
+    $schedule = makeInvoiceSchedule();
+    app()->instance('current_company', Company::factory()->create());
+
+    $created = app(RecurringDocumentGenerator::class)->generateDue($schedule, CarbonImmutable::parse($this->today));
+
+    expect($created)->toHaveCount(1)
+        ->and($created->first()->company_id)->toBe($this->company->id)
+        ->and(RecurringDocument::withoutGlobalScopes()->findOrFail($schedule->id)->paused_reason)->toBeNull();
+});
+
 it('generates a draft invoice for a due schedule without touching the ledger', function () {
     $schedule = makeInvoiceSchedule();
     $jeBefore = JournalEntry::count();

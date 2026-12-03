@@ -3,8 +3,12 @@
 use App\Actions\Payroll\SaveTimeEntry;
 use App\Actions\Payroll\SetTimeEntryStatus;
 use App\Actions\Sales\CreateInvoiceFromTimeEntries;
+use App\Enums\Activity;
 use App\Enums\AuditAction;
+use App\Enums\PermissionAction;
 use App\Enums\TimeEntryStatus;
+use App\Livewire\Attributes\Requires;
+use App\Livewire\Attributes\RequiresSave;
 use App\Models\AccountingAuditLog;
 use App\Models\Classification;
 use App\Models\Company;
@@ -14,9 +18,11 @@ use App\Models\TimeEntry;
 use App\Support\Payroll\TimeEntryPayCodeCatalogue;
 use Flux\Flux;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use App\Support\Access\RecordRedirect;
 
 new #[Title('Time entries')] class extends Component {
     public Company $company;
@@ -80,19 +86,20 @@ new #[Title('Time entries')] class extends Component {
         Flux::modal('entry-form')->show();
     }
 
+    #[RequiresSave('editingId')]
     public function save(SaveTimeEntry $action): void
     {
         $validated = $this->validate([
-            'f_contact_id' => ['required', 'integer'],
+            'f_contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $this->company->id)],
             'f_date_worked' => ['required', 'date_format:Y-m-d'],
             'f_hours' => ['required', 'numeric', 'min:0', 'max:24'],
             'f_pay_code' => ['required', 'string', 'in:'.implode(',', array_keys($this->payCodes))],
             'f_description' => ['nullable', 'string', 'max:1000'],
             'f_billable' => ['boolean'],
-            'f_customer_id' => ['nullable', 'integer'],
-            'f_item_id' => ['nullable', 'integer'],
+            'f_customer_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $this->company->id)],
+            'f_item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $this->company->id)],
             'f_rate' => ['nullable', 'numeric', 'min:0'],
-            'f_class_id' => ['nullable', 'integer'],
+            'f_class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $this->company->id)],
         ]);
 
         $action->handle([
@@ -114,12 +121,14 @@ new #[Title('Time entries')] class extends Component {
         Flux::toast(variant: 'success', text: __('Time entry saved.'));
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function approve(int $id, SetTimeEntryStatus $action): void
     {
         $action->handle([$id], TimeEntryStatus::Approved);
         Flux::toast(variant: 'success', text: __('Time entry approved.'));
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function reject(int $id, SetTimeEntryStatus $action): void
     {
         $action->handle([$id], TimeEntryStatus::Rejected);
@@ -163,6 +172,7 @@ new #[Title('Time entries')] class extends Component {
         return TimeEntryPayCodeCatalogue::options();
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function approveSelected(SetTimeEntryStatus $action): void
     {
         $ids = array_values(array_map('intval', $this->selected));
@@ -278,6 +288,8 @@ new #[Title('Time entries')] class extends Component {
             ->count();
     }
 
+    #[Requires(null, PermissionAction::Modify)]
+    #[Requires(Activity::Invoices, PermissionAction::Create)]
     public function createInvoice(CreateInvoiceFromTimeEntries $action): void
     {
         if ($this->filterCustomer === null) {
@@ -302,7 +314,7 @@ new #[Title('Time entries')] class extends Component {
         $invoice = $action->handle($customer, $entries);
 
         Flux::toast(variant: 'success', text: __('Draft invoice created from time.'));
-        $this->redirectRoute('invoices.edit', ['company' => $this->company, 'invoice' => $invoice], navigate: true);
+        $this->redirectRoute(RecordRedirect::route('invoices.edit'), ['company' => $this->company, 'invoice' => $invoice], navigate: true);
     }
 
     /**
@@ -389,15 +401,19 @@ new #[Title('Time entries')] class extends Component {
         </flux:select>
 
         @if ($filterCustomer && $this->billableForCustomer > 0)
+            @callable($this, 'createInvoice')
             <flux:button variant="primary" size="sm" icon="document-plus" wire:click="createInvoice" data-test="create-invoice-from-time">
                 {{ __('Create invoice (:n)', ['n' => $this->billableForCustomer]) }}
             </flux:button>
+            @endcallable
         @endif
 
         @if (count($selected) > 0)
+            @callable($this, 'approveSelected')
             <flux:button variant="primary" size="sm" icon="check" wire:click="approveSelected" data-test="approve-selected">
                 {{ __('Approve selected (:n)', ['n' => count($selected)]) }}
             </flux:button>
+            @endcallable
         @endif
     </div>
 
@@ -475,8 +491,12 @@ new #[Title('Time entries')] class extends Component {
                         </td>
                         <td class="px-4 py-2 text-right whitespace-nowrap">
                             @if ($entry->status === \App\Enums\TimeEntryStatus::Pending && ! $entry->pay_run_id && ! $entry->invoice_id)
+                                @callable($this, 'approve')
                                 <flux:button variant="ghost" size="sm" icon="check" wire:click="approve({{ $entry->id }})" data-test="approve-entry" />
+                                @endcallable
+                                @callable($this, 'reject')
                                 <flux:button variant="ghost" size="sm" icon="x-mark" wire:click="reject({{ $entry->id }})" data-test="reject-entry" />
+                                @endcallable
                             @endif
                             @if (! $entry->pay_run_id && ! $entry->invoice_id)
                                 <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openEdit({{ $entry->id }})" />

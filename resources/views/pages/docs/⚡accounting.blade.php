@@ -213,7 +213,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('One person edits a record at a time') }}">
-            {{ __('If a teammate already has a journal entry, template, schedule, or account open for editing, you see who is editing instead of the form, and Owners and Admins can take over. Posting, voiding, reversing, deleting a draft, or merging is refused while someone else is editing. See') }}
+            {{ __('If a teammate already has a journal entry, template, schedule, or account open for editing, you see who is editing instead of the form, and anyone whose role can take over edit locks (Full Access, or the Owner) can take over. Posting, voiding, reversing, deleting a draft, or merging is refused while someone else is editing. See') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Edit locks') }}</a>
             {{ __('for how a lock is held and released.') }}
         </x-docs.callout>
@@ -224,10 +224,31 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
             <a class="underline" href="{{ route('docs.fixed-assets') }}" wire:navigate>{{ __('Fixed assets') }}</a>{{ __('.') }}
         </flux:text>
 
-        <flux:heading size="md" class="mt-6">{{ __('Deleting a draft entry') }}</flux:heading>
+        <flux:heading size="md" class="mt-6">{{ __('Deleting an entry') }}</flux:heading>
         <flux:text>
-            {{ __('A draft never reached your books, so it does not need a reversing entry. Open a manual draft and choose Delete draft from the Actions menu, then confirm: the entry and its lines are removed and the deletion is recorded in the audit log. Delete draft appears only on drafts; once an entry is posted, Void takes its place. An entry created by another document is managed from that document instead.') }}
+            {{ __('Open a manual entry and choose Delete from the Actions menu. A draft never reached your books, so deleting it simply removes it; a posted or voided entry leaves your books with its lines (and, for a voided one, the void’s reversing entry), as described under Deleting a transaction below. Either way the deletion is recorded in the audit log. A bank-feed entry can be deleted the same way, and its statement line goes back for review. An entry created by another document is managed from that document instead, and the reversing entry a void wrote goes only with the entry it reverses.') }}
         </flux:text>
+
+        <flux:heading size="md" class="mt-6" id="deleting-a-transaction">{{ __('Deleting a transaction') }}</flux:heading>
+        <flux:text>
+            {{ __('Delete removes a transaction as if it was never entered, the way QuickBooks Desktop’s Edit › Delete does. It is offered on invoices, sales receipts, customer payments, credit memos, bills and reimbursements, bill payments, vendor credits, expenses, cheques, deposits, transfers, manual journal entries, stock adjustments, tax payments, donations, grants, pay runs, payroll cheques and payroll remittances, whether draft, posted or voided, and on estimates, sales orders and purchase orders: open one and choose Delete from the Actions menu. The dialog says what will happen, lists anything to deal with first, and takes an optional reason. Once you confirm, the document, its lines and its journal entries (for a voided one, the void’s reversing entry too) leave your books and every report, and any stock it moved goes back. Deleting a payment shows the invoices or bills it paid as owing again, and deleting a deposit returns the payments it held to Undeposited Funds.') }}
+        </flux:text>
+        <flux:text class="mt-2">{{ __('A delete is refused, with a link to what stands in the way, while:') }}</flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('another record depends on it: a payment applied to the invoice or bill, a deposit holding the receipt, a refund paying back a credit, a fixed asset created from it, or an invoice or bill generated from the order. Deal with that record first;') }}</li>
+            <li>{{ __('a completed bank reconciliation ticked one of its lines, or a filed tax return includes it. Undo the reconciliation or void the return first;') }}</li>
+            <li>{{ __('the stock of an item on it has moved since, through a later sale, purchase or adjustment. Deleting would change what those cost, so void it instead;') }}</li>
+            <li>{{ __('it is a card payment received through Stripe, an official donation receipt was made for it, or it is a vendor payment in a year whose T4A slips are finalized. Void it instead, or unfinalize the year.') }}</li>
+        </ul>
+        <flux:text class="mt-2">
+            {{ __('Deleting takes the transaction out of its own period, so one dated on or before the lock date counts as a change to the closed books: in Block mode, someone whose role allows changes in a closed period confirms with their password; in Warn mode, you confirm.') }}
+        </flux:text>
+        <flux:text class="mt-2">
+            {{ __('Nothing disappears without a trace. The audit log records the deletion with a full copy of what was deleted, who deleted it, when and why, and the chain still verifies. Reports › Voided/Deleted Transactions lists every transaction voided or deleted in a period, and opens a deleted one as it stood. A deleted document’s number, and its journal entry’s number, are never handed out again automatically, though you can type a document number back in by hand. An old link to a deleted document opens that record instead.') }}
+        </flux:text>
+        <x-docs.callout type="note">
+            {{ __('Delete needs the same Delete permission as Void. An owner can turn off deleting posted and voided transactions in the organization settings, for void-only books; drafts, estimates and orders can always be deleted. Filed tax returns and issued official donation receipts are only ever voided. A deleted cheque’s number stays spent on its bank account.') }}
+        </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Source-linked entries') }}</flux:heading>
         <flux:text>
@@ -353,14 +374,14 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
             {{ __('Once a period is finished — books reviewed, taxes filed — lock it so the numbers cannot shift underneath you. A lock date guards every transaction dated on or before it, across every workflow: invoices, bills, payments, cheques, transfers, and journal entries. You choose how strict it is:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li><strong>{{ __('Block') }}</strong> — {{ __('the default. The app refuses the change. An Owner or Admin who tries it is offered an override: enter your account password and that one transaction goes through.') }}</li>
+            <li><strong>{{ __('Block') }}</strong> — {{ __('the default. The app refuses the change. Anyone whose role allows changes in a closed period (Full Access, or the Owner) is offered an override when they try it: enter your account password and that one transaction goes through.') }}</li>
             <li><strong>{{ __('Warn and confirm') }}</strong> — {{ __('the app shows a warning that the date is in a closed period, and anyone who can use the form may continue after confirming.') }}</li>
         </ul>
         <flux:text>
             {{ __('Either way, every transaction let through is recorded in the audit log with who confirmed it and the dates it touched. The API, the AI assistant, and scheduled jobs such as recurring transactions never override the lock in either mode.') }}
         </flux:text>
 
-        <p><strong>{{ __('To lock a period (Owners and Admins):') }}</strong></p>
+        <p><strong>{{ __('To lock a period (Full Access, or the Owner):') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Settings → Organizations and select Edit organization next to your organization.') }}</li>
             <li>{{ __('Scroll to the Close the books card. It reads “The books are open. No closing date is set.” or “Books locked through” the current lock date.') }}</li>
@@ -375,11 +396,11 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="warning">
-            {{ __('In Block mode, without an override, the app will not post anything dated on or before the lock date, and it refuses to edit a posted invoice, bill, payment, or manual journal entry when either its original date or its new date falls on or before it. Voiding is the one action checked only against a new date: it is checked against the void date, which is today, so a posted entry or document dated inside the locked period can still be voided and its reversing entry lands today. To reopen the books, choose Change lock date, leave the Lock date blank, and confirm with your password. Every change to the lock date is recorded in the audit log. Finishing the Opening Balances workspace with Finalize & lock sets the same lock date through your conversion date.') }}
+            {{ __('In Block mode, without an override, the app will not post anything dated on or before the lock date, and it refuses to edit a posted invoice, bill, payment, or manual journal entry when either its original date or its new date falls on or before it. Voiding is the one action checked only against a new date: it is checked against the void date, which is today, so a posted entry or document dated inside the locked period can still be voided and its reversing entry lands today. To reopen the books, choose Change lock date, leave the Lock date blank, and confirm with your password. Deleting a transaction is checked against every date it touched, since it takes the original out of its own period, so one dated in the locked period needs the override. Every change to the lock date is recorded in the audit log. Finishing the Opening Balances workspace with Finalize & lock sets the same lock date through your conversion date.') }}
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Year-end adjusting entries from your accountant') }}">
-            {{ __('A common rhythm: keep working in the new year while your accountant finishes the old one, post their adjusting entries on the year-end date when they arrive, then lock the books through that date. The journal entry form asks you to confirm whenever an entry lands in a prior fiscal year or inside a completed bank reconciliation. If a late adjustment turns up after you have locked, an Owner or Admin can override Block mode for that one entry, or switch to Warn and confirm while the year is being finalized.') }}
+            {{ __('A common rhythm: keep working in the new year while your accountant finishes the old one, post their adjusting entries on the year-end date when they arrive, then lock the books through that date. The journal entry form asks you to confirm whenever an entry lands in a prior fiscal year or inside a completed bank reconciliation. If a late adjustment turns up after you have locked, anyone whose role allows changes in a closed period can override Block mode for that one entry, or switch to Warn and confirm while the year is being finalized.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Related reports ───────────────────────── --}}

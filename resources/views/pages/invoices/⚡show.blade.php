@@ -3,12 +3,16 @@
 use App\Actions\Sales\RecordCustomerRefund;
 use App\Actions\Sales\SaveInvoicePaymentRequests;
 use App\Actions\Sales\SendInvoiceToCustomer;
+use App\Enums\Activity;
 use App\Enums\ChequeStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\PaymentRequestType;
+use App\Enums\PermissionAction;
 use App\Enums\ReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\GuardsEditLock;
+use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\IssuesCustomerRefunds;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\Attachment;
@@ -18,14 +22,16 @@ use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\InvoiceSetting;
 use App\Models\ReceiptApplication;
-use App\Services\Sales\PaymentRequestScheduleStatus;
-use App\Support\Money;
-use App\Support\Tax\LineTaxBreakdown;
 use App\Services\AttachmentService;
 use App\Services\Posting\ChequePoster;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\InvoiceReconciler;
 use App\Services\Posting\ReceiptPoster;
+use App\Services\Sales\PaymentRequestScheduleStatus;
+use App\Support\Mail\Recipients;
+use App\Support\Access\CurrentViewer;
+use App\Support\Money;
+use App\Support\Tax\LineTaxBreakdown;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +45,7 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 
 new #[Title('Invoice')] class extends Component {
+    use DeletesTransaction;
     use IssuesCustomerRefunds;
     use ShowsEditLock;
     use WithFileUploads;
@@ -96,6 +103,11 @@ new #[Title('Invoice')] class extends Component {
         return $this->invoice;
     }
 
+    protected function deletableDocument(): Model
+    {
+        return $this->invoice;
+    }
+
     public function mount(Company $company, Invoice $invoice): void
     {
         $this->company = $company;
@@ -149,6 +161,7 @@ new #[Title('Invoice')] class extends Component {
         $this->milestones = array_values($this->milestones);
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     #[GuardsEditLock]
     public function savePaymentSchedule(SaveInvoicePaymentRequests $action): void
     {
@@ -187,9 +200,15 @@ new #[Title('Invoice')] class extends Component {
     /**
      * Persist a toggle change immediately so the layout sticks for the company.
      * Only the mapped line columns are written, leaving header-field flags intact.
+     * A member who can only look changes what they see here, not the company's
+     * layout (a property hook runs outside the method permission gate).
      */
     public function updatedFieldVisibility(): void
     {
+        if (! CurrentViewer::permits(Activity::Invoices, PermissionAction::Modify)) {
+            return;
+        }
+
         $payload = [];
 
         foreach (self::VISIBILITY_MAP as $key => $column) {
@@ -215,6 +234,7 @@ new #[Title('Invoice')] class extends Component {
             + (int) ($this->fieldVisibility['unit_column'] ?? true);
     }
 
+    #[Requires(null, PermissionAction::Print)]
     public function sendToClient(SendInvoiceToCustomer $action): void
     {
         $this->validate([
@@ -224,9 +244,9 @@ new #[Title('Invoice')] class extends Component {
             'sendMessage' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $to = $this->parseEmails($this->sendToEmail, 'sendToEmail');
-        $cc = $this->parseEmails($this->sendCc, 'sendCc');
-        $bcc = $this->parseEmails($this->sendBcc, 'sendBcc');
+        $to = Recipients::parse($this->sendToEmail, 'sendToEmail');
+        $cc = Recipients::parse($this->sendCc, 'sendCc');
+        $bcc = Recipients::parse($this->sendBcc, 'sendBcc');
 
         if ($to === []) {
             throw ValidationException::withMessages(['sendToEmail' => __('Enter at least one recipient.')]);
@@ -238,6 +258,8 @@ new #[Title('Invoice')] class extends Component {
             $cc[] = $me;
         }
 
+        Recipients::ensureWithinLimit('sendToEmail', $to, $cc, $bcc);
+
         // A human filled in this modal and clicked Send, so it goes out regardless of
         // the customer's automated-email preference, which is left untouched.
         $action->handle($this->company, $this->invoice, $to, (string) $this->sendMessage, $cc, $bcc, bypassOptIn: true);
@@ -246,29 +268,7 @@ new #[Title('Invoice')] class extends Component {
         Flux::toast(variant: 'success', text: __('Invoice sent to :email.', ['email' => implode(', ', $to)]));
     }
 
-    /**
-     * Split a comma-separated address field into a validated, de-duplicated list,
-     * failing the given field if any address is malformed.
-     *
-     * @return list<string>
-     */
-    private function parseEmails(?string $raw, string $field): array
-    {
-        $emails = collect(explode(',', (string) $raw))
-            ->map(fn (string $email): string => trim($email))
-            ->filter()
-            ->unique()
-            ->values();
-
-        foreach ($emails as $email) {
-            if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                throw ValidationException::withMessages([$field => __(':email is not a valid email address.', ['email' => $email])]);
-            }
-        }
-
-        return $emails->all();
-    }
-
+    #[Requires(null, PermissionAction::Delete)]
     #[GuardsEditLock]
     public function void(InvoicePoster $poster): void
     {
@@ -301,6 +301,7 @@ new #[Title('Invoice')] class extends Component {
         return min($this->invoice->balanceCents(), $available);
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     #[GuardsEditLock]
     public function reconcile(InvoiceReconciler $reconciler): void
     {
@@ -445,21 +446,25 @@ new #[Title('Invoice')] class extends Component {
     // The refund spends a payment's credit and leaves the invoice untouched, so
     // these aren't #[GuardsEditLock]: that would re-version the invoice and turn
     // away whoever is editing it. The payment's own lock is checked instead.
+    #[Requires([Activity::Cheques, Activity::Receipts], PermissionAction::Create)]
     public function submitRefund(RecordCustomerRefund $action): void
     {
         $this->processRefund($action);
     }
 
+    #[Requires(Activity::Cheques, PermissionAction::Delete)]
     public function deleteRefundCheque(int $chequeId, ChequePoster $poster): void
     {
         $this->removeRefundCheque($chequeId, $poster);
     }
 
+    #[Requires(Activity::Receipts, PermissionAction::Delete)]
     public function deleteRefundReceipt(int $receiptId, ReceiptPoster $poster): void
     {
         $this->removeRefundReceipt($receiptId, $poster);
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function uploadAttachments(AttachmentService $service): void
     {
         $this->validate(AttachmentService::uploadRules());
@@ -472,6 +477,7 @@ new #[Title('Invoice')] class extends Component {
         Flux::toast(variant: 'success', text: __('Attachments uploaded.'));
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function removeAttachment(int $id, AttachmentService $service): void
     {
         $service->remove(Attachment::findOrFail($id), $this->invoice);
@@ -531,9 +537,11 @@ new #[Title('Invoice')] class extends Component {
 
         <div class="flex flex-wrap items-center gap-2">
             @if ($invoice->status !== InvoiceStatus::Void && $invoice->status !== InvoiceStatus::Draft && $invoice->balanceCents() > 0)
+                @reaches('receipts.create')
                 <flux:button variant="primary" class="!hidden lg:!inline-flex" :href="route('receipts.create', ['company' => $company->slug, 'invoice' => $invoice->id])" wire:navigate data-test="receive-payment-button">
                     {{ __('Receive payment') }}
                 </flux:button>
+                @endreaches
             @elseif ($this->canRefund)
                 <flux:button variant="primary" class="!hidden lg:!inline-flex" icon="banknotes" wire:click="openRefund" data-test="refund-invoice-button">
                     {{ __('Refund to client') }}
@@ -559,9 +567,11 @@ new #[Title('Invoice')] class extends Component {
                 <flux:button icon:trailing="chevron-down" data-test="invoice-actions-menu">{{ __('Actions') }}</flux:button>
                 <flux:menu>
                     @if ($invoice->status !== InvoiceStatus::Void && $invoice->status !== InvoiceStatus::Draft && $invoice->balanceCents() > 0)
+                        @reaches('receipts.create')
                         <flux:menu.item class="lg:hidden" icon="banknotes" :href="route('receipts.create', ['company' => $company->slug, 'invoice' => $invoice->id])" wire:navigate data-test="receive-payment-menu-item">
                             {{ __('Receive payment') }}
                         </flux:menu.item>
+                        @endreaches
                     @endif
                     @if ($this->canRefund)
                         {{-- On a paid invoice the header button carries it on wide screens. --}}
@@ -582,28 +592,46 @@ new #[Title('Invoice')] class extends Component {
                         </flux:modal.trigger>
                     @endif
                     @if ($invoice->status !== InvoiceStatus::Void)
+                        @reaches('invoices.edit')
                         <flux:menu.item icon="pencil" :href="route('invoices.edit', ['company' => $company->slug, 'invoice' => $invoice->id])" wire:navigate data-test="edit-invoice-button">
                             {{ __('Edit') }}
                         </flux:menu.item>
+                        @endreaches
                     @endif
                     @if ($invoice->status !== InvoiceStatus::Void && $invoice->status !== InvoiceStatus::Draft)
+                        @reaches('credit-memos.create')
                         <flux:menu.item icon="receipt-refund" :href="route('credit-memos.create', ['company' => $company->slug, 'invoice' => $invoice->id])" wire:navigate data-test="credit-memo-invoice-button">
                             {{ __('Credit Memo') }}
                         </flux:menu.item>
+                        @endreaches
                     @endif
                     @if ($invoice->status !== InvoiceStatus::Void && $invoice->status !== InvoiceStatus::Draft && $invoice->balanceCents() > 0 && $this->reconcilableCents > 0)
+                        @callable($this, 'reconcile')
                         <flux:menu.item
                             icon="check-circle"
                             wire:click="reconcile"
                             wire:confirm="{{ __('Close the remaining :amount? It was already settled by a journal entry, so no new ledger entry is posted.', ['amount' => $this->company->currencySymbol($this->invoice->currency_code).number_format($this->reconcilableCents / 100, 2)]) }}"
                             data-test="reconcile-invoice-button"
                         >{{ __('Close settled balance') }}</flux:menu.item>
+                        @endcallable
                     @endif
                     @if ($invoice->status !== InvoiceStatus::Void && $invoice->status !== InvoiceStatus::Draft)
                         <flux:menu.separator />
+                        @callable($this, 'void')
                         <flux:menu.item icon="x-circle" variant="danger" wire:click="void" wire:confirm="{{ __('Void this invoice? A reversing GL entry will be posted.') }}" data-test="void-invoice-button">
                             {{ __('Void') }}
                         </flux:menu.item>
+                        @endcallable
+                    @endif
+                    @if ($this->canOfferDelete)
+                        @if ($invoice->status === InvoiceStatus::Void || $invoice->status === InvoiceStatus::Draft)
+                            <flux:menu.separator />
+                        @endif
+                        @callable($this, 'prepareDelete')
+                        <flux:menu.item icon="trash" variant="danger" wire:click="prepareDelete" data-test="delete-transaction-button">
+                            {{ __('Delete') }}
+                        </flux:menu.item>
+                        @endcallable
                     @endif
                 </flux:menu>
             </flux:dropdown>
@@ -844,7 +872,9 @@ new #[Title('Invoice')] class extends Component {
                     @endforeach
                     <div class="flex items-center gap-2">
                         <flux:button size="sm" variant="ghost" icon="plus" wire:click="addMilestone" data-test="add-milestone">{{ __('Add milestone') }}</flux:button>
+                        @callable($this, 'savePaymentSchedule')
                         <flux:button size="sm" variant="primary" wire:click="savePaymentSchedule" data-test="save-schedule">{{ __('Save schedule') }}</flux:button>
+                        @endcallable
                     </div>
                 </div>
             @endif
@@ -881,10 +911,12 @@ new #[Title('Invoice')] class extends Component {
         @forelse ($this->attachments as $att)
             <div class="flex items-center justify-between rounded-md border border-border px-3 py-2" wire:key="att-{{ $att->id }}" data-test="invoice-attachment-row">
                 <x-attachment-link :attachment="$att" :company="$company" />
+                @callable($this, 'removeAttachment')
                 <flux:button variant="ghost" size="sm" icon="x-mark"
                     wire:click="removeAttachment({{ $att->id }})"
                     wire:confirm="{{ __('Remove this attachment?') }}"
                     data-test="invoice-attachment-remove" />
+                @endcallable
             </div>
         @empty
             <flux:text class="text-sm text-muted-foreground">{{ __('No attachments yet.') }}</flux:text>
@@ -898,9 +930,11 @@ new #[Title('Invoice')] class extends Component {
         @error('newAttachments.*') <flux:text class="text-sm text-red-600">{{ $message }}</flux:text> @enderror
 
         @if (count($newAttachments) > 0)
+            @callable($this, 'uploadAttachments')
             <flux:button variant="filled" wire:click="uploadAttachments" data-test="invoice-attachment-upload">
                 {{ __('Upload :count file(s)', ['count' => count($newAttachments)]) }}
             </flux:button>
+            @endcallable
         @endif
     </div>
 
@@ -910,6 +944,8 @@ new #[Title('Invoice')] class extends Component {
                 <flux:heading size="lg">{{ $invoice->member_id ? __('Send invoice to member') : __('Send invoice to client') }}</flux:heading>
                 <flux:subheading>{{ __('They get a one-click link to view and pay invoice :no, with the PDF attached.', ['no' => $invoice->invoice_no]) }}</flux:subheading>
             </div>
+
+            <x-two-factor-required :feature="\App\Enums\SensitiveFeature::CustomerEmail" :company="$company" />
 
             @unless ($invoice->contact?->invoice_emails_enabled)
                 <flux:callout icon="information-circle" data-test="send-invoice-opted-out">
@@ -954,4 +990,6 @@ new #[Title('Invoice')] class extends Component {
             </div>
         </form>
     </flux:modal>
+    <x-transaction-delete-dialog :preview="$deletionPreview" :document="$invoice" />
+    <x-period-lock-override :company="$company" :message="$periodLockMessage" />
 </section>

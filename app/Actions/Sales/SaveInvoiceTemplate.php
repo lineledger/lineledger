@@ -3,6 +3,7 @@
 namespace App\Actions\Sales;
 
 use App\Models\InvoiceTemplate;
+use App\Support\Accounting\CompanyReferences;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -38,6 +39,8 @@ final class SaveInvoiceTemplate
             } else {
                 $template = InvoiceTemplate::create($header);
             }
+
+            CompanyReferences::ensure((int) $template->company_id, $data['lines']);
 
             $template->lines()->delete();
 

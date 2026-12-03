@@ -5,6 +5,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\PortalLoginLink;
 use App\Notifications\Portal\PortalLoginLinkNotification;
+use App\Support\CurrentCompany;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
@@ -113,6 +114,7 @@ it('rejects an already-used link', function () {
 
 it('will not consume a link under a different company', function () {
     $other = Company::factory()->create();
+    CurrentCompany::during($other, fn () => Contact::create(['display_name' => 'Theirs', 'email' => 'theirs@other.test', 'is_customer' => true]));
     $token = 'crosscompany';
 
     PortalLoginLink::create([

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\RefusesRouteBinding;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CashFlowActivity;
@@ -31,6 +32,8 @@ class ReportGroupLine extends Model
 {
     /** @use HasFactory<ReportGroupLineFactory> */
     use HasFactory;
+
+    use RefusesRouteBinding;
 
     /**
      * @return BelongsTo<ReportGroup, $this>

@@ -75,6 +75,7 @@ class Rl1SlipCalculator
 
         $contacts = DB::table('contacts')
             ->leftJoin('employee_payroll_profiles as epp', 'epp.contact_id', '=', 'contacts.id')
+            ->where('contacts.company_id', $company->id)
             ->whereIn('contacts.id', $contactIds)
             ->get(['contacts.id', 'contacts.display_name', 'epp.sin_last4'])
             ->keyBy('id');

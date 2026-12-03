@@ -27,7 +27,7 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('One person edits a record at a time') }}">
-            {{ __('Every list on this page opens its records in an edit dialog, and only one person can have a record open for editing at a time. If a teammate already has it open, you see who is editing instead of the dialog, and Owners and Admins can take over. See') }}
+            {{ __('Every list on this page opens its records in an edit dialog, and only one person can have a record open for editing at a time. If a teammate already has it open, you see who is editing instead of the dialog, and anyone whose role can take over edit locks (Full Access, or the Owner) can take over. See') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Edit locks') }}</a>
             {{ __('for how a lock is held and released.') }}
         </x-docs.callout>
@@ -74,6 +74,10 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
 
         <x-docs.callout type="tip" heading="{{ __('Inactive items do not disappear retroactively') }}">
             {{ __('Every list here has an Active switch. Mark an item, tax code, payment term, or payment method as inactive and it stops showing up in new pickers — but every invoice, bill, or journal entry that already used it keeps displaying it as before. Hiding a stale choice from the dropdown will never silently rewrite history.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="note" heading="{{ __('Deleting a record you never used') }}">
+            {{ __('A record entered by mistake can be deleted once it is inactive and nothing uses it: no transaction, template, budget, saved report or other record names it. Make it inactive, switch on Show inactive, and select the bin on its row (accounts, customers and vendors have Delete in the row’s menu). If something still uses it, the app says what and leaves it in place; keep it inactive, or merge it into another record where that is offered. Built-in records the app relies on, such as system accounts and the default fund, can’t be deleted. The audit log keeps a copy of what was deleted. Through the API a record doesn’t have to be inactive first, but it still must be unused.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Bundles group items together') }}">

@@ -74,11 +74,30 @@ new #[Title('Audit Logs')] class extends Component {
         $this->verifyOutput = trim(Artisan::output());
     }
 
+    /**
+     * The From/To dates are days in the organization's timezone (mount() fills
+     * them from its local date), but recorded_at is stored in UTC: turn the
+     * local days into the UTC instants they cover. Read as UTC days instead,
+     * the window misses everything recorded between UTC midnight and local
+     * midnight, so a west-of-UTC organization's newest entries disappear every
+     * evening.
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
+     */
+    private function window(): array
+    {
+        $timezone = $this->company->timezone ?: 'UTC';
+
+        return [
+            CarbonImmutable::parse($this->startDate, $timezone)->startOfDay()->utc(),
+            CarbonImmutable::parse($this->endDate, $timezone)->endOfDay()->utc(),
+        ];
+    }
+
     #[Computed]
     public function accountingEntries()
     {
-        $start = CarbonImmutable::parse($this->startDate)->startOfDay();
-        $end = CarbonImmutable::parse($this->endDate)->endOfDay();
+        [$start, $end] = $this->window();
 
         return AccountingAuditLog::query()
             ->withoutGlobalScopes()
@@ -98,12 +117,11 @@ new #[Title('Audit Logs')] class extends Component {
     #[Computed]
     public function securityEntries()
     {
-        $start = CarbonImmutable::parse($this->startDate)->startOfDay();
-        $end = CarbonImmutable::parse($this->endDate)->endOfDay();
+        [$start, $end] = $this->window();
 
-        return SecurityLog::query()
+        $entries = SecurityLog::query()
             ->with('user')
-            ->where('company_id', $this->company->id)
+            ->forOrganization($this->company)
             ->whereBetween('recorded_at', [$start, $end])
             ->when($this->eventFilter !== '', fn ($q) => $q->where('event', $this->eventFilter))
             ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
@@ -113,6 +131,10 @@ new #[Title('Audit Logs')] class extends Component {
             }))
             ->orderByDesc('id')
             ->paginate(50);
+
+        return $entries->setCollection(
+            $entries->getCollection()->filter(fn (SecurityLog $row): bool => $row->concerns($this->company))->values(),
+        );
     }
 
     /**
@@ -222,10 +244,17 @@ new #[Title('Audit Logs')] class extends Component {
                     @forelse ($rows as $row)
                         <tr data-test="audit-row">
                             <td class="px-3 py-2 font-mono text-xs">{{ $row->sequence }}</td>
-                            <td class="px-3 py-2 whitespace-nowrap">{{ $row->recorded_at->toDayDateTimeString() }}</td>
+                            <td class="px-3 py-2 whitespace-nowrap">{{ $row->recorded_at->copy()->setTimezone($company->timezone ?: 'UTC')->toDayDateTimeString() }}</td>
                             <td class="px-3 py-2 font-mono text-xs">{{ $row->action->value }}</td>
                             <td class="px-3 py-2 text-xs">
-                                {{ class_basename($row->auditable_type) }} #{{ $row->auditable_id }}
+                                @if ($row->auditable_type === \App\Models\DeletedTransaction::class && ($deletedType = \App\Enums\DeletableDocumentType::tryFrom((string) ($row->payload['document_type'] ?? ''))))
+                                    {{-- A deletion: name what was deleted from the payload, which outlives the document. --}}
+                                    <a href="{{ route('deleted-transactions.show', ['company' => $company->slug, 'deletedTransaction' => $row->auditable_id]) }}" wire:navigate class="underline" data-test="audit-deleted-target">
+                                        {{ __(':document :no (deleted)', ['document' => $deletedType->label(), 'no' => (string) ($row->payload['document_number'] ?? '')]) }}
+                                    </a>
+                                @else
+                                    {{ class_basename($row->auditable_type) }} #{{ $row->auditable_id }}
+                                @endif
                             </td>
                             <td class="px-3 py-2">
                                 @if ($row->apiKey)
@@ -272,7 +301,7 @@ new #[Title('Audit Logs')] class extends Component {
                 <tbody class="divide-y divide-border">
                     @forelse ($rows as $row)
                         <tr data-test="security-row">
-                            <td class="px-3 py-2 whitespace-nowrap">{{ $row->recorded_at->toDayDateTimeString() }}</td>
+                            <td class="px-3 py-2 whitespace-nowrap">{{ $row->recorded_at->copy()->setTimezone($company->timezone ?: 'UTC')->toDayDateTimeString() }}</td>
                             <td class="px-3 py-2 font-mono text-xs">{{ $row->event->value }}</td>
                             <td class="px-3 py-2">
                                 @if ($row->user)
@@ -286,10 +315,10 @@ new #[Title('Audit Logs')] class extends Component {
                             <td class="px-3 py-2 font-mono text-xs">{{ $row->ip_address }}</td>
                             <td class="px-3 py-2 max-w-md truncate text-xs text-muted-foreground">{{ $row->user_agent }}</td>
                             <td class="px-3 py-2">
-                                @if ($row->metadata)
+                                @if ($row->organizationMetadata() !== [])
                                     <details>
                                         <summary class="cursor-pointer text-xs text-muted-foreground hover:underline">{{ __('Metadata') }}</summary>
-                                        <pre class="mt-2 max-h-64 max-w-2xl overflow-auto rounded bg-muted p-2 text-xs">{{ json_encode($row->metadata, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre>
+                                        <pre class="mt-2 max-h-64 max-w-2xl overflow-auto rounded bg-muted p-2 text-xs">{{ json_encode($row->organizationMetadata(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre>
                                     </details>
                                 @endif
                             </td>

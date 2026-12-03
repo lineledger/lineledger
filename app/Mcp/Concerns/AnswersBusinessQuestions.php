@@ -2,13 +2,19 @@
 
 namespace App\Mcp\Concerns;
 
-use App\Enums\Section;
+use App\Enums\Activity;
+use App\Enums\PermissionAction;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
+use App\Models\Contact;
 use App\Models\User;
+use App\Services\Access\PermissionResolver;
 use App\Services\Reporting\ReportCalculator;
+use App\Support\Access\PermissionSet;
+use App\Support\Access\Requirement;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -54,51 +60,83 @@ trait AnswersBusinessQuestions
     }
 
     /**
-     * Returns an error Response when an OAuth-authenticated member lacks access to
-     * the given company Section (mirroring the web app's EnsureSectionAccess), or
-     * null when permitted.
+     * Returns an error Response unless whoever is calling may take the action
+     * in the activity (any one of several activities), in the same terms as
+     * the web app; null when permitted.
      *
-     * On the API-key connection path there is no per-user Section concept —
-     * authorization there is handled by {@see requireAbility()} and the key's
-     * ability scopes — so this is a no-op when no OAuth user is bound. This is the
-     * authorization gate for the OAuth path: bare company membership is NOT enough,
-     * the member must also be granted the relevant section.
+     * An OAuth connection acts as the signed-in member. An API-key connection
+     * acts with the permissions of the person who created the key (keys with
+     * no recorded creator keep their ability scopes as the only limit), so a
+     * key never reads or writes more than its creator could — the same cap
+     * EnsureApiPermission applies to /api/v1.
+     *
+     * @param  Activity|list<Activity>  $activity
      */
-    protected function requireSection(Section $section): ?Response
+    protected function requirePermission(Activity|array $activity, PermissionAction $action = PermissionAction::View): ?Response
     {
-        return $this->denyUnlessAnySection($section);
-    }
+        $permissions = $this->actorPermissions();
 
-    /**
-     * Like {@see requireSection()} but passes when the member has access to ANY of
-     * the given sections — for tools whose data spans more than one area (e.g. a
-     * contact lookup that covers both customers and vendors).
-     */
-    protected function requireAnySection(Section ...$sections): ?Response
-    {
-        return $this->denyUnlessAnySection(...$sections);
-    }
-
-    private function denyUnlessAnySection(Section ...$sections): ?Response
-    {
-        $user = Auth::guard('api')->user();
-
-        // No OAuth user → API-key path; section access does not apply there.
-        if (! $user instanceof User) {
+        if ($permissions === null) {
             return null;
         }
 
-        $company = $this->company();
+        $activities = is_array($activity) ? $activity : [$activity];
+        $requirements = array_map(fn (Activity $a): Requirement => new Requirement($a, $action), $activities);
 
-        foreach ($sections as $section) {
-            if ($user->canAccessSection($company, $section)) {
-                return null;
-            }
+        if ($permissions->allowsAny($requirements)) {
+            return null;
         }
 
-        $labels = implode('" or "', array_map(fn (Section $s): string => $s->label(), $sections));
+        $labels = implode('" or "', array_map(fn (Activity $a): string => $a->label(), $activities));
 
-        return Response::error("You do not have access to the \"{$labels}\" section of this company.");
+        $verb = mb_strtolower($action->label());
+
+        return Response::error("You do not have access to {$verb} \"{$labels}\" in this company.");
+    }
+
+    /**
+     * Whether this connection may see balances in the activity (View
+     * balance): tools that list accounts or contacts leave balances out
+     * otherwise rather than refusing the whole answer.
+     */
+    protected function actorSeesBalances(Activity $activity): bool
+    {
+        $permissions = $this->actorPermissions();
+
+        return $permissions === null || $permissions->canViewBalances($activity);
+    }
+
+    /**
+     * Whether this connection may see payroll detail (employee names and
+     * memos on payroll ledger lines): only one that can open pay runs, as in
+     * the web app (PayrollDetail). Others read such lines as "Payroll".
+     */
+    protected function actorSeesPayrollDetail(): bool
+    {
+        $permissions = $this->actorPermissions();
+
+        return $permissions === null || $permissions->seesPayrollDetail();
+    }
+
+    /**
+     * The permissions this connection acts with, or null when nothing beyond
+     * the key's scopes applies (a key with no recorded creator, outside a
+     * read-only organization).
+     */
+    private function actorPermissions(): ?PermissionSet
+    {
+        $company = $this->company();
+        $user = Auth::guard('api')->user();
+
+        if ($user instanceof User) {
+            return $user->permissions($company);
+        }
+
+        $key = app()->bound('current_api_key') ? app('current_api_key') : null;
+
+        return $key instanceof CompanyApiKey
+            ? app(PermissionResolver::class)->forApiKey($key, $company)
+            : app(PermissionResolver::class)->forUnattributed($company);
     }
 
     /**
@@ -107,6 +145,86 @@ trait AnswersBusinessQuestions
     protected function money(int $cents): string
     {
         return Money::fromCents($cents, $this->company()->currency_code)->format();
+    }
+
+    /**
+     * Human-readable currency in a document's own currency (an invoice, bill
+     * or payment may be in a foreign currency); the home currency when the
+     * document carries none.
+     */
+    protected function moneyIn(int $cents, ?string $currency): string
+    {
+        $code = $currency !== null && $currency !== '' ? $currency : $this->company()->currency_code;
+
+        return Money::fromCents($cents, $code)->format();
+    }
+
+    /**
+     * Narrow $query to rows whose $column contains $term, matching the term
+     * literally: a "%" or "_" the caller typed is not a wildcard. The ESCAPE
+     * clause is spelled out because SQLite has no default escape character
+     * (a bare backslash escape only works on MySQL). $column is always a
+     * column name written in code, never caller input.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    protected function whereContains(Builder $query, string $column, string $term, string $boolean = 'and'): Builder
+    {
+        $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($term));
+
+        return $query->whereRaw("LOWER({$column}) LIKE ? ESCAPE '!'", ['%'.$escaped.'%'], $boolean);
+    }
+
+    /**
+     * Resolve one customer from what a caller typed: a numeric API id, an
+     * exact display name, or a name fragment that matches exactly one
+     * customer. Returns the contact, or a plain-language message (no match,
+     * or several to choose from, each with its API id).
+     */
+    protected function resolveCustomer(string $needle): Contact|string
+    {
+        $needle = trim($needle);
+
+        if ($needle === '') {
+            return 'Please name the customer (a name, a fragment of one, or its API id).';
+        }
+
+        $customers = fn (): Builder => Contact::query()->where('is_customer', true);
+
+        if (ctype_digit($needle) && ($byId = $customers()->find((int) $needle)) instanceof Contact) {
+            return $byId;
+        }
+
+        $exact = $customers()->whereRaw('LOWER(display_name) = ?', [mb_strtolower($needle)])->get();
+
+        if ($exact->count() === 1) {
+            return $exact->first();
+        }
+
+        $matches = $customers()
+            ->where(fn (Builder $q) => $this->whereContains($this->whereContains($q, 'display_name', $needle), 'company_name', $needle, 'or'))
+            ->orderBy('display_name')
+            ->limit(11)
+            ->get();
+
+        if ($matches->count() === 1) {
+            return $matches->first();
+        }
+
+        if ($matches->isEmpty()) {
+            return "No customer matched \"{$needle}\".";
+        }
+
+        $list = $matches->take(10)
+            ->map(fn (Contact $c): string => "- {$c->display_name} (API id {$c->id})")
+            ->implode("\n");
+
+        $more = $matches->count() > 10 ? "\n…and more. Narrow the name, or pass the API id." : '';
+
+        return "Several customers match \"{$needle}\". Pass one of these API ids, or a more specific name:\n{$list}{$more}";
     }
 
     /**

@@ -1,6 +1,9 @@
 <?php
 
 use App\Enums\AccountSubtype;
+use App\Enums\Activity;
+use App\Enums\PermissionAction;
+use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Cheque;
 use App\Models\Company;
@@ -122,9 +125,18 @@ new #[Title('Unattributed AR')] class extends Component
     {
         $ids = $this->selectedIds();
 
+        // The keys come from the browser: only the lines the page lists count.
         return $ids === []
             ? 0
-            : (int) DB::table('journal_lines')->whereIn('id', $ids)->sum(DB::raw('debit_cents - credit_cents'));
+            : (int) DB::table('journal_lines as jl')
+                ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
+                ->where('je.company_id', $this->company->id)
+                ->where('je.is_posted', true)
+                ->whereNull('je.voided_at')
+                ->whereIn('jl.id', $ids)
+                ->whereIn('jl.account_id', $this->arAccountIds())
+                ->whereNull('jl.contact_id')
+                ->sum(DB::raw('jl.debit_cents - jl.credit_cents'));
     }
 
     /**
@@ -184,6 +196,7 @@ new #[Title('Unattributed AR')] class extends Component
      * control-account lines for this company that are currently unattributed — selection is
      * re-checked in SQL so a stale id can't reassign something else. GL amounts are untouched.
      */
+    #[Requires(Activity::Journal, PermissionAction::Modify)]
     public function assign(): void
     {
         $this->validate([
@@ -285,9 +298,11 @@ new #[Title('Unattributed AR')] class extends Component
             @error('assignToContactId') <flux:error :message="$message" /> @enderror
         </div>
 
+        @callable($this, 'assign')
         <flux:button variant="primary" wire:click="assign" icon="arrow-right-circle" data-test="assign-button">
             {{ __('Attribute :count selected', ['count' => count(array_filter($selected))]) }}
         </flux:button>
+        @endcallable
 
         <div class="text-right">
             <div class="text-xs text-muted-foreground">{{ __('Selected') }}</div>

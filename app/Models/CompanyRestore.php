@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 // NOTE: No BelongsToCompany trait — restore rows exist before the Company they create.
 /**
@@ -51,6 +52,21 @@ class CompanyRestore extends Model
     public function storageDisk(): string
     {
         return $this->disk ?: 'local';
+    }
+
+    /**
+     * Delete the staged bundle. Only ever a file staged for a restore: a row
+     * made by hand can point at a backup, which isn't the restore's to delete.
+     */
+    public function discardUpload(): void
+    {
+        if ($this->file_path === null || ! str_starts_with($this->file_path, 'restores/')) {
+            return;
+        }
+
+        Storage::disk($this->storageDisk())->delete($this->file_path);
+
+        $this->forceFill(['file_path' => null])->save();
     }
 
     public function isComplete(): bool

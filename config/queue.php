@@ -29,6 +29,15 @@ return [
     |
     */
 
+    /*
+    | The queue for long jobs: organization backups and restores, QuickBooks
+    | ledger replays and bank statement imports, which can each run for many
+    | minutes. Empty, the default queue takes them, behind which everything else
+    | waits (mail, scheduled work). Name one only once a worker of its own runs
+    | it, or they never start: php artisan queue:work --queue=heavy
+    */
+    'heavy' => env('HEAVY_QUEUE') ?: null,
+
     'connections' => [
 
         'sync' => [

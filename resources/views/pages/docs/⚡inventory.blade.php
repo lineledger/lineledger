@@ -59,7 +59,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('One person edits an item at a time') }}">
-            {{ __('If a teammate already has the item open for editing, you see who is editing instead of the form, and Owners and Admins can take over. See') }}
+            {{ __('If a teammate already has the item open for editing, you see who is editing instead of the form, and anyone whose role can take over edit locks (Full Access, or the Owner) can take over. See') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Edit locks') }}</a>
             {{ __('for how a lock is held and released.') }}
         </x-docs.callout>
@@ -159,7 +159,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         <x-docs.figure
             src="{{ asset('docs/screenshots/inventory/adjustments.png') }}"
             alt="{{ __('The Stock adjustments list showing the Opening balance adjustment ADJ-000001 with one line and a Posted status') }}"
-            caption="{{ __('The Stock adjustments list. Each entry shows its number, date, reason, line count, and status — Posted, Draft, or Voided. Search by number or notes; the × at the end of a posted row voids it.') }}"
+            caption="{{ __('The Stock adjustments list. Each entry shows its number, date, reason, line count, and status — Posted, Draft, or Voided. Search by number or notes; the × at the end of a posted row voids it, and the bin deletes it as if never entered while nothing has moved that item since.') }}"
         />
 
         <x-docs.callout type="note" heading="{{ __('What an adjustment does to your books') }}">

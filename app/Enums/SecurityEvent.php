@@ -18,6 +18,13 @@ enum SecurityEvent: string
 
     case EmailVerified = 'email_verified';
 
+    // A password reset on an account whose address had never been verified:
+    // its other sessions, OAuth tokens and passkeys were revoked, because
+    // whoever set the account up may not have owned the address. How many
+    // tokens and passkeys went is in the metadata. See
+    // ReclaimAccountOnPasswordReset.
+    case AccountReclaimed = 'account_reclaimed';
+
     case TwoFactorEnabled = 'two_factor_enabled';
     case TwoFactorDisabled = 'two_factor_disabled';
     case TwoFactorChallenged = 'two_factor_challenged';
@@ -31,6 +38,9 @@ enum SecurityEvent: string
     case CompanyMemberJoined = 'company_member_joined';
     case CompanyMemberRoleChanged = 'company_member_role_changed';
     case CompanyMemberRemoved = 'company_member_removed';
+    case RoleCreated = 'role_created';
+    case RoleUpdated = 'role_updated';
+    case RoleDeleted = 'role_deleted';
 
     case ApiKeyCreated = 'api_key_created';
     case ApiKeyUpdated = 'api_key_updated';
@@ -66,11 +76,40 @@ enum SecurityEvent: string
     case UserEnabled = 'user_enabled';
     case UserUpdatedByAdmin = 'user_updated_by_admin';
 
-    // Company lifecycle from the site admin portal. SecurityLog::company_id is
-    // derived from the acting admin's current company, which is not the target
-    // here — the affected company's id/slug/name live in the metadata. For
-    // CompanyPurged that metadata is the only surviving record of the company.
+    // Company lifecycle: from the site admin portal, from an owner deleting
+    // their own organization (CompanyDeleted, with the scheduled purge_at), and
+    // from companies:purge-deleted (CompanyPurged, no user, actor "scheduler").
+    // The affected company's id/slug/name live in the metadata. For CompanyPurged
+    // that metadata is the only surviving record of the company.
     case CompanyDeleted = 'company_deleted';
     case CompanyRestored = 'company_restored';
     case CompanyPurged = 'company_purged';
+
+    /**
+     * Whether the event is the platform operator's, not an organization's: its
+     * row carries the operator's address, email and reasons, and is shown only
+     * in the site-admin portal.
+     */
+    public function isPlatform(): bool
+    {
+        return in_array($this, [
+            self::UserDisabled, self::UserEnabled, self::UserUpdatedByAdmin,
+            self::CompanyDeleted, self::CompanyRestored, self::CompanyPurged,
+        ], true);
+    }
+
+    /**
+     * Whether the event concerns a person's account rather than anything in an
+     * organization (signing in, their password, their two-factor).
+     */
+    public function isAccount(): bool
+    {
+        return in_array($this, [
+            self::LoginSucceeded, self::LoginFailed, self::LoginLockout, self::LoginFromNewDevice, self::LoggedOut,
+            self::OtherDeviceLoggedOut, self::SessionRevoked, self::PasswordChanged, self::PasswordResetRequested,
+            self::PasswordReset, self::EmailVerified, self::AccountReclaimed, self::TwoFactorEnabled,
+            self::TwoFactorDisabled, self::TwoFactorChallenged, self::TwoFactorPassed, self::TwoFactorFailed,
+            self::RecoveryCodeUsed, self::McpConnectionRevoked,
+        ], true);
+    }
 }

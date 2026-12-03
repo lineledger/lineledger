@@ -33,6 +33,7 @@ beforeEach(function () {
     // become null instead of violating the company_members FK.
     $this->quirkHandled = [
         'document_folders.created_by_member_id',
+        'company_member_roles.company_member_id',
     ];
 
     // Plain values that merely end in `_id` — external handles, not row ids.
@@ -42,12 +43,14 @@ beforeEach(function () {
         'contacts.employee_id', // employee number, free text
         'journal_entries.source_external_id', // QuickBooks TxnID carried over by the migration
         'customer_receipts.stripe_payment_intent_id', // Stripe PaymentIntent handle
+        'bank_statement_lines.external_id', // the bank's own transaction id (OFX FITID)
+        'deleted_transactions.original_id', // the deleted row's own id, kept as history (it names nothing)
     ];
 
-    // Polymorphic ids the transformer deliberately leaves alone. See the
-    // matching comment on the table's BackupTableRegistry entry.
+    // Polymorphic ids the transformer remaps in a per-table quirk, because
+    // the type column holds a kind rather than a class name.
     $this->polymorphicNotRemapped = [
-        'inbox_items.promoted_document_id',
+        'inbox_items.promoted_document_id', // RowTransformer::INBOX_PROMOTED_DOCUMENT_TABLES
     ];
 
     // Known un-remapped soft references — documented here, not endorsed.

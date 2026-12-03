@@ -2,12 +2,20 @@
 
 namespace App\Services\Security;
 
+use App\Enums\Activity;
+use App\Enums\DeadlineStatus;
+use App\Enums\PermissionAction;
 use App\Enums\Section;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
+use App\Models\CompanyInvitation;
+use App\Models\Deadline;
+use App\Models\DeadlineNotificationSetting;
+use App\Models\DeadlineOccurrence;
 use App\Models\EmployeePayrollProfile;
 use App\Models\ReportEmailSchedule;
 use App\Models\User;
+use App\Services\Deadlines\DeadlineAssignees;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -47,6 +55,9 @@ class AccessRevoker
             ->where('company_id', $company->id)
             ->where('approver_user_id', $user->id)
             ->update(['approver_user_id' => null]);
+
+        $this->unassignDeadlines($user, $company);
+        $this->cancelInvitations($user, $company);
     }
 
     /**
@@ -67,6 +78,16 @@ class AccessRevoker
         // report against its owner's live access.
         if (! ($company->sectionEnabled(Section::Reports) && $user->canAccessSection($company, Section::Reports))) {
             $this->pauseReportSchedules($user, $company, __('The schedule’s owner no longer has access to Reports.'));
+        }
+
+        // Deadlines go to people who can open and complete them; one who no
+        // longer can stops being their assignee (they show as unassigned).
+        if (! DeadlineAssignees::canAct($user, $company)) {
+            $this->unassignDeadlines($user, $company);
+        }
+
+        if (! $user->permissions($company)->allows(Activity::Invitations, PermissionAction::Create)) {
+            $this->cancelInvitations($user, $company);
         }
     }
 
@@ -92,6 +113,57 @@ class AccessRevoker
             ->update(['revoked_at' => now()]);
 
         $this->pauseReportSchedules($user, null, __('The schedule’s owner’s account is disabled.'));
+        $this->cancelInvitations($user);
+    }
+
+    /**
+     * The account is being deleted. Everything that acts in its name goes
+     * first: the key's creator becomes null with the row, and nothing would
+     * limit the key to what its creator may do any more.
+     */
+    public function revokeForAccountDeleted(User $user): void
+    {
+        $this->revokeForAccountDisabled($user);
+    }
+
+    /**
+     * A password reset has just proven, for the first time, who owns the
+     * account's email address: it was never verified, so whoever registered
+     * the account (or last changed its address) may not have been its owner.
+     * The person who followed the reset link is, and gets the account. Take
+     * away every other way in that doesn't need the new password: drop every
+     * session and the remember-me token, revoke OAuth (Passport) tokens with
+     * their refresh tokens and any authorization or device code still pending,
+     * and delete the passkeys.
+     *
+     * Without this, someone could register a person's address before they do,
+     * keep a session, passkey or MCP connection open, and share in whatever
+     * that person later creates or is invited to once they reclaim the account.
+     *
+     * Two-factor authentication stays: it signs nobody in without the new
+     * password, and clearing it on a reset would let anyone holding the
+     * mailbox skip it. API keys stay too: they belong to an organization,
+     * never to a person, and revoking them would break the owner's
+     * integrations.
+     *
+     * @return array{passkeys: int, oauth_tokens: int}
+     */
+    public function revokeForReclaimedAccount(User $user): array
+    {
+        $this->forgetSessions($user);
+
+        $oauthTokens = $this->revokePassportTokens($user);
+
+        foreach ([Passport::authCodeModel(), Passport::deviceCodeModel()] as $model) {
+            $model::query()
+                ->where('user_id', $user->id)
+                ->where('revoked', false)
+                ->update(['revoked' => true]);
+        }
+
+        $passkeys = $user->passkeys()->delete();
+
+        return ['passkeys' => $passkeys, 'oauth_tokens' => $oauthTokens];
     }
 
     /**
@@ -110,6 +182,43 @@ class AccessRevoker
     }
 
     /**
+     * Withdraw the invitations the user sent that nobody has accepted: they
+     * were offered on authority the user no longer has.
+     */
+    protected function cancelInvitations(User $user, ?Company $company = null): void
+    {
+        CompanyInvitation::query()
+            ->where('invited_by', $user->id)
+            ->whereNull('accepted_at')
+            ->when($company !== null, fn ($query) => $query->where('company_id', $company?->id))
+            ->delete();
+    }
+
+    /**
+     * Take the user off the company's deadlines: the series they're assigned
+     * and every occurrence still open. Who completed past ones stays on record.
+     * Their own deadline email settings there go too.
+     */
+    protected function unassignDeadlines(User $user, Company $company): void
+    {
+        Deadline::query()->withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->where('assigned_user_id', $user->id)
+            ->update(['assigned_user_id' => null]);
+
+        DeadlineOccurrence::query()->withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->where('assigned_user_id', $user->id)
+            ->where('status', DeadlineStatus::Open->value)
+            ->update(['assigned_user_id' => null]);
+
+        DeadlineNotificationSetting::query()->withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->where('user_id', $user->id)
+            ->delete();
+    }
+
+    /**
      * Point a removed member's "current company" elsewhere — their personal
      * company, else any company they still belong to, else nothing — so pages
      * outside the tenant routes (settings, global search) don't keep resolving
@@ -121,11 +230,7 @@ class AccessRevoker
             return;
         }
 
-        $fallback = $user->companies()
-            ->where('companies.id', '!=', $company->id)
-            ->orderByDesc('is_personal')
-            ->orderBy('companies.id')
-            ->first();
+        $fallback = $user->personalCompany() ?? $user->fallbackCompany($company);
 
         $user->forceFill(['current_company_id' => $fallback?->id])->save();
         $user->unsetRelation('currentCompany');
@@ -164,7 +269,10 @@ class AccessRevoker
             ->update(['revoked_at' => now()]);
     }
 
-    protected function revokePassportTokens(User $user): void
+    /**
+     * @return int how many access tokens were revoked
+     */
+    protected function revokePassportTokens(User $user): int
     {
         // Revoke by user_id directly rather than via $user->tokens(), whose
         // relation joins through the OAuth client/provider and would skip any
@@ -176,6 +284,8 @@ class AccessRevoker
             ->pluck('id');
 
         $this->revokeTokensById($tokenIds);
+
+        return $tokenIds->count();
     }
 
     /**

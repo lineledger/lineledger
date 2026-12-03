@@ -1,9 +1,12 @@
 <?php
 
+use Illuminate\Database\Eloquent\Builder;
+use App\Livewire\Concerns\DeletesListRecords;
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\MasterData\SaveTaxCode;
 use App\Enums\AccountSubtype;
 use App\Enums\TaxAppliesTo;
+use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
 use App\Models\Account;
 use App\Models\Company;
@@ -17,6 +20,13 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Tax codes')] class extends Component {
+    use DeletesListRecords;
+
+    protected function listRecordQuery(): Builder
+    {
+        return TaxCode::query();
+    }
+
     use HoldsEditLock;
 
     public Company $company;
@@ -86,6 +96,7 @@ new #[Title('Tax codes')] class extends Component {
         Flux::modal('tax-code-form')->show();
     }
 
+    #[RequiresSave('editingId')]
     public function save(): void
     {
         if ($this->editingId !== null && ! $this->ensureEditLockForSave(TaxCode::class, $this->editingId)) {
@@ -177,6 +188,7 @@ new #[Title('Tax codes')] class extends Component {
         $this->a_account_name = $entry['account_name'] ?? '';
     }
 
+    #[RequiresSave('editingAgencyId')]
     public function saveAgency(): void
     {
         if ($this->editingAgencyId !== null && ! $this->ensureEditLockForSave(TaxAgency::class, $this->editingAgencyId)) {
@@ -306,6 +318,11 @@ new #[Title('Tax codes')] class extends Component {
                                     <td class="px-4 py-2 text-muted-foreground">{{ optional($t->agency)->name }}</td>
                                     <td class="px-4 py-2 text-right">
                                         <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openEdit({{ $t->id }})" />
+                                        @if (! $t->is_active)
+                                            @callable($this, 'deleteListRecord')
+                                            <flux:button variant="ghost" size="sm" icon="trash" wire:click="deleteListRecord({{ $t->id }})" wire:confirm="{{ __('Delete :name for good? Only a record nothing uses can be deleted, and the audit log keeps a copy.', ['name' => $t->code]) }}" data-test="delete-list-record" />
+                                            @endcallable
+                                        @endif
                                     </td>
                                 </tr>
                             @endforeach

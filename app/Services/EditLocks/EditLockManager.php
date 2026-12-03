@@ -2,8 +2,9 @@
 
 namespace App\Services\EditLocks;
 
-use App\Enums\CompanyRole;
+use App\Enums\Activity;
 use App\Enums\EditLockState;
+use App\Enums\PermissionAction;
 use App\Exceptions\EditLocks\EditLockLostException;
 use App\Exceptions\EditLocks\RecordEditLockedException;
 use App\Models\Company;
@@ -85,7 +86,7 @@ class EditLockManager
         }
 
         if ($takeOver && ! $this->canTakeOver($user, $record)) {
-            throw new AuthorizationException(__('Only an owner or admin can take over editing.'));
+            throw new AuthorizationException(__('Your role doesn’t allow taking over someone else’s edit.'));
         }
 
         for ($attempt = 0; $attempt < 3; $attempt++) {
@@ -328,6 +329,12 @@ class EditLockManager
             return;
         }
 
+        // The write deleted the record (TransactionDeleter removes its lock
+        // rows with it): there is nothing left to edit, so leave no row behind.
+        if (! $record->newQueryWithoutScopes()->whereKey($record->getKey())->exists()) {
+            return;
+        }
+
         // Never opened for editing yet: record the write anyway, as a free row,
         // so an edit page that loaded the record just before it can't save over it.
         try {
@@ -441,7 +448,7 @@ class EditLockManager
         $company = $this->company((int) $record->getAttribute('company_id'));
 
         return $company !== null
-            && in_array($user->companyRole($company), [CompanyRole::Owner, CompanyRole::Admin], true);
+            && $user->permissions($company)->allows(Activity::EditLockTakeover, PermissionAction::Modify);
     }
 
     /**

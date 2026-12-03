@@ -129,7 +129,7 @@ new class extends Component
                     @if ($item['section'] ?? false)
                         <div class="px-2 pt-3 pb-0.5 text-xs font-medium tracking-wide text-zinc-400 dark:text-zinc-500">{{ $item['label'] }}</div>
                     @else
-                        <flux:sidebar.item :icon="$item['icon']" :href="$item['href']" :current="request()->routeIs(...$item['current'])" wire:navigate>
+                        <flux:sidebar.item :icon="$item['icon']" :href="$item['href']" :current="request()->routeIs(...$item['current'])" :badge="$item['badge'] ?? null" badge-color="amber" wire:navigate>
                             {{ $item['label'] }}
                         </flux:sidebar.item>
                     @endif

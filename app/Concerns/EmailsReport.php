@@ -2,9 +2,13 @@
 
 namespace App\Concerns;
 
+use App\Enums\PermissionAction;
+use App\Enums\SensitiveFeature;
+use App\Livewire\Attributes\Requires;
 use App\Notifications\Reports\ReportEmailNotification;
 use App\Support\Reporting\RenderableReports;
 use App\Support\Reporting\ReportSettings;
+use App\Support\Security\SensitiveFeatureGate;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
 
@@ -47,6 +51,7 @@ trait EmailsReport
         ]);
     }
 
+    #[Requires(null, PermissionAction::Print)]
     public function sendReportEmail(): void
     {
         if (! $this->canEmailReport()) {
@@ -81,6 +86,18 @@ trait EmailsReport
             return;
         }
 
+        // A report to anyone outside the organization is customer email, which
+        // the installation may keep behind two-factor authentication.
+        $refusal = $this->company->nonMemberEmails($recipients) !== []
+            ? app(SensitiveFeatureGate::class)->refusal(SensitiveFeature::CustomerEmail, $this->company, Auth::user())
+            : null;
+
+        if ($refusal !== null) {
+            $this->addError('emailRecipients', $refusal);
+
+            return;
+        }
+
         $entry = RenderableReports::get($this->reportKey());
         $label = $entry['label'];
 
@@ -95,6 +112,7 @@ trait EmailsReport
             resolvePresets: false,
             replyToAddress: Auth::user()?->email,
             senderName: Auth::user()?->name,
+            senderUserId: Auth::id() !== null ? (int) Auth::id() : null,
         ));
 
         $this->reset('emailRecipients', 'emailSubject', 'emailBody', 'emailAttachXlsx');

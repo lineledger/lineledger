@@ -51,11 +51,11 @@ new #[Title('Documentation — Employees')] class extends Component {}; ?>
         </flux:text>
 
         <x-docs.callout type="tip">
-            {{ __('When someone leaves the team, mark them inactive instead of deleting: they drop out of selectors but their reimbursement and payroll history stays intact for your records.') }}
+            {{ __('When someone leaves the team, mark them inactive: they drop out of selectors but their reimbursement and payroll history stays intact for your records. An employee entered by mistake and never paid can then be deleted with the bin on their row, along with their payroll setup.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('One person edits a record at a time') }}">
-            {{ __('If a teammate already has an employee open in the edit dialog, you see who is editing instead of the form; the reimbursement form and reimbursement page work the same way, and voiding or deleting waits until they are done. Owners and Admins can take over. See ') }}<a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Edit locks') }}</a>{{ __(' for how locks are released.') }}
+            {{ __('If a teammate already has an employee open in the edit dialog, you see who is editing instead of the form; the reimbursement form and reimbursement page work the same way, and voiding or deleting waits until they are done. Anyone whose role can take over edit locks (Full Access, or the Owner) can take over. See ') }}<a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Edit locks') }}</a>{{ __(' for how locks are released.') }}
         </x-docs.callout>
 
         {{-- ─────────────── Other ways to add or open an employee ─────────────── --}}
@@ -128,7 +128,7 @@ new #[Title('Documentation — Employees')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('A posted reimbursement shows its status badge, a GL entry link to the journal entry it created, the lines with their tax breakdown, and the Paid and Owed totals. The Actions menu lets you Print it, Edit it, Void it, or — for a draft that has not been posted yet — Delete draft. Editing a posted reimbursement rewrites the same journal entry in place; the button reads Save changes rather than Post reimbursement.') }}
+            {{ __('A posted reimbursement shows its status badge, a GL entry link to the journal entry it created, the lines with their tax breakdown, and the Paid and Owed totals. The Actions menu lets you Print it, Edit it, Void it, or Delete it. Editing a posted reimbursement rewrites the same journal entry in place; the button reads Save changes rather than Post reimbursement.') }}
         </flux:text>
 
         <x-docs.figure
@@ -138,7 +138,7 @@ new #[Title('Documentation — Employees')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="warning">
-            {{ __('A posted reimbursement should not simply be deleted — that would leave a gap in your numbered REIM records. To cancel one, void it: the app reverses the ledger entry and keeps the voided reimbursement on file for your audit trail. Only drafts that were never posted can be deleted outright.') }}
+            {{ __('To cancel a posted reimbursement but keep it on file, void it: the app reverses the ledger entry and keeps the voided reimbursement for your audit trail. If it should never have been entered, delete it instead: it leaves your books as if never entered, its REIM number is not handed out again, and the audit log keeps a record of it.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Payroll ───────────────────────── --}}

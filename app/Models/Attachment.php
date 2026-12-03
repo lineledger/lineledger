@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Facades\Storage;
 
 #[Fillable([
     'company_id', 'attachable_type', 'attachable_id',
@@ -29,6 +30,33 @@ class Attachment extends Model
         'image/gif',
         'image/webp',
     ];
+
+    /**
+     * Every organization's files live in its own folder, so a path anywhere
+     * else names another organization's file, or something that isn't an
+     * attachment at all. Rows are checked before their file is read or deleted:
+     * a path can come from a restored backup, which anyone can edit.
+     */
+    public static function ownsPath(int $companyId, string $path): bool
+    {
+        return $companyId > 0
+            && str_starts_with($path, 'attachments/'.$companyId.'/')
+            && ! in_array('..', explode('/', str_replace('\\', '/', $path)), true);
+    }
+
+    /** Whether the stored path is inside this organization's own folder. */
+    public function hasOwnFile(): bool
+    {
+        return self::ownsPath((int) $this->company_id, (string) $this->path);
+    }
+
+    /** Delete the stored file, never one outside the organization's own folder. */
+    public function deleteFile(): void
+    {
+        if ($this->hasOwnFile()) {
+            Storage::disk($this->disk)->delete($this->path);
+        }
+    }
 
     /**
      * Whether this file should open inline in a new tab when clicked.

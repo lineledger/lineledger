@@ -15,6 +15,8 @@ use App\Models\Classification;
 use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
+use App\Models\Deadline;
+use App\Models\DeadlineOccurrence;
 use App\Models\Deposit;
 use App\Models\Donation;
 use App\Models\DonationReceipt;
@@ -39,6 +41,7 @@ use App\Models\PayRun;
 use App\Models\PurchaseOrder;
 use App\Models\RecurringDocument;
 use App\Models\RecurringJournalEntry;
+use App\Models\Role;
 use App\Models\SalesOrder;
 use App\Models\SalesReceipt;
 use App\Models\TaxAgency;
@@ -78,6 +81,8 @@ final class EditLockables
             Contact::class => 'contact',
             CreditMemo::class => 'credit memo',
             CustomerReceipt::class => 'receipt',
+            Deadline::class => 'deadline',
+            DeadlineOccurrence::class => 'deadline occurrence',
             Deposit::class => 'deposit',
             Donation::class => 'donation',
             DonationReceipt::class => 'donation receipt',
@@ -102,6 +107,7 @@ final class EditLockables
             PurchaseOrder::class => 'purchase order',
             RecurringDocument::class => 'recurring transaction',
             RecurringJournalEntry::class => 'recurring journal entry',
+            Role::class => 'role',
             SalesOrder::class => 'sales order',
             SalesReceipt::class => 'sales receipt',
             TaxAgency::class => 'tax agency',

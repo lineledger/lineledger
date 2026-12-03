@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Accounting\SaveAccount;
+use App\Enums\Activity;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreAccountRequest;
 use App\Http\Requests\Api\V1\UpdateAccountRequest;
 use App\Http\Resources\Api\V1\AccountResource;
 use App\Models\Account;
+use App\Services\Merge\AccountReferenceRegistry;
+use App\Support\Access\ApiViewer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -23,7 +26,9 @@ class AccountController extends ApiController
         $this->applyApiListFilters($query, $request, [
             'status_column' => null,
             'search' => ['code', 'name'],
-            'sortable' => ['code', 'name', 'balance_cents', 'id'],
+            // Sorting by balance would give away the order of balances the
+            // key's creator may not see.
+            'sortable' => ApiViewer::canViewBalances(Activity::Accounts) ? ['code', 'name', 'balance_cents', 'id'] : ['code', 'name', 'id'],
             'default_sort' => ['code', 'asc'],
         ]);
 
@@ -64,11 +69,19 @@ class AccountController extends ApiController
 
     public function destroy(Account $account): JsonResponse
     {
+        if ($account->is_system) {
+            $this->conflict(__('This is a system account the app relies on, so it can\'t be deleted.'));
+        }
+
         if ($account->journalLines()->exists()) {
             $this->conflict('Account has transactions; deactivate instead.');
         }
 
-        $account->delete();
+        // Sub-accounts, item and bank-rule defaults, budgets, templates…: a
+        // soft-deleted account would leave each of them pointing nowhere.
+        $this->refuseWhileReferenced(AccountReferenceRegistry::class, (int) $account->id, __('account'));
+
+        $this->deleteListRecord($account);
 
         return response()->json(null, 204);
     }

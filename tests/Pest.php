@@ -3,32 +3,49 @@
 use App\Actions\Payroll\SaveEmployeePayrollProfile;
 use App\Actions\Payroll\SavePayRun;
 use App\Actions\Sales\SaveInvoice;
+use App\Contracts\CompanyAccess;
 use App\Enums\AccountSubtype;
+use App\Enums\AccountType;
+use App\Enums\Activity;
 use App\Enums\CompanyRole;
+use App\Enums\PredefinedRole;
 use App\Enums\Section;
 use App\Models\Account;
 use App\Models\BankReconciliation;
+use App\Models\Bill;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Models\Invoice;
+use App\Models\Item;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
+use App\Models\MembershipRole;
 use App\Models\PaymentMethod;
 use App\Models\PayrollSchedule;
 use App\Models\PayRun;
+use App\Models\ReportGroup;
+use App\Models\ReportGroupAccountMap;
+use App\Models\ReportGroupLine;
+use App\Models\Role;
+use App\Models\RolePermission;
 use App\Models\User;
+use App\Services\Access\PermissionResolver;
 use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Posting\ReceiptPoster;
+use App\Support\Access\Grant;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Livewire\Mechanisms\HandleRequests\EndpointResolver;
 use Symfony\Component\Mailer\SentMessage;
+use Tests\Support\Access\ReadOnlyCompanies;
 use Tests\TestCase;
 
 /*
@@ -153,6 +170,64 @@ function customSectionsMember(Company $company, array $sections): User
         'role' => CompanyRole::Custom,
         'sections' => array_map(fn (Section $section) => $section->value, $sections),
     ]);
+
+    return $user;
+}
+
+/**
+ * A member of $company holding the given predefined roles (seeded with the
+ * company), for tests that check what a role can and can't see.
+ */
+function predefinedRoleMember(Company $company, PredefinedRole ...$roles): User
+{
+    $user = User::factory()->create(['email_verified_at' => now()]);
+    $membership = $company->memberships()->create(['user_id' => $user->id, 'role' => CompanyRole::Custom, 'sections' => []]);
+
+    foreach ($roles as $role) {
+        MembershipRole::query()->create([
+            'company_id' => $company->id,
+            'company_member_id' => $membership->id,
+            'role_id' => Role::query()->withoutGlobalScopes()->where('company_id', $company->id)->where('system_key', $role->value)->value('id'),
+        ]);
+    }
+
+    return $user;
+}
+
+/**
+ * Make $company read-only, as a hosting layer's CompanyAccess would, with an
+ * optional banner notice. Swaps in a test CompanyAccess (kept for the rest of
+ * the test, so several organizations can be made read-only) and drops the
+ * permissions resolved so far.
+ */
+function makeCompanyReadOnly(Company $company, ?string $notice = null): void
+{
+    $access = app(CompanyAccess::class);
+
+    if (! $access instanceof ReadOnlyCompanies) {
+        $access = new ReadOnlyCompanies;
+        app()->instance(CompanyAccess::class, $access);
+    }
+
+    $access->add($company, $notice);
+
+    app()->forgetInstance(PermissionResolver::class);
+}
+
+/**
+ * Sign in as an Owner of $company — attaching $user as Owner when they aren't
+ * a member yet — so Livewire methods that declare a permission run. Returns
+ * the signed-in user.
+ */
+function actAsCompanyOwner(Company $company, ?User $user = null): User
+{
+    $user ??= User::factory()->create();
+
+    if (! $company->memberships()->where('user_id', $user->id)->exists()) {
+        $company->members()->attach($user, ['role' => CompanyRole::Owner->value]);
+    }
+
+    test()->actingAs($user);
 
     return $user;
 }
@@ -493,4 +568,188 @@ function quickBooksSubAccountListingCsv(bool $asFile = false): string
     file_put_contents($path, $csv);
 
     return $path;
+}
+
+/**
+ * A 1×1 PNG, with `$tag` after its end so two of them differ.
+ */
+function tinyPng(string $tag = ''): string
+{
+    return base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==').$tag;
+}
+
+/**
+ * Grab the first seeded account of a given type for a company (no global scope).
+ */
+function acctOfType(Company $company, AccountType $type): Account
+{
+    return Account::withoutGlobalScopes()
+        ->where('company_id', $company->id)
+        ->where('type', $type->value)
+        ->orderBy('code')
+        ->firstOrFail();
+}
+
+/**
+ * Post a balanced, posted manual journal entry to a company.
+ *
+ * @param  array<int, array{account: Account, debit?: int, credit?: int}>  $lines
+ */
+function postEntry(Company $company, string $date, array $lines): void
+{
+    app()->instance('current_company', $company);
+
+    $entry = JournalEntry::create([
+        'entry_no' => 'JE-'.fake()->unique()->numerify('#####'),
+        'entry_date' => CarbonImmutable::parse($date),
+        'memo' => 'Test',
+        'is_posted' => true,
+    ]);
+
+    foreach ($lines as $i => $line) {
+        $entry->lines()->create([
+            'account_id' => $line['account']->id,
+            'debit_cents' => $line['debit'] ?? 0,
+            'credit_cents' => $line['credit'] ?? 0,
+            'line_order' => $i,
+        ]);
+    }
+
+    app()->forgetInstance('current_company');
+}
+
+/**
+ * Two CAD companies with a known ledger and a report group mapping like-for-like
+ * accounts (Cash / Revenue / Expenses). Returns the group + accounts.
+ */
+function combinedScenario(): array
+{
+    $user = User::factory()->create();
+
+    $a = Company::factory()->create(['name' => 'Alpha']);
+    $b = Company::factory()->create(['name' => 'Bravo']);
+
+    $bankA = acctOfType($a, AccountType::Asset);
+    $incomeA = acctOfType($a, AccountType::Income);
+    $expenseA = acctOfType($a, AccountType::Expense);
+
+    $bankB = acctOfType($b, AccountType::Asset);
+    $incomeB = acctOfType($b, AccountType::Income);
+    $expenseB = acctOfType($b, AccountType::Expense);
+
+    // Alpha: $1000 income (into bank), $300 expense (out of bank) → bank $700, NI $700
+    postEntry($a, '2026-03-01', [['account' => $bankA, 'debit' => 100000], ['account' => $incomeA, 'credit' => 100000]]);
+    postEntry($a, '2026-03-05', [['account' => $expenseA, 'debit' => 30000], ['account' => $bankA, 'credit' => 30000]]);
+
+    // Bravo: $500 income, $200 expense → bank $300, NI $300
+    postEntry($b, '2026-03-01', [['account' => $bankB, 'debit' => 50000], ['account' => $incomeB, 'credit' => 50000]]);
+    postEntry($b, '2026-03-05', [['account' => $expenseB, 'debit' => 20000], ['account' => $bankB, 'credit' => 20000]]);
+
+    $group = ReportGroup::create(['user_id' => $user->id, 'name' => 'Combined', 'currency_code' => 'CAD']);
+    $group->companies()->attach([$a->id, $b->id]);
+
+    $mkLine = function (string $name, AccountType $type, ?AccountSubtype $subtype, array $accountsByCompany) use ($group) {
+        $line = ReportGroupLine::create([
+            'report_group_id' => $group->id,
+            'name' => $name,
+            'type' => $type,
+            'subtype' => $subtype,
+            'sort_order' => 0,
+        ]);
+        foreach ($accountsByCompany as $companyId => $account) {
+            ReportGroupAccountMap::create([
+                'report_group_id' => $group->id,
+                'report_group_line_id' => $line->id,
+                'company_id' => $companyId,
+                'account_id' => $account->id,
+            ]);
+        }
+
+        return $line;
+    };
+
+    $mkLine('Cash', AccountType::Asset, AccountSubtype::Bank, [$a->id => $bankA, $b->id => $bankB]);
+    $mkLine('Revenue', AccountType::Income, AccountSubtype::Income, [$a->id => $incomeA, $b->id => $incomeB]);
+    $mkLine('Expenses', AccountType::Expense, AccountSubtype::Expense, [$a->id => $expenseA, $b->id => $expenseB]);
+
+    return compact('user', 'a', 'b', 'group', 'incomeA', 'expenseA');
+}
+
+/**
+ * A user who owns `$count` fresh companies in one currency.
+ *
+ * @return array{0: User, 1: Collection<int, Company>}
+ */
+function userWithCompanies(int $count, string $currency = 'CAD'): array
+{
+    $user = User::factory()->create();
+
+    $companies = collect(range(1, $count))->map(function () use ($user, $currency) {
+        $company = Company::factory()->create(['currency_code' => $currency]);
+        $company->members()->attach($user, ['role' => CompanyRole::Owner->value]);
+
+        return $company;
+    });
+
+    return [$user, $companies];
+}
+
+/**
+ * Everything a delete must put back exactly: each account's posted total and
+ * cached balance, each contact's AR and AP, each invoice's paid cache.
+ *
+ * @return array<string, mixed>
+ */
+function deletionLedgerState(Company $company): array
+{
+    return [
+        'posted' => DB::table('journal_lines as l')->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')
+            ->where('e.company_id', $company->id)->where('e.is_posted', true)
+            ->groupBy('l.account_id')->orderBy('l.account_id')
+            ->selectRaw('l.account_id, SUM(l.debit_cents) - SUM(l.credit_cents) AS net')
+            ->pluck('net', 'l.account_id')->map(fn ($v) => (int) $v)->filter()->all(),
+        'cached' => Account::withoutGlobalScopes()->where('company_id', $company->id)->orderBy('id')->pluck('balance_cents', 'id')->map(fn ($v) => (int) $v)->filter()->all(),
+        'contacts' => Contact::withoutGlobalScopes()->where('company_id', $company->id)->orderBy('id')->get(['id', 'ar_balance_cents', 'ap_balance_cents'])->map(fn ($c) => [(int) $c->ar_balance_cents, (int) $c->ap_balance_cents])->all(),
+        'invoices' => Invoice::withoutGlobalScopes()->where('company_id', $company->id)->orderBy('id')->get(['id', 'amount_paid_cents', 'status'])->map(fn ($i) => [(int) $i->amount_paid_cents, $i->status->value])->all(),
+        'bills' => Bill::withoutGlobalScopes()->where('company_id', $company->id)->orderBy('id')->get(['id', 'amount_paid_cents', 'status'])->map(fn ($b) => [(int) $b->amount_paid_cents, $b->status->value])->all(),
+        'items' => Item::withoutGlobalScopes()->where('company_id', $company->id)->orderBy('id')->get(['id', 'qty_on_hand_cached', 'unit_cost_cents_cached'])->map(fn ($i) => [(string) $i->qty_on_hand_cached, (int) $i->unit_cost_cents_cached])->all(),
+    ];
+}
+
+/**
+ * A faked Anthropic Messages API body for a structured-outputs request: the
+ * answer as JSON in a `text` block. Pass $leadingBlocks to put blocks (e.g. an
+ * empty `thinking` block) before it, as a thinking-on model does.
+ *
+ * @param  array<string, mixed>  $data
+ * @param  list<array<string, mixed>>  $leadingBlocks
+ * @return array<string, mixed>
+ */
+function fakeClaudeJsonResponse(array $data, string $stopReason = 'end_turn', array $leadingBlocks = []): array
+{
+    return [
+        'stop_reason' => $stopReason,
+        'content' => [...$leadingBlocks, ['type' => 'text', 'text' => json_encode($data)]],
+    ];
+}
+
+/**
+ * A member of $company whose one role grants exactly what's listed:
+ * grantedMember($company, [Activity::Invoices->value => Grant::partial(PermissionAction::View)]).
+ *
+ * @param  array<string, Grant>  $grants  activity value => grant
+ */
+function grantedMember(Company $company, array $grants): User
+{
+    $user = User::factory()->create(['email_verified_at' => now()]);
+    $membership = $company->memberships()->create(['user_id' => $user->id, 'role' => CompanyRole::Custom, 'sections' => []]);
+    $role = Role::query()->create(['company_id' => $company->id, 'name' => 'Granted '.uniqid()]);
+
+    MembershipRole::query()->create(['company_id' => $company->id, 'company_member_id' => $membership->id, 'role_id' => $role->id]);
+
+    foreach ($grants as $activity => $grant) {
+        RolePermission::query()->create(['company_id' => $company->id, 'role_id' => $role->id, 'activity' => $activity, ...RolePermission::attributesFor(Activity::from($activity), $grant)]);
+    }
+
+    return $user;
 }

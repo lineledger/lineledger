@@ -2,10 +2,14 @@
 
 namespace App\Models;
 
+use App\Concerns\RefusesRouteBinding;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property int|null $line_discount_cents
+ */
 #[Fillable([
     'invoice_id', 'item_id', 'sales_order_line_id', 'account_id', 'description', 'service_date',
     'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct',
@@ -15,6 +19,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class InvoiceLine extends Model
 {
+    use RefusesRouteBinding;
+
     /**
      * @return BelongsTo<Invoice, $this>
      */

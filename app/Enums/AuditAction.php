@@ -11,6 +11,8 @@ enum AuditAction: string
     case PeriodLockChanged = 'period.lock_changed';
     case PeriodLockOverridden = 'period.lock_overridden';
 
+    case TransactionDeletionSettingChanged = 'transactions.delete_setting_changed';
+
     case InvoiceCreated = 'invoice.created';
     case InvoiceUpdated = 'invoice.updated';
     case InvoiceDeleted = 'invoice.deleted';
@@ -79,6 +81,11 @@ enum AuditAction: string
 
     case ExpensePosted = 'expense.posted';
     case ExpenseVoided = 'expense.voided';
+    case ExpenseDeleted = 'expense.deleted';
+
+    case EstimateDeleted = 'estimate.deleted';
+
+    case StockAdjustmentDeleted = 'stock_adjustment.deleted';
 
     case DepositCreated = 'deposit.created';
     case DepositUpdated = 'deposit.updated';
@@ -122,9 +129,11 @@ enum AuditAction: string
 
     case PayrollChequePosted = 'payroll_cheque.posted';
     case PayrollChequeVoided = 'payroll_cheque.voided';
+    case PayrollChequeDeleted = 'payroll_cheque.deleted';
 
     case PayrollRemittancePosted = 'payroll_remittance.posted';
     case PayrollRemittanceVoided = 'payroll_remittance.voided';
+    case PayrollRemittanceDeleted = 'payroll_remittance.deleted';
 
     case TimeEntryCreated = 'time_entry.created';
     case TimeEntryUpdated = 'time_entry.updated';
@@ -138,6 +147,14 @@ enum AuditAction: string
     case TimeOffRequestApproved = 'time_off_request.approved';
     case TimeOffRequestDenied = 'time_off_request.denied';
     case TimeOffRequestCancelled = 'time_off_request.cancelled';
+
+    case DeadlineCreated = 'deadline.created';
+    case DeadlineUpdated = 'deadline.updated';
+    case DeadlineArchived = 'deadline.archived';
+    case DeadlineOccurrenceUpdated = 'deadline_occurrence.updated';
+    case DeadlineOccurrenceCompleted = 'deadline_occurrence.completed';
+    case DeadlineOccurrenceSkipped = 'deadline_occurrence.skipped';
+    case DeadlineOccurrenceReopened = 'deadline_occurrence.reopened';
 
     case DonationReceiptIssued = 'donation_receipt.issued';
     case DonationReceiptVoided = 'donation_receipt.voided';
@@ -165,6 +182,12 @@ enum AuditAction: string
     case ContactCreated = 'contact.created';
     case ContactUpdated = 'contact.updated';
     case ContactDeleted = 'contact.deleted';
+
+    case ItemDeleted = 'item.deleted';
+    case TaxCodeDeleted = 'tax_code.deleted';
+    case PaymentMethodDeleted = 'payment_method.deleted';
+    case PaymentTermDeleted = 'payment_term.deleted';
+    case ListRecordDeleted = 'list_record.deleted';
     case ContactMerged = 'contact.merged';
 
     case OpeningBalanceApplied = 'opening_balance.applied';

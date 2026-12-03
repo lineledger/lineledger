@@ -34,7 +34,7 @@ beforeEach(function () {
     $this->reimbursement = Bill::create(['contact_id' => $contact->id, 'bill_type' => BillType::Reimbursement, 'bill_no' => 'R-1', 'bill_date' => '2026-05-01', ...$dates]);
 
     $this->attach = function (Model $record): Attachment {
-        $path = 'attachments/'.uniqid().'.pdf';
+        $path = 'attachments/'.$record->getAttribute('company_id').'/'.uniqid().'.pdf';
         Storage::disk('local')->put($path, '%PDF-');
 
         return Attachment::create([

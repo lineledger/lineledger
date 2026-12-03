@@ -35,7 +35,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -48,6 +50,7 @@ use Illuminate\Support\Facades\Storage;
  * @property string|null $inbound_email_token
  * @property bool $inbound_email_enabled
  * @property DentalBenefitsCode|null $payroll_dental_benefits_code
+ * @property Carbon|null $purge_at
  */
 #[Fillable([
     'name',
@@ -223,6 +226,45 @@ class Company extends Model
     }
 
     /**
+     * The addresses among $emails that belong to no member of this
+     * organization, lower-cased: who an email reaches outside it.
+     *
+     * Only a member's verified address counts as theirs. Anyone can type any
+     * address into their profile, and while REQUIRE_EMAIL_VERIFICATION=false
+     * nothing stops them using the app afterwards. Without this a member could
+     * take a customer's address and mail that customer as if it were a
+     * colleague, past the two-factor hold on customer email.
+     *
+     * @param  iterable<mixed>  $emails
+     * @return list<string>
+     */
+    public function nonMemberEmails(iterable $emails): array
+    {
+        $lowered = [];
+
+        foreach ($emails as $email) {
+            $email = mb_strtolower(trim((string) $email));
+
+            if ($email !== '') {
+                $lowered[$email] = $email;
+            }
+        }
+
+        if ($lowered === []) {
+            return [];
+        }
+
+        $members = $this->members()
+            ->whereIn(DB::raw('LOWER(users.email)'), array_values($lowered))
+            ->whereNotNull('users.email_verified_at')
+            ->pluck('users.email')
+            ->map(fn (mixed $email): string => mb_strtolower((string) $email))
+            ->all();
+
+        return array_values(array_diff($lowered, $members));
+    }
+
+    /**
      * @return BelongsToMany<User, $this>
      */
     public function members(): BelongsToMany
@@ -366,6 +408,19 @@ class Company extends Model
     {
         return $this->lock_date !== null
             && $date->lessThanOrEqualTo($this->lock_date);
+    }
+
+    /**
+     * Whether this company requires two-factor authentication of the user (its
+     * owner and administrators) and they haven't turned it on. The Owner by
+     * role as well: a read-only organization leaves even the Owner view-only
+     * permissions, but they can still export its backup and delete it.
+     */
+    public function awaitsTwoFactorFrom(User $user): bool
+    {
+        return $this->require_two_factor
+            && ! $user->hasEnabledTwoFactorAuthentication()
+            && ($user->permissions($this)->requiresTwoFactor() || $user->ownsCompany($this));
     }
 
     public function lockMode(): PeriodLockMode
@@ -682,6 +737,34 @@ class Company extends Model
     }
 
     /**
+     * Whether this company has opted in to the AI layer of bank-statement
+     * import (column mapping for an unrecognized CSV, reading a PDF the text
+     * extractor can't). The per-company half of the doubly-opt-in gate (the
+     * operator half is config('banking.statement_import.ai.enabled') + an
+     * Anthropic key — see BankingServiceProvider). Default OFF: until an
+     * owner flips it, imports stay deterministic and no statement leaves the
+     * server. Mirrors {@see self::insightsAiNarrationEnabled()}.
+     */
+    public function bankImportAiEnabled(): bool
+    {
+        return (bool) data_get($this->settings, 'banking.ai_import', false);
+    }
+
+    /**
+     * Persist the company's banking preferences, merging into the existing
+     * `settings` JSON without disturbing other keys.
+     *
+     * @param  array{ai_import?: bool}  $state
+     */
+    public function setBankingState(array $state): void
+    {
+        $settings = $this->settings ?? [];
+        $settings['banking'] = array_merge($settings['banking'] ?? [], $state);
+
+        $this->forceFill(['settings' => $settings])->save();
+    }
+
+    /**
      * Whether this company has opted in to agentic (write-enabled) MCP. The
      * per-company half of the doubly-opt-in gate (the operator half is
      * config('mcp.write_enabled') — see ProposesWrites::requireAgenticWritesEnabled()).
@@ -702,6 +785,29 @@ class Company extends Model
     {
         $settings = $this->settings ?? [];
         $settings['mcp'] = array_merge($settings['mcp'] ?? [], $state);
+
+        $this->forceFill(['settings' => $settings])->save();
+    }
+
+    /**
+     * Whether members with the Delete permission may delete posted and voided
+     * transactions (QuickBooks Desktop's Edit › Delete), not just drafts. On
+     * by default; an owner can turn it off for void-only books, as some
+     * auditors prefer. See App\Services\Deletion\TransactionDeleter.
+     */
+    public function allowsTransactionDeletion(): bool
+    {
+        return (bool) data_get($this->settings, 'transactions.allow_delete', true);
+    }
+
+    /**
+     * Persist the delete setting, merging into the existing `settings` JSON
+     * without disturbing other keys.
+     */
+    public function setTransactionDeletionAllowed(bool $allowed): void
+    {
+        $settings = $this->settings ?? [];
+        $settings['transactions'] = array_merge($settings['transactions'] ?? [], ['allow_delete' => $allowed]);
 
         $this->forceFill(['settings' => $settings])->save();
     }
@@ -953,6 +1059,7 @@ class Company extends Model
             'stripe_connected_at' => 'datetime',
             'stripe_disconnected_at' => 'datetime',
             'payroll_admin_enabled_at' => 'datetime',
+            'purge_at' => 'datetime',
             'inbound_email_enabled' => 'boolean',
         ];
     }

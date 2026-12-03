@@ -12,16 +12,16 @@ newest first.
 - **Back up first, every time.** A release can carry a migration that cannot be undone,
   and restoring a backup is the only supported way back. How to take one is under each
   release's *Before you start*.
-- **One release at a time.** Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0, running each
+- **One release at a time.** Go 1.0.0 → 1.1.0 → 1.2.0 → 1.3.0 → 1.4.0 → 1.5.0, running each
   release's steps in turn. Skipping a release skips its backfills and its behaviour notes.
 - **Channels.** Stable gets final releases. The next channel also gets release
-  candidates (`1.5.0-rc.1`, `-rc.2` …), which have a section here like any release.
+  candidates (`1.6.0-rc.1`, `-rc.2` …), which have a section here like any release.
   On next, take each candidate in turn and back up before each one; a candidate's
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.4.6` is one exact
-  release; `1.4` follows the newest 1.4.x patch; `latest` follows the newest final
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.0` is one exact
+  release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
   linux/amd64 and linux/arm64; `edge` and other `main` builds are amd64 only. Pin
@@ -31,7 +31,8 @@ newest first.
   migrations, then every backfill the release needs (since 1.1.0:
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
-  `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none). Each
+  `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
+  `access:sync-roles` and `deletions:purge-soft-deleted`). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
@@ -42,6 +43,185 @@ newest first.
   `APP_KEY` decrypts every stored secret and session; `PASSKEYS_USER_HANDLE_SECRET`
   anchors every registered passkey. Both stay exactly as they were, and both are in
   every backup you take.
+
+## 1.4.6 → 1.5.0
+
+Released 2026-12-03. Users and roles, Delete as QuickBooks Desktop does it, a filing and
+payment deadlines calendar, nightly organization backups with `backup:verify`, an MCP
+server that reads invoices, and security fixes that keep organizations sharing an
+installation apart. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5`, Laravel 13 and every dependency are the same as in 1.4.6.
+`docker-compose.yml`, `backup.sh` and `restore.sh` are unchanged. **Eight migrations and
+two new `app:upgrade` steps**, one of which permanently deletes hidden records; see What
+happens.
+
+**Payroll for 2027 is not in this release.** LineLedger calculates payroll for pay
+dates through December 31, 2026 and refuses later ones rather than use superseded
+rates. The 2027 tables and further payroll improvements will come in a future
+release, once Revenu Québec publishes its 2027 *Source Deduction Table for Québec
+Income Tax* (TP-1015.TI-V), expected soon.
+
+**Coming from 1.4.5 or earlier?** Read the sections below for each release you skip, then
+come straight here. **Coming from a 1.5.0 candidate?** See that heading below.
+
+### Change these before you upgrade
+
+- **If you forward documents by email, set `INBOUND_EMAIL_ENABLED=true`.** The setting was
+  documented but never read. It now is, its default is `false`, and while it is off the
+  inbound-email webhook answers 404.
+- **If you use AI bank-statement import** (`BANK_IMPORT_AI_ENABLED`), each organization
+  now has to turn on **Use AI to read bank statements** on its edit page. Until then its
+  statements aren't sent.
+- **If you pinned an AI model** for receipts, bank import or insights, note that the
+  default is now `claude-sonnet-5-5` and the features ask for structured output. A model
+  without effort support needs `INBOX_OCR_EFFORT`, `BANK_IMPORT_AI_EFFORT` and
+  `INSIGHTS_AI_EFFORT` set to empty.
+- **`REQUIRE_EMAIL_VERIFICATION`** stays on for an existing install, whose `.env` doesn't
+  have the line. New installs from the Docker template, the Droplet and App Platform start
+  with it off.
+
+Everything else is optional and off, or at a safe default, when unset:
+`TWO_FACTOR_REQUIRED_FOR`, `ATTACHMENT_QUOTA_MB`, `HEAVY_QUEUE` (set it only once a worker
+runs that queue), `COMPANY_COUNTRIES`, `COMPANY_PURGE_AFTER_DAYS` (30),
+`RESTORE_USER_MATCHING`, `RESTORES_PER_HOUR` (10), `BACKUPS_PER_DAY` (20),
+`RESTORE_MAX_UNPACKED_MB` (2048), `RESTORE_MAX_ENTRIES` (200000) and
+`RESEND_PER_SECOND` (5). Raise the restore limits first if you restore larger backups.
+
+### What happens
+
+- **Migrations.** Four tables for roles, then `create_deadlines_tables`,
+  `add_purge_at_to_companies_table`, `create_deleted_transactions_table` and
+  `add_unattributed_to_company_api_keys_table`.
+- **`access:sync-roles`** gives every organization the 15 predefined roles and converts
+  every member and pending invitation: Admin → **Full Access**, Accountant →
+  **Accountant**, and each Custom member gets a role generated for their sections, named
+  "Custom: Customers, Vendors" and so on. Nobody's access to pages changes.
+- **`deletions:purge-soft-deleted` permanently** finishes the deletes earlier releases only
+  hid (soft delete):
+  - a hidden draft is removed for good, leaving a "Draft (earlier release)" record on
+    Reports → Voided/Deleted Transactions and in the audit log, and its number stays
+    reserved;
+  - a hidden row that holds a journal entry or a Stripe payment, or that something still
+    links to, is listed in the output and left alone;
+  - a hidden account, contact, item or asset category nothing uses is deleted; one still
+    in use comes back as inactive, so the documents naming it open again.
+
+The Docker entrypoint runs these on the first boot. To see what the data steps would do
+first, start with `MIGRATE_ON_BOOT=false` and run `php artisan migrate --force`, then
+`php artisan app:upgrade --dry-run`: while migrations are pending a dry run only lists
+them and the steps.
+
+### What people will notice
+
+- **Settings → Users and roles** replaces the member list on the organization page, and
+  asks for the password or a two-factor code before it opens.
+- **Balances follow View balance.** A Custom member converted from sections sees cash,
+  receivables and payables on the dashboard only if their sections included Banking,
+  Customers or Vendors, and net income only with Reports.
+- **Payroll names and wages** on the general ledger, the transactions report, the bank
+  register and the journal show only to people who can open pay runs. Payroll carries an
+  **Experimental** badge, and turning it on asks for a confirmation.
+- **Delete** on every transaction that can be voided, for roles with the Delete
+  permission, and on inactive list records nobody uses. Owners can switch off deleting
+  posted and voided transactions under the organization's settings (Deleting
+  transactions).
+- **Deadlines** in the sidebar, with reminder emails from 07:00 in each organization's
+  timezone.
+- **Deleting an organization** now erases it 30 days later (`COMPANY_PURGE_AFTER_DAYS`).
+  A site admin can restore it from Admin → Companies before then. Organizations deleted
+  before this release get no purge date.
+- **Nobody can delete their account while they own an organization.**
+- **Public forms and outgoing mail have new limits**: portal sign-in links, employee portal
+  passwords, verification mail and support tickets, and at most 10 addresses on a
+  document or statement. See `CHANGELOG.md` → Security.
+- **API:**
+  - `DELETE …?permanent=true` deletes a document for good (204, or 409 with `blockers`),
+    and `POST …/void` voids one. Plain `DELETE` on a posted document still voids it, with
+    a `Deprecation` header; on a draft it now deletes it for real.
+  - `DELETE` on a list record removes it for good, and answers 409 while it is used. A
+    system account can't be deleted.
+  - `DELETE /api/v1/journal-entries/{id}` answers 422 for an entry another document
+    created.
+  - An API key can do no more than the person who created it may do now. One whose maker
+    deleted their account can do nothing; one made with no maker (the console) keeps its
+    scopes as its only limit.
+- **MCP:** new read-only tools on the Business Q&A server (`get-invoice-tool`,
+  `invoice-lines-tool`, `customer-payments-tool`, `upcoming-deadlines-tool`). A client that
+  asks before calling a new tool asks once for each. Connections made with an API key now
+  follow their creator's permissions.
+
+### Before you start
+
+- Take a backup. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and `storage/`
+  commands under 1.1.0 → 1.2.0, with `1.5.0` in the filenames. **Keep it:** it is the only
+  way to get back the hidden rows the new step removes, and exactly the access everyone
+  had.
+- Note who can reach what (the member list on each organization's page), so you can
+  compare it with Settings → Users and roles afterwards.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.0. An install pinned to 1.4 stays on 1.4.x until
+# you change it to 1.5 or 1.5.0.
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.0 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.0 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy `v1.5.0` with the unchanged deploy script, then run
+`php artisan app:upgrade --verify` and `php artisan queue:restart`. Make sure the
+scheduler runs (`* * * * * php artisan schedule:run`): it now also runs
+`deadlines:notify` (hourly) and `companies:purge-deleted` (daily at 03:00).
+
+### Coming from a 1.5.0 candidate
+
+- **From 1.5.0-rc.5 or rc.4:** one migration,
+  `2026_12_03_100000_add_unattributed_to_company_api_keys_table`.
+- **From 1.5.0-rc.3:** that, and the `deletions:purge-soft-deleted` step.
+- **From 1.5.0-rc.2:** those, and the deadlines, purge-date and deleted-transactions
+  migrations.
+- **From 1.5.0-rc.1:** those, and 1.4.4's GIFI code correction (1.4.3 → 1.4.4 below).
+
+Change these before you upgrade, above, applies to every candidate. An install on the
+next channel gets 1.5.0 by itself; to follow stable again, see `README.md` → Release
+channels.
+
+### Check it worked
+
+- The footer of every page shows `v1.5.0`.
+- `php artisan migrate:status` (Docker: prefix it with `docker compose exec app`) shows
+  nothing pending.
+- `php artisan access:sync-roles --dry-run` prints, for each organization, `would add 0
+  predefined role(s), 0 member(s) and 0 invitation(s) converted`.
+- **Settings → Users and roles** lists every member, with the role they were converted to.
+- An invoice's Actions menu offers **Delete**, and Reports → Accountant & Taxes lists
+  **Voided/Deleted Transactions**.
+- `php artisan integrity:check` reports `Ledger integrity OK.`
+
+### Rolling back
+
+Restore the backup you took to put everything back exactly as it was. Deploying 1.4.6
+without a restore also starts, because 1.4.6 ignores the new tables and columns, but:
+
+- what was deleted stays deleted, including the hidden rows, and 1.4.6's automatic
+  numbering could hand a deleted number out again;
+- members keep the access they had on 1.4.6, and anyone whose roles you set on 1.5.0, or
+  who joined on it, has none until someone ticks their sections again;
+- deadline emails stop, an organization an owner deleted is held rather than erased, and
+  the security fixes are gone.
 
 ## 1.4.5 → 1.4.6
 

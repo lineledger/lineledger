@@ -55,20 +55,6 @@ class PurgeCompany
         'accounting_audit_logs',
     ];
 
-    /**
-     * Backup-excluded tables whose own FKs mean they must go before their
-     * parents. Any other excluded table is appended after these; they are leaves
-     * that only reference core tables, which the registry pass deletes later.
-     *
-     * @var list<string>
-     */
-    private const EXCLUDED_CHILDREN_FIRST = [
-        'bank_statement_lines',
-        'bank_statement_imports',
-        'budget_lines',
-        'budgets',
-    ];
-
     public function handle(Company $company): void
     {
         $companyId = $company->id;
@@ -79,6 +65,10 @@ class PurgeCompany
             ->where('company_id', $companyId)
             ->get(['disk', 'path'])
             ->map(fn (Attachment $a): array => ['disk' => $a->disk ?: 'local', 'path' => (string) $a->path])
+            // Only this organization's own files, on a disk that exists here.
+            ->filter(fn (array $a): bool => Attachment::ownsPath($companyId, $a['path'])
+                && is_array(config('filesystems.disks.'.$a['disk'])))
+            ->values()
             ->all();
 
         $backups = CompanyBackup::query()
@@ -111,9 +101,7 @@ class PurgeCompany
         // Only once the delete has committed: a rolled-back purge must not have
         // already destroyed the files of a company that still exists.
         foreach ($attachments as $attachment) {
-            if ($attachment['path'] !== '') {
-                Storage::disk($attachment['disk'])->delete($attachment['path']);
-            }
+            Storage::disk($attachment['disk'])->delete($attachment['path']);
         }
 
         // Sweep the company's upload tree for anything the rows didn't name.
@@ -150,8 +138,9 @@ class PurgeCompany
             self::PRESERVED_TABLES,
         );
 
-        $order = array_values(array_intersect(self::EXCLUDED_CHILDREN_FIRST, $excluded));
-        $order = array_merge($order, array_values(array_diff($excluded, $order)));
+        // The excluded tables are leaves that only reference core tables, which
+        // the registry pass deletes after them.
+        $order = array_values($excluded);
 
         // Registry order is parents-first for inserts, so reverse it. 'companies'
         // heads that list and is force-deleted separately.

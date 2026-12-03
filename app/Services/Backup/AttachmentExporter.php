@@ -51,9 +51,9 @@ final class AttachmentExporter
             ): void {
                 foreach ($chunk as $attachment) {
                     /** @var Attachment $attachment */
-                    $disk = Storage::disk($attachment->disk ?: 'local');
+                    $disk = $attachment->hasOwnFile() ? Storage::disk($attachment->disk ?: 'local') : null;
 
-                    if (! $disk->exists($attachment->path)) {
+                    if ($disk === null || ! $disk->exists($attachment->path)) {
                         $missing[] = (int) $attachment->id;
                         Log::warning('Backup: attachment blob missing on source disk', [
                             'attachment_id' => $attachment->id,

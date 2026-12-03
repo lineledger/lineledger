@@ -17,7 +17,7 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
         {{-- ───────────────────────── Create an API key ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Create an API key') }}</flux:heading>
         <flux:text>
-            {{ __('Every request needs a valid API key. Each key belongs to a single organization, can be limited to specific scopes, and can be given an expiry date. Keys live in the API keys section of Settings → Security, just above Authorized applications. Only Owners and Admins can create, edit, rotate, or revoke keys — other members see a notice instead of the Create API key button.') }}
+            {{ __('Every request needs a valid API key. Each key belongs to a single organization, can be limited to specific scopes, and can be given an expiry date. Keys live in the API keys section of Settings → Security, just above Authorized applications. Only the Owner and people whose role can manage API keys (Full Access) can create, edit, rotate, or revoke keys — others see a notice instead of the Create API key button. A key can never do more than the person who created it may do now.') }}
         </flux:text>
 
         <p><strong>{{ __('To create an API key:') }}</strong></p>
@@ -74,14 +74,16 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('POST creates and posts a document by default; send "post": false to create a draft.') }}</li>
             <li>{{ __('PATCH edits a draft, or reposts a posted document in place where supported (invoices, credit memos, receipts, bills, bill payments, journal entries, deposits, cheques). A voided document is frozen, and so is a journal entry that another document created — an invoice\'s or a bill\'s entry, for example: PATCH /journal-entries/{id} on it returns 409, so change the invoice or bill instead.') }}</li>
             <li>{{ __('Documents without in-place repost (stock adjustments, transfers, tax-return payments) return 409 if edited after posting — void and recreate.') }}</li>
-            <li>{{ __('DELETE hard-deletes a draft, or voids a posted document with a reversing journal entry. Voiding an already-voided document returns 409.') }}</li>
+            <li>{{ __('DELETE deletes a draft, keeping a record of it, or voids a posted document with a reversing journal entry (deprecated: the response carries a Deprecation header pointing at POST …/void). DELETE …?permanent=true deletes any document as if it was never entered, whether draft, posted or voided: it returns 204, or 409 listing what still depends on it, or 422 for a closed period. POST …/void voids a posted document. Voiding an already-voided document returns 409.') }}</li>
+            <li>{{ __('DELETE /journal-entries/{id} acts on manual entries only. An entry another document created, or the reversing entry a void wrote, returns 422: void that document instead.') }}</li>
+            <li>{{ __('DELETE on a list record (an account, customer, vendor, employee, tax code, payment method or payment terms) returns 409 while anything still uses it, and names where; make it inactive instead. A system account can\'t be deleted.') }}</li>
             <li>{{ __('Document numbers (invoice_no, bill_no, deposit_no, cheque_no, …) are optional on create — omit one and the next number in the organization\'s own format is assigned. They are unique per organization; sending one that already exists is a 422 naming the field. Deposits, journal entries, and cheques accept a number on PATCH as well; other types keep their number once created. Two exceptions: cheque_no is required and may repeat ("EFT", "DD"), and entry_no and transfer_no are only checked by the database, so a duplicate there does not come back as a field error.') }}</li>
             <li>{{ __('While someone has a record open for editing in the web app, PATCH, DELETE, and actions such as /post on that record return 423 with a Retry-After header. Reads and creates are never refused.') }}</li>
             <li>{{ __('Amounts are integer cents; dates are YYYY-MM-DD.') }}</li>
         </ul>
 
         <x-docs.callout type="note" heading="{{ __('One person edits a record at a time') }}">
-            {{ __('The 423 is the API side of the app\'s edit locks: whoever opens a record to edit it in the web app holds a short lease, other members see who is editing instead of the form, and Owners and Admins can take over. See') }}
+            {{ __('The 423 is the API side of the app\'s edit locks: whoever opens a record to edit it in the web app holds a short lease, other members see who is editing instead of the form, and anyone whose role can take over edit locks (Full Access, or the Owner) can take over. See') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Edit locks') }}</a>
             {{ __('for how a lock is held and released.') }}
         </x-docs.callout>
@@ -90,7 +92,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         <flux:heading size="lg" class="mt-8">{{ __('Base URL & spec') }}</flux:heading>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>{{ url('/api/v1') }}</code></pre>
         <flux:text>
-            {{ __('The full machine-readable OpenAPI spec (version 1.4.6, covering every resource) is available without a key at') }}
+            {{ __('The full machine-readable OpenAPI spec (version 1.5.0, covering every resource) is available without a key at') }}
             <a href="{{ url('/api/v1/openapi.json') }}" class="underline" target="_blank" rel="noopener">{{ url('/api/v1/openapi.json') }}</a>{{ __('.') }}
             {{ __('Import it into Postman, Insomnia, or your code generator. The interactive reference at the bottom of this page is generated from it.') }}
         </flux:text>
@@ -173,7 +175,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
 
         <flux:heading size="md" class="mt-6">{{ __('Tools') }}</flux:heading>
         <flux:text>
-            {{ __('The server exposes twenty read-only tools. Each one runs the same reporting service that powers the matching page in the web app, so the numbers always agree. The assistant picks whichever fits the question, and every figure is already in your home currency. The first column gives each tool\'s title and, beneath it, the name your MCP client may show when it asks permission to call it.') }}
+            {{ __('The server exposes twenty-four read-only tools. Each one runs the same reporting service that powers the matching page in the web app, so the numbers always agree. The assistant picks whichever fits the question. Report figures are in your home currency; an invoice\'s or payment\'s amounts are in its own currency. The first column gives each tool\'s title and, beneath it, the name your MCP client may show when it asks permission to call it.') }}
         </flux:text>
 
         <table>
@@ -222,7 +224,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
                 </tr>
                 <tr>
                     <td>{{ __('Account Balance & Activity') }}<br><code>account-balance-tool</code></td>
-                    <td>{{ __('Balance and recent ledger activity for a single account by name or code.') }}</td>
+                    <td>{{ __('Balance and ledger activity for a single account by name or code, most recent first, paged with limit and offset and narrowed by contact or reference.') }}</td>
                     <td>{{ __('Useful for "what\'s in chequing right now?" questions.') }}</td>
                 </tr>
                 <tr>
@@ -237,13 +239,28 @@ X-Api-Key: YOUR_API_KEY</code></pre>
                 </tr>
                 <tr>
                     <td>{{ __('Find Contact') }}<br><code>find-contact-tool</code></td>
-                    <td>{{ __('One customer or vendor with their AR and AP balances and a recent-activity summary.') }}</td>
+                    <td>{{ __('One customer or vendor with their address, email and phone, their AR and AP balances, and a recent-activity summary.') }}</td>
                     <td>{{ __('Looks up by partial name.') }}</td>
                 </tr>
                 <tr>
                     <td>{{ __('List invoices') }}<br><code>list-invoices-tool</code></td>
-                    <td>{{ __('Invoices filtered by status, customer, sales rep, or issue-date range, newest first, each showing the rep credited (or "no rep").') }}</td>
+                    <td>{{ __('Invoices filtered by status, number, customer, sales rep, or issue-date range, newest first, each showing its total, balance due, and the rep credited (or "no rep").') }}</td>
                     <td>{{ __('Handy for "what\'s overdue?" and "what did Jane sell this month?" questions.') }}</td>
+                </tr>
+                <tr>
+                    <td>{{ __('Get invoice') }}<br><code>get-invoice-tool</code></td>
+                    <td>{{ __('One invoice in full: every line as typed, with quantity, unit price, account, tax codes and flags (G, P, E…), tax by code, totals, payments applied, balance due, and the customer\'s address.') }}</td>
+                    <td>{{ __('By invoice number or API id; pass format json for a machine-readable object.') }}</td>
+                </tr>
+                <tr>
+                    <td>{{ __('Search invoice lines') }}<br><code>invoice-lines-tool</code></td>
+                    <td>{{ __('Lines across many invoices matching an item, customer, description, account, or date window, with counts and totals.') }}</td>
+                    <td>{{ __('Answers "which invoices billed this item?"') }}</td>
+                </tr>
+                <tr>
+                    <td>{{ __('Customer payments') }}<br><code>customer-payments-tool</code></td>
+                    <td>{{ __('One customer\'s receipts and the invoices each paid, refunds, credit memos, and the unapplied credit they hold.') }}</td>
+                    <td>{{ __('Answers "did they pay, and how?"') }}</td>
                 </tr>
                 <tr>
                     <td>{{ __('Sales Tax Summary') }}<br><code>sales-tax-tool</code></td>

@@ -315,7 +315,7 @@ parameters:
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\BillStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
-			count: 3
+			count: 2
 			path: app/Http/Controllers/Api/V1/BillController.php
 
 		-
@@ -333,7 +333,7 @@ parameters:
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\BillPaymentStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
-			count: 3
+			count: 2
 			path: app/Http/Controllers/Api/V1/BillPaymentController.php
 
 		-
@@ -375,7 +375,7 @@ parameters:
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\DepositStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
-			count: 3
+			count: 2
 			path: app/Http/Controllers/Api/V1/DepositController.php
 
 		-
@@ -543,7 +543,7 @@ parameters:
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\TaxReturnPaymentStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
-			count: 3
+			count: 2
 			path: app/Http/Controllers/Api/V1/TaxReturnPaymentController.php
 
 		-
@@ -561,7 +561,7 @@ parameters:
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\TransferStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
-			count: 3
+			count: 2
 			path: app/Http/Controllers/Api/V1/TransferController.php
 
 		-
@@ -721,6 +721,18 @@ parameters:
 			path: app/Listeners/Security/SecurityLogListener.php
 
 		-
+			message: '#^Trait App\\Livewire\\Concerns\\DeletesListRecords is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/DeletesListRecords.php
+
+		-
+			message: '#^Trait App\\Livewire\\Concerns\\DeletesTransaction is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/DeletesTransaction.php
+
+		-
 			message: '#^Trait App\\Livewire\\Concerns\\GuardsEditLockedForm is used zero times and is not analysed\.$#'
 			identifier: trait.unused
 			count: 1
@@ -796,18 +808,6 @@ parameters:
 			message: '#^Cannot call method label\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 2
-			path: app/Mcp/Tools/AccountBalanceTool.php
-
-		-
-			message: '#^Method App\\Mcp\\Tools\\AccountBalanceTool\:\:schema\(\) should return array\<string, Illuminate\\Contracts\\JsonSchema\\JsonSchema\> but returns array\<string, Illuminate\\JsonSchema\\Types\\StringType\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Mcp/Tools/AccountBalanceTool.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between string and null will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
 			path: app/Mcp/Tools/AccountBalanceTool.php
 
 		-
@@ -1087,36 +1087,6 @@ parameters:
 			path: app/Models/CompanyInvitation.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\CreditMemo\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Models/CreditMemo.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\CustomerReceipt\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Models/CustomerReceipt.php
-
-		-
-			message: '#^Result of \|\| is always false\.$#'
-			identifier: booleanOr.alwaysFalse
-			count: 2
-			path: app/Models/DocumentFolder.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\CompanyRole\:\:Admin will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
-			path: app/Models/DocumentFolder.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\CompanyRole\:\:Owner will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
-			path: app/Models/DocumentFolder.php
-
-		-
 			message: '#^Cannot call method isExpirable\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -1165,26 +1135,8 @@ parameters:
 			path: app/Models/Member.php
 
 		-
-			message: '#^Cannot call method sections\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Models/Membership.php
-
-		-
-			message: '#^Cannot call method usesCustomSections\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Models/Membership.php
-
-		-
 			message: '#^Method App\\Models\\Membership\:\:user\(\) should return Illuminate\\Database\\Eloquent\\Relations\\BelongsTo\<Illuminate\\Database\\Eloquent\\Model, \$this\(App\\Models\\Membership\)\> but returns Illuminate\\Database\\Eloquent\\Relations\\BelongsTo\<App\\Models\\User, \$this\(App\\Models\\Membership\)\>\.$#'
 			identifier: return.type
-			count: 1
-			path: app/Models/Membership.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\CompanyRole\:\:Owner will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
 			count: 1
 			path: app/Models/Membership.php
 
@@ -1351,18 +1303,6 @@ parameters:
 			path: app/Models/Transfer.php
 
 		-
-			message: '#^Method App\\Models\\User\:\:companyRole\(\) should return App\\Enums\\CompanyRole\|null but returns string\|null\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Models/User.php
-
-		-
-			message: '#^Cannot access property \$value on string\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: app/Notifications/Companies/CompanyInvitation.php
-
-		-
 			message: '#^Parameter \#1 \$subtype of static method App\\Support\\Gifi\\GifiCatalog\:\:defaultForSubtype\(\) expects App\\Enums\\AccountSubtype, string given\.$#'
 			identifier: argument.type
 			count: 1
@@ -1383,7 +1323,7 @@ parameters:
 		-
 			message: '#^Cannot call method toDateString\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 3
+			count: 2
 			path: app/Services/Assets/AssetSourcePrefiller.php
 
 		-
@@ -2071,12 +2011,6 @@ parameters:
 			path: app/Services/Posting/ChequePoster.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\CreditMemo\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 3
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\CreditMemo\:\:\$fx_rate\.$#'
 			identifier: property.notFound
 			count: 1
@@ -2161,12 +2095,6 @@ parameters:
 			path: app/Services/Posting/PayrollChequePoster.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\CustomerReceipt\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 4
-			path: app/Services/Posting/ReceiptPoster.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\CustomerReceipt\:\:\$fx_rate\.$#'
 			identifier: property.notFound
 			count: 1
@@ -2247,7 +2175,7 @@ parameters:
 		-
 			message: '#^Cannot call method format\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 6
+			count: 4
 			path: app/Services/Printing/ChequePdfRenderer.php
 
 		-
@@ -2617,7 +2545,7 @@ parameters:
 			path: app/Services/Reporting/ReportCalculator.php
 
 		-
-			message: '#^Method App\\Services\\Reporting\\ReportCalculator\:\:generalLedger\(\) should return array\{lines\: Illuminate\\Support\\Collection\<int, array\{date\: string, entry_no\: string, memo\: string, debit\: int, credit\: int, running\: int\}\>, opening\: int, closing\: int\} but returns array\{lines\: Illuminate\\Support\\Collection\<int, array\{date\: mixed, entry_no\: string, memo\: string\|null, debit\: int, credit\: int, running\: int\}\>, opening\: int, closing\: int\}\.$#'
+			message: '#^Method App\\Services\\Reporting\\ReportCalculator\:\:generalLedger\(\) should return array\{lines\: Illuminate\\Support\\Collection\<int, array\{date\: string, entry_no\: string, memo\: string\|null, entry_memo\: string\|null, contact_id\: int\|null, debit\: int, credit\: int, running\: int\}\>, opening\: int, closing\: int\} but returns array\{lines\: Illuminate\\Support\\Collection\<int, array\{date\: mixed, entry_no\: string, memo\: string\|null, entry_memo\: string\|null, contact_id\: int\|null, debit\: int, credit\: int, running\: int\}\>, opening\: int, closing\: int\}\.$#'
 			identifier: return.type
 			count: 1
 			path: app/Services/Reporting/ReportCalculator.php

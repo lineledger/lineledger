@@ -6,6 +6,7 @@ use App\Enums\DepositStatus;
 use App\Models\Deposit;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Support\Accounting\CompanyReferences;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -51,6 +52,8 @@ final class SaveDeposit
             // Before anything is written, and with the receipts row-locked: each
             // receipt line must be one Undeposited Funds still holds, for its own
             // amount — whatever the form or the API sent.
+            CompanyReferences::ensure((int) $company->id, $data['lines']);
+
             $receipts = $this->poster->ensureReceiptLinesDepositable((int) $company->id, $data['lines'], $deposit);
 
             $header = [

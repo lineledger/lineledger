@@ -8,12 +8,17 @@ use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\AssetDepreciationEntry;
 use App\Models\Attachment;
+use App\Models\BankImportProfile;
 use App\Models\BankReconciliation;
 use App\Models\BankRule;
+use App\Models\BankStatementImport;
+use App\Models\BankStatementLine;
 use App\Models\Bill;
 use App\Models\BillLine;
 use App\Models\BillPayment;
 use App\Models\BillPaymentApplication;
+use App\Models\Budget;
+use App\Models\BudgetLine;
 use App\Models\CcaPool;
 use App\Models\Cheque;
 use App\Models\ChequeLine;
@@ -28,6 +33,11 @@ use App\Models\CreditMemoLine;
 use App\Models\CurrencyRevaluation;
 use App\Models\CustomerReceipt;
 use App\Models\DailyInsight;
+use App\Models\Deadline;
+use App\Models\DeadlineNotificationLog;
+use App\Models\DeadlineNotificationSetting;
+use App\Models\DeadlineOccurrence;
+use App\Models\DeletedTransaction;
 use App\Models\Deposit;
 use App\Models\DepositLine;
 use App\Models\DocumentFolder;
@@ -48,6 +58,7 @@ use App\Models\Grant;
 use App\Models\GrantRecognition;
 use App\Models\GridPreference;
 use App\Models\InboxItem;
+use App\Models\InvitationRole;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
 use App\Models\InvoicePaymentRequest;
@@ -67,6 +78,7 @@ use App\Models\McpWriteProposal;
 use App\Models\Member;
 use App\Models\Membership;
 use App\Models\MembershipLevel;
+use App\Models\MembershipRole;
 use App\Models\MemorizedReport;
 use App\Models\MemorizedReportGroup;
 use App\Models\NavPreference;
@@ -100,6 +112,8 @@ use App\Models\ReportFavorite;
 use App\Models\ReportPackage;
 use App\Models\ReportPackageItem;
 use App\Models\ReportSection;
+use App\Models\Role;
+use App\Models\RolePermission;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderLine;
 use App\Models\SalesReceipt;
@@ -149,6 +163,12 @@ final class BackupTableRegistry
             // === Tenant root ===
             ['table' => 'companies', 'model' => Company::class, 'group' => 'core'],
 
+            // === Roles ===
+            // Before anything that references them: member and invitation role
+            // assignments (below, after company_members / company_invitations).
+            ['table' => 'roles', 'model' => Role::class, 'group' => 'core'],
+            ['table' => 'role_permissions', 'model' => RolePermission::class, 'group' => 'core'],
+
             // === Core dimensions ===
             // No-FK dims first, then accounts (FK report_sections), then everything
             // that FKs accounts (company_currencies.*_account_id, tax_agencies.payable_account_id,
@@ -160,6 +180,9 @@ final class BackupTableRegistry
             ['table' => 'payment_terms', 'model' => PaymentTerm::class, 'group' => 'core'],
             ['table' => 'payment_methods', 'model' => PaymentMethod::class, 'group' => 'core'],
             ['table' => 'accounts', 'model' => Account::class, 'group' => 'core'],
+            // Budgets FK classifications/locations/funds (above); their lines FK accounts.
+            ['table' => 'budgets', 'model' => Budget::class, 'group' => 'core'],
+            ['table' => 'budget_lines', 'model' => BudgetLine::class, 'group' => 'core'],
             ['table' => 'company_currencies', 'model' => CompanyCurrency::class, 'group' => 'core'],
             ['table' => 'exchange_rates', 'model' => ExchangeRate::class, 'group' => 'core'],
             ['table' => 'tax_agencies', 'model' => TaxAgency::class, 'group' => 'core'],
@@ -188,12 +211,10 @@ final class BackupTableRegistry
             ['table' => 'journal_entry_templates', 'model' => JournalEntryTemplate::class, 'group' => 'gl'],
             ['table' => 'journal_entry_template_lines', 'model' => JournalEntryTemplateLine::class, 'group' => 'gl'],
             // API keys: label + last_four only — the token hash never leaves
-            // the instance. Restored before the audit logs that FK them: those
-            // rows are hash-chained and immutable, so api_key_id must resolve
-            // on insert rather than in the post-loop UPDATE pass. Grouped with
-            // the user affordances for the restore preview.
+            // the instance. Restored before the audit logs that FK them (see
+            // accounting_audit_logs, last). Grouped with the user affordances
+            // for the restore preview.
             ['table' => 'company_api_keys', 'model' => CompanyApiKey::class, 'group' => 'user_affordances'],
-            ['table' => 'accounting_audit_logs', 'model' => AccountingAuditLog::class, 'group' => 'gl'],
             ['table' => 'currency_revaluations', 'model' => CurrencyRevaluation::class, 'group' => 'gl'],
             // Opening Balances workspace: states FK journal_entries (above) and
             // rows FK states + accounts, so states restore before rows.
@@ -323,6 +344,14 @@ final class BackupTableRegistry
             ['table' => 'recurring_journal_entries', 'model' => RecurringJournalEntry::class, 'group' => 'recurring'],
             ['table' => 'recurring_journal_entry_lines', 'model' => RecurringJournalEntryLine::class, 'group' => 'recurring'],
 
+            // === Deadlines === the series before its occurrences; the email
+            // log after the occurrences it names. Assignee / completed-by /
+            // creator columns all end in _user_id (generic user remap).
+            ['table' => 'deadlines', 'model' => Deadline::class, 'group' => 'deadlines'],
+            ['table' => 'deadline_occurrences', 'model' => DeadlineOccurrence::class, 'group' => 'deadlines'],
+            ['table' => 'deadline_notification_settings', 'model' => DeadlineNotificationSetting::class, 'group' => 'deadlines'],
+            ['table' => 'deadline_notification_logs', 'model' => DeadlineNotificationLog::class, 'group' => 'deadlines'],
+
             // === User-affordances (per-company UI state + auth) ===
             ['table' => 'memorized_report_groups', 'model' => MemorizedReportGroup::class, 'group' => 'user_affordances'],
             ['table' => 'memorized_reports', 'model' => MemorizedReport::class, 'group' => 'user_affordances'],
@@ -348,7 +377,12 @@ final class BackupTableRegistry
             ['table' => 'daily_insights', 'model' => DailyInsight::class, 'group' => 'user_affordances'],
             // Membership uses table `company_members`. Phase 2 will re-link to users via email-match.
             ['table' => 'company_members', 'model' => Membership::class, 'group' => 'user_affordances'],
+            // The roles each member holds. A member skipped on import (their
+            // user isn't on this instance) drops their assignments too; see
+            // RowTransformer.
+            ['table' => 'company_member_roles', 'model' => MembershipRole::class, 'group' => 'user_affordances'],
             ['table' => 'company_invitations', 'model' => CompanyInvitation::class, 'group' => 'user_affordances'],
+            ['table' => 'company_invitation_roles', 'model' => InvitationRole::class, 'group' => 'user_affordances'],
             // Agentic-MCP propose→confirm proposals. FK company_api_keys (GL group)
             // and journal_entries (GL group, earlier), so it follows both.
             ['table' => 'mcp_write_proposals', 'model' => McpWriteProposal::class, 'group' => 'user_affordances'],
@@ -365,7 +399,45 @@ final class BackupTableRegistry
             // promoted_document_id is a polymorphic (promoted_document_type)
             // pointer to bills/expenses, intentionally left un-remapped.
             ['table' => 'inbox_items', 'model' => InboxItem::class, 'group' => 'user_affordances'],
+
+            // Bank-feed imports: the saved column mappings, each imported statement
+            // (its file is an attachment, above) and its lines. The lines are the
+            // review queue (unmatched lines still to post) and carry the
+            // fingerprints that keep a re-imported statement from duplicating
+            // them; they FK journal lines and entries, bills and reconciliations.
+            ['table' => 'bank_import_profiles', 'model' => BankImportProfile::class, 'group' => 'reconciliation'],
+            ['table' => 'bank_statement_imports', 'model' => BankStatementImport::class, 'group' => 'reconciliation'],
+            ['table' => 'bank_statement_lines', 'model' => BankStatementLine::class, 'group' => 'reconciliation'],
+
+            // Deleted transactions (tombstones). Just before the audit trail:
+            // the audit row about each delete names its tombstone as auditable,
+            // so the tombstone must be restored first.
+            ['table' => 'deleted_transactions', 'model' => DeletedTransaction::class, 'group' => 'gl'],
+
+            // === The audit trail (must come very last) ===
+            // Every row is hash-chained and immutable (DB triggers block UPDATE),
+            // so each reference has to resolve on insert: the chain is re-hashed
+            // over the restored ids as the rows go in. auditable_id names a
+            // document of any type (invoices, bills, cheques, …), so every one of
+            // them must already be restored. A record deleted since is restored
+            // as 0 (RowTransformer::DANGLING_REFERENCE_POLICY).
+            ['table' => 'accounting_audit_logs', 'model' => AccountingAuditLog::class, 'group' => 'gl'],
         ];
+    }
+
+    /**
+     * The model a registry table is read and written through, or null when the
+     * table isn't backed up.
+     *
+     * @return class-string<Model>|null
+     */
+    public static function modelFor(string $table): ?string
+    {
+        static $models = null;
+
+        $models ??= array_column(self::tables(), 'model', 'table');
+
+        return $models[$table] ?? null;
     }
 
     /**
@@ -387,19 +459,6 @@ final class BackupTableRegistry
             // restore would conflict with already-imported data.
             ['table' => 'data_migration_runs', 'reason' => 'transient import job state; not part of accounting truth'],
 
-            // Bank-statement import staging (same rationale as data_migration_runs):
-            // a processing/audit artifact, not accounting truth. The journal entries,
-            // reconciliation, and cleared flags it produces are already backed up via
-            // the GL + bank_reconciliations, and the uploaded statement file rides
-            // along as a reconciliation attachment.
-            ['table' => 'bank_statement_imports', 'reason' => 'transient statement-import staging; accounting truth lives in the GL + reconciliation'],
-            ['table' => 'bank_statement_lines', 'reason' => 'child of bank_statement_imports; excluded with parent'],
-
-            // Saved CSV/Excel column mappings — durable convenience config, not
-            // accounting truth. Promote to tables() (with FK remap) if backup parity
-            // is ever wanted; a restored company simply re-saves a mapping on first use.
-            ['table' => 'bank_import_profiles', 'reason' => 'reusable import mappings; convenience config, re-created on demand'],
-
             // Magic-link tokens for the customer payment portal — short-lived,
             // single-use, hashed. No value on restore.
             ['table' => 'portal_login_links', 'reason' => 'ephemeral signed magic-link tokens'],
@@ -418,11 +477,6 @@ final class BackupTableRegistry
             // Meta-table tracking restore jobs themselves. A backup of restore
             // history makes no sense; the restored company will track its own.
             ['table' => 'company_restores', 'reason' => 'meta-table tracking the restore feature; self-referential'],
-
-            // Budgets — not in Phase 1 scope. Add to tables() (and PARENT_FK_MAP,
-            // DEFERRED_FK_COLUMNS as needed) if/when backup parity is required.
-            ['table' => 'budgets', 'reason' => 'feature added after Phase 1; not yet in backup scope'],
-            ['table' => 'budget_lines', 'reason' => 'child of budgets; excluded with parent'],
 
             // Cross-company reporting groups (instance-global concept).
             // Excluded per plan: per-company export must not leak other companies'

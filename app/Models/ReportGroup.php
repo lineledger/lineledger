@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\AuthorizesReportGroup;
+use App\Enums\Activity;
+use App\Enums\PermissionAction;
 use App\Enums\Section;
 use Database\Factories\ReportGroupFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -76,9 +78,9 @@ class ReportGroup extends Model
 
     /**
      * Whether the given user may view/run this group: they must be able to open
-     * Reports in every member company (shared with co-members). A combined
-     * statement is a financial report, so a member walled off from Reports in
-     * any one of the companies may not read it here either. Soft-deleted
+     * the financial reports in every member company (shared with co-members). A
+     * combined statement is a financial report, so a member walled off from them
+     * in any one of the companies may not read it here either. Soft-deleted
      * companies are not members (the SoftDeletes scope drops them, and the
      * calculator skips them too). Re-checked on every Livewire request by
      * {@see AuthorizesReportGroup}.
@@ -92,16 +94,32 @@ class ReportGroup extends Model
     }
 
     /**
+     * Whether the given user may export the group's statements: Print on
+     * financial reports in every member company, as on each company's own pages.
+     */
+    public function isExportableBy(User $user): bool
+    {
+        $companies = $this->companies()->get();
+
+        return $companies->isNotEmpty()
+            && $companies->every(fn (Company $company) => self::canReportOn($user, $company)
+                && $user->permissions($company)->allows(Activity::ReportsFinancial, PermissionAction::Print));
+    }
+
+    /**
      * Whether a company's ledger may go into a group this user views or builds:
-     * they belong to it, and its Reports section is both enabled (site-admin
-     * kill switch) and open to them — the pair EnsureSectionEnabled and
-     * EnsureSectionAccess check on the company's own report pages.
+     * they belong to it, its Reports section is enabled (site-admin kill
+     * switch), they may view its financial reports, and they meet its
+     * two-factor policy — what EnsureSectionEnabled, EnsureSectionAccess and
+     * EnforceTwoFactor check on the company's own statement pages. Any other
+     * report in the area (sales, deadlines, …) isn't enough.
      */
     public static function canReportOn(User $user, Company $company): bool
     {
         return $user->belongsToCompany($company)
             && $company->sectionEnabled(Section::Reports)
-            && $user->canAccessSection($company, Section::Reports);
+            && $user->permissions($company)->canView(Activity::ReportsFinancial)
+            && ! $company->awaitsTwoFactorFrom($user);
     }
 
     /**

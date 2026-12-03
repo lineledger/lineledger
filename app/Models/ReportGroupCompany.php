@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\RefusesRouteBinding;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -12,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['report_group_id', 'company_id'])]
 class ReportGroupCompany extends Model
 {
+    use RefusesRouteBinding;
+
     /**
      * @return BelongsTo<ReportGroup, $this>
      */

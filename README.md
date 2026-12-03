@@ -14,21 +14,31 @@ the GL.
 
 ## Status
 
-LineLedger is at **1.4.6**, released December 1, 2026, a patch that adds
-`php artisan user:verify` to let an account past "verify your email" when its link
-can't arrive, and explains in the Docker guide what to do when a verification email or
-password reset never comes. It follows 1.4.5 (November 30), a security patch that
-updated the Symfony components LineLedger runs on to 8.1.12 and the passkey library to
-5.3.17, let invoices take a Customer PO # through the API and credit memos take
-negative quantities, and explained what to do when the Docker app container won't
-start, 1.4.4 (November 17), a patch that gave the GIFI Statement the CRA's own codes
-and names and let it download as a GIFI file for tax software, kept QuickBooks
-sub-accounts under their parents on import, made payment and tax pickers accept only
-what they offer, and added a next channel for release candidates, 1.4.3 (November 5),
-a security patch that updated the Symfony
-components LineLedger runs on to 8.1.11, 1.4.2 (also November 5), a security patch that
-made combined report groups, search, scheduled report emails and attachment
-downloads respect a Custom member's sections, and made Edit on a member work again,
+LineLedger is at **1.5.0**, released December 3, 2026. It adds users and roles in the
+manner of QuickBooks Desktop Enterprise, Delete as QuickBooks Desktop does it, a filing
+and payment deadlines calendar, nightly organization backups you can prove restore, and
+an MCP server that reads what is on an invoice, and it keeps organizations sharing an
+installation further apart.
+
+**Payroll for 2027 is not in this release.** LineLedger calculates payroll for pay
+dates through December 31, 2026 and refuses later ones rather than use superseded
+rates. The 2027 tables and further payroll improvements will come in a future
+release, once Revenu Québec publishes its 2027 *Source Deduction Table for Québec
+Income Tax* (TP-1015.TI-V), expected soon.
+
+1.5.0 follows 1.4.6 (December 1), a patch that added `php artisan user:verify` to let an
+account past "verify your email" when its link can't arrive, 1.4.5 (November
+30), a security patch that updated the Symfony components LineLedger runs on to 8.1.12
+and the passkey library to 5.3.17, let invoices take a Customer PO # through the API
+and credit memos take negative quantities, and explained what to do when the Docker
+app container won't start, 1.4.4 (November 17), a patch that gave the
+GIFI Statement the CRA's own codes and names and let it download as a GIFI file for tax
+software, kept QuickBooks sub-accounts under their parents on import, made payment and
+tax pickers accept only what they offer, and added a next channel for release
+candidates, 1.4.3 (November 5), a security patch that updated the Symfony components
+LineLedger runs on to 8.1.11, 1.4.2 (also November 5), a security patch that made
+combined report groups, search, scheduled report emails and attachment downloads
+respect a Custom member's sections, and made Edit on a member work again,
 1.4.1 (November 2), a patch that made actions on an open page work again on any
 installation whose `APP_URL` isn't `localhost`, 1.4.0 (October 29), which added
 statutory accounts for UK companies and an Airy invoice layout, and fixed security,
@@ -71,7 +81,7 @@ Pick the route that fits; each links to its full guide further down.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.4.6/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.5.0/docker/digitalocean/droplet/install.sh | bash
    ```
 
 2. A few minutes after it boots, open `http://<droplet-ip>` and register. The first
@@ -145,12 +155,14 @@ database restored without it can't read them. Upgrading later? Read
   on bill posting.
 - **Fixed assets** — asset categories, depreciation, and a nightly job that drafts
   the period's depreciation entries.
-- **Payroll** *(Canada)* — employees, pay schedules, and pay runs with CPP / EI /
+- **Payroll** *(Canada, experimental)* — employees, pay schedules, and pay runs with CPP / EI /
   income-tax calculation (CRA T4127), full **Quebec** support (QPP / QPP2 / QPIP /
   EI-QC + federal abatement and Revenu Québec provincial tax), payroll cheques, a
   PD7A remittance worksheet, and T4 / T4A / RL-1 / ROE filings with CRA- and Revenu
-  Québec-ready XML. Rates need a yearly refresh — see
-  [Operating & maintenance](#operating--maintenance).
+  Québec-ready XML. Payroll is experimental: check results against the CRA's Payroll
+  Deductions Online Calculator (PDOC) before paying employees or filing, and an
+  organization confirms it understands this when it turns payroll on. Rates need a
+  yearly refresh — see [Operating & maintenance](#operating--maintenance).
 - **Time tracking & time off** — time entries, time-off policies with automatic
   accrual, and employee time-off requests.
 - **Employee self-serve portal** — magic-link portal at `/my-pay/{company}` where
@@ -253,7 +265,7 @@ database restored without it can't read them. Upgrading later? Read
 | Layer | Choice |
 | --- | --- |
 | Runtime | PHP 8.5+ with `intl` |
-| Framework | Laravel 13 (`laravel/framework` 13.39 as of 1.4.1) |
+| Framework | Laravel 13 (`laravel/framework` 13.43 as of 1.5.0) |
 | UI | Livewire 4 + Flux UI Free + Tailwind CSS 4 (Vite) |
 | Charts | Chart.js 4 (`chart.js`) for the dashboard and report chart panels (`resources/js/charts.js`) |
 | Auth | Laravel Fortify + passkeys (WebAuthn, configured in `config/fortify.php`); OAuth2 via Laravel Passport (MCP); optional Cloudflare Turnstile on the auth forms (`config/turnstile.php`) |
@@ -385,7 +397,8 @@ it can't read secured/encrypted PDFs), then — when text extraction comes up em
 *and* the optional AI layer is on — it sends the PDF to the Anthropic API, whose
 model reads secured and scanned PDFs natively. Enable the AI fallback with
 `BANK_IMPORT_AI_ENABLED=true` and an `ANTHROPIC_API_KEY` (see the
-[Environment](#environment) table). With neither `pdftotext` nor AI available, PDF
+[Environment](#environment) table); each organization then opts in with **Use AI to
+read bank statements** on its edit page. With neither `pdftotext` nor AI available, PDF
 import asks the user for a CSV/OFX export instead.
 
 ## Project structure
@@ -453,7 +466,8 @@ unlock specific subsystems. Set the same keys in production via Forge → Site �
 | `APP_KEY` | Encryption key | `php artisan key:generate` | generated once, kept secret |
 | `APP_LOCALE` | Language (`en` / `fr`) of signed-out pages, and of documents when neither the customer nor the organization has one. Each user, organization and customer can choose their own in the app | `en` | `en` |
 | `APP_REGION` | Country this deployment serves (`CA` / `US` / `GB`). Picks which marketing site the footer's legal links point at. Leave **unset in production** to derive it from the request host (`.ca` → CA, `.uk` → GB, anything else → US); set it explicitly on host-agnostic environments like local dev | `CA` (`.env.example` ships it blank) | unset (derived from host) |
-| `APP_URL_CA` / `APP_URL_US` / `APP_URL_GB` | Sibling deployments, for an operator who runs one per country. The guest country-switcher banner offers a visitor the other ones, and **renders only on these hosts** — so an instance whose host isn't listed never shows it, whatever `APP_REGION` says. An empty URL leaves that country out of the banner | empty | your sibling app hosts |
+| `APP_URL_CA` / `APP_URL_US` / `APP_URL_GB` | Sibling deployments, for an operator who runs one per country. The guest country-switcher banner offers a visitor the other ones, and **renders only on these hosts** — so an instance whose host isn't listed never shows it, whatever `APP_REGION` says. When Cloudflare's `CF-IPCountry` header names a sibling's country, the banner lists that sibling first and shows even to a visitor who came from the marketing site. On these hosts the signed-out pages also show the site's country under the logo, with links to the other countries' sites, because accounts don't carry over between them. An empty URL leaves that country out of both | empty | your sibling app hosts |
+| `COMPANY_COUNTRIES` | The countries a new organization can be created in: `CA`, `US`, `GB`, comma-separated. Empty allows all three. For an operator running one site per country: the setup wizard and the organizations page offer only these countries, a restore refuses a backup of an organization from anywhere else, and both point to the sibling site in `APP_URL_CA` / `_US` / `_GB` that hosts the country. Organizations already on the installation are unaffected. An unsupported code is an error that names it | empty | empty, or the countries this site hosts |
 | `MARKETING_URL_CA` / `MARKETING_URL_US` / `MARKETING_URL_GB` | Marketing sites hosting the legal documents linked from the footer, chosen by region. A region left empty links to the US site | `https://lineledger.ca` / `https://lineledger.com` / empty | your marketing sites |
 | `BRAND_LOGO` / `BRAND_LOGO_DARK` | The mark on the sign-in, registration and onboarding screens, and in the sidebar until an organization uploads its own. Any path the browser can fetch: a file under `public/`, a `/storage/…` path (which survives a deploy), or an absolute URL. The dark variant is optional — unset, the one logo serves both themes. The name beside it is `APP_NAME` | `/logo/line-ledger-logo.png` / unset | your logo |
 | `BRAND_FOOTER_OWNER` | Who operates this deployment — the name in the footer's copyright line | `Local Foundry Inc.` | your company |
@@ -462,14 +476,19 @@ unlock specific subsystems. Set the same keys in production via Forge → Site �
 | `QUEUE_CONNECTION` | Queue driver (backups, restores, recurring, mail) | `database` | `database` or `redis` |
 | `DB_QUEUE_RETRY_AFTER` / `REDIS_QUEUE_RETRY_AFTER` | Seconds before a reserved job is handed to another worker (default 90). Must exceed the worker's `--timeout` **and** the longest job — exports/restores run up to 1800 s, the QuickBooks GL replay up to 3600 s. Both shipped workers run `--timeout=120`, so set it on either path — Docker: [Optional services](#optional-services); Forge: [step 6](#one-time-setup) of the deploy guide | default | `3700` |
 | `SESSION_DRIVER` / `CACHE_STORE` | Session + cache backing | `database` | `database` or `redis` |
-| `MAIL_MAILER` + `MAIL_*` | Outgoing mail (invitations, statements, portal links, **email verification** — a new account can't create its organization until it verifies) | `log` (writes to log, sends nothing) | `smtp`/`resend`/`postmark` + verified sender |
+| `MAIL_MAILER` + `MAIL_*` | Outgoing mail (invitations, statements, portal links, **email verification** — a new account can't create its organization until it verifies, unless `REQUIRE_EMAIL_VERIFICATION=false`) | `log` (writes to log, sends nothing) | `smtp`/`resend`/`postmark` + verified sender |
 | `MAIL_FROM_ADDRESS` / `MAIL_FROM_NAME` | From identity on all mail | `hello@example.com` | an address on your verified sender domain |
 | `RESEND_API_KEY` | API key when `MAIL_MAILER=resend` (the one bundled API mailer) | — | your Resend key |
+| `RESEND_PER_SECOND` | Most emails sent through Resend in one second, shared by every worker; sends wait for a slot. Resend allows 10 a second per account, so leave room for anything else on the same account. `0` turns the limit off | `5` | `5` |
 | `SECURITY_ALERT_EMAIL` / `LEDGER_INTEGRITY_ALERT_EMAIL` / `OPS_ALERT_EMAIL` | The three ops alert addresses: `security:monitor` (hourly anomaly scan), `integrity:check` + `audit:verify` (nightly ledger proof), and `OPS_ALERT_EMAIL` for the plumbing alarms — `ops:monitor-failed-jobs` (hourly `failed_jobs` digest) and any scheduled task that crashes. Each falls back to `EXCHANGE_RATE_HEALTH_ALERT_EMAIL`, then to a project default — **set them, or the alerts go to the upstream project's inbox** | — | your ops address(es) |
 | `OPS_FAILED_JOBS_WINDOW_MINUTES` | Look-back window for the hourly failed-jobs digest | `60` | `60` |
 | `EXCHANGE_RATE_HEALTH_ALERT_EMAIL` / `EXCHANGE_RATE_HEALTH_MAX_AGE_HOURS` | Where `rates:health` alerts when FX rates go stale, and how old a rate may be before that counts (26 h covers a missed 06:00 fetch). The address is also the fallback for every alert row above | — | your ops address / `26` |
 | `NIGHTWATCH_ENABLED` / `NIGHTWATCH_TOKEN` | Laravel Nightwatch application monitoring (errors, queries, queue). Off unless enabled | `false` | `true` + your token |
+| `HEAVY_QUEUE` | A queue of its own for long jobs (backups, restores, QuickBooks ledger replays, bank statement imports), so they never hold up mail and scheduled work. Set it only once a second worker runs that queue (`php artisan queue:work --queue=heavy --timeout=3600`), or those jobs never start. Empty keeps them on the default queue | empty | `heavy` where unrelated organizations share the server |
+| `RESTORES_PER_HOUR` / `BACKUPS_PER_DAY` | How many backups one person may upload to restore in an hour, and how many backups one organization may make in a day. One of each runs at a time | `10` / `20` | defaults |
+| `RESTORE_MAX_UNPACKED_MB` / `RESTORE_MAX_ENTRIES` | How large a backup may be once unpacked (or 20 times the uploaded file, whichever is more), and how many files it may hold | `2048` / `200000` | defaults |
 | `ATTACHMENT_DISK` / `LOGO_DISK` / `BACKUP_DISK` | Which disk holds each kind of uploaded file. See [Object storage](#object-storage) | `local` / `public` / `local` | `s3` / `s3_public` / `s3` (so uploads and backups survive deploys) |
+| `ATTACHMENT_QUOTA_MB` | The most attachment storage each organization may use, in MB: receipts, bills, statements, documents and other uploaded files. An upload that won't fit is refused with the organization's usage, which the Documents page also shows. Backups and logos don't count. `0` is no limit | `0` | `0`, or the limit you offer |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_DEFAULT_REGION` | S3 credentials + region (only when a disk above is set to S3) | region `ca-central-1` | your IAM key; keep the region in the country you serve |
 | `AWS_BUCKET` / `AWS_PUBLIC_BUCKET` / `AWS_PUBLIC_URL` | Private bucket (attachments + backups) and public-read bucket (logos) with its base URL | — | your two buckets |
 | `AWS_URL` | Optional base URL override for the **private** disk (CDN or custom domain) | — | — |
@@ -477,13 +496,16 @@ unlock specific subsystems. Set the same keys in production via Forge → Site �
 | `AWS_ENDPOINT` / `AWS_USE_PATH_STYLE_ENDPOINT` | Point at an S3-compatible store instead of AWS (MinIO, Cloudflare R2, Backblaze B2) | — | endpoint URL + `true` |
 | `PASSKEYS_USER_HANDLE_SECRET` | Secret used to derive passkey user handles. Falls back to `APP_KEY` only when the line is **absent** — a present-but-empty value is used as-is, so leave it commented out rather than blank | any random string | a stable, secret random string (**don't rotate** — invalidates existing passkeys) |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile bot challenge on register, login and forgot-password. **Off until both keys are set**; `TURNSTILE_ENABLED=false` is a hard kill switch. Registration fails closed when Cloudflare is unreachable; login and password reset fail open. `PUBLIC_TURNSTILE_SITE_KEY` is accepted as an alias for the site key. See `config/turnstile.php` | — | a key pair minted per hostname in the Cloudflare dashboard |
+| `TWO_FACTOR_REQUIRED_FOR` | Features that need two-factor authentication, comma-separated: `customer_email` (every email to a customer or employee), `ai` (receipt OCR, AI categorization, AI bank import, AI daily insights), `invitations`, `api` (creating API keys, connecting an assistant over MCP) and `stripe_connect`. A listed feature runs only once the organization's owner, and whoever is using it, has two-factor authentication on. Until then the person is told to turn it on under Settings → Security, AI falls back to the built-in path, and scheduled customer email waits | empty (none) | empty, or e.g. `customer_email,api,stripe_connect` on a server shared by unrelated customers |
+| `RESTORE_USER_MATCHING` | Who the users in a restored backup are matched to by email. `instance`: any user on this server whose address is verified, so their work stays theirs and they become members of the copy. `restorer`: only the person restoring; everyone else's work is attributed to them, so a crafted backup can't confirm that someone else has an account here. Use `restorer` on a server shared by unrelated customers | `instance` | `instance` |
+| `REQUIRE_EMAIL_VERIFICATION` | Whether a new account must confirm its email address before it can create or join an organization. `false` lets everyone straight in: registration sends no verification email, and changing an address doesn't lock anyone out. Use it while a self-hosted server has no working mail; the [Docker](#self-hosting-with-docker) template, the Droplet and App Platform ship with it. An address still only counts as verified once its owner follows a link sent to it, or a site admin marks it, and what trusts an address keeps asking for that: an invitation needs its emailed link, a restore matches only verified accounts, and only members' verified addresses are exempt from the `customer_email` two-factor hold. A password reset on an account whose address was never verified signs out its other sessions and revokes its OAuth tokens and passkeys, since someone else may have registered it first; while this is `false` the reset also marks the address verified | `true` | `true` when strangers can reach the sign-up page; `false` on a private server until mail works |
 | `REGISTER_RATE_LIMIT` / `REGISTER_RATE_DECAY` | Per-IP throttle on account creation (attempts / decay minutes). Fortify ships `POST /register` unthrottled; this is enforced in `CreateNewUser` and skipped for the very first user so a fresh install can always be bootstrapped | `5` / `10` | `5` / `10` |
 | `STRIPE_KEY` / `STRIPE_SECRET` | Stripe API keys (publishable + secret) for Connect | test keys from <https://dashboard.stripe.com/test/apikeys> | live keys |
 | `STRIPE_CLIENT_ID` | Stripe **Connect** client ID (per-organization payouts for the portal) | test Connect client ID | live Connect client ID |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret for the **Connect** webhook (`/stripe/webhook`) | from `stripe listen` | from the live webhook endpoint |
 | `EXCHANGE_RATE_DRIVER` | Multi-currency rate source | `frankfurter` (free, no key) | `frankfurter` |
 | `FRANKFURTER_BASE_URL` | Override the Frankfurter API base | default | default |
-| `BANK_IMPORT_AI_ENABLED` + `ANTHROPIC_API_KEY` | Optional AI fallback for bank-statement PDFs that `pdftotext` can't read (secured/scanned). See [Bank-statement PDF import](#bank-statement-pdf-import-poppler) | `false` | `false` unless you want it |
+| `BANK_IMPORT_AI_ENABLED` + `ANTHROPIC_API_KEY` | Optional AI fallback for bank-statement PDFs that `pdftotext` can't read (secured/scanned). Each organization also has to turn on **Use AI to read bank statements** on its edit page. See [Bank-statement PDF import](#bank-statement-pdf-import-poppler) | `false` | `false` unless you want it |
 
 > Anything left unset just disables its feature — e.g. with no Stripe keys the
 > customer portal still works but card payment is unavailable; with
@@ -509,18 +531,24 @@ you need the full set of knobs; the keys below are the ones that turn the featur
 
 | Subsystem | Turn it on with | Config |
 | --- | --- | --- |
-| **Document inbox — email forwarding** | `INBOUND_EMAIL_ENABLED=true`, `INBOUND_DOMAIN`, `INBOUND_EMAIL_SIGNING_SECRET` (the provider webhook is verified by HMAC, not CSRF) | `config/inbox.php` |
-| **Document inbox — OCR** | `INBOX_OCR_ENABLED=true` + `ANTHROPIC_API_KEY`; tune with `INBOX_OCR_MODEL` / `_DRIVER` / `_TIMEOUT` / `INBOX_MAX_KILOBYTES` | `config/inbox.php` |
+| **Document inbox — email forwarding** | `INBOUND_EMAIL_ENABLED=true` (while it is off the webhook answers 404), `INBOUND_DOMAIN`, `INBOUND_EMAIL_SIGNING_SECRET` (the provider webhook is verified by HMAC, not CSRF) | `config/inbox.php` |
+| **Document inbox — OCR** | `INBOX_OCR_ENABLED=true` + `ANTHROPIC_API_KEY`; tune with `INBOX_OCR_MODEL` / `_EFFORT` / `_DRIVER` / `_TIMEOUT` / `INBOX_MAX_KILOBYTES` | `config/inbox.php` |
 | **Agentic MCP writes** | `MCP_WRITE_ENABLED=true` **and** the per-organization **AI assistant writes (MCP)** switch on the organization edit page. `MCP_REDIRECT_DOMAINS` allow-lists OAuth redirect hosts | `config/mcp.php` |
-| **AI daily insights** | `INSIGHTS_AI_ENABLED=true` + `ANTHROPIC_API_KEY`; `INSIGHTS_AI_MODEL` / `_MAX_CANDIDATES` / `_TIMEOUT` | `config/insights.php` |
-| **Bank-import AI fallback** | `BANK_IMPORT_AI_ENABLED=true` + `ANTHROPIC_API_KEY`; `BANK_IMPORT_PDF_EXTRACTOR`, `BANK_IMPORT_AI_MODEL` / `_DRIVER` / `_TIMEOUT` / `_SAMPLE_ROWS`, `BANK_IMPORT_MAX_KILOBYTES`, `BANK_IMPORT_DATE_TOLERANCE_DAYS` | `config/banking.php` |
+| **AI daily insights** | `INSIGHTS_AI_ENABLED=true` + `ANTHROPIC_API_KEY`; `INSIGHTS_AI_MODEL` / `_EFFORT` / `_MAX_CANDIDATES` / `_TIMEOUT` | `config/insights.php` |
+| **Bank-import AI fallback** | `BANK_IMPORT_AI_ENABLED=true` + `ANTHROPIC_API_KEY` **and** the per-organization **Use AI to read bank statements** switch on the organization edit page; `BANK_IMPORT_PDF_EXTRACTOR`, `BANK_IMPORT_AI_MODEL` / `_EFFORT` / `_DRIVER` / `_TIMEOUT` / `_SAMPLE_ROWS`, `BANK_IMPORT_MAX_KILOBYTES`, `BANK_IMPORT_DATE_TOLERANCE_DAYS` | `config/banking.php` |
 | **Transaction classification** | The history-based suggester is on by default; tune history depth with `CLASSIFICATION_HISTORY_DAYS`, `CLASSIFICATION_MAX_HISTORY_ROWS`, `CLASSIFICATION_DESCRIPTION_HISTORY_LIMIT`. The AI fallback (`CLASSIFICATION_AI_MAX_DESCRIPTIONS` batches it) has no switch of its own — it rides the inbox OCR gate above, so nothing leaves the server unless OCR is on | `config/classification.php` |
 | **Edit locks** (one member edits a record at a time) | On by default; `EDIT_LOCKS_ENABLED=false` switches it off. Tune with `EDIT_LOCKS_TTL_SECONDS` (lease length, 120 — keep it above 60, since hidden tabs renew about once a minute), `EDIT_LOCKS_HEARTBEAT_SECONDS` (30), `EDIT_LOCKS_IDLE_MINUTES` (15) and `EDIT_LOCKS_PRUNE_AFTER_DAYS` (7). None of these are in `.env.example`; add the ones you change | `config/edit_locks.php` |
+| **Deleted-organization grace period** | On by default: an organization its owner deletes is hidden at once and permanently erased by `companies:purge-deleted` after `COMPANY_PURGE_AFTER_DAYS` (30). A site admin can restore it until then. Not in `.env.example`; add it if you change it | `config/companies.php` |
 | **In-app support tickets** | On by default; `SUPPORT_ENABLED=false` drops the Support entry from both account menus and 404s `/support`. Tickets already raised are kept and stay readable in the admin portal | `config/support.php` |
 | **Bot challenge on auth forms** | `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (see the [Environment](#environment) table); `TURNSTILE_ENABLED=false` kills it regardless of keys | `config/turnstile.php` |
 | **Content-Security-Policy** | Always emitted by `SecurityHeaders`; `CSP_MODE` picks `report-only` (default — observe, don't block), `enforce`, or `off` (the escape hatch for a self-host with customized assets). `CSP_REPORTING` / `CSP_REPORT_SAMPLE` control the `POST /csp-report` violation log in `storage/logs/csp.log` | `config/security.php` |
 | **Cheque print alignment** | No env vars. `config/cheque.php` holds the Intuit voucher-stock grid — every field's `[x, y]` baseline, font sizes, the `Ymd` date comb, the payee address block and the voucher columns — plus `offset_x` / `offset_y` to nudge the whole page for a printer. It is a config file, so a change needs `php artisan config:cache` (or a redeploy) to take | `config/cheque.php` |
 | **Security-alert thresholds** | `SECURITY_ALERT_WINDOW_MINUTES`, `SECURITY_ALERT_FAILED_LOGIN_THRESHOLD` (counted per IP and, separately, per email address tried), `SECURITY_ALERT_API_KEY_REVOCATION_THRESHOLD` (defaults 60 / 10 / 5) | `config/services.php` |
+
+> **AI model and effort.** The AI features default to Claude Sonnet 5.5 (`claude-sonnet-5-5`)
+> at effort `low`. A `*_MODEL` override must be a model that supports structured outputs. The
+> `*_EFFORT` knobs take `low`, `medium`, `high`, `xhigh` or `max`; set one empty to leave the
+> field out, which a model without effort support (such as Claude Haiku 4.5) needs.
 
 > **Filing T4 / T4A slips needs each organization's payroll account.** The CRA XML is
 > filed under the payroll (RP) account, payroll contact and dental benefits code (T4
@@ -537,7 +565,7 @@ you need the full set of knobs; the keys below are the ones that turn the featur
 
 ## Scheduled jobs
 
-Thirteen tasks run on the scheduler (`routes/console.php`). They need either a
+Fourteen tasks run on the scheduler (`routes/console.php`). They need either a
 cron entry calling `schedule:run` every minute (Forge does this for you) or a
 long-running `schedule:work` process (the Docker `scheduler` container):
 
@@ -552,16 +580,21 @@ long-running `schedule:work` process (the Docker `scheduler` container):
 | `reports:send-scheduled` | daily 07:00 | Email memorized reports on their schedules |
 | `reminders:send` | daily 07:30 | Email payment reminders for overdue invoices (opted-in customers only) |
 | `rates:health` | daily 08:30 | Alert if FX rates are stale (the fetch missed or failed) |
+| `deadlines:notify` | hourly | Roll each organization's deadline due dates forward and email due-soon and overdue reminders and digests; each organization runs once a day, from 07:00 in its own timezone |
 | `security:monitor` | hourly | Scan the security log for anomalies (failed-login spikes, lockouts, mass API-key revocation, privilege escalation); email ops on any finding |
 | `ops:monitor-failed-jobs` | hourly | Digest of queued jobs that landed in `failed_jobs` during the window; logs, emails `OPS_ALERT_EMAIL`, and exits non-zero. The only thing that surfaces a silently failed backup, restore, or mail send |
 | `backups:prune-expired` | daily | Delete expired organization backup files |
 | `edit-locks:prune` | daily | Delete released edit-lock rows nobody has held or changed for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (default 7) |
+| `companies:purge-deleted` | daily 03:00 | Permanently erase organizations an owner deleted more than `COMPANY_PURGE_AFTER_DAYS` (default 30) days ago — every row, attachment, backup and logo. Organizations a site admin marked as deleted are held, never purged automatically |
 
 The per-organization jobs — `recurring:generate`, `depreciation:generate`,
-`insights:generate`, `reports:send-scheduled`, `reminders:send` — all take an optional
+`insights:generate`, `reports:send-scheduled`, `reminders:send`, `deadlines:notify` — all take an optional
 `{company?}` (id or slug) plus `--sync`, so you can run one organization in-process
 when you're debugging. `payroll:accrue-time-off` takes `{company?}` and `--date=`.
 Since 1.1.0 they skip soft-deleted organizations instead of queuing work that fails.
+They, and inbound email, also skip an organization that is read-only (see
+`App\Contracts\CompanyAccess`; a self-hosted install never has one), logging it rather
+than failing, so the rest of the run goes on.
 
 Every task carries `->onFailure(SchedulerFailureAlert::for(...))`, so a command that
 throws or exits non-zero emails `OPS_ALERT_EMAIL` rather than failing silently. Most
@@ -579,13 +612,15 @@ Not scheduled — run these by hand when you need them:
 | `audit:verify {company?} [--full] [--no-alert]` | Verify the accounting audit-log **hash chain**; checks one organization, or all when omitted. A normal run resumes from the last saved checkpoint — pass `--full` to re-verify from genesis when you suspect tampering; `--no-alert` reports without logging or emailing. (Also runs nightly as part of `integrity:check`.) |
 | `integrity:check {company?} [--fix] [--no-alert]` | The nightly reconciliation check, on demand: hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, and voids that leave foreign-currency units behind. `--fix` recomputes drifted account-balance **and** document paid caches in place (the cheque-tax check is report-only: open the cheque and save it; so is the void check: run `currency:backfill-reversal-memos`); `--no-alert` reports without emailing. |
 | `ops:monitor-failed-jobs [--window=] [--no-alert]` | Run the hourly failed-jobs digest by hand over a custom look-back window (minutes). |
-| `backup:export --company=<id> [--sync]` | Produce a ZIP backup of one organization on the configured backup disk; `--sync` runs in-process so exceptions surface in the shell (handy for smoke tests). |
-| `backup:import <file> --user=<id> [--sync] [--dry-run]` | Restore a backup ZIP into a **new** organization owned by the given user. `--dry-run` inspects the bundle without writing. |
+| `backup:export [<id or slug>…] [--all] [--output=<dir> [--keep=<n>]] [--verify] [--sync]` | Back up organizations to ZIP bundles. Without `--output`: an in-app backup on the configured backup disk (listed under Settings → Backup & Export for 7 days), queued unless `--sync`. With `--output`: straight into `<dir>/<slug>/<slug>-<UTC time>Z.zip` plus a `.sha256`, for a nightly cron; `--keep` prunes each organization's oldest. `--verify` runs `backup:verify` on each new backup. `--company=<id>` still works. See [Organization backups](#organization-backups). |
+| `backup:import <file> --owner=<id or email> [--sync] [--verify] [--dry-run]` | Restore a backup ZIP into a **new** organization owned by the given user (also `backup:restore`; `--user` still works). `--verify` restores synchronously, then compares every restored row with the backup. `--dry-run` inspects the bundle without writing. |
+| `backup:verify <zip>… [--quick] [--json]` | Prove a backup restores, completely: checks the ZIP (files, hashes, references, books, audit chain), then restores it in a database transaction that is always rolled back and compares every row. `--quick` skips the trial restore. Non-zero exit on any failure. |
 | `storage:check [--skip-probes]` | Audit the storage configuration and **prove** it: round-trips a throwaway object through every configured disk, then fetches it over plain HTTP with no credentials to confirm logos are public and attachments/backups are not. See [Object storage](#object-storage). |
 | `security:monitor [--window=] [--no-alert]` | Run the hourly anomaly scan by hand over a custom look-back window. |
 | `user:verify <email>` | Mark an account's email address verified, for when the verification link can't arrive (mail not set up or not delivering). Logged in the security log as a console action. Site admins can do the same from `/admin` → Users. See [If the verification email never arrives](#if-the-verification-email-never-arrives). |
 | `rates:fetch [--date=]` / `rates:health [--no-alert]` | Fetch FX rates for a specific date, or check freshness without emailing. `GET /health/fx` is the unauthenticated HTTP counterpart for an uptime monitor. |
 | `edit-locks:prune` | Delete released edit-lock rows untouched for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (the daily job, on demand). |
+| `companies:purge-deleted [--dry-run]` | Run the daily purge of owner-deleted organizations whose grace period has ended; `--dry-run` lists the ones that are due without erasing anything. |
 | `proof:generate {test?} [--per-year=]` | Rebuild the public `/verification` proofs — all three scenarios, or `test-1` / `test-2` / `test-3`. See [Verification](#verification). |
 | `banking:backfill-line-memos {company?} [--dry-run]` | Append each posted document's own memo to its bank journal line, so the bank register reads "Deposit: August rent" instead of a bare "Deposit"; wording only, amounts untouched. Idempotent. `app:upgrade` runs it. |
 | `banking:backfill-reconciliation-stamps {company?} [--dry-run]` | Un-clear the service-charge and interest lines a completed reconciliation replaced or left unticked, so the register's cleared balance matches the reconciliation; reconciliations whose ticked lines no longer line up (e.g. after a restore) are skipped and listed. `app:upgrade` runs it. |
@@ -615,7 +650,7 @@ the payroll one is mandatory every year before the first January pay run.
 | **Every deploy** | Regenerate verification proofs | Run `php artisan proof:generate` so `/verification` reflects the current code. Neither the Forge deploy script below nor the Docker entrypoint runs it — add it to your deploy script, or `docker compose exec app php artisan proof:generate` after an upgrade. |
 | **After a restore** | Prove the books | `php artisan app:upgrade --verify` (or `integrity:check` directly, `--fix` to heal drifted caches) and `audit:verify --full`, so a restored dump is known-good before anyone posts to it. |
 | **Periodically** | Dependency & security updates | `composer update` / `npm update`, run the suite, redeploy; keep PHP and MySQL patched. The `security` CI workflow runs `composer audit` + `npm audit`, secret scanning and SAST weekly and on every PR, so advisories surface without you polling. |
-| **Periodically** | Confirm backups + worker health | Check organization backups complete and land on `BACKUP_DISK` (`php artisan storage:check` proves the disks), and that the queue worker + `schedule:run` are alive. The queue runs backups, restores, recurring-document generation, depreciation drafting, daily insights, scheduled report emails, payment reminders, document-inbox processing (incl. OCR), the QuickBooks full-history replay, and all outgoing mail; the scheduler drives the [thirteen tasks](#scheduled-jobs). `ops:monitor-failed-jobs` emails `OPS_ALERT_EMAIL` within the hour when anything lands in `failed_jobs`, so the manual check is mostly confirming that alert path works. |
+| **Periodically** | Confirm backups + worker health | Check organization backups complete and land on `BACKUP_DISK` (`php artisan storage:check` proves the disks), and that the queue worker + `schedule:run` are alive. The queue runs backups, restores, recurring-document generation, depreciation drafting, daily insights, scheduled report emails, payment reminders, deadline emails, document-inbox processing (incl. OCR), the QuickBooks full-history replay, and all outgoing mail; the scheduler drives the [fourteen tasks](#scheduled-jobs). `ops:monitor-failed-jobs` emails `OPS_ALERT_EMAIL` within the hour when anything lands in `failed_jobs`, so the manual check is mostly confirming that alert path works. |
 
 ### Payroll tax rates (the important one)
 
@@ -733,7 +768,7 @@ No clone needed — fetch the compose bundle for the release, configure, and sta
 
 ```bash
 mkdir lineledger && cd lineledger
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.4.6/docker
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.5.0/docker
 curl -fsSLO "$base/docker-compose.yml"
 curl -fsSL  "$base/.env.example" -o .env
 curl -fsSLO "$base/backup.sh"
@@ -750,13 +785,14 @@ docker compose run --rm --no-deps app php artisan key:generate --show
 docker compose up -d
 ```
 
-Fetch from the tag you are deploying (`v1.4.6` above), not `main` — the compose
+Fetch from the tag you are deploying (`v1.5.0` above), not `main` — the compose
 file, entrypoint and scripts on `main` may already describe the next release.
 
-**Set up mail before anyone else registers.** Email verification is enforced: a new
-account can't create its organization until it clicks the verification link. While
-`MAIL_HOST` is blank, mail is only written to the log, and just the first account (the
-site admin) gets in without verifying. Turn on two-factor authentication (the `/admin`
+**Set up mail before anyone else registers.** Invitations, password resets and alerts
+all go by email, and while `MAIL_HOST` is blank mail is only written to the log. The
+`.env` template sets `REQUIRE_EMAIL_VERIFICATION=false`, so nobody has to confirm their
+address in the meantime; set it to `true` once mail works if strangers can reach the
+sign-up page (see [Environment](#environment)). Turn on two-factor authentication (the `/admin`
 area requires it) and enter an SMTP server in `/admin` → Email, or point `MAIL_*` at a
 real mailer. For a trial run, start Mailpit
 (`docker compose --profile mail up -d`, then `MAIL_HOST=mailpit`, `MAIL_PORT=1025`;
@@ -814,11 +850,14 @@ host that `APP_URL` doesn't name. The template's `http://localhost:8080` serves 
 
 ### If the verification email never arrives
 
-A new account can't create its organization until it confirms its email address, so
-when the link doesn't come, that person is stuck on "verify your email". Only the
-first account (the site admin) skips this, and only while no mail server is set. If
-the link was sent before mail worked, or mail isn't delivering, let the account in
-from the server, then reload the page:
+This only happens while `REQUIRE_EMAIL_VERIFICATION` is on. The Docker `.env`
+template turns it off, so on a new install nobody waits for a link. An `.env` without
+the line keeps it on, which is how every install set up before the setting existed
+behaves. With it on, a new account can't create its organization until it confirms
+its email address, so when the link doesn't come, that person is stuck on "verify
+your email". Only the first account (the site admin) skips this, and only while no
+mail server is set. If the link was sent before mail worked, or mail isn't delivering,
+let the account in from the server, then reload the page:
 
 ```bash
 docker compose exec app php artisan user:verify person@example.com
@@ -851,7 +890,7 @@ Release notes and anything a specific version needs are in
 
 ```bash
 ./backup.sh                                # 1. DB dump + storage volume + .env into ./backups
-# 2. in .env, pin the release:  LINELEDGER_VERSION=1.4.6
+# 2. in .env, pin the release:  LINELEDGER_VERSION=1.5.0
 docker compose pull && docker compose up -d   # 3. new image; app:upgrade runs on boot
 docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and prove the books
 ```
@@ -859,14 +898,14 @@ docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and pro
 The app container's entrypoint runs `php artisan app:upgrade` on every boot —
 pending migrations, then the post-upgrade data steps the releases ship (since 1.1.0,
 the two `banking:backfill-*` commands; 1.2.0 through 1.3.1 add none; 1.4.0 adds
-`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none) — and the workers wait for it to become
+`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds `access:sync-roles` and `deletions:purge-soft-deleted`) — and the workers wait for it to become
 healthy. Set `MIGRATE_ON_BOOT=false` in `.env` if you would rather the container
 boot on the old schema and run `docker compose exec app php artisan app:upgrade`
 yourself once the backup is confirmed. Step 4 is idempotent: with nothing left to
 migrate it just runs `integrity:check` and exits non-zero if the ledger doesn't
 reconcile, which is the moment to reach for `restore.sh`.
 
-Image tags: `1.4.6` (exact release), `1.4` (moves with patch releases on the 1.4
+Image tags: `1.5.0` (exact release), `1.5` (moves with patch releases on the 1.5
 line — the pin most self-hosters want), `latest` (newest final release, never
 `main`), `next` (newest release of any kind, release candidates included; see
 [Release channels](#release-channels)), and `edge` (`main`, amd64-only, if you want
@@ -877,20 +916,20 @@ that runs `app:upgrade`.
 
 ### Release channels
 
-LineLedger ships on two channels. **Stable** gets final releases (`1.4.6`), and
+LineLedger ships on two channels. **Stable** gets final releases (`1.5.0`), and
 is what every install follows unless you choose otherwise. **Next** gets release
-candidates as well (`1.5.0-rc.1`, then `-rc.2` …): the next minor release, tested
+candidates as well (`1.6.0-rc.1`, then `-rc.2` …): the next minor release, tested
 on both databases but not yet run by many installs. Each final release reaches
-both channels, so a next install moves onto `1.5.0` when it ships.
+both channels, so a next install moves onto `1.6.0` when it ships.
 
 | | Stable (default) | Next |
 | --- | --- | --- |
-| Docker (`LINELEDGER_VERSION`) | an exact release, `1.4`, or `latest` | `next`, or an exact candidate such as `1.5.0-rc.1` |
+| Docker (`LINELEDGER_VERSION`) | an exact release, `1.5`, or `latest` | `next`, or an exact candidate such as `1.6.0-rc.1` |
 | DigitalOcean Droplet | `lineledger channel stable` | `lineledger channel next`, then `lineledger upgrade` |
 | DigitalOcean App Platform | `./deploy.sh` (image tag `latest`) | `./deploy.sh --tag next`, or the image tag in the app's settings |
 | Forge / bare metal | check out a `vX.Y.Z` tag, or deploy `main` | check out a `vX.Y.Z-rc.N` tag, or deploy the `next` branch |
 
-Release candidates never reach stable: `latest` and `1.5` don't move for them,
+Release candidates never reach stable: `latest` and `1.6` don't move for them,
 and GitHub marks them pre-releases, so `lineledger upgrade` and the Droplet
 installer skip them on stable. Run next only on an install you can restore. Back
 up before each candidate, and read its section in [`UPGRADING.md`](UPGRADING.md):
@@ -955,6 +994,63 @@ restoring them needs a privileged (root) MySQL user.
 The in-app backup feature (Settings → **Backup & Export**) writes per-organization
 archives to `storage/app/private/backups` inside the `storage` volume — copy those
 off-host too.
+
+#### Organization backups
+
+The database dump above restores the whole instance. To keep each organization
+as its own portable ZIP, one you can restore into a new organization here or on
+another LineLedger install, run `backup:export` nightly:
+
+```bash
+# crontab -e on the host (a Forge server: add it as a Scheduled Job)
+0 2 * * * cd /path/to/lineledger && php artisan backup:export --all --output=/var/backups/lineledger --keep=14 --verify
+
+# Docker: run it inside the app container, from the directory holding docker-compose.yml.
+# The output lands in the storage volume; copy it off-host with the rest.
+0 2 * * * cd /path/to/compose-dir && docker compose exec -T app php artisan backup:export --all --output=/app/storage/app/private/nightly --keep=14 --verify
+```
+
+Each organization gets `<output>/<slug>/<slug>-<UTC time>Z.zip` and a
+`<same>.zip.sha256` beside it, so `sha256sum -c` confirms a copy. Both files are
+written atomically and are readable by their owner only. `--keep=14` deletes
+all but each organization's 14 newest backups, and only after a backup that
+succeeded (and verified, with `--verify`).
+
+**Protect that directory.** A backup holds the organization's whole ledger, and
+its employees' SINs in plain text.
+
+**`--verify`** proves each new backup restores completely. It first checks the
+ZIP itself:
+
+- every table file is present, with its recorded hash and row count;
+- every attachment file is inside;
+- every reference resolves;
+- the books balance;
+- the audit chain is intact.
+
+Then it restores the backup into a new organization **inside a database
+transaction that is always rolled back**. It compares every restored row with
+the backup, column by column, and checks the copy's account totals, ledger
+integrity and files. Nothing is left behind: no organization, user or file.
+The transaction holds its locks until it ends, so run verification off-peak
+(2 a.m. above). To check a backup later, or one copied off-host:
+
+```bash
+php artisan backup:verify /var/backups/lineledger/acme/acme-20261120-020000Z.zip   # --quick: the ZIP only, no database writes
+```
+
+Every command exits non-zero when a backup or its verification fails, so cron
+mail (or your scheduler's failure alert) tells you. To restore, into a **new**
+organization owned by you, with every row then compared with the backup:
+
+```bash
+php artisan backup:restore /var/backups/lineledger/acme/acme-20261120-020000Z.zip --owner=you@example.com --verify
+```
+
+A restore onto another install matches people by email. Only an account whose
+address is verified counts, so a stranger can't register a colleague's address
+and join the copy. Work by someone with no account there, or with an unverified
+one, is attributed to whoever restores, and their personal settings are left out.
 
 ### HTTPS / reverse proxy
 
@@ -1035,7 +1131,7 @@ There is nothing to configure before the first visit.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.4.6/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.5.0/docker/digitalocean/droplet/install.sh | bash
    ```
 
    Pick a size with at least 2 GB of memory, and turn on **Backups** while
@@ -1046,8 +1142,10 @@ There is nothing to configure before the first visit.
 3. **Set up email** in **Admin → Email**: any SMTP service (Postmark, Mailgun,
    Amazon SES, your email host). The site admin area needs two-factor
    authentication, so turn it on first in **Settings → Security**. Until then, invitations, password resets and
-   reminders aren't sent, and later accounts can't verify their address, so
-   keep registration closed (**Admin → Feature toggles**) until it works.
+   reminders aren't sent, so keep registration closed (**Admin → Feature
+   toggles**) until it works. Nobody has to confirm their email address on a
+   Droplet; once mail works you can require it with
+   `lineledger config REQUIRE_EMAIL_VERIFICATION true`.
 4. **Use your own domain** for HTTPS: point an `A` record at the Droplet's IP,
    then over SSH run `lineledger domain books.example.com`. The certificate
    is issued and renewed automatically. Until you do this, traffic isn't
@@ -1090,7 +1188,7 @@ The only questions are your mail settings. You need [`doctl`](https://docs.digit
 brew install doctl jq        # or your platform's package manager
 doctl auth init              # paste a DigitalOcean API token with write access
 
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.4.6/docker/digitalocean
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.5.0/docker/digitalocean
 curl -fsSLO "$base/deploy.sh"
 curl -fsSLO "$base/app.yaml"
 chmod +x deploy.sh
@@ -1101,6 +1199,9 @@ It prints the app's URL and its `APP_KEY` when it finishes. Keep the key somewhe
 safe: App Platform holds a copy, but restoring a database dump anywhere else needs
 it. Register at the URL — **the first account becomes the site admin** — then
 close registration in `/admin` → Site settings if the install is just for you.
+New accounts don't have to confirm their email address (`REQUIRE_EMAIL_VERIFICATION`
+is `false`); set it to `true` under the app's Settings → App-Level Environment Variables to
+require it.
 
 `./deploy.sh --help` lists the options: `--region` (default `tor1`; the app,
 database and buckets all go there), `--spaces-region` if Spaces isn't offered in
@@ -1151,7 +1252,8 @@ DigitalOcean, any size, **PHP 8.5** (Composer pins `^8.5` and requires `ext-intl
 > should-have, not a must-have: without it the importer falls back to the bundled
 > pure-PHP `smalot/pdfparser`, which reads ordinary statement PDFs but not
 > encrypted ones; an encrypted or scanned PDF then goes to the AI layer when enabled
-> (`BANK_IMPORT_AI_ENABLED=true` + `ANTHROPIC_API_KEY`), and otherwise the user is
+> (`BANK_IMPORT_AI_ENABLED=true` + `ANTHROPIC_API_KEY`, and the organization's own
+> switch), and otherwise the user is
 > asked for a CSV/OFX export. CSV, Excel and OFX/QFX/QBO imports need no extra
 > packages. (The Docker image ships `poppler-utils`.)
 
@@ -1167,7 +1269,8 @@ Create a database and user; copy the generated password into `DB_PASSWORD`.
 Paste `.env.example`, then set every production value from the
 [Environment](#environment) table — at minimum `APP_KEY` (generate one),
 `APP_URL`, the `DB_*` block, a real `MAIL_*` mailer (email verification is
-enforced, so mail must send before the first user can create an organization),
+enforced unless you add `REQUIRE_EMAIL_VERIFICATION=false`, so mail must send before
+the first user can create an organization),
 `PASSKEYS_USER_HANDLE_SECRET`, the three alert addresses, and `DB_QUEUE_RETRY_AFTER`
 (step 6). Add the `STRIPE_*` keys for portal card payments and the `TURNSTILE_*`
 keys if the signup form is public. Set `APP_ENV=production` and `APP_DEBUG=false`.
@@ -1366,7 +1469,7 @@ things around it — take a backup before you click, and read
 [`UPGRADING.md`](UPGRADING.md) for anything the release needs beyond what
 `app:upgrade` does on its own. To upgrade by tag rather than by whatever is on
 `main`, swap the `git pull` line for
-`git fetch --tags origin && git checkout v1.4.6` (or point the Forge site at a
+`git fetch --tags origin && git checkout v1.5.0` (or point the Forge site at a
 release branch), so a deploy always lands on a version you chose. After the deploy,
 `php artisan app:upgrade --verify` proves the ledger still reconciles, and
 `proof:generate` refreshes `/verification` if you publish it.

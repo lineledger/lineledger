@@ -1,8 +1,11 @@
 <?php
 
+use App\Enums\PermissionAction;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\GuardsEditLock;
+use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\Company;
 use App\Models\SalesReceipt;
@@ -14,6 +17,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Sales receipt')] class extends Component {
+    use DeletesTransaction;
     use ShowsEditLock;
 
     public Company $company;
@@ -25,12 +29,18 @@ new #[Title('Sales receipt')] class extends Component {
         return $this->receipt;
     }
 
+    protected function deletableDocument(): Model
+    {
+        return $this->receipt;
+    }
+
     public function mount(Company $company, SalesReceipt $receipt): void
     {
         $this->company = $company;
         $this->receipt = $receipt->load('contact', 'depositToAccount', 'paymentMethod', 'lines.account', 'lines.taxCode', 'lines.secondaryTaxCode', 'journalEntry');
     }
 
+    #[Requires(null, PermissionAction::Delete)]
     #[GuardsEditLock]
     public function void(SalesReceiptPoster $poster): void
     {
@@ -46,20 +56,6 @@ new #[Title('Sales receipt')] class extends Component {
         $this->redirectRoute('sales-receipts.index', ['company' => $this->company->slug], navigate: true);
     }
 
-    #[GuardsEditLock]
-    public function deleteDraft(): void
-    {
-        if ($this->receipt->journal_entry_id) {
-            Flux::toast(variant: 'danger', text: __('A posted sales receipt cannot be deleted. Void it instead.'));
-
-            return;
-        }
-
-        $this->receipt->delete();
-
-        Flux::toast(variant: 'success', text: __('Draft deleted.'));
-        $this->redirectRoute('sales-receipts.index', ['company' => $this->company->slug], navigate: true);
-    }
 }; ?>
 
 <section class="w-full">
@@ -98,20 +94,29 @@ new #[Title('Sales receipt')] class extends Component {
                         {{ __('Print') }}
                     </flux:menu.item>
                     @if ($receipt->status !== SalesReceiptStatus::Void)
+                        @reaches('sales-receipts.edit')
                         <flux:menu.item icon="pencil" :href="route('sales-receipts.edit', ['company' => $company->slug, 'receipt' => $receipt->id])" wire:navigate data-test="edit-sales-receipt-button">
                             {{ __('Edit') }}
                         </flux:menu.item>
+                        @endreaches
                     @endif
                     @if ($receipt->status === SalesReceiptStatus::Posted)
                         <flux:menu.separator />
+                        @callable($this, 'void')
                         <flux:menu.item icon="x-circle" variant="danger" wire:click="void" wire:confirm="{{ __('Void this sales receipt? A reversing GL entry will be posted.') }}" data-test="void-sales-receipt-button">
                             {{ __('Void') }}
                         </flux:menu.item>
-                    @elseif ($receipt->status === SalesReceiptStatus::Draft)
-                        <flux:menu.separator />
-                        <flux:menu.item icon="trash" variant="danger" wire:click="deleteDraft" wire:confirm="{{ __('Delete this draft sales receipt?') }}" data-test="delete-sales-receipt-button">
-                            {{ __('Delete draft') }}
+                        @endcallable
+                    @endif
+                    @if ($this->canOfferDelete)
+                        @if ($receipt->status !== SalesReceiptStatus::Posted)
+                            <flux:menu.separator />
+                        @endif
+                        @callable($this, 'prepareDelete')
+                        <flux:menu.item icon="trash" variant="danger" wire:click="prepareDelete" data-test="delete-transaction-button">
+                            {{ __('Delete') }}
                         </flux:menu.item>
+                        @endcallable
                     @endif
                 </flux:menu>
             </flux:dropdown>
@@ -192,4 +197,6 @@ new #[Title('Sales receipt')] class extends Component {
     @if ($receipt->memo)
         <flux:text class="mt-4 text-muted-foreground">{{ $receipt->memo }}</flux:text>
     @endif
+    <x-transaction-delete-dialog :preview="$deletionPreview" :document="$receipt" />
+    <x-period-lock-override :company="$company" :message="$periodLockMessage" />
 </section>

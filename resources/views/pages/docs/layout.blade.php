@@ -6,6 +6,7 @@
             <flux:navlist.item :href="route('docs.languages')" :current="request()->routeIs('docs.languages')" wire:navigate>{{ __('Languages') }}</flux:navlist.item>
             <flux:navlist.item :href="route('docs.united-kingdom')" :current="request()->routeIs('docs.united-kingdom')" wire:navigate>{{ __('United Kingdom & VAT') }}</flux:navlist.item>
             <flux:navlist.item :href="route('docs.dashboard')" :current="request()->routeIs('docs.dashboard')" wire:navigate>{{ __('Dashboard') }}</flux:navlist.item>
+            <flux:navlist.item :href="route('docs.deadlines')" :current="request()->routeIs('docs.deadlines')" wire:navigate>{{ __('Deadlines') }}</flux:navlist.item>
             <flux:navlist.item :href="route('docs.insights')" :current="request()->routeIs('docs.insights')" wire:navigate>{{ __('Insights') }}</flux:navlist.item>
 
             {{-- Groups mirror the app sidebar (app/Support/Navigation/SidebarNavCatalog.php) in order and membership. --}}
@@ -66,6 +67,7 @@
             <flux:navlist.group :heading="__('Settings & administration')" class="mt-4">
                 <flux:navlist.item :href="route('docs.lists')" :current="request()->routeIs('docs.lists')" wire:navigate>{{ __('Lists') }}</flux:navlist.item>
                 <flux:navlist.item :href="route('docs.settings')" :current="request()->routeIs('docs.settings')" wire:navigate>{{ __('Settings') }}</flux:navlist.item>
+                <flux:navlist.item :href="route('docs.users-and-roles')" :current="request()->routeIs('docs.users-and-roles')" wire:navigate>{{ __('Users and roles') }}</flux:navlist.item>
                 <flux:navlist.item :href="route('docs.migration')" :current="request()->routeIs('docs.migration')" wire:navigate>{{ __('Import from QuickBooks') }}</flux:navlist.item>
                 <flux:navlist.item :href="route('docs.api')" :current="request()->routeIs('docs.api')" wire:navigate>{{ __('API') }}</flux:navlist.item>
                 <flux:navlist.item :href="route('docs.self-hosting')" :current="request()->routeIs('docs.self-hosting')" wire:navigate>{{ __('Self-hosting & upgrades') }}</flux:navlist.item>

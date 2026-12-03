@@ -2,11 +2,14 @@
 
 namespace App\Services\Restore;
 
+use App\Services\Restore\Exceptions\BundleValidationException;
+use App\Support\Storage\AttachmentQuota;
 use App\Support\Storage\StorageDisks;
 use Illuminate\Contracts\Filesystem\FileNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -31,6 +34,11 @@ use Throwable;
  *     difference is tallied so the orchestrator can surface it.
  *  - Missing source blobs are counted but never throw — the source bundle may
  *     have flagged them as known orphans (Phase 1 records the same condition).
+ *     Their rows are kept, pointed at a file of their own that doesn't exist:
+ *     a path or disk from the bundle never survives the restore, where it could
+ *     name another organization's file.
+ *  - What the restore copies counts against the organization's attachment
+ *     quota, by the files' real sizes rather than the bundle's.
  *
  * The company logo goes to `StorageDisks::logos()` (see `Company::logoUrl`) and
  * is round-tripped the same way via a dedicated pass.
@@ -38,6 +46,17 @@ use Throwable;
 final class AttachmentImporter
 {
     private const LOGO_DIRECTORY = 'company-logos';
+
+    /** The logo upload's own limit (Settings → Organization). */
+    private const LOGO_MAX_BYTES = 2048 * 1024;
+
+    /** @var array<string, string> detected type => stored extension */
+    private const LOGO_EXTENSIONS = [
+        'image/png' => 'png',
+        'image/jpeg' => 'jpg',
+        'image/gif' => 'gif',
+        'image/webp' => 'webp',
+    ];
 
     /**
      * Walk the new company's freshly-inserted `attachments` rows, copy each
@@ -62,12 +81,29 @@ final class AttachmentImporter
 
         $rows = DB::table('attachments')
             ->where('company_id', $newCompanyId)
-            ->get(['id', 'disk', 'path', 'original_filename']);
+            ->get(['id', 'disk', 'path', 'original_filename', 'size_bytes']);
+
+        $sources = [];
 
         foreach ($rows as $row) {
             $sourceAbsolute = $this->confinedSourcePath($extractedDir, (string) $row->path);
+            $sources[$row->id] = $sourceAbsolute !== null && is_file($sourceAbsolute) ? $sourceAbsolute : null;
 
-            if ($sourceAbsolute === null || ! is_file($sourceAbsolute)) {
+            DB::table('attachments')->where('id', $row->id)->update([
+                'disk' => StorageDisks::attachments(),
+                'path' => sprintf('attachments/%d/%d_missing', $newCompanyId, (int) $row->id),
+                'size_bytes' => $sources[$row->id] !== null
+                    ? (int) filesize($sources[$row->id])
+                    : max(0, (int) $row->size_bytes),
+            ]);
+        }
+
+        $this->assertWithinQuota($newCompanyId, $sources);
+
+        foreach ($rows as $row) {
+            $sourceAbsolute = $sources[$row->id];
+
+            if ($sourceAbsolute === null) {
                 $missing++;
                 Log::warning('Restore: attachment blob missing from bundle or path rejected', [
                     'company_id' => $newCompanyId,
@@ -87,9 +123,10 @@ final class AttachmentImporter
 
             $safeFilename = $this->safeFilename((string) $row->original_filename);
             $targetPath = sprintf(
-                'attachments/%d/%d_%s',
+                'attachments/%d/%d_%s_%s',
                 $newCompanyId,
                 (int) $row->id,
+                Str::lower((string) Str::ulid()),
                 $safeFilename,
             );
 
@@ -173,8 +210,25 @@ final class AttachmentImporter
         }
 
         $sourceAbsolute = $candidates[0];
-        $safeFilename = $this->safeFilename(basename($sourceAbsolute));
-        $targetPath = self::LOGO_DIRECTORY.'/'.$safeFilename;
+
+        // Logos are public, so only what an upload would accept is published,
+        // under the extension its content calls for rather than the bundle's.
+        $extension = $this->logoExtension($sourceAbsolute);
+
+        if ($extension === null) {
+            Log::warning('Restore: logo left out, not an image this app accepts', [
+                'company_id' => $newCompanyId,
+                'column' => $column,
+            ]);
+
+            return null;
+        }
+
+        // A name of its own, as an upload gets. Reusing the source's name would
+        // make a copy restored next to its original share the original's file,
+        // and changing or purging either organization's logo would delete the
+        // other's.
+        $targetPath = self::LOGO_DIRECTORY.'/'.Str::random(40).'.'.$extension;
 
         $this->copyToDisk($sourceAbsolute, StorageDisks::logos(), $targetPath);
 
@@ -183,6 +237,50 @@ final class AttachmentImporter
             ->update([$column => $targetPath]);
 
         return $targetPath;
+    }
+
+    /**
+     * The extension for a logo file, from its content, or null when it isn't an
+     * image the logo upload would take.
+     */
+    private function logoExtension(string $path): ?string
+    {
+        if ((int) filesize($path) > self::LOGO_MAX_BYTES) {
+            return null;
+        }
+
+        $size = @getimagesize($path);
+
+        return is_array($size) ? (self::LOGO_EXTENSIONS[$size['mime']] ?? null) : null;
+    }
+
+    /**
+     * The restored files fit in the new organization's attachment quota.
+     *
+     * @param  array<int, string|null>  $sources  attachment id => source file
+     *
+     * @throws BundleValidationException
+     */
+    private function assertWithinQuota(int $companyId, array $sources): void
+    {
+        $quota = app(AttachmentQuota::class);
+        $limit = $quota->limitBytes($companyId);
+
+        if ($limit === null) {
+            return;
+        }
+
+        $bytes = array_sum(array_map(
+            static fn (?string $source): int => $source === null ? 0 : (int) filesize($source),
+            $sources,
+        ));
+
+        if ($bytes > $limit) {
+            throw new BundleValidationException(__('The files in this backup take :size, more than the :limit an organization can store here.', [
+                'size' => AttachmentQuota::format($bytes),
+                'limit' => AttachmentQuota::format($limit),
+            ]));
+        }
     }
 
     /**

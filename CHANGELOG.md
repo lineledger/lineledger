@@ -7,6 +7,517 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-03
+
+**Highlights.** Users and roles in the manner of QuickBooks Desktop Enterprise, with
+API keys and MCP connections held to the same permissions; Delete as QuickBooks
+Desktop does it, for every transaction you can void and for list records nobody uses,
+with a Voided/Deleted Transactions report and the audit log keeping what was deleted;
+a filing and payment deadlines calendar; nightly organization backups, with
+`backup:verify` to prove they restore; an MCP server that reads what is on an invoice;
+and security fixes that keep organizations sharing an installation further apart.
+Anyone hosting people who don't all trust each other should upgrade.
+
+Before upgrading, know that **`INBOUND_EMAIL_ENABLED` must now be `true` if you forward
+documents by email**, that bank-statement AI is off for each organization until it is
+turned on, and that `app:upgrade` permanently removes the drafts earlier releases only
+hid. Eight migrations and two new `app:upgrade` steps. See `UPGRADING.md`.
+
+**Payroll for 2027 is not in this release.** LineLedger calculates payroll for pay
+dates through December 31, 2026 and refuses later ones rather than use superseded
+rates. The 2027 tables and further payroll improvements will come in a future
+release, once Revenu Québec publishes its 2027 *Source Deduction Table for Québec
+Income Tax* (TP-1015.TI-V), expected soon.
+
+### Added
+
+- **Users and roles.** Settings → Users and roles replaces the member list on
+  the organization page, in the manner of QuickBooks Desktop Enterprise:
+  - **Roles** say what people may do, area by area and activity by activity:
+    None, Full, or Partial with View, Create, Modify, Delete, Print and View
+    balance ticked. Fifteen predefined roles come with every organization
+    (Full Access, Accountant, External Accountant, Bookkeeper, Accounts
+    Receivable, Sales, Accounts Payable, Purchasing, Banking, Inventory, Payroll
+    Manager, Payroll Processor, Time Tracking, Fundraising and View-only). Their
+    permissions can be edited and reset to the default; their names can't. New
+    roles can start blank or as a copy of another.
+  - **Users** hold one or more roles, and may do whatever any of them allows.
+    Invitations name the roles too. The Owner keeps full access and isn't
+    assigned roles.
+  - **Permission access by roles** (Reports → Accountant & Taxes) sets every
+    activity against the roles you pick, with a CSV export.
+  - Narrowing a role, or a user's roles, asks first and signs out whoever loses
+    access. Nobody but the Owner can hand out more than they hold, change their
+    own roles or edit a role they hold.
+  - What a role can't do isn't offered: the sidebar leaves out pages it can't
+    open, and New, Edit, Void and Delete buttons are hidden instead of
+    answering "403". Someone who may create but not change a record lands on
+    its page after saving rather than its edit form.
+  - Balances need **View balance**: cash, receivables and payables on the
+    dashboard, the chart of accounts' balance column, account balances in
+    search, the API (`balance_cents` is `null`) and the MCP chart of accounts
+    and contact lookups. Net income and the dashboard charts need financial
+    reports, and each daily insight shows only to people who can open the
+    report it points to.
+  - Payroll detail on the general ledger (employee names on payroll cheques and
+    net-pay lines, and the link to the pay run) shows only to people who can
+    open pay runs; everyone else sees "Payroll" with the amount.
+- **The API and MCP follow the same permissions.** An API key can do no more
+  than the person who created it may do now, and stops working for anything
+  they lose. MCP connections made with an API key are held to their creator's
+  permissions too; until now they skipped section checks.
+- **Delete a transaction, as in QuickBooks Desktop** (#241). Invoices, sales
+  receipts and customer payments now have **Delete** in their Actions menu,
+  whether draft, posted or voided. A deleted transaction leaves your books and
+  every report as if it was never entered: its lines and journal entries go
+  (for a voided one, the void's reversing entry too), any stock it moved comes
+  back, and a payment's invoices show as owing again. Nothing disappears
+  without a trace:
+  - the audit log records each deletion with a full copy of what was deleted,
+    who deleted it, when and why, and its chain still verifies;
+  - the new **Voided/Deleted Transactions** report (Accountant & Taxes) lists
+    every transaction voided or deleted in a period, and opens a deleted one
+    as it stood, struck through, with its audit trail. An old link to a
+    deleted document opens that record too;
+  - a deleted document's number, and its journal entry's number, are never
+    handed out again automatically.
+
+  The confirmation lists anything that has to be dealt with first, with a link
+  to each: a payment applied to the invoice, a deposit holding the receipt, a
+  refund of a payment's credit, a fixed asset made from it, a completed bank
+  reconciliation or a filed tax return that includes it, stock of an item on it
+  that has moved since, a Stripe card payment, or an official donation receipt.
+  A transaction dated in a closed period needs the same override as any other
+  change there. Delete uses the role's existing **Delete** permission (the one
+  Void uses). An owner can switch off deleting posted and voided transactions
+  under organization settings, for void-only books; drafts can always be
+  deleted. Deleting a draft is now a real delete everywhere it is offered,
+  rather than hiding the row.
+- **Delete for every other transaction you can void** (#241). Credit memos, bills
+  and reimbursements, bill payments, vendor credits, expenses, cheques,
+  deposits, transfers and manual journal entries now have Delete, whether
+  draft, posted or voided, and so do estimates, sales orders and purchase
+  orders. Deleting a bill payment shows its bills as owing again; deleting a
+  deposit returns its payments to Undeposited Funds; deleting a bank-feed
+  journal entry puts its statement line back for review; deleting a bill or
+  expense the inbox made sends the inbox document back to review with its
+  file. It is refused, with a link, while a payment is applied to the bill, a
+  refund pays back the credit memo, an invoice or bill came from the order, an
+  accrual reversal points at the journal entry, or the payment is in a year
+  whose T4A slips are finalized. A voided journal entry's reversal goes with
+  it, never on its own. A deleted cheque's number stays spent on its bank
+  account. "Delete draft" on journal entries and reimbursements is now this
+  Delete, and removes the draft for real. If a document is posted or voided
+  elsewhere while its Delete dialog is open, confirming shows what deleting it
+  would do now and asks again.
+- **The API can delete.** `DELETE /api/v1/{resource}/{id}?permanent=true`
+  deletes any invoice, receipt, credit memo, bill, bill payment, cheque,
+  deposit, transfer or journal entry as if it was never entered (204), with an
+  optional `reason`. It answers 409 with a `blockers` list when something still
+  depends on the document, and 422 for a closed period (the API never
+  overrides one). New `POST …/void` endpoints void a posted document. Plain
+  `DELETE` keeps voiding a posted document for now, with a `Deprecation`
+  header pointing at `POST …/void`; on a draft it now deletes it for real and
+  keeps the record. The deleted transaction's page says when a delete came
+  through the API.
+- **Delete stock adjustments, tax payments, donations and grants.** A stock
+  adjustment comes out with its stock movements while nothing has moved that
+  item since; the Stock adjustments list has a delete button on each row. A
+  grant goes with its award entry and every revenue recognition. A donation
+  takes its draft official receipt with it, but one an official receipt was
+  issued for (or issued and later voided) can only be voided, as CRA rules
+  require. A tax payment the filed return's snapshot includes is refused. The
+  API's `DELETE …?permanent=true` covers stock adjustments and tax payments
+  too.
+- **Delete list records nobody uses.** An account, customer, vendor, employee,
+  item, tax code, payment method, payment term, class, location, fund or asset
+  category entered by mistake can be deleted once it is inactive and nothing
+  uses it (no transaction, template, budget or saved report names it). The
+  list pages show a delete button on inactive rows; a refusal says what still
+  uses the record. An employee never paid goes with their payroll setup, a
+  bundle with its own components. The audit log keeps a copy.
+- **API:** `DELETE` on items, asset categories, accounts, contacts, tax codes,
+  payment methods and terms now removes the record for good, and refuses
+  (409) one that is still used or that the app relies on. It doesn't require
+  the record to be inactive first. Contacts were previously soft-deleted.
+- **Delete pay runs, payroll cheques and remittances.** Payroll's delete is
+  the strictest: a posted pay run can be deleted only while no later posted
+  run in the year pays the same employees (delete newest first), no recorded
+  remittance covers its pay date, its T4 and RL-1 slips aren't finalized and
+  none of its cheques is posted. Deleting it reverses the vacation and
+  time-off it accrued and releases its time entries; its draft and voided
+  cheques go with it. A deleted payroll cheque reopens a Paid run and frees
+  the employee for a new cheque. Deleted payroll records are shown only to
+  members who can open pay runs.
+- **Upgrade: finish the deletes earlier releases only hid.** `app:upgrade`
+  runs a new step, `deletions:purge-soft-deleted`. Drafts that Delete draft
+  only hid before (soft delete) are removed for good. Each one leaves a
+  "Draft (earlier release)" record on the Voided/Deleted Transactions
+  report and in the audit log, and its number stays reserved. A soft-deleted
+  row that holds a journal entry or a Stripe payment is listed and left
+  alone. Soft-deleted accounts, contacts, items and asset categories nothing
+  uses are deleted. Ones still in use come back as inactive (the contact API
+  used to hide contacts that had history), so their documents open again.
+  `--dry-run` reports what it would do.
+- `integrity:check` reports a journal entry whose invoice, sales receipt or
+  payment no longer exists, and a posted or voided one whose journal entry
+  no longer exists.
+- **Deadlines: a filing and payment calendar for each organization.** A new
+  Deadlines item sits under Dashboard in the sidebar. Each deadline (a GST/HST
+  return, a PST remittance, payroll source deductions, WCB reports, employer
+  health tax, corporate instalments, a licence renewal) has a schedule:
+  - Its periods (monthly, quarterly, every N weeks or months, yearly, or set
+    dates each year, from a first period start).
+  - When each period is due (N months after it ends, on the same day, a set
+    day or the last day of the month, plus N days), and whether a weekend due
+    date moves to the Friday before or the Monday after.
+  - When it stops, and the date to track it from.
+
+  The deadline's form previews the next six due dates as you type. Each due date
+  is assigned to a staff member and marked done with who did it, on what date,
+  the amount, a confirmation number, notes and the receipt or confirmation
+  file. A due date can also be marked not required, moved, reassigned or
+  reopened. Edited due dates keep their changes when the schedule changes.
+  The page has four views: a month calendar, a list grouped by overdue, this
+  week, the next 30 days and later, a fiscal-year tracker laid out like a
+  filing spreadsheet, and every deadline with its schedule in words.
+- **Add suggested deadlines.** LineLedger proposes the deadlines an
+  organization probably has, from its country, province or state, organization
+  type, fiscal year and payroll settings, plus a few choices it doesn't store,
+  such as the GST/HST filing period and the VAT stagger. Each suggestion cites
+  the official page its rule comes from:
+  - Canada: GST/HST, BC, Saskatchewan and Manitoba PST, QST, CRA and Revenu
+    Québec source deductions, T4/T4A and RL-1, WorkSafeBC, BC and Ontario
+    employer health tax, the T2 return, balance and instalments,
+    T1/T2125, T3010, T1044, T5013 and T5018.
+  - UK: VAT, PAYE, Corporation Tax, CT600, Companies House accounts and the
+    confirmation statement, and Self Assessment.
+  - US: Forms 941, 940, W-2, 1099-NEC, 1040-ES, 1120, 1120-S, 1065 and 990,
+    plus a state sales tax template.
+- **Deadline emails.** The assignee gets a reminder on the days each deadline
+  asks for (7 days and 1 day before by default), then an overdue reminder the
+  day after and weekly up to four times. Each member can also get a daily or
+  weekly summary, and can turn either off under Email settings. A new hourly
+  `deadlines:notify` command sends them, once a day per organization from 07:00
+  in its own timezone. It never sends one twice and never sends a catch-up
+  burst. A Dashboard card lists what's coming up, and the sidebar item shows
+  how many deadlines are overdue or due this week.
+- **New permission: Deadlines** (View, Create, Modify, Delete), under Reports in
+  the role editor. Full Access, Accountant, Bookkeeper and External Accountant
+  get it in full, View-only can view, and Payroll Manager can view and complete.
+  **Roles you have customized don't get it automatically; grant it under
+  Settings → Users and roles.** Removing someone, or taking away their access,
+  unassigns their open deadlines.
+- The Business Q&A MCP server gains `upcoming-deadlines-tool` (read-only).
+- **Nightly organization backups from the command line, and a way to prove
+  they restore.**
+  - `backup:export` now takes organizations by slug as well as id, several at
+    once, or `--all`.
+  - With `--output=<dir>` it writes each backup straight into a directory,
+    which suits a nightly cron:
+    - each file lands at `<dir>/<slug>/<slug>-<UTC time>Z.zip`, written
+      atomically and readable by its owner only;
+    - a `sha256sum`-format checksum sits beside it;
+    - `--keep=<n>` deletes all but each organization's newest *n*.
+  - Without `--output` it makes the in-app backup as before.
+  - The new `backup:verify <zip>…` proves a backup restores, and restores
+    completely:
+    - It checks the ZIP itself: every table file is present and matches its
+      recorded hash and row count, every attachment file is inside, every
+      reference resolves, the books balance and the audit chain is intact.
+    - Then it restores the backup for real inside a database transaction that
+      is always rolled back. It compares every restored row with the backup,
+      column by column, and checks the copy's account totals, ledger integrity
+      and files.
+    - `--quick` skips the trial restore. `--json` is for scripts.
+  - `backup:export --verify` does the same for each backup it has just made.
+    Every command exits non-zero on a failure, so a scheduler can alert on it.
+  - `backup:import` is now also `backup:restore`. It takes `--owner=<id or
+    email>`, and with `--verify` it compares the restored organization with the
+    backup. See README → Backups.
+- **The Business Q&A MCP server can read what is on an invoice.** Three new
+  read-only tools: `get-invoice-tool` returns one invoice in full — every line
+  as typed (description, quantity, unit price, account, tax codes and G/P/E
+  tax flags, and whether the line is a service, a pass-through disbursement or
+  tax), tax by code, totals, the payments applied, the balance due and the
+  customer's address — as text or, with `format: json`, as one object;
+  `invoice-lines-tool` searches lines across invoices by item, customer,
+  description, account and dates, with counts and totals; and
+  `customer-payments-tool` lists a customer's payments and what each paid,
+  card and cheque refunds, credit memos, and the credit they still hold. An
+  assistant no longer has to rebuild an invoice from account ledgers.
+- **`find-contact-tool` returns contact details:** billing and shipping
+  address, email, phone, terms and API id, shown only to a connection that may
+  view that customer or vendor. Tax numbers and notes stay out.
+- **`account-balance-tool` pages and filters.** `limit` (up to 500) and
+  `offset` replace the fixed ten most recent lines, the answer says how many
+  more there are, and `contact` and `reference` (an entry number, or a
+  document number in the memo) narrow the lines. On a payroll line hidden from
+  the connection, `reference` and `contact` match the entry number only.
+- **`list-invoices-tool`** shows each invoice's API id and balance due and
+  filters by invoice number.
+- **An installation can limit each organization's file storage.**
+  `ATTACHMENT_QUOTA_MB` caps the attachments an organization keeps: receipts,
+  bills, statements, documents and every other uploaded file. An upload that
+  won't fit is refused, with how much of the limit is used, on every upload
+  screen, the bank statement import and emailed receipts; deleting files frees
+  space at once. The Documents page shows the usage. Backups and logos don't
+  count. Unset, there's no limit, as before.
+- **Long jobs can have a queue of their own.** `HEAVY_QUEUE` names the queue for
+  backups, restores, QuickBooks ledger replays and bank statement imports, so one
+  organization's import doesn't hold up everyone's mail. It needs a worker of its
+  own; unset, they run on the default queue as before.
+- **The signed-out pages name their site's country.** On an operator's
+  per-country sites (`APP_URL_CA` / `_US` / `_GB`), the sign-in, registration
+  and password pages show the site's country under the logo. They also say that
+  each country's site has separate accounts that can't be moved, and link the
+  other countries' sites. An installation on any other host shows nothing new.
+- **An installation can limit the countries new organizations are created in.**
+  `COMPANY_COUNTRIES` lists any of `CA`, `US` and `GB`; left empty, all three
+  are offered, as before. The setup wizard and the organizations page then offer
+  only those countries, and a restore refuses a backup of an organization from
+  anywhere else. For an operator running one site per country (`APP_URL_CA` /
+  `_US` / `_GB`), both point to the sibling site that hosts the other countries,
+  and the signed-out country banner lists first the sibling matching Cloudflare's
+  `CF-IPCountry` header. Organizations already on the installation are
+  unaffected.
+- **Features can be kept behind two-factor authentication.**
+  `TWO_FACTOR_REQUIRED_FOR` lists any of `customer_email` (every email to a
+  customer or employee: invoices, reminders, statements, portal sign-in links,
+  report emails to people outside the organization, recurring auto-email),
+  `ai` (receipt OCR, AI categorization, AI bank import, AI daily insights),
+  `invitations`, `api` (creating API keys, connecting an assistant over MCP)
+  and `stripe_connect`. A listed feature runs only once the organization's
+  owner, and whoever is using it, has turned on two-factor authentication.
+  Until then the person is told so and pointed at Settings → Security, AI
+  falls back to the built-in path, scheduled reminders and report emails to
+  outsiders wait, and any customer email that gets past those is held when it
+  would be sent. The switches, Invite, Create API key, Connect Stripe and the
+  email dialogs show the requirement. Empty, the default, changes nothing.
+- **Organization backups can be restored on a server shared by unrelated
+  customers.** With `RESTORE_USER_MATCHING=restorer`, a restore matches only
+  the person restoring by email; every other user in the backup is attributed
+  to them, as an unmatched user always was, so a crafted backup can no longer
+  confirm that someone else has an account on the server or make them a member
+  of the copy. `instance`, the default, matches as before.
+- **Bank-statement import has its own AI switch per organization.** With
+  `BANK_IMPORT_AI_ENABLED` and a key set, **Use AI to read bank statements** on
+  the organization's edit page decides whether that organization's statements
+  may go to Anthropic.
+- **An organization can be made read-only**, for a hosting layer to build on
+  (`App\Contracts\CompanyAccess`; a self-hosted install never has one). Every
+  member, the Owner included, can then only look: pages, the API and MCP
+  refuse every change and nothing can be posted or voided. The organization's
+  scheduled work (recurring documents, depreciation, payment reminders,
+  scheduled reports, deadline emails, time-off accrual, daily insights) and
+  inbound email skip it. Reports still run, the Owner can still export a backup
+  or delete the organization, and members can still raise a support ticket and
+  manage their own account. A card payment Stripe has already settled is still
+  recorded. Its pages carry the notice the hosting layer gives.
+- **A self-hosted install can let people in without confirming their email.**
+  `REQUIRE_EMAIL_VERIFICATION=false` lets every account create or join an
+  organization straight away: registration sends no verification email,
+  changing an address doesn't lock anyone out, and the "verify your email"
+  page sends people on. New installs from the Docker `.env` template, the
+  Droplet and App Platform start with it off, so a server without working mail
+  doesn't strand anyone. Unset, it stays on: the hosted service and existing
+  installs keep requiring verification as before. With it off, an address
+  still only counts as verified once its owner follows a link sent to it (or a
+  site admin marks it), joining an organization still takes the invitation's
+  emailed link, and a password reset on an unverified account marks it
+  verified.
+
+### Changed
+
+- **Payroll is marked experimental.** An Experimental badge and a notice show wherever
+  payroll is switched on or reached, and whoever turns payroll on for an organization
+  confirms they understand and will check its results before paying employees or
+  filing. Organizations already using payroll aren't asked. The calculations are
+  unchanged.
+- **Organization backups now include budgets and the bank feed.** Budgets,
+  saved bank-import mappings, imported statements and their lines were left out
+  of backups. That meant the bank-feed review queue, and the fingerprints that
+  stop a re-imported statement from creating duplicates, were lost on restore.
+- **Backups keep employee portal passwords.** Every restored employee used to
+  lose portal access until someone reset their password. A backup now reads
+  every table from a single consistent snapshot on MySQL, and records which
+  attachments had no file when it was taken.
+- **A restore refuses a damaged backup** that its per-file checks used to let
+  through: a table file the manifest lists but the ZIP lacks, a table file the
+  manifest doesn't list, or a `users.json` that doesn't match its hash.
+- **Deleting an organization now erases its data after a 30-day grace period.**
+  When an owner deletes an organization, members still lose access at once, but
+  the organization used to stay in the database until a site admin purged it by
+  hand, even though the dialog said it was permanently deleted. It now gets a
+  purge date, and a new daily job, `companies:purge-deleted` (03:00), erases it
+  for good once that date passes: its ledger, documents, attachments, backups
+  and logos. `COMPANY_PURGE_AFTER_DAYS` (`config/companies.php`) sets the grace
+  period. Until it ends, a site admin can restore the organization from Site
+  Admin → Companies, and restoring cancels the purge; the Deleted banner there
+  shows the date. The delete dialog now says all this, and the delete is
+  recorded in the security log. Organizations a site admin marks as deleted, and
+  ones deleted before this release, get no purge date and are left for an admin
+  to restore or purge.
+- **The AI features now run on Claude Sonnet 5.5.** Receipt reading, AI
+  categorization, AI bank import and AI daily insights default to
+  `claude-sonnet-5-5` (was `claude-sonnet-4-6`). Their answers now come back
+  as structured JSON, which the newer model requires. New
+  `INBOX_OCR_EFFORT`, `BANK_IMPORT_AI_EFFORT` and `INSIGHTS_AI_EFFORT` settings
+  set how much it thinks, `low` by default; leave one empty for a model without
+  effort support. When the model declines a request or its answer is cut off,
+  the feature falls back to manual entry or the built-in wording, as on any
+  other failure, without telling the user to try again.
+- **Bank-statement AI is off for each organization until it is turned on.**
+  Setting `BANK_IMPORT_AI_ENABLED` used to send every organization's
+  unreadable statements to Anthropic; now an organization's Owner (or anyone
+  who can change its settings) turns on **Use AI to read bank statements**
+  first, as with receipt reading and AI daily insights.
+- **`INBOUND_EMAIL_ENABLED` is now the switch it was documented as.** It was
+  never read, so the inbound-email webhook answered whenever an organization
+  had turned email forwarding on. While it is `false`, the default, the
+  webhook answers 404: set it to `true` if you forward documents by email.
+- **Mail sent through Resend waits for a free slot.** Resend refuses more than 10
+  requests a second; LineLedger now sends 5 a second by default, shared by every worker
+  (`RESEND_PER_SECOND`, `0` turns it off).
+- **CI boots the self-host stack on every image before publishing it**, both without
+  `APP_KEY` and through the documented `key:generate` step.
+
+### Fixed
+
+- **Restored organizations are now exact copies.** A restore copied some
+  references with the ids they had in the original organization, wherever the
+  row they named was restored later. On the same server those ids named the
+  original's rows; on another server they named nothing, or failed the restore
+  outright. Affected:
+  - the source document of every posted journal entry;
+  - a voided entry's link to its reversal;
+  - the record each audit-trail row is about;
+  - a stock adjustment's stock movements, so voiding a restored adjustment
+    reversed its entry but not its stock;
+  - the FIFO layers a sale consumed;
+  - an inbox document's link to its item;
+  - parent accounts, contacts, item categories and folders created after
+    their children.
+
+  These references are now completed once every table is in.
+- **Ids inside settings are now remapped:**
+  - a reconciliation's marked lines;
+  - a tax return's excluded lines;
+  - the remembered reconciliation accounts;
+  - the last bank account a screen showed;
+  - a saved report's account, contact, class, location and fund filters.
+
+  A reference to a record deleted before the backup now restores empty rather
+  than pointing elsewhere.
+- **A restore next to the original no longer shares its logo files.** Before,
+  changing or purging either organization's logo deleted the other's.
+- **A restore no longer fails on certain users and settings:**
+  - two people from the backup who have no account on this server had
+    preferences that collided, so the restore failed. Those preferences are
+    now left out;
+  - a text or yes/no user preference failed the whole restore on MySQL.
+- **A backup of a deleted organization restores as a live one.** Previously
+  the copy came back deleted.
+- A queue worker no longer keeps an organization bound after exporting it.
+- A failed `backup:import --sync` is marked failed rather than left running.
+- **The reversing entry a void writes is now locked in the journal.** It
+  carried no source, so the journal treated it as a manual entry: anyone could
+  void it (bringing the voided document's amounts back), reverse it, edit it
+  or change its header. The journal page now withholds those actions, the
+  journal form sends you back to the entry, and the API refuses a `PATCH` (409)
+  or `DELETE` (422). The voided original keeps managing it.
+- **`DELETE /api/v1/journal-entries/{id}` no longer voids an entry another
+  document created.** On an invoice's, a bill's or a filed return's posted
+  entry it voided the entry behind the document's back, leaving the document
+  posted on top of a voided entry. It now answers 422, as it already did for a
+  draft; void the document instead.
+- **The API no longer deletes list records that are still in use.**
+  `DELETE` on a tax code, payment method or payment terms erased it from every
+  posted document line and ledger line that named it, and on a customer,
+  vendor, employee or account it soft-deleted a record documents still pointed
+  at. Each now answers 409, naming where the record is used; deactivate it
+  instead. A system account (Accounts Receivable, Undeposited Funds, …) can no
+  longer be deleted through the API at all. Unused records still delete.
+- `list-invoices-tool` labelled a foreign-currency invoice's total as home
+  currency; totals now print in the invoice's own currency.
+- MCP name searches (`find-contact-tool` and the new tools) treat `%` and `_`
+  literally on SQLite too, not only on MySQL.
+- **The audit log no longer hides the evening's entries.** Its From and To
+  dates are days in the organization's timezone, but the log compared them as
+  UTC days, so for an organization west of UTC everything recorded between UTC
+  midnight and local midnight (from 7 pm in Toronto, 4 pm in Vancouver) was
+  missing until the next day. The dates now cover the organization's own days,
+  and the times in both tables are shown in its timezone.
+- **You can no longer delete your account while you own an organization.** It
+  left the organization with no owner, so nobody could run it or delete it.
+  Settings → Profile now lists the organizations you own; delete them first.
+- **Receipt reading is offered only when the server can do it.** Settings →
+  Inbox email showed the switch even when the operator hadn't turned receipt
+  reading on, so turning it on did nothing.
+
+### Security
+
+- **Registering someone else's email address no longer leads to their
+  access.** Three places trusted an address without proof that its owner set
+  it:
+  - A password reset on an account whose address was never verified now signs
+    out its other sessions and revokes its OAuth (MCP) tokens, pending
+    authorization codes and passkeys, and the security log records it as
+    `account_reclaimed`. Before, someone who registered a person's address
+    first could keep a session or MCP connection open and share whatever that
+    person created or joined after reclaiming the account with a reset.
+    Two-factor authentication and API keys are left alone.
+  - Restoring a backup with `RESTORE_USER_MATCHING=instance` matches its users
+    only to accounts with a verified address. An unverified account is treated
+    like no account: its work is attributed to whoever restores, and it doesn't
+    become a member of the copy.
+  - Only a member's verified address counts as the organization's own when
+    deciding whether email goes outside it, so a member can't switch their
+    address to a customer's to get past the `customer_email` two-factor hold.
+- **Organizations sharing an installation are kept further apart.** Anyone who
+  runs LineLedger for people who don't all trust each other should upgrade; some
+  of these could reach another organization's data.
+  - Restoring a backup accepts only what a backup of this app contains: known
+    columns, numeric ids, the types the app has, and files in the new
+    organization's own folder. How much it may unpack to and how often someone may
+    start one are limited (`RESTORE_MAX_UNPACKED_MB`, `RESTORES_PER_HOUR`,
+    `BACKUPS_PER_DAY`), the files count toward `ATTACHMENT_QUOTA_MB`, a logo must
+    be an image, and backups have unguessable names.
+  - A queue worker starts each job with no organization bound, and a QuickBooks
+    ledger replay runs in its own.
+  - Lines, and the contacts, classes, items and funds they name, are always looked
+    up within the organization, and an entry naming another organization's is
+    refused when it posts.
+  - The security log files an event under the organization it happened in. An
+    organization no longer sees events about another one, or about the site's
+    operator. Sign-ins are listed for people in one organization only.
+- **Roles are enforced in more places.** A combined report group needs view access
+  to financial reports in every organization in it (and Print to export), and
+  meets each one's two-factor policy. Ticking, cancelling and undoing a bank
+  reconciliation, filing a tax return and changing the invoice columns need
+  Modify. The customer, vendor and employee pages open only their own kind of
+  contact.
+- **Changing the email address someone signs in to a portal with needs access to
+  their record,** wherever it is changed from, and so does merging them. The
+  change drops their portal password and unused sign-in links, and an employee is
+  told at the old address.
+- **API keys end with the account that made them.** Deleting an account revokes
+  its keys and withdraws its unaccepted invitations, as removing a member does.
+  A key whose maker is gone can do nothing; one made with no maker (the console)
+  keeps its scopes as its only limit.
+- **Invitations need a confirmed address**, and their codes never reach another
+  member's browser. A verification link confirms only the address it was sent to,
+  even if the address changes while it is being followed.
+- **Public forms are limited by who they reach.** Portal sign-in links: 3 an hour
+  per person and 60 per organization. Employee portal passwords: 10 tries an hour
+  per account. Verification mail, address changes and support tickets are limited
+  per account, and the MCP servers per connection and organization. A document or
+  statement goes to at most 10 addresses, CC and BCC included. A password reset
+  request answers the same for any address, and a portal nobody can sign in to is
+  not found.
+- **Text in emails is never read as Markdown**, so a name or message can't become
+  a link or a remote image.
+
 ## [1.4.6] - 2026-12-01
 
 **Highlights.** A small patch for self-hosters. `php artisan user:verify` lets an
@@ -1844,7 +2355,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.4.6...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/lineledger/lineledger/compare/v1.4.6...v1.5.0
 [1.4.6]: https://github.com/lineledger/lineledger/compare/v1.4.5...v1.4.6
 [1.4.5]: https://github.com/lineledger/lineledger/compare/v1.4.4...v1.4.5
 [1.4.4]: https://github.com/lineledger/lineledger/compare/v1.4.3...v1.4.4

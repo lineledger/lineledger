@@ -20,6 +20,7 @@ use App\Notifications\Portal\PortalLoginLinkNotification;
 use App\Notifications\Sales\InvoiceSharedNotification;
 use App\Services\GlobalSearch;
 use App\Services\Reporting\InvoicePdfRenderer;
+use App\Support\CurrentCompany;
 use App\Support\Locales;
 use App\Support\Reporting\ComparisonPeriod;
 use App\Support\Translation\PaymentMethodCopy;
@@ -159,6 +160,7 @@ it('keeps the staff app in the staff language while a portal session is open', f
 
 it('shows the portal in the company language and never resolves the customer guard early', function () {
     $quebec = Company::factory()->forCountry(Country::Canada, 'QC')->create(['locale' => 'fr']);
+    CurrentCompany::during($quebec, fn () => Contact::create(['display_name' => 'Client', 'email' => 'client@example.test', 'is_customer' => true]));
     // A portal session from another organization whose contact prefers English.
     $foreign = Contact::create(['display_name' => 'Other org contact', 'is_customer' => true, 'locale' => 'en']);
     app()->forgetInstance('current_company');
@@ -174,6 +176,7 @@ it('shows the portal in the company language and never resolves the customer gua
 
 it('lets a visitor’s language choice win over the portal company language', function () {
     $quebec = Company::factory()->forCountry(Country::Canada, 'QC')->create(['locale' => 'fr']);
+    CurrentCompany::during($quebec, fn () => Contact::create(['display_name' => 'Client', 'email' => 'client@example.test', 'is_customer' => true]));
     app()->forgetInstance('current_company');
     Auth::guard('web')->logout();
 

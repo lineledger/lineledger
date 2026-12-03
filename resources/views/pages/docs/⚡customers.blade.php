@@ -59,11 +59,11 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="tip">
-            {{ __('Set a credit limit and the invoice form will warn you when a new invoice would push the customer over it. It is only a heads-up — you can still bill past the limit. When you stop doing business with a customer, mark them inactive instead of deleting: they disappear from selectors but their history stays intact. In a hurry? The Customer box on a new invoice lets you type a name to add a customer on the spot, and the payee picker on a cheque or expense offers “Create … as a new customer”, which opens this form with the name already filled in.') }}
+            {{ __('Set a credit limit and the invoice form will warn you when a new invoice would push the customer over it. It is only a heads-up — you can still bill past the limit. When you stop doing business with a customer, mark them inactive: they disappear from selectors but their history stays intact. A customer entered by mistake, with nothing recorded against them, can then be deleted from the row’s menu. In a hurry? The Customer box on a new invoice lets you type a name to add a customer on the spot, and the payee picker on a cheque or expense offers “Create … as a new customer”, which opens this form with the name already filled in.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('One person edits a record at a time') }}">
-            {{ __('If a teammate already has a customer open for editing, you see who is editing instead of the form, and Owners and Admins can take over. The same applies to every invoice, credit memo, and receipt described on this page, and to actions such as voiding, merging, or deactivating while someone is editing. See') }}
+            {{ __('If a teammate already has a customer open for editing, you see who is editing instead of the form, and anyone whose role can take over edit locks (Full Access, or the Owner) can take over. The same applies to every invoice, credit memo, and receipt described on this page, and to actions such as voiding, merging, or deactivating while someone is editing. See') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Edit locks') }}</a>
             {{ __('for how a lock is held and released.') }}
         </x-docs.callout>
@@ -127,7 +127,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         />
 
         <flux:text>
-            {{ __('A draft stays out of your books, and you can open it and change it as often as you like. There is no Delete option for a draft invoice in the app, so a draft you no longer need stays on the Invoices list with its Draft badge. Posting locks the amounts into your books and assigns the invoice its place on your reports and the customer’s statement.') }}
+            {{ __('A draft stays out of your books, and you can open it and change it as often as you like. A draft you no longer need can be deleted from the Actions menu. Posting locks the amounts into your books and assigns the invoice its place on your reports and the customer’s statement.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('What posting does to your books') }}">
@@ -162,7 +162,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="warning">
-            {{ __('A posted invoice is not edited the way a draft is. Choose Edit from the Actions menu, make your change, and select Save changes: the app re-posts the same journal entry in place, so your books and audit trail stay in step. It can no longer be saved back to a draft, and a change dated on or before your closing date is refused. Once receipts have been applied to an invoice, its total can’t go below what they applied: reduce the amount applied on the receipt first, or issue a credit memo for the difference. Never simply delete a posted invoice — that would leave a gap in your numbered records. To cancel one, choose Void: the app reverses the ledger entry (and any stock movement) and keeps the voided invoice on file for your audit trail.') }}
+            {{ __('A posted invoice is not edited the way a draft is. Choose Edit from the Actions menu, make your change, and select Save changes: the app re-posts the same journal entry in place, so your books and audit trail stay in step. It can no longer be saved back to a draft, and a change dated on or before your closing date is refused. Once receipts have been applied to an invoice, its total can’t go below what they applied: reduce the amount applied on the receipt first, or issue a credit memo for the difference. To cancel an invoice and keep it on file, choose Void: the app reverses the ledger entry (and any stock movement) and keeps the voided invoice for your audit trail. If it should never have been entered at all, choose Delete instead, described under Deleting a transaction in the Accounting guide.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Imported books: a balance that was already settled') }}">

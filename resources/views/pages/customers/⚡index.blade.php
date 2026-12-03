@@ -1,7 +1,12 @@
 <?php
 
+use Illuminate\Database\Eloquent\Builder;
+use App\Livewire\Concerns\DeletesListRecords;
 use App\Actions\Contacts\MergeContacts;
 use App\Actions\Sales\PostCustomerOpeningBalance;
+use App\Enums\PermissionAction;
+use App\Livewire\Attributes\Requires;
+use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
 use App\Models\Attachment;
 use App\Models\Company;
@@ -10,6 +15,7 @@ use App\Models\PaymentMethod;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\AttachmentService;
+use App\Support\Access\ContactSignIn;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -26,6 +32,13 @@ use Livewire\WithPagination;
 use Livewire\WithFileUploads;
 
 new #[Title('Customers')] class extends Component {
+    use DeletesListRecords;
+
+    protected function listRecordQuery(): Builder
+    {
+        return Contact::query()->where('is_customer', true);
+    }
+
     use HoldsEditLock;
     use WithPagination;
     use WithFileUploads;
@@ -145,7 +158,7 @@ new #[Title('Customers')] class extends Component {
         // Livewire drop ?edit= on first render, so reload/back doesn't reopen the
         // form. Unknown or foreign ids (hidden by CompanyScope) are ignored.
         if ($this->editRequest !== null) {
-            if (Contact::whereKey($this->editRequest)->exists()) {
+            if (Contact::where('is_customer', true)->whereKey($this->editRequest)->exists()) {
                 $this->openEdit($this->editRequest);
             }
 
@@ -186,7 +199,7 @@ new #[Title('Customers')] class extends Component {
 
     public function openEdit(int $id): void
     {
-        $c = Contact::findOrFail($id);
+        $c = Contact::where('is_customer', true)->findOrFail($id);
 
         if (! $this->acquireEditLock($c, reopen: 'openEdit', reopenArgs: [$id])) {
             return;
@@ -243,6 +256,7 @@ new #[Title('Customers')] class extends Component {
         $this->f_shipping_country = $this->f_billing_country;
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function uploadAttachments(AttachmentService $service): void
     {
         if (! $this->editingId) {
@@ -263,6 +277,7 @@ new #[Title('Customers')] class extends Component {
         Flux::toast(variant: 'success', text: __('Attachments uploaded.'));
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function removeAttachment(int $id, AttachmentService $service): void
     {
         if (! $this->editingId) {
@@ -280,6 +295,7 @@ new #[Title('Customers')] class extends Component {
         Flux::toast(variant: 'success', text: __('Attachment removed.'));
     }
 
+    #[RequiresSave('editingId')]
     public function save(): void
     {
         if ($this->editingId !== null && ! $this->ensureEditLockForSave(Contact::class, $this->editingId)) {
@@ -381,8 +397,9 @@ new #[Title('Customers')] class extends Component {
         }
 
         if ($this->editingId) {
-            $customer = Contact::findOrFail($this->editingId);
+            $customer = Contact::where('is_customer', true)->findOrFail($this->editingId);
             abort_unless($customer->company_id === $this->company->id, 403);
+            ContactSignIn::ensureMayChangeEmail($customer, $payload['email'], 'f_email');
             // Currency is fixed once the contact has transactions on the books.
             if ($customer->canChangeCurrency()) {
                 $payload['currency_code'] = $currency;
@@ -424,6 +441,7 @@ new #[Title('Customers')] class extends Component {
         Flux::toast(variant: 'success', text: __('Customer saved.'));
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function toggleActive(int $id): void
     {
         $customer = Contact::where('is_customer', true)->findOrFail($id);
@@ -449,6 +467,8 @@ new #[Title('Customers')] class extends Component {
         Flux::modal('customer-merge')->show();
     }
 
+    #[Requires(null, PermissionAction::Modify)]
+    #[Requires(null, PermissionAction::Delete)]
     public function merge(): void
     {
         $this->validate([
@@ -460,9 +480,9 @@ new #[Title('Customers')] class extends Component {
             'mergeConfirmed.accepted' => __('Please confirm you understand the merge cannot be undone.'),
         ]);
 
-        $loser = Contact::findOrFail($this->mergingId);
+        $loser = Contact::where('is_customer', true)->findOrFail($this->mergingId);
         abort_unless($loser->company_id === $this->company->id, 403);
-        $survivor = Contact::findOrFail((int) $this->mergeTargetId);
+        $survivor = Contact::where('is_customer', true)->findOrFail((int) $this->mergeTargetId);
 
         try {
             $merged = $this->guardEditLockedWrites([$loser, $survivor], fn () => app(MergeContacts::class)->handle($loser, $survivor));
@@ -541,7 +561,7 @@ new #[Title('Customers')] class extends Component {
     {
         return $this->mergingId === null
             ? null
-            : Contact::query()->whereBelongsTo($this->company)->find($this->mergingId);
+            : Contact::query()->whereBelongsTo($this->company)->where('is_customer', true)->find($this->mergingId);
     }
 
     /**
@@ -642,7 +662,7 @@ new #[Title('Customers')] class extends Component {
     #[Computed]
     public function attachments()
     {
-        if (! $this->editingId) {
+        if (! $this->editingId || ! Contact::where('is_customer', true)->whereKey($this->editingId)->exists()) {
             return collect();
         }
 
@@ -763,9 +783,16 @@ new #[Title('Customers')] class extends Component {
                                     <flux:menu.item icon="arrows-pointing-in" wire:click="openMerge({{ $customer->id }})" data-test="customer-merge-button">
                                         {{ __('Merge…') }}
                                     </flux:menu.item>
+                                    @callable($this, 'toggleActive')
                                     <flux:menu.item icon="{{ $customer->is_active ? 'eye-slash' : 'eye' }}" wire:click="toggleActive({{ $customer->id }})" data-test="customer-toggle-active">
                                         {{ $customer->is_active ? __('Deactivate') : __('Activate') }}
                                     </flux:menu.item>
+                                    @endcallable
+                                    @if (! $customer->is_active)
+                                        @callable($this, 'deleteListRecord')
+                                        <flux:menu.item icon="trash" variant="danger" wire:click="deleteListRecord({{ $customer->id }})" wire:confirm="{{ __('Delete :name for good? Only a record nothing uses can be deleted, and the audit log keeps a copy.', ['name' => $customer->display_name]) }}" data-test="delete-list-record">{{ __('Delete') }}</flux:menu.item>
+                                        @endcallable
+                                    @endif
                                 </flux:menu>
                             </flux:dropdown>
                         </td>
@@ -906,7 +933,7 @@ new #[Title('Customers')] class extends Component {
                         </flux:select>
 
                         @if ($company->isMulticurrencyEnabled())
-                            @php($currencyLocked = $editingId && ! \App\Models\Contact::find($editingId)?->canChangeCurrency())
+                            @php($currencyLocked = $editingId && ! \App\Models\Contact::where('is_customer', true)->find($editingId)?->canChangeCurrency())
                             <flux:select wire:model="f_currency_code" :label="__('Currency')" :disabled="$currencyLocked">
                                 <flux:select.option value="">{{ $company->currency_code }} ({{ __('home') }})</flux:select.option>
                                 @foreach ($company->currencies()->where('is_home', false)->where('is_active', true)->orderBy('currency_code')->pluck('currency_code') as $code)
@@ -930,7 +957,7 @@ new #[Title('Customers')] class extends Component {
                         <div class="space-y-3 rounded-lg border border-border p-4" data-test="customer-opening-balance">
                             <flux:heading size="sm">{{ __('Opening balance') }}</flux:heading>
                             <flux:text class="text-sm text-muted-foreground">{{ __('What this customer already owed you when you started using LineLedger. Posts an opening invoice (DR Accounts Receivable / CR Opening Balance Equity) so it shows on their statement and AR Aging.') }}</flux:text>
-                            @if (\App\Models\OpeningBalanceState::for($company) !== null && auth()->user()?->ownsCompany($company))
+                            @if (\App\Models\OpeningBalanceState::for($company) !== null && (auth()->user()?->permissions($company)->canView(\App\Enums\Activity::OpeningBalances) ?? false))
                                 <flux:text class="text-sm" data-test="customer-opening-balance-workspace-hint">
                                     {{ __('Tip: the Opening Balances workspace edits these per customer and keeps them tied to your draft trial balance.') }}
                                     <flux:link :href="route('opening-balances.receivables', ['company' => $company->slug])" wire:navigate>{{ __('Open it') }}</flux:link>
@@ -963,10 +990,12 @@ new #[Title('Customers')] class extends Component {
                             @forelse ($this->attachments as $att)
                                 <div class="flex items-center justify-between rounded-md border border-border px-3 py-2" wire:key="att-{{ $att->id }}" data-test="customer-attachment-row">
                                     <x-attachment-link :attachment="$att" :company="$company" />
+                                    @callable($this, 'removeAttachment')
                                     <flux:button variant="ghost" size="sm" icon="x-mark"
                                         wire:click="removeAttachment({{ $att->id }})"
                                         wire:confirm="{{ __('Remove this attachment?') }}"
                                         data-test="customer-attachment-remove" />
+                                    @endcallable
                                 </div>
                             @empty
                                 <flux:text class="text-sm text-muted-foreground">{{ __('No attachments yet.') }}</flux:text>
@@ -981,9 +1010,11 @@ new #[Title('Customers')] class extends Component {
                         @error('newAttachments.*') <flux:text class="text-sm text-red-600">{{ $message }}</flux:text> @enderror
 
                         @if ($editingId && count($newAttachments) > 0)
+                            @callable($this, 'uploadAttachments')
                             <flux:button variant="filled" wire:click="uploadAttachments" data-test="customer-attachment-upload">
                                 {{ __('Upload :count file(s)', ['count' => count($newAttachments)]) }}
                             </flux:button>
+                            @endcallable
                         @elseif (! $editingId && count($newAttachments) > 0)
                             <flux:text class="text-sm text-muted-foreground">{{ __(':count file(s) will be attached when you save.', ['count' => count($newAttachments)]) }}</flux:text>
                         @endif

@@ -1,13 +1,19 @@
 <?php
 
+use Illuminate\Database\Eloquent\Builder;
+use App\Livewire\Concerns\DeletesListRecords;
 use App\Actions\Accounting\MergeAccounts;
 use App\Actions\Accounting\PostAccountOpeningBalance;
 use App\Actions\Accounting\SaveAccount;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
+use App\Enums\Activity;
 use App\Enums\CashFlowActivity;
 use App\Enums\JurisdictionCapability;
+use App\Enums\PermissionAction;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Livewire\Attributes\Requires;
+use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
 use App\Models\Account;
 use App\Models\Company;
@@ -19,6 +25,7 @@ use App\Services\Migration\Importers\ChartOfAccountsImporter;
 use App\Services\Reporting\ReportCalculator;
 use App\Support\Gifi\GifiCatalog;
 use App\Support\Money;
+use App\Support\Access\CurrentViewer;
 use Flux\Flux;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -31,6 +38,13 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 
 new #[Title('Chart of Accounts')] class extends Component {
+    use DeletesListRecords;
+
+    protected function listRecordQuery(): Builder
+    {
+        return Account::query();
+    }
+
     use HoldsEditLock;
     use WithFileUploads;
 
@@ -192,6 +206,7 @@ new #[Title('Chart of Accounts')] class extends Component {
         }
     }
 
+    #[RequiresSave('editingId')]
     public function save(): void
     {
         if ($this->editingId !== null && ! $this->ensureEditLockForSave(Account::class, $this->editingId)) {
@@ -308,6 +323,7 @@ new #[Title('Chart of Accounts')] class extends Component {
         $this->importSummary = [];
     }
 
+    #[Requires(null, PermissionAction::Create)]
     public function previewImport(): void
     {
         $this->validate($this->importRules());
@@ -317,6 +333,7 @@ new #[Title('Chart of Accounts')] class extends Component {
         );
     }
 
+    #[Requires(null, PermissionAction::Create)]
     public function runImport(): void
     {
         $this->validate($this->importRules());
@@ -373,6 +390,7 @@ new #[Title('Chart of Accounts')] class extends Component {
         $this->reset(['importFile', 'importPreviewRows', 'importErrors', 'importSummary']);
     }
 
+    #[Requires(null, PermissionAction::Modify)]
     public function toggleActive(int $id): void
     {
         $account = Account::findOrFail($id);
@@ -399,6 +417,8 @@ new #[Title('Chart of Accounts')] class extends Component {
         Flux::modal('account-merge')->show();
     }
 
+    #[Requires(null, PermissionAction::Modify)]
+    #[Requires(null, PermissionAction::Delete)]
     public function merge(): void
     {
         $this->validate([
@@ -591,6 +611,17 @@ new #[Title('Chart of Accounts')] class extends Component {
     }
 
     /**
+     * Whether this member may see account balances (View balance on Accounts).
+     * Without it the balance column, its roll-ups and the column toggle are
+     * left out and no balance is computed.
+     */
+    #[Computed]
+    public function seesBalances(): bool
+    {
+        return CurrentViewer::canViewBalances(Activity::Accounts);
+    }
+
+    /**
      * Roll-up balances (own balance + all visible descendants) in cents, keyed
      * by account id — only for accounts that have at least one visible child,
      * so presence doubles as the "has visible children" flag. A pure array
@@ -602,7 +633,7 @@ new #[Title('Chart of Accounts')] class extends Component {
     #[Computed]
     public function rollups(): array
     {
-        if ($this->search !== '') {
+        if ($this->search !== '' || ! $this->seesBalances) {
             return [];
         }
 
@@ -647,6 +678,10 @@ new #[Title('Chart of Accounts')] class extends Component {
     #[Computed]
     public function balances(): array
     {
+        if (! $this->seesBalances) {
+            return [];
+        }
+
         $calculator = app(ReportCalculator::class);
         $asOf = $this->company->currentDateTime();
 
@@ -932,7 +967,9 @@ new #[Title('Chart of Accounts')] class extends Component {
                     @if ($company->isMulticurrencyEnabled())
                         <flux:menu.checkbox value="currency" keep-open data-test="accounts-column-currency">{{ __('Currency') }}</flux:menu.checkbox>
                     @endif
-                    <flux:menu.checkbox value="balance" keep-open data-test="accounts-column-balance">{{ __('Balance') }}</flux:menu.checkbox>
+                    @if ($this->seesBalances)
+                        <flux:menu.checkbox value="balance" keep-open data-test="accounts-column-balance">{{ __('Balance') }}</flux:menu.checkbox>
+                    @endif
                     {{-- Off by default: only useful when wiring up /api/v1, where
                          `account_id` is this numeric id (see docs/api-v1.md). --}}
                     <flux:menu.checkbox value="id" keep-open data-test="accounts-column-id">{{ __('Account ID (API)') }}</flux:menu.checkbox>
@@ -946,7 +983,7 @@ new #[Title('Chart of Accounts')] class extends Component {
         $showDescriptionColumn = in_array('description', $visibleColumns, true);
         $showGifiColumn = in_array('gifi', $visibleColumns, true) && $company->mapsGifiCodes();
         $showCurrencyColumn = in_array('currency', $visibleColumns, true) && $company->isMulticurrencyEnabled();
-        $showBalanceColumn = in_array('balance', $visibleColumns, true);
+        $showBalanceColumn = in_array('balance', $visibleColumns, true) && $this->seesBalances;
         $showIdColumn = in_array('id', $visibleColumns, true);
     @endphp
 
@@ -1060,9 +1097,16 @@ new #[Title('Chart of Accounts')] class extends Component {
                                                 <flux:menu.item icon="document-text" :href="$ledgerUrl" wire:navigate>{{ __('View ledger') }}</flux:menu.item>
                                                 <flux:menu.item icon="pencil" wire:click="openEdit({{ $account->id }})" data-test="account-edit">{{ __('Edit') }}</flux:menu.item>
                                                 @unless ($account->is_system)
+                                                    @callable($this, 'toggleActive')
                                                     <flux:menu.item icon="{{ $account->is_active ? 'eye-slash' : 'eye' }}" wire:click="toggleActive({{ $account->id }})">
                                                         {{ $account->is_active ? __('Deactivate') : __('Activate') }}
                                                     </flux:menu.item>
+                                                    @endcallable
+                                                    @if (! $account->is_active)
+                                                        @callable($this, 'deleteListRecord')
+                                                        <flux:menu.item icon="trash" variant="danger" wire:click="deleteListRecord({{ $account->id }})" wire:confirm="{{ __('Delete :name for good? Only a record nothing uses can be deleted, and the audit log keeps a copy.', ['name' => $account->name]) }}" data-test="delete-list-record">{{ __('Delete') }}</flux:menu.item>
+                                                        @endcallable
+                                                    @endif
                                                     <flux:menu.item icon="arrows-pointing-in" wire:click="openMerge({{ $account->id }})" data-test="merge-account-button">
                                                         {{ __('Merge…') }}
                                                     </flux:menu.item>
@@ -1182,7 +1226,7 @@ new #[Title('Chart of Accounts')] class extends Component {
             @endif
 
             @if ($this->showOpeningBalanceFields)
-                @if (\App\Models\OpeningBalanceState::for($company) !== null && auth()->user()?->ownsCompany($company))
+                @if (\App\Models\OpeningBalanceState::for($company) !== null && (auth()->user()?->permissions($company)->canView(\App\Enums\Activity::OpeningBalances) ?? false))
                     <flux:callout icon="scale" data-test="account-opening-balance-workspace-hint">
                         <flux:callout.text>
                             {{ __('This company has an Opening Balances workspace — balances entered there stay reconciled against your draft trial balance.') }}
@@ -1364,10 +1408,13 @@ new #[Title('Chart of Accounts')] class extends Component {
                     <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
                 </flux:modal.close>
                 @if ($importPreviewRows === null)
+                    @callable($this, 'previewImport')
                     <flux:button variant="primary" wire:click="previewImport" :disabled="! $importFile" data-test="accounts-import-preview-button">
                         {{ __('Preview') }}
                     </flux:button>
+                    @endcallable
                 @else
+                    @callable($this, 'runImport')
                     <flux:button
                         variant="primary"
                         wire:click="runImport"
@@ -1376,6 +1423,7 @@ new #[Title('Chart of Accounts')] class extends Component {
                     >
                         {{ __('Import') }}
                     </flux:button>
+                    @endcallable
                 @endif
             </div>
         </div>

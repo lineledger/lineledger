@@ -4,21 +4,18 @@ use App\Actions\Fundraising\EnsureFundraisingAccounts;
 use App\Actions\Inventory\EnsureInventoryAccounts;
 use App\Actions\MasterData\EnsureDefaultFund;
 use App\Actions\Payroll\EnsurePayrollAccounts;
+use App\Enums\Activity;
 use App\Enums\AuditAction;
-use App\Enums\CompanyRole;
 use App\Enums\ContributionMethod;
 use App\Enums\Country;
 use App\Enums\LegalStructure;
 use App\Enums\OrganizationType;
 use App\Enums\PeriodLockMode;
+use App\Enums\PermissionAction;
 use App\Enums\Section;
-use App\Enums\SecurityEvent;
 use App\Models\Company;
-use App\Models\User;
 use App\Rules\CompanyName;
 use App\Services\Audit\AccountingAuditRecorder;
-use App\Services\Audit\SecurityLogRecorder;
-use App\Services\Security\AccessRevoker;
 use App\Support\CompanyPermissions;
 use App\Support\Currency;
 use App\Support\Storage\StorageDisks;
@@ -28,9 +25,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -66,7 +63,11 @@ new class extends Component
 
     public bool $insightsAiNarration = false;
 
+    public bool $bankImportAi = false;
+
     public bool $agenticWrites = false;
+
+    public bool $allowTransactionDeletion = true;
 
     public bool $warnDuplicateBillNo = true;
 
@@ -79,6 +80,9 @@ new class extends Component
     public bool $featuresEmployees = true;
 
     public bool $featuresPayroll = false;
+
+    /** The member confirms payroll is experimental; required only by the save that turns payroll on. */
+    public bool $payrollExperimentalAcknowledged = false;
 
     public float $qhsfRatePct = 0.0;
 
@@ -152,22 +156,13 @@ new class extends Component
 
     public array $companyData = [];
 
-    public array $members = [];
+    #[Locked]
+    public int $memberCount = 0;
 
-    public array $invitations = [];
-
-    public array $availableRoles = [];
+    #[Locked]
+    public int $invitationCount = 0;
 
     public bool $isCurrentCompany = false;
-
-    public ?int $editingMemberId = null;
-
-    public string $editMemberName = '';
-
-    public string $editRole = '';
-
-    /** @var array<int, string> */
-    public array $editSections = [];
 
     public function mount(Company $company): void
     {
@@ -183,7 +178,9 @@ new class extends Component
         $this->locale = $company->locale ?: 'en';
         $this->autoApplyCustomerCredits = (bool) $company->auto_apply_customer_credits;
         $this->insightsAiNarration = $company->insightsAiNarrationEnabled();
+        $this->bankImportAi = $company->bankImportAiEnabled();
         $this->agenticWrites = $company->agenticWritesEnabled();
+        $this->allowTransactionDeletion = $company->allowsTransactionDeletion();
         $this->warnDuplicateBillNo = (bool) $company->warn_duplicate_bill_no;
         $this->chequeOffsetX = $company->cheque_offset_x !== null ? (string) $company->cheque_offset_x : '';
         $this->chequeOffsetY = $company->cheque_offset_y !== null ? (string) $company->cheque_offset_y : '';
@@ -223,6 +220,20 @@ new class extends Component
         $this->brandBackgroundColor = $company->brand_background_color ?: '#18181b';
 
         $this->populateCompanyData();
+    }
+
+    /**
+     * Whether saving now would turn on payroll while it is experimental: the
+     * switch is on, but the organization doesn't have payroll yet (through its
+     * own flag or the site admin's override). Only then is the member asked
+     * to confirm they understand payroll is experimental.
+     */
+    public function turnsOnExperimentalPayroll(): bool
+    {
+        return Section::Payroll->isExperimental()
+            && $this->featuresPayroll
+            && $this->companyModel->jurisdiction === Country::Canada
+            && ! $this->companyModel->usesPayroll();
     }
 
     public function updateCompany(): void
@@ -291,13 +302,22 @@ new class extends Component
             $rules['qhsfRatePct'] = ['numeric', 'min:0', 'max:100'];
             $rules['cnesstRatePct'] = ['numeric', 'min:0', 'max:100'];
             $rules['wsdrfApplicable'] = ['boolean'];
+
+            // Turning experimental payroll on needs the member's confirmation.
+            // An organization that already has payroll (its own flag or the
+            // site admin's override) is never asked.
+            if ($this->turnsOnExperimentalPayroll()) {
+                $rules['payrollExperimentalAcknowledged'] = ['accepted'];
+            }
         }
 
         $rules['region'] = $regions !== []
             ? ['nullable', Rule::in(array_keys($regions))]
             : ['nullable', 'string', 'max:100'];
 
-        $validated = $this->validate($rules);
+        $validated = $this->validate($rules, [
+            'payrollExperimentalAcknowledged.accepted' => __('Confirm that you understand payroll is experimental before turning it on.'),
+        ]);
 
         $company = DB::transaction(function () use ($validated) {
             $company = Company::whereKey($this->companyModel->id)->lockForUpdate()->firstOrFail();
@@ -461,6 +481,21 @@ new class extends Component
     }
 
     /**
+     * Instant-save toggle for AI help with bank-statement import — the
+     * per-company opt-in half of the double gate (the operator half is
+     * config('banking.statement_import.ai.enabled') + an Anthropic key).
+     * Owner/Admin only, gated by the same `update` policy as the company form.
+     */
+    public function updatedBankImportAi(bool $value): void
+    {
+        Gate::authorize('update', $this->companyModel);
+
+        $this->companyModel->setBankingState(['ai_import' => $value]);
+
+        Flux::toast(variant: 'success', text: __('Bank import preference saved.'));
+    }
+
+    /**
      * Instant-save toggle for agentic (write-enabled) MCP — the per-company
      * opt-in half of the double gate (the operator half is
      * config('mcp.write_enabled'); see ProposesWrites::requireAgenticWritesEnabled()).
@@ -487,13 +522,37 @@ new class extends Component
     }
 
     /**
+     * Instant-save toggle for deleting posted and voided transactions (drafts
+     * can always be deleted). Owner/Admin only, gated by the same `update`
+     * policy as the company form; every change is written to the audit log.
+     */
+    public function updatedAllowTransactionDeletion(bool $value): void
+    {
+        Gate::authorize('update', $this->companyModel);
+
+        $previous = $this->companyModel->allowsTransactionDeletion();
+        $this->companyModel->setTransactionDeletionAllowed($value);
+
+        if ($previous !== $value) {
+            app(AccountingAuditRecorder::class)->record(
+                (int) $this->companyModel->id,
+                AuditAction::TransactionDeletionSettingChanged,
+                $this->companyModel,
+                ['from' => $previous, 'to' => $value],
+            );
+        }
+
+        Flux::toast(variant: 'success', text: __('Delete preference saved.'));
+    }
+
+    /**
      * Lock the books through a date (or clear the lock). Owner/Admin only — gated by
      * the same `update` policy as the company form — and guarded by re-entering the
      * actor's account password. Every change is written to the accounting audit log.
      */
     public function confirmLockDate(): void
     {
-        Gate::authorize('update', $this->companyModel);
+        abort_unless(Auth::user()->permissions($this->companyModel)->allows(Activity::ClosingDate, PermissionAction::Modify), 403);
 
         $validated = $this->validate(
             [
@@ -551,92 +610,6 @@ new class extends Component
             : __('Period lock removed.'));
     }
 
-    public function editMember(int $userId): void
-    {
-        Gate::authorize('updateMember', $this->companyModel);
-
-        $membership = $this->companyModel->memberships()
-            ->where('user_id', $userId)
-            ->firstOrFail();
-
-        abort_if($membership->role === CompanyRole::Owner, 403);
-
-        $this->editingMemberId = $userId;
-        $this->editMemberName = $this->companyModel->members()->whereKey($userId)->value('name') ?? '';
-        $this->editRole = $membership->role->value;
-        $this->editSections = $membership->sections ?? [];
-
-        $this->resetValidation();
-        Flux::modal('edit-member')->show();
-    }
-
-    public function saveMemberAccess(): void
-    {
-        $this->updateMember($this->editingMemberId, $this->editRole, $this->editSections);
-    }
-
-    /**
-     * @param  array<int, string>  $sections
-     */
-    public function updateMember(int $userId, string $role, array $sections = []): void
-    {
-        Gate::authorize('updateMember', $this->companyModel);
-
-        $validated = Validator::make(
-            ['role' => $role, 'sections' => $sections],
-            [
-                'role' => ['required', 'string', Rule::enum(CompanyRole::class)->except(CompanyRole::Owner)],
-                'sections' => [Rule::requiredIf(fn () => $role === CompanyRole::Custom->value), 'array'],
-                'sections.*' => [Rule::in(Section::values())],
-            ]
-        )->validate();
-
-        $resolvedRole = CompanyRole::from($validated['role']);
-
-        $membership = $this->companyModel->memberships()
-            ->where('user_id', $userId)
-            ->firstOrFail();
-
-        abort_if($membership->role === CompanyRole::Owner, 403);
-
-        $previousRole = $membership->role;
-        $previousSections = $membership->sections;
-        $newSections = $resolvedRole->usesCustomSections() ? array_values($validated['sections']) : null;
-
-        $membership->update([
-            'role' => $resolvedRole,
-            'sections' => $newSections,
-        ]);
-
-        // Log only an actual privilege change, not a no-op save of the modal.
-        if ($previousRole !== $resolvedRole || $previousSections !== $newSections) {
-            app(SecurityLogRecorder::class)->record(SecurityEvent::CompanyMemberRoleChanged, Auth::user(), metadata: [
-                'company_id' => $this->companyModel->id,
-                'target_user_id' => $userId,
-                'from_role' => $previousRole->value,
-                'to_role' => $resolvedRole->value,
-                'from_sections' => $previousSections,
-                'to_sections' => $newSections,
-            ]);
-        }
-
-        // On a privilege reduction — a lower role, or a narrower set of custom
-        // sections — invalidate access provisioned under the old level so it
-        // doesn't outlive the downgrade.
-        $isDowngrade = $resolvedRole->level() < $previousRole->level()
-            || ($previousSections !== null && $newSections !== null
-                && array_diff($previousSections, $newSections) !== []);
-
-        if ($isDowngrade && ($member = User::find($userId)) !== null) {
-            app(AccessRevoker::class)->revokeForDowngrade($member, $this->companyModel);
-        }
-
-        $this->populateCompanyData();
-        Flux::modal('edit-member')->close();
-
-        Flux::toast(variant: 'success', text: __('Member access updated.'));
-    }
-
     /**
      * Home currencies the picker offers: the two-decimal currencies Money
      * supports, plus the company's own code if it was saved before that rule,
@@ -657,14 +630,6 @@ new class extends Component
         return $options;
     }
 
-    /**
-     * @return array<int, Section>
-     */
-    #[Computed]
-    public function sectionOptions(): array
-    {
-        return Section::cases();
-    }
 
     private function populateCompanyData(): void
     {
@@ -679,27 +644,11 @@ new class extends Component
             'is_personal' => $company->is_personal,
         ];
 
-        $this->members = $company->members()->get()->map(fn ($member) => [
-            'id' => $member->id,
-            'name' => $member->name,
-            'email' => $member->email,
-            'avatar' => $member->avatar ?? null,
-            'role' => $member->pivot->role->value,
-            'role_label' => $member->pivot->role->label(),
-        ])->toArray();
-
-        $this->invitations = $company->invitations()
-            ->whereNull('accepted_at')
-            ->get()
-            ->map(fn ($invitation) => [
-                'code' => $invitation->code,
-                'email' => $invitation->email,
-                'role' => $invitation->role->value,
-                'role_label' => $invitation->role->label(),
-                'created_at' => $invitation->created_at->toISOString(),
-            ])->toArray();
-
-        $this->availableRoles = CompanyRole::assignable();
+        // Counts only: every public property reaches the browser of anyone who
+        // can open this page, and who is listed is for Users and roles, which
+        // checks permission. An invitation's code is a secret.
+        $this->memberCount = $company->members()->count();
+        $this->invitationCount = $company->invitations()->whereNull('accepted_at')->count();
 
         $this->isCurrentCompany = $user->isCurrentCompany($company);
     }
@@ -863,6 +812,10 @@ new class extends Component
                                 </flux:button>
                             </div>
 
+                            @php
+                                $aiLocked = ! app(\App\Support\Security\SensitiveFeatureGate::class)->allows(\App\Enums\SensitiveFeature::Ai, $companyModel, auth()->user());
+                            @endphp
+
                             @if (config('insights.ai.enabled') && config('services.anthropic.key'))
                                 <div class="space-y-3 rounded-lg border border-border p-4">
                                     <div>
@@ -873,8 +826,27 @@ new class extends Component
                                         wire:model.live="insightsAiNarration"
                                         :label="__('Write my daily insight with AI')"
                                         :description="__('Sends only summarized totals — never customer names, transaction details, or descriptions — to Anthropic to write your daily insight. When off, insights still appear using LineLedger\'s built-in wording.')"
+                                        :disabled="$aiLocked && ! $insightsAiNarration"
                                         data-test="company-insights-ai-input"
                                     />
+                                    <x-two-factor-required :feature="\App\Enums\SensitiveFeature::Ai" :company="$companyModel" />
+                                </div>
+                            @endif
+
+                            @if (config('banking.statement_import.ai.enabled') && config('services.anthropic.key'))
+                                <div class="space-y-3 rounded-lg border border-border p-4" data-test="company-bank-import-ai-section">
+                                    <div>
+                                        <flux:heading size="sm">{{ __('Bank statement import') }}</flux:heading>
+                                        <flux:subheading>{{ __('Statements are read on this server. AI can help with the ones it can\'t read on its own.') }}</flux:subheading>
+                                    </div>
+                                    <flux:switch
+                                        wire:model.live="bankImportAi"
+                                        :label="__('Use AI to read bank statements')"
+                                        :description="__('Sends a few sample rows of a CSV whose columns aren\'t recognized, or a PDF statement whose text can\'t be read, to Anthropic. When off, you map the columns yourself, or upload a CSV or OFX export instead of the PDF.')"
+                                        :disabled="$aiLocked && ! $bankImportAi"
+                                        data-test="company-bank-import-ai-input"
+                                    />
+                                    <x-two-factor-required :feature="\App\Enums\SensitiveFeature::Ai" :company="$companyModel" />
                                 </div>
                             @endif
 
@@ -898,6 +870,19 @@ new class extends Component
                                 @endunless
                             </div>
 
+                            <div class="space-y-3 rounded-lg border border-border p-4" data-test="company-transaction-deletion-section">
+                                <div>
+                                    <flux:heading size="sm">{{ __('Deleting transactions') }}</flux:heading>
+                                    <flux:subheading>{{ __('Members whose role includes Delete can remove a posted or voided transaction from the books and every report, as if it was never entered, as in QuickBooks Desktop. The audit log and the Voided/Deleted Transactions report keep a record of what was deleted, by whom and when. Drafts can always be deleted.') }}</flux:subheading>
+                                </div>
+                                <flux:switch
+                                    wire:model.live="allowTransactionDeletion"
+                                    :label="__('Allow deleting posted and voided transactions')"
+                                    :description="__('Turn this off to keep void-only books, as some auditors prefer: posted transactions can then only be voided.')"
+                                    data-test="company-transaction-deletion-input"
+                                />
+                            </div>
+
                             <div class="space-y-3 rounded-lg border border-border p-4">
                                 <div>
                                     <flux:heading size="sm">{{ __('Cheque print alignment') }}</flux:heading>
@@ -911,8 +896,8 @@ new class extends Component
 
                             <flux:switch
                                 wire:model="requireTwoFactor"
-                                :label="__('Require two-factor authentication for owners & admins')"
-                                :description="__('Owners and admins must enable two-factor authentication before they can use this company. They are prompted to set it up; lower-privilege roles are unaffected.')"
+                                :label="__('Require two-factor authentication for the owner and administrators')"
+                                :description="__('The owner, and anyone whose roles include administrative permissions such as organization settings, the closing date, API keys, invitations, users or roles, must enable two-factor authentication before they can use this company. They are prompted to set it up; everyone else is unaffected.')"
                                 data-test="company-require-two-factor-input"
                             />
 
@@ -932,12 +917,21 @@ new class extends Component
                                 @endif
 
                                 @if ($companyModel->jurisdiction === Country::Canada && $companyModel->sectionEnabled(Section::Payroll))
-                                    <flux:switch
-                                        wire:model.live="featuresPayroll"
-                                        :label="__('Payroll')"
-                                        :description="__('Run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE.')"
-                                        data-test="company-features-payroll-input"
-                                    />
+                                    {{-- Written out so the label can carry the Experimental badge (flux:switch's own label can't). --}}
+                                    <flux:field variant="inline">
+                                        <flux:switch wire:model.live="featuresPayroll" data-test="company-features-payroll-input" />
+                                        <flux:label :badge="Section::Payroll->isExperimental() ? __('Experimental') : null">{{ __('Payroll') }}</flux:label>
+                                        <flux:description>{{ __('Run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE.') }}</flux:description>
+                                        <flux:error name="featuresPayroll" />
+                                    </flux:field>
+
+                                    @if ($this->turnsOnExperimentalPayroll())
+                                        <flux:checkbox
+                                            wire:model="payrollExperimentalAcknowledged"
+                                            :label="__('I understand payroll is experimental and I will check its results before paying employees or filing.')"
+                                            data-test="company-payroll-experimental-ack"
+                                        />
+                                    @endif
                                 @endif
 
                                 @if ($companyModel->sectionEnabled(Section::Inventory))
@@ -1226,7 +1220,7 @@ new class extends Component
                 @endif
             </div>
 
-            @if ($this->permissions->canUpdateCompany)
+            @if (auth()->user()->permissions($companyModel)->allows(Activity::ClosingDate, PermissionAction::Modify))
                 <div class="space-y-6">
                     <div>
                         <flux:heading>{{ __('Close the books') }}</flux:heading>
@@ -1242,7 +1236,7 @@ new class extends Component
                                     <flux:text size="sm" class="text-muted-foreground" data-test="lock-mode-summary">
                                         {{ $companyModel->lockMode() === PeriodLockMode::Warn
                                             ? __('Changes on or before this date need a confirmation.')
-                                            : __('Changes on or before this date are blocked; Owners and Admins can override with their password.') }}
+                                            : __('Changes on or before this date are blocked; anyone allowed to change a closed period can override with their password.') }}
                                     </flux:text>
                                 </div>
                             </div>
@@ -1260,6 +1254,9 @@ new class extends Component
             @endif
 
             @if ($this->permissions->canUpdateCompany)
+                @php
+                    $stripeLocked = ! app(\App\Support\Security\SensitiveFeatureGate::class)->allows(\App\Enums\SensitiveFeature::StripeConnect, $companyModel, auth()->user());
+                @endphp
                 <div class="space-y-6">
                     <div>
                         <flux:heading>{{ __('Online payments') }}</flux:heading>
@@ -1276,15 +1273,17 @@ new class extends Component
                                 </div>
                             </div>
                             <div class="flex items-center gap-2">
-                                <flux:button
-                                    :href="route('settings.stripe.connect', ['company' => $companyModel->slug])"
-                                    variant="primary"
-                                    size="sm"
-                                    icon="credit-card"
-                                    data-test="stripe-reconnect"
-                                >
-                                    {{ __('Reconnect Stripe') }}
-                                </flux:button>
+                                @unless ($stripeLocked)
+                                    <flux:button
+                                        :href="route('settings.stripe.connect', ['company' => $companyModel->slug])"
+                                        variant="primary"
+                                        size="sm"
+                                        icon="credit-card"
+                                        data-test="stripe-reconnect"
+                                    >
+                                        {{ __('Reconnect Stripe') }}
+                                    </flux:button>
+                                @endunless
                                 <form method="POST" action="{{ route('settings.stripe.disconnect', ['company' => $companyModel->slug]) }}">
                                     @csrf
                                     @method('DELETE')
@@ -1306,138 +1305,35 @@ new class extends Component
                             </form>
                         @else
                             <flux:text class="text-muted-foreground">{{ __('Not connected.') }}</flux:text>
-                            <flux:button
-                                :href="route('settings.stripe.connect', ['company' => $companyModel->slug])"
-                                variant="primary"
-                                size="sm"
-                                icon="credit-card"
-                                data-test="stripe-connect"
-                            >
-                                {{ __('Connect Stripe') }}
-                            </flux:button>
+                            @unless ($stripeLocked)
+                                <flux:button
+                                    :href="route('settings.stripe.connect', ['company' => $companyModel->slug])"
+                                    variant="primary"
+                                    size="sm"
+                                    icon="credit-card"
+                                    data-test="stripe-connect"
+                                >
+                                    {{ __('Connect Stripe') }}
+                                </flux:button>
+                            @endunless
                         @endif
                     </flux:card>
+                    <x-two-factor-required :feature="\App\Enums\SensitiveFeature::StripeConnect" :company="$companyModel" />
                 </div>
             @endif
 
-            <div class="space-y-6">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <flux:heading>{{ __('Company members') }}</flux:heading>
-                        @if ($this->permissions->canAddMember || $this->permissions->canUpdateMember || $this->permissions->canRemoveMember)
-                            <flux:subheading>{{ __('Manage who belongs to this company') }}</flux:subheading>
+            <div class="space-y-3" data-test="users-summary">
+                <flux:heading>{{ __('Users and roles') }}</flux:heading>
+                <flux:card class="flex flex-wrap items-center justify-between gap-4">
+                    <flux:text>
+                        {{ __('Users: :count', ['count' => $memberCount]) }}
+                        @if ($invitationCount > 0)
+                            · {{ __('Pending invitations: :count', ['count' => $invitationCount]) }}
                         @endif
-                    </div>
-
-                    @if ($this->permissions->canCreateInvitation)
-                        <flux:modal.trigger name="invite-member">
-                            <flux:button variant="primary" icon="user-plus" data-test="invite-member-button">
-                                {{ __('Invite member') }}
-                            </flux:button>
-                        </flux:modal.trigger>
-                    @endif
-                </div>
-
-                <div class="space-y-3">
-                    @foreach ($members as $member)
-                        <div class="flex items-center justify-between rounded-lg border border-border bg-card p-4" data-test="member-row">
-                            <div class="flex items-center gap-4">
-                                <flux:avatar :name="$member['name']" :initials="strtoupper(substr($member['name'], 0, 1))" />
-                                <div>
-                                    <div class="font-medium">{{ $member['name'] }}</div>
-                                    <flux:text class="text-sm text-muted-foreground">{{ $member['email'] }}</flux:text>
-                                </div>
-                            </div>
-
-                            <div class="flex items-center gap-2">
-                                <flux:badge color="zinc">{{ $member['role_label'] }}</flux:badge>
-
-                                @if ($member['role'] !== 'owner' && $this->permissions->canUpdateMember)
-                                    <flux:button
-                                        variant="outline"
-                                        size="sm"
-                                        icon="pencil-square"
-                                        wire:click="editMember({{ $member['id'] }})"
-                                        data-test="member-edit-button"
-                                    >
-                                        {{ __('Edit') }}
-                                    </flux:button>
-                                @endif
-
-                                @if ($member['role'] !== 'owner' && $this->permissions->canRemoveMember)
-                                    <flux:modal.trigger name="remove-member-{{ $member['id'] }}">
-                                        <flux:tooltip :content="__('Remove member')">
-                                            <flux:button
-                                                variant="ghost"
-                                                size="sm"
-                                                icon="x-mark"
-                                                data-test="member-remove-button"
-                                            />
-                                        </flux:tooltip>
-                                    </flux:modal.trigger>
-                                @endif
-                            </div>
-                        </div>
-
-                        @if ($member['role'] !== 'owner' && $this->permissions->canRemoveMember)
-                            <livewire:pages::companies.remove-member-modal
-                                :company="$companyModel"
-                                :member-id="$member['id']"
-                                :member-name="$member['name']"
-                                :modal-name="'remove-member-'.$member['id']"
-                                :key="'remove-member-modal-'.$member['id']"
-                            />
-                        @endif
-                    @endforeach
-                </div>
+                    </flux:text>
+                    <flux:button icon="users" :href="route('settings.users-and-roles', ['company' => $companyModel->slug])" wire:navigate data-test="manage-users-and-roles">{{ __('Manage users and roles') }}</flux:button>
+                </flux:card>
             </div>
-
-            @if (count($invitations) > 0)
-                <div class="space-y-6">
-                    <div>
-                        <flux:heading>{{ __('Pending invitations') }}</flux:heading>
-                        <flux:subheading>{{ __('Invitations that have not been accepted yet') }}</flux:subheading>
-                    </div>
-
-                    <div class="space-y-3">
-                        @foreach ($invitations as $invitation)
-                            <div class="flex items-center justify-between rounded-lg border border-border bg-card p-4" data-test="invitation-row">
-                                <div class="flex items-center gap-4">
-                                    <div class="flex size-10 items-center justify-center rounded-full bg-muted">
-                                        <flux:icon name="envelope" class="text-muted-foreground" />
-                                    </div>
-                                    <div>
-                                        <div class="font-medium">{{ $invitation['email'] }}</div>
-                                        <flux:text class="text-sm text-muted-foreground">{{ $invitation['role_label'] }}</flux:text>
-                                    </div>
-                                </div>
-
-                                @if ($this->permissions->canCancelInvitation)
-                                    <flux:modal.trigger name="cancel-invitation-{{ $invitation['code'] }}">
-                                        <flux:tooltip :content="__('Cancel invitation')">
-                                            <flux:button
-                                                variant="ghost"
-                                                size="sm"
-                                                icon="x-mark"
-                                                data-test="invitation-cancel-button"
-                                            />
-                                        </flux:tooltip>
-                                    </flux:modal.trigger>
-                                @endif
-                            </div>
-                            @if ($this->permissions->canCancelInvitation)
-                                <livewire:pages::companies.cancel-invitation-modal
-                                    :company="$companyModel"
-                                    :invitation-code="$invitation['code']"
-                                    :invitation-email="$invitation['email']"
-                                    :modal-name="'cancel-invitation-'.$invitation['code']"
-                                    :key="'cancel-invitation-modal-'.$invitation['code']"
-                                />
-                            @endif
-                        @endforeach
-                    </div>
-                </div>
-            @endif
 
             @if ($this->permissions->canDeleteCompany && ! $companyData['is_personal'])
                 <div class="space-y-6">
@@ -1463,11 +1359,7 @@ new class extends Component
         </div>
     </x-pages::settings.layout>
 
-    @if ($this->permissions->canCreateInvitation)
-        <livewire:pages::companies.invite-member-modal :company="$companyModel" />
-    @endif
-
-    @if ($this->permissions->canUpdateCompany)
+    @if (auth()->user()->permissions($companyModel)->allows(Activity::ClosingDate, PermissionAction::Modify))
         <flux:modal name="lock-period" focusable class="max-w-md">
             <form wire:submit="confirmLockDate" class="space-y-6">
                 <div>
@@ -1509,50 +1401,6 @@ new class extends Component
                         <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
                     </flux:modal.close>
                     <flux:button variant="primary" type="submit" data-test="lock-period-submit">{{ __('Confirm') }}</flux:button>
-                </div>
-            </form>
-        </flux:modal>
-    @endif
-
-    @if ($this->permissions->canUpdateMember)
-        <flux:modal name="edit-member" focusable class="max-w-lg">
-            <form wire:submit="saveMemberAccess" class="space-y-6">
-                <div>
-                    <flux:heading size="lg">{{ __('Edit member access') }}</flux:heading>
-                    <flux:subheading>{{ $editMemberName }}</flux:subheading>
-                </div>
-
-                <div class="space-y-4">
-                    <flux:select wire:model.live="editRole" :label="__('Role')" data-test="edit-member-role">
-                        @foreach ($availableRoles as $role)
-                            <flux:select.option value="{{ $role['value'] }}">{{ $role['label'] }} — {{ $role['description'] }}</flux:select.option>
-                        @endforeach
-                    </flux:select>
-
-                    @if ($editRole === \App\Enums\CompanyRole::Custom->value)
-                        <flux:fieldset>
-                            <flux:legend>{{ __('Sections') }}</flux:legend>
-                            <flux:description>{{ __('Choose which sections this member can access.') }}</flux:description>
-                            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                @foreach ($this->sectionOptions as $section)
-                                    <flux:checkbox
-                                        wire:model="editSections"
-                                        value="{{ $section->value }}"
-                                        :label="$section->label()"
-                                        data-test="edit-section-{{ $section->value }}"
-                                    />
-                                @endforeach
-                            </div>
-                            <flux:error name="sections" />
-                        </flux:fieldset>
-                    @endif
-                </div>
-
-                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
-                    <flux:modal.close>
-                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
-                    </flux:modal.close>
-                    <flux:button variant="primary" type="submit" data-test="edit-member-submit">{{ __('Save') }}</flux:button>
                 </div>
             </form>
         </flux:modal>

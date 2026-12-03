@@ -6,6 +6,8 @@ use App\Models\CompanyRestore;
 use App\Services\Restore\BundleInspector;
 use App\Services\Restore\Exceptions\BundleValidationException;
 use App\Support\Storage\StorageDisks;
+use Flux\Flux;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Number;
 use Livewire\Attributes\Computed;
@@ -59,6 +61,16 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
         $this->validate([
             'upload' => ['required', 'file', 'mimes:zip', 'max:102400'],
         ]);
+
+        $perHour = (int) config('backup.restores_per_hour');
+
+        if ($perHour > 0 && ! RateLimiter::attempt('restore-upload:'.auth()->id(), $perHour, fn (): bool => true, 3600)) {
+            $this->upload->delete();
+            $this->reset('upload');
+            $this->uploadError = __('Too many restores in a short time. Try again in an hour.');
+
+            return;
+        }
 
         // Inspect Livewire's temp file in place (temp uploads always stay on a
         // local disk), so a rejected bundle is never persisted.
@@ -115,6 +127,21 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
         abort_if($restore === null, 404);
         abort_unless($restore->status === CompanyRestoreStatus::Ready, 409);
 
+        // One at a time: a restore can hold the queue for half an hour. One
+        // whose worker died without saying so stops counting after two.
+        $running = CompanyRestore::query()
+            ->where('requested_by_user_id', auth()->id())
+            ->whereKeyNot($restore->id)
+            ->whereIn('status', [CompanyRestoreStatus::Pending, CompanyRestoreStatus::Running])
+            ->where('started_at', '>=', now()->subHours(2))
+            ->exists();
+
+        if ($running) {
+            Flux::toast(variant: 'warning', text: __('Wait for your other restore to finish first.'));
+
+            return;
+        }
+
         $restore->update([
             'status' => CompanyRestoreStatus::Pending,
             'started_at' => now(),
@@ -135,6 +162,9 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
             $restore = $this->ownRestore();
 
             if ($restore !== null) {
+                // Under way: its row is what limits a person to one at a time.
+                abort_if($restore->status === CompanyRestoreStatus::Running, 409);
+
                 if ($restore->file_path !== null && Storage::disk($restore->storageDisk())->exists($restore->file_path)) {
                     Storage::disk($restore->storageDisk())->delete($restore->file_path);
                 }

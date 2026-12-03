@@ -10,6 +10,7 @@ Route::middleware(['auth'])->group(function () {
     Route::livewire('docs/languages', 'pages::docs.languages')->name('docs.languages');
     Route::livewire('docs/united-kingdom', 'pages::docs.united-kingdom')->name('docs.united-kingdom');
     Route::livewire('docs/dashboard', 'pages::docs.dashboard')->name('docs.dashboard');
+    Route::livewire('docs/deadlines', 'pages::docs.deadlines')->name('docs.deadlines');
     Route::livewire('docs/insights', 'pages::docs.insights')->name('docs.insights');
     Route::livewire('docs/banking', 'pages::docs.banking')->name('docs.banking');
     Route::livewire('docs/fundraising', 'pages::docs.fundraising')->name('docs.fundraising');
@@ -37,6 +38,7 @@ Route::middleware(['auth'])->group(function () {
     Route::livewire('docs/inbox', 'pages::docs.inbox')->name('docs.inbox');
     Route::livewire('docs/lists', 'pages::docs.lists')->name('docs.lists');
     Route::livewire('docs/settings', 'pages::docs.settings')->name('docs.settings');
+    Route::livewire('docs/users-and-roles', 'pages::docs.users-and-roles')->name('docs.users-and-roles');
     Route::livewire('docs/migration', 'pages::docs.migration')->name('docs.migration');
     Route::livewire('docs/api', 'pages::docs.api')->name('docs.api');
     Route::livewire('docs/self-hosting', 'pages::docs.self-hosting')->name('docs.self-hosting');

@@ -52,6 +52,8 @@ new #[Title('Combined Trial Balance')] #[AuthorizesReportGroup] class extends Co
 
     public function exportCsv()
     {
+        Gate::authorize('export', $this->reportGroup);
+
         $rows = collect();
 
         foreach ($this->report['companies'] as $section) {
@@ -74,6 +76,8 @@ new #[Title('Combined Trial Balance')] #[AuthorizesReportGroup] class extends Co
 
     public function exportXlsx()
     {
+        Gate::authorize('export', $this->reportGroup);
+
         return app(XlsxExporter::class)->combinedTrialBalance(
             "combined-trial-balance-{$this->asOf}.xlsx",
             $this->reportGroup,
@@ -84,6 +88,8 @@ new #[Title('Combined Trial Balance')] #[AuthorizesReportGroup] class extends Co
 
     public function exportPdf()
     {
+        Gate::authorize('export', $this->reportGroup);
+
         return app(PdfExporter::class)->download('pdf.reports.combined-trial-balance', [
             'group' => $this->reportGroup,
             'report' => $this->report,
@@ -100,6 +106,7 @@ new #[Title('Combined Trial Balance')] #[AuthorizesReportGroup] class extends Co
         </div>
         <div class="flex items-end gap-2">
             <flux:input type="date" wire:model.live="asOf" :label="__('As of')" class="max-w-[180px]" />
+            @can('export', $reportGroup)
             <flux:dropdown align="end">
                 <flux:button variant="primary" icon="arrow-down-tray" icon:trailing="chevron-down">{{ __('Download') }}</flux:button>
                 <flux:menu>
@@ -108,6 +115,7 @@ new #[Title('Combined Trial Balance')] #[AuthorizesReportGroup] class extends Co
                     <flux:menu.item icon="document" wire:click="exportPdf">{{ __('PDF') }}</flux:menu.item>
                 </flux:menu>
             </flux:dropdown>
+            @endcan
         </div>
     </div>
 

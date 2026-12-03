@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Actions\Purchasing\FulfillPurchaseOrder;
+use App\Concerns\RefusesRouteBinding;
 use App\Enums\BillStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -17,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class PurchaseOrderLine extends Model
 {
+    use RefusesRouteBinding;
+
     /**
      * @return BelongsTo<PurchaseOrder, $this>
      */

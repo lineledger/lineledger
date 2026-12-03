@@ -374,10 +374,24 @@ new #[Title('Import from QuickBooks')] class extends Component {
     protected function commitGeneralLedger(): void
     {
         $this->validate([
-            'glFiles' => ['required', 'array', 'min:1'],
+            'glFiles' => ['required', 'array', 'min:1', 'max:20'],
             'glFiles.*' => ['file', 'max:102400'], // up to 100 MB each
             'accountTypesFile' => ['nullable', 'file', 'max:10240'],
         ]);
+
+        // One at a time: a replay can hold a worker for an hour, and two would
+        // write the same ledger. One left marked running longer than it could
+        // have been has died.
+        $running = DataMigrationRun::query()
+            ->where('updated_at', '>=', now()->subHours(2))
+            ->get()
+            ->contains(fn (DataMigrationRun $run): bool => in_array($run->step_results['general_ledger']['status'] ?? null, ['running', 'queued'], true));
+
+        if ($running) {
+            Flux::toast(variant: 'danger', text: __('An import is already running. Wait for it to finish.'));
+
+            return;
+        }
 
         // Persist each upload for the queued job, which reads then deletes them.
         // The backups disk, not this server's local one: the worker may run on

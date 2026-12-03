@@ -24,6 +24,12 @@ use Laravel\Mcp\Facades\Mcp;
 | Per-tool ability checks handle scope granularity, since one web route can't vary
 | middleware per tool.
 |
+| With `api` in TWO_FACTOR_REQUIRED_FOR, the OAuth path needs two-factor
+| authentication: the consent screen and its approval on the signed-in account
+| (AppServiceProvider::configurePassport), and every request on it and on the
+| organization's owner (`mcp.company`). Creating an API key is gated where keys
+| are made (Settings → Security).
+|
 */
 
 // NOTE: OAuth discovery + dynamic client registration (Mcp::oauthRoutes()) is
@@ -32,10 +38,10 @@ use Laravel\Mcp\Facades\Mcp;
 // provider boots.
 
 Mcp::web('mcp/business', BusinessQaServer::class)
-    ->middleware(['auth.api_key']);
+    ->middleware(['throttle:mcp', 'auth.api_key']);
 
 Mcp::web('mcp/business/{company}', BusinessQaServer::class)
-    ->middleware(['auth:api', 'mcp.company']);
+    ->middleware(['throttle:mcp', 'auth:api', 'mcp.company']);
 
 // Agentic (write-enabled) server: the propose→confirm tools. Same two
 // connection methods as the Q&A server; authorization is per-tool
@@ -43,7 +49,7 @@ Mcp::web('mcp/business/{company}', BusinessQaServer::class)
 // MCP_WRITE_ENABLED + per-company settings.mcp.agentic_writes), so no extra
 // route middleware is needed beyond the auth binding.
 Mcp::web('mcp/business-actions', BusinessActionsServer::class)
-    ->middleware(['auth.api_key']);
+    ->middleware(['throttle:mcp', 'auth.api_key']);
 
 Mcp::web('mcp/business-actions/{company}', BusinessActionsServer::class)
-    ->middleware(['auth:api', 'mcp.company']);
+    ->middleware(['throttle:mcp', 'auth:api', 'mcp.company']);

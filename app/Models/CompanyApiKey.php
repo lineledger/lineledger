@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  * @property CarbonInterface|null $expires_at
  */
 #[Fillable([
-    'company_id', 'created_by_user_id', 'label',
+    'company_id', 'created_by_user_id', 'unattributed', 'label',
     'prefix', 'token_hash', 'last_four', 'abilities',
     'last_used_at', 'revoked_at', 'expires_at',
 ])]
@@ -27,7 +27,9 @@ class CompanyApiKey extends Model
     public const PREFIX = 'll_live';
 
     /**
-     * Mint a new API key for the given company. Returns the model and the
+     * Mint a new API key for the given company. With no creator (the console)
+     * it is marked unattributed: its scopes are its only limit. Any other key
+     * is capped at its creator's permissions, and at none once they're gone. Returns the model and the
      * one-time plaintext token the caller must surface to the user.
      *
      * Pass `$abilities` to scope the key; an empty array persists as null
@@ -44,6 +46,7 @@ class CompanyApiKey extends Model
         $key = self::create([
             'company_id' => $company->id,
             'created_by_user_id' => $userId,
+            'unattributed' => $userId === null,
             'label' => $label,
             'prefix' => self::PREFIX,
             'token_hash' => hash('sha256', $plaintext),
@@ -144,6 +147,7 @@ class CompanyApiKey extends Model
             'revoked_at' => 'datetime',
             'expires_at' => 'datetime',
             'abilities' => 'array',
+            'unattributed' => 'boolean',
         ];
     }
 

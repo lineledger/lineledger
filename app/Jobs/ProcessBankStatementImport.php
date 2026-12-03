@@ -29,7 +29,9 @@ class ProcessBankStatementImport implements ShouldQueue
     public function __construct(
         public int $importId,
         public ?array $mapping = null,
-    ) {}
+    ) {
+        $this->onQueue(config('queue.heavy'));
+    }
 
     public function handle(StatementImportProcessor $processor): void
     {

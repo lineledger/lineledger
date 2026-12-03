@@ -8,6 +8,7 @@ use App\Services\Migration\ContactLinkBackfiller;
 use App\Services\Migration\ImportContext;
 use App\Services\Migration\Importers\GeneralLedgerReplayImporter;
 use App\Services\Migration\ImportResult;
+use App\Support\CurrentCompany;
 use App\Support\Storage\TemporaryLocalFile;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -29,6 +30,9 @@ class ReplayGeneralLedgerImport implements ShouldQueue
     use Queueable;
 
     public int $timeout = 3600;
+
+    /** An hour-long job isn't repeated behind anyone's back; they run it again. */
+    public int $tries = 1;
 
     /**
      * Disk the source files were staged on. A plain property with a default
@@ -53,12 +57,20 @@ class ReplayGeneralLedgerImport implements ShouldQueue
         ?string $disk = null,
     ) {
         $this->disk = $disk ?? 'local';
+        $this->onQueue(config('queue.heavy'));
     }
 
     public function handle(GeneralLedgerReplayImporter $importer, ContactLinkBackfiller $backfiller): void
     {
         $company = Company::query()->findOrFail($this->companyId);
-        $run = DataMigrationRun::withoutGlobalScopes()->findOrFail($this->runId);
+
+        // Everything the import creates is stamped with the bound organization.
+        CurrentCompany::during($company, fn () => $this->replay($company, $importer, $backfiller));
+    }
+
+    private function replay(Company $company, GeneralLedgerReplayImporter $importer, ContactLinkBackfiller $backfiller): void
+    {
+        $run = DataMigrationRun::query()->findOrFail($this->runId);
 
         $this->patchProgress($run, ['status' => 'running', 'progress' => 0]);
 

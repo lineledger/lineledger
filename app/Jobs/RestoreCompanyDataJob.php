@@ -35,7 +35,10 @@ class RestoreCompanyDataJob implements ShouldQueue
      */
     public int $tries = 1;
 
-    public function __construct(public CompanyRestore $restore) {}
+    public function __construct(public CompanyRestore $restore)
+    {
+        $this->onQueue(config('queue.heavy'));
+    }
 
     public function handle(CompanyImporter $importer): void
     {

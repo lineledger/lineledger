@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\DeletableDocumentType;
 use App\Http\Controllers\BillPayments\PrintBillPaymentController;
 use App\Http\Controllers\BillPayments\PrintChequeController;
 use App\Http\Controllers\Bills\PrintBillController;
@@ -45,6 +46,7 @@ use App\Models\Attachment;
 use App\Models\Company;
 use App\Models\DocumentFolder;
 use App\Support\Attachments\AttachmentAccess;
+use App\Support\Deletion\DeletedRecordRedirect;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
@@ -69,7 +71,9 @@ require __DIR__.'/docs.php';
 // company, or a whole restored ledger), so an account whose email address has
 // never been proven must not reach them. Without it a scripted signup can create
 // organizations, not merely a users row. EnsureUserHasCompany exempts the
-// verification routes so this gate resolves instead of looping.
+// verification routes so this gate resolves instead of looping. An operator can
+// waive it with REQUIRE_EMAIL_VERIFICATION=false (App\Http\Middleware\
+// EnsureEmailIsVerified); invitations still need the code that was emailed.
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('companies', 'pages::companies.picker')->name('companies.picker');
 
@@ -126,12 +130,20 @@ Route::prefix('{company}')
         // the card lives on (see Section::forRouteName).
         Route::livewire('insights', 'pages::insights.index')->name('insights.index');
 
+        // Filing and payment deadlines: the organization's compliance calendar.
+        Route::livewire('deadlines', 'pages::deadlines.index')->name('deadlines.index');
+        Route::livewire('deadlines/create', 'pages::deadlines.form')->name('deadlines.create');
+        Route::livewire('deadlines/suggestions', 'pages::deadlines.suggestions')->name('deadlines.suggestions');
+        Route::livewire('deadlines/{deadline}', 'pages::deadlines.show')->name('deadlines.show');
+        Route::livewire('deadlines/{deadline}/edit', 'pages::deadlines.form')->name('deadlines.edit');
+
         Route::livewire('accounts', 'pages::accounts.index')->name('accounts.index');
         Route::get('accounts/template', ChartOfAccountsTemplateController::class)->name('accounts.template');
 
         Route::livewire('journal', 'pages::journal.index')->name('journal.index');
         Route::livewire('journal/create', 'pages::journal.form')->name('journal.create');
-        Route::livewire('journal/{entry}', 'pages::journal.show')->name('journal.show');
+        Route::livewire('journal/{entry}', 'pages::journal.show')->name('journal.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::JournalEntry));
         Route::livewire('journal/{entry}/edit', 'pages::journal.form')->name('journal.edit');
 
         // Journal entry templates
@@ -161,7 +173,8 @@ Route::prefix('{company}')
         Route::livewire('invoices', 'pages::invoices.index')->name('invoices.index');
         Route::livewire('reminders', 'pages::reminders.index')->name('reminders.index');
         Route::livewire('invoices/create', 'pages::invoices.form')->name('invoices.create');
-        Route::livewire('invoices/{invoice}', 'pages::invoices.show')->name('invoices.show');
+        Route::livewire('invoices/{invoice}', 'pages::invoices.show')->name('invoices.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Invoice));
         Route::livewire('invoices/{invoice}/edit', 'pages::invoices.form')->name('invoices.edit');
         Route::get('invoices/{invoice}/print', PrintInvoiceController::class)->name('invoices.print');
 
@@ -173,35 +186,40 @@ Route::prefix('{company}')
         // Estimates
         Route::livewire('estimates', 'pages::estimates.index')->name('estimates.index');
         Route::livewire('estimates/create', 'pages::estimates.form')->name('estimates.create');
-        Route::livewire('estimates/{estimate}', 'pages::estimates.show')->name('estimates.show');
+        Route::livewire('estimates/{estimate}', 'pages::estimates.show')->name('estimates.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Estimate));
         Route::livewire('estimates/{estimate}/edit', 'pages::estimates.form')->name('estimates.edit');
         Route::get('estimates/{estimate}/print', PrintEstimateController::class)->name('estimates.print');
 
         // Sales orders
         Route::livewire('sales-orders', 'pages::sales-orders.index')->name('sales-orders.index');
         Route::livewire('sales-orders/create', 'pages::sales-orders.form')->name('sales-orders.create');
-        Route::livewire('sales-orders/{salesOrder}', 'pages::sales-orders.show')->name('sales-orders.show');
+        Route::livewire('sales-orders/{salesOrder}', 'pages::sales-orders.show')->name('sales-orders.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::SalesOrder));
         Route::livewire('sales-orders/{salesOrder}/edit', 'pages::sales-orders.form')->name('sales-orders.edit');
         Route::get('sales-orders/{salesOrder}/print', PrintSalesOrderController::class)->name('sales-orders.print');
 
         // Credit memos
         Route::livewire('credit-memos', 'pages::credit-memos.index')->name('credit-memos.index');
         Route::livewire('credit-memos/create', 'pages::credit-memos.form')->name('credit-memos.create');
-        Route::livewire('credit-memos/{credit_memo}', 'pages::credit-memos.show')->name('credit-memos.show');
+        Route::livewire('credit-memos/{credit_memo}', 'pages::credit-memos.show')->name('credit-memos.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::CreditMemo));
         Route::get('credit-memos/{credit_memo}/print', PrintCreditMemoController::class)->name('credit-memos.print');
         Route::livewire('credit-memos/{credit_memo}/edit', 'pages::credit-memos.form')->name('credit-memos.edit');
 
         // Receipts
         Route::livewire('receipts/create', 'pages::receipts.form')->name('receipts.create');
         Route::livewire('receipts', 'pages::receipts.index')->name('receipts.index');
-        Route::livewire('receipts/{receipt}', 'pages::receipts.show')->name('receipts.show');
+        Route::livewire('receipts/{receipt}', 'pages::receipts.show')->name('receipts.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::CustomerReceipt));
         Route::get('receipts/{receipt}/print', PrintReceiptController::class)->name('receipts.print');
         Route::livewire('receipts/{receipt}/edit', 'pages::receipts.form')->name('receipts.edit');
 
         // Sales receipts (pay-now sales: revenue + tax + cash in one document)
         Route::livewire('sales-receipts/create', 'pages::sales-receipts.form')->name('sales-receipts.create');
         Route::livewire('sales-receipts', 'pages::sales-receipts.index')->name('sales-receipts.index');
-        Route::livewire('sales-receipts/{receipt}', 'pages::sales-receipts.show')->name('sales-receipts.show');
+        Route::livewire('sales-receipts/{receipt}', 'pages::sales-receipts.show')->name('sales-receipts.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::SalesReceipt));
         Route::get('sales-receipts/{receipt}/print', PrintSalesReceiptController::class)->name('sales-receipts.print');
         Route::livewire('sales-receipts/{receipt}/edit', 'pages::sales-receipts.form')->name('sales-receipts.edit');
 
@@ -215,7 +233,8 @@ Route::prefix('{company}')
         Route::livewire('vendors', 'pages::vendors.index')->name('vendors.index');
         Route::livewire('bills', 'pages::bills.index')->name('bills.index');
         Route::livewire('bills/create', 'pages::bills.form')->name('bills.create');
-        Route::livewire('bills/{bill}', 'pages::bills.show')->name('bills.show');
+        Route::livewire('bills/{bill}', 'pages::bills.show')->name('bills.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Bill));
         Route::livewire('bills/{bill}/edit', 'pages::bills.form')->name('bills.edit');
         Route::get('bills/{bill}/print', PrintBillController::class)->name('bills.print');
 
@@ -223,7 +242,8 @@ Route::prefix('{company}')
         Route::livewire('bill-payments/create', 'pages::bill-payments.form')->name('bill-payments.create');
         // Cross-vendor batch pay — registered before {payment} so "batch" isn't captured as an id.
         Route::livewire('bill-payments/batch', 'pages::bill-payments.batch')->name('bill-payments.batch');
-        Route::livewire('bill-payments/{payment}', 'pages::bill-payments.show')->name('bill-payments.show');
+        Route::livewire('bill-payments/{payment}', 'pages::bill-payments.show')->name('bill-payments.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::BillPayment));
         Route::livewire('bill-payments/{payment}/edit', 'pages::bill-payments.form')->name('bill-payments.edit');
         Route::get('bill-payments/{payment}/print-cheque', PrintChequeController::class)->name('bill-payments.print-cheque');
         Route::get('bill-payments/{payment}/print', PrintBillPaymentController::class)->name('bill-payments.print');
@@ -231,20 +251,23 @@ Route::prefix('{company}')
         // Pay-now expenses (card / Interac / EFT / cash); coexists with cheques.
         Route::livewire('expenses', 'pages::expenses.index')->name('expenses.index');
         Route::livewire('expenses/create', 'pages::expenses.form')->name('expenses.create');
-        Route::livewire('expenses/{expense}', 'pages::expenses.show')->name('expenses.show');
+        Route::livewire('expenses/{expense}', 'pages::expenses.show')->name('expenses.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Expense));
         Route::livewire('expenses/{expense}/edit', 'pages::expenses.form')->name('expenses.edit');
 
         // Purchase orders
         Route::livewire('purchase-orders', 'pages::purchase-orders.index')->name('purchase-orders.index');
         Route::livewire('purchase-orders/create', 'pages::purchase-orders.form')->name('purchase-orders.create');
-        Route::livewire('purchase-orders/{purchaseOrder}', 'pages::purchase-orders.show')->name('purchase-orders.show');
+        Route::livewire('purchase-orders/{purchaseOrder}', 'pages::purchase-orders.show')->name('purchase-orders.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::PurchaseOrder));
         Route::livewire('purchase-orders/{purchaseOrder}/edit', 'pages::purchase-orders.form')->name('purchase-orders.edit');
         Route::get('purchase-orders/{purchaseOrder}/print', PrintPurchaseOrderController::class)->name('purchase-orders.print');
 
         // Vendor credits
         Route::livewire('vendor-credits', 'pages::vendor-credits.index')->name('vendor-credits.index');
         Route::livewire('vendor-credits/create', 'pages::vendor-credits.form')->name('vendor-credits.create');
-        Route::livewire('vendor-credits/{vendor_credit}', 'pages::vendor-credits.show')->name('vendor-credits.show');
+        Route::livewire('vendor-credits/{vendor_credit}', 'pages::vendor-credits.show')->name('vendor-credits.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::VendorCredit));
         Route::get('vendor-credits/{vendor_credit}/print', PrintVendorCreditController::class)->name('vendor-credits.print');
         Route::livewire('vendor-credits/{vendor_credit}/edit', 'pages::vendor-credits.form')->name('vendor-credits.edit');
 
@@ -252,7 +275,8 @@ Route::prefix('{company}')
         Route::livewire('employees', 'pages::employees.index')->name('employees.index');
         Route::livewire('reimbursements', 'pages::reimbursements.index')->name('reimbursements.index');
         Route::livewire('reimbursements/create', 'pages::reimbursements.form')->name('reimbursements.create');
-        Route::livewire('reimbursements/{bill}', 'pages::reimbursements.show')->name('reimbursements.show');
+        Route::livewire('reimbursements/{bill}', 'pages::reimbursements.show')->name('reimbursements.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Bill));
         Route::livewire('reimbursements/{bill}/edit', 'pages::reimbursements.form')->name('reimbursements.edit');
         Route::get('reimbursements/{bill}/print', PrintBillController::class)->name('reimbursements.print');
 
@@ -267,7 +291,8 @@ Route::prefix('{company}')
         Route::livewire('time-entries', 'pages::payroll.time-entries.index')->name('time-entries.index');
         Route::livewire('pay-runs', 'pages::payroll.pay-runs.index')->name('pay-runs.index');
         Route::livewire('pay-runs/create', 'pages::payroll.pay-runs.form')->name('pay-runs.create');
-        Route::livewire('pay-runs/{payRun}', 'pages::payroll.pay-runs.show')->name('pay-runs.show');
+        Route::livewire('pay-runs/{payRun}', 'pages::payroll.pay-runs.show')->name('pay-runs.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::PayRun));
         Route::livewire('pay-runs/{payRun}/edit', 'pages::payroll.pay-runs.form')->name('pay-runs.edit');
         Route::get('payroll-cheques/{payrollCheque}/print', PrintPayrollChequeController::class)->name('payroll-cheques.print');
         Route::get('pay-runs/lines/{payRunLine}/stub', PrintPayStubController::class)->name('payroll.pay-stub.preview');
@@ -285,18 +310,21 @@ Route::prefix('{company}')
         // Banking
         Route::livewire('cheques', 'pages::cheques.index')->name('cheques.index');
         Route::livewire('cheques/create', 'pages::cheques.form')->name('cheques.create');
-        Route::livewire('cheques/{cheque}', 'pages::cheques.show')->name('cheques.show');
+        Route::livewire('cheques/{cheque}', 'pages::cheques.show')->name('cheques.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Cheque));
         Route::livewire('cheques/{cheque}/edit', 'pages::cheques.form')->name('cheques.edit');
         Route::get('cheques/{cheque}/print', ChequesPrintChequeController::class)->name('cheques.print');
 
         Route::livewire('deposits', 'pages::deposits.index')->name('deposits.index');
         Route::livewire('deposits/create', 'pages::deposits.form')->name('deposits.create');
-        Route::livewire('deposits/{deposit}', 'pages::deposits.show')->name('deposits.show');
+        Route::livewire('deposits/{deposit}', 'pages::deposits.show')->name('deposits.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Deposit));
         Route::livewire('deposits/{deposit}/edit', 'pages::deposits.form')->name('deposits.edit');
 
         Route::livewire('transfers', 'pages::transfers.index')->name('transfers.index');
         Route::livewire('transfers/create', 'pages::transfers.form')->name('transfers.create');
-        Route::livewire('transfers/{transfer}', 'pages::transfers.show')->name('transfers.show');
+        Route::livewire('transfers/{transfer}', 'pages::transfers.show')->name('transfers.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Transfer));
         Route::livewire('transfers/{transfer}/edit', 'pages::transfers.form')->name('transfers.edit');
 
         Route::livewire('banking/register', 'pages::banking.register')->name('banking.register');
@@ -317,7 +345,8 @@ Route::prefix('{company}')
         // features_fundraising flag; official receipts additionally gate on charity status).
         Route::livewire('donations', 'pages::donations.index')->name('donations.index');
         Route::livewire('donations/create', 'pages::donations.form')->name('donations.create');
-        Route::livewire('donations/{donation}', 'pages::donations.show')->name('donations.show');
+        Route::livewire('donations/{donation}', 'pages::donations.show')->name('donations.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Donation));
         Route::livewire('donations/{donation}/edit', 'pages::donations.form')->name('donations.edit');
 
         Route::livewire('donation-receipts', 'pages::donation-receipts.index')->name('donation-receipts.index');
@@ -328,7 +357,8 @@ Route::prefix('{company}')
 
         Route::livewire('grants', 'pages::grants.index')->name('grants.index');
         Route::livewire('grants/create', 'pages::grants.form')->name('grants.create');
-        Route::livewire('grants/{grant}', 'pages::grants.show')->name('grants.show');
+        Route::livewire('grants/{grant}', 'pages::grants.show')->name('grants.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::Grant));
         Route::livewire('grants/{grant}/edit', 'pages::grants.form')->name('grants.edit');
 
         // Reports
@@ -408,7 +438,8 @@ Route::prefix('{company}')
         Route::livewire('tax-returns/{tax_return}', 'pages::tax-returns.show')->name('tax-returns.show');
         Route::livewire('tax-returns/{tax_return}/edit', 'pages::tax-returns.form')->name('tax-returns.edit');
         Route::livewire('tax-returns/{tax_return}/payments/create', 'pages::tax-returns.payment-form')->name('tax-returns.payments.create');
-        Route::livewire('tax-returns/{tax_return}/payments/{payment}', 'pages::tax-returns.payment-show')->name('tax-returns.payments.show');
+        Route::livewire('tax-returns/{tax_return}/payments/{payment}', 'pages::tax-returns.payment-show')->name('tax-returns.payments.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::TaxReturnPayment));
         Route::livewire('reports/ar-aging', 'pages::reports.ar-aging')->name('reports.ar-aging');
         Route::livewire('reports/open-invoices', 'pages::reports.open-invoices')->name('reports.open-invoices');
         Route::livewire('reports/unattributed-ar', 'pages::reports.unattributed-ar')->name('reports.unattributed-ar');
@@ -417,9 +448,10 @@ Route::prefix('{company}')
         Route::livewire('reports/vendor-activity', 'pages::reports.vendor-activity')->name('reports.vendor-activity');
         Route::livewire('reports/1099-summary', 'pages::reports.form-1099')->name('reports.form-1099');
         Route::livewire('reports/contact-statement/{contact}', 'pages::reports.contact-statement')->name('reports.contact-statement');
-        Route::livewire('reports/audit-log', 'pages::reports.audit-log')
-            ->middleware(EnsureCompanyMembership::class.':owner')
-            ->name('reports.audit-log');
+        // A reserved activity: the Owner, or a role built to carry it.
+        Route::livewire('reports/audit-log', 'pages::reports.audit-log')->name('reports.audit-log');
+        Route::livewire('reports/voided-deleted', 'pages::reports.voided-deleted')->name('reports.voided-deleted');
+        Route::livewire('deleted-transactions/{deletedTransaction}', 'pages::deleted-transactions.show')->name('deleted-transactions.show');
 
         // Attachments
         Route::get('attachments/{attachment}/download', function (Request $request, Company $company, Attachment $attachment) {
@@ -436,6 +468,8 @@ Route::prefix('{company}')
             } else {
                 abort_unless(AttachmentAccess::viewerCanDownload($request->user(), $company, $attachment), 403);
             }
+
+            abort_unless($attachment->hasOwnFile() && Storage::disk($attachment->disk)->exists($attachment->path), 404);
 
             // Open safe types (PDF, raster images) inline in a new tab when asked;
             // everything else (and any unsafe type) is forced to download. nosniff
@@ -474,30 +508,33 @@ Route::prefix('{company}')
             ->where('step', '[a-z_]+')
             ->name('migration.template');
 
-        // Opening balances workspace (owner only): the continuously-editable
-        // post-setup home for the draft trial balance and its sub-ledger detail.
+        // Opening balances workspace: the continuously-editable post-setup home
+        // for the draft trial balance and its sub-ledger detail. A reserved
+        // activity: the Owner, or a role built to carry it.
         Route::livewire('opening-balances', 'pages::opening-balances.index')
-            ->middleware(EnsureCompanyMembership::class.':owner')
             ->name('opening-balances.index');
         Route::livewire('opening-balances/trial-balance', 'pages::opening-balances.trial-balance')
-            ->middleware(EnsureCompanyMembership::class.':owner')
             ->name('opening-balances.trial-balance');
         Route::livewire('opening-balances/receivables', 'pages::opening-balances.receivables')
-            ->middleware(EnsureCompanyMembership::class.':owner')
             ->name('opening-balances.receivables');
         Route::livewire('opening-balances/payables', 'pages::opening-balances.payables')
-            ->middleware(EnsureCompanyMembership::class.':owner')
             ->name('opening-balances.payables');
         Route::livewire('opening-balances/cheques', 'pages::opening-balances.cheques')
-            ->middleware(EnsureCompanyMembership::class.':owner')
             ->name('opening-balances.cheques');
         Route::livewire('opening-balances/deposits', 'pages::opening-balances.deposits')
-            ->middleware(EnsureCompanyMembership::class.':owner')
             ->name('opening-balances.deposits');
         Route::get('opening-balances/templates/{step}', OpeningBalanceTemplateController::class)
-            ->middleware(EnsureCompanyMembership::class.':owner')
             ->where('step', '[a-z_]+')
             ->name('opening-balances.template');
+
+        // Users and roles (QuickBooks-style Role List). Step-up confirmation
+        // first, as for the organization's own settings page.
+        Route::middleware('2fa.confirm')->group(function () {
+            Route::livewire('settings/users-and-roles', 'pages::settings.users-and-roles')->name('settings.users-and-roles');
+            Route::livewire('settings/roles/create', 'pages::settings.roles.form')->name('settings.roles.create');
+            Route::livewire('settings/roles/{role}/edit', 'pages::settings.roles.form')->name('settings.roles.edit');
+        });
+        Route::livewire('reports/role-permissions', 'pages::reports.role-permissions')->name('reports.role-permissions');
 
         // Per-company settings
         Route::livewire('settings/inventory', 'pages::settings.inventory')->name('settings.inventory');
@@ -548,7 +585,7 @@ Route::prefix('{company}')
 | guard resolves a Contact from the session.
 */
 Route::prefix('pay/{company}')
-    ->middleware('portal.company')
+    ->middleware(['throttle:portal', 'portal.company'])
     ->group(function () {
         Route::livewire('login', 'pages::portal.login')->name('portal.login');
         Route::get('login/{token}', [PortalSessionController::class, 'consume'])
@@ -579,7 +616,7 @@ Route::prefix('pay/{company}')
 | signed-in contact is an employee. No banking / EFT is ever collected here.
 */
 Route::prefix('my-pay/{company}')
-    ->middleware('portal.company')
+    ->middleware(['throttle:portal', 'portal.company'])
     ->group(function () {
         Route::livewire('login', 'pages::employee-portal.login')->name('employee-portal.login');
         Route::get('login/{token}', [EmployeePortalSessionController::class, 'consume'])
