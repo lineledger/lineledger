@@ -108,6 +108,9 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
 
     public bool $featuresPayroll = false;
 
+    /** The member confirms payroll is experimental; required when the Features step turns payroll on. */
+    public bool $payrollExperimentalAcknowledged = false;
+
     public bool $featuresFixedAssets = false;
 
     public bool $featuresEstimates = false;
@@ -811,8 +814,35 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
                     default => ['startDate' => ['nullable', 'date']],
                 },
             ),
+            4 => $this->turnsOnExperimentalPayroll()
+                ? ['payrollExperimentalAcknowledged' => ['accepted']]
+                : [],
             default => [],
         };
+    }
+
+    /**
+     * Whether the Features step turns on payroll while it is experimental: a
+     * Canadian organization, the Payroll section available and its switch on.
+     * Mirrors the conditions that show the switch, so the confirmation is
+     * required only when its checkbox is on screen.
+     */
+    public function turnsOnExperimentalPayroll(): bool
+    {
+        return Section::Payroll->isExperimental()
+            && $this->featuresPayroll
+            && $this->countryEnum() === Country::Canada
+            && SiteSettings::sectionEnabled(Section::Payroll);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function messages(): array
+    {
+        return [
+            'payrollExperimentalAcknowledged.accepted' => __('Confirm that you understand payroll is experimental before turning it on.'),
+        ];
     }
 
     /**
@@ -862,7 +892,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
     public function createCompany(CreateCompany $createCompany): void
     {
         // Defense in depth: re-validate every data-bearing step server-side.
-        foreach ([1, 2, 3, 5, 6] as $s) {
+        foreach ([1, 2, 3, 4, 5, 6] as $s) {
             $rules = $this->rulesForStep($s);
 
             if ($rules !== []) {
@@ -944,7 +974,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
      */
     public function beginImport(CreateCompany $createCompany): void
     {
-        foreach ([1, 2, 3, 5, 6] as $s) {
+        foreach ([1, 2, 3, 4, 5, 6] as $s) {
             $rules = $this->rulesForStep($s);
 
             if ($rules !== []) {
@@ -1305,7 +1335,21 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
                                     <flux:switch wire:model="featuresEmployees" :label="__('Employees')" :description="__('Track employees and reimbursements.')" data-test="wizard-features-employees" />
                                 @endif
                                 @if ($this->countryEnum() === Country::Canada && SiteSettings::sectionEnabled(Section::Payroll))
-                                    <flux:switch wire:model="featuresPayroll" :label="__('Payroll')" :description="__('Run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE.')" data-test="wizard-features-payroll" />
+                                    {{-- Written out so the label can carry the Experimental badge (flux:switch's own label can't). --}}
+                                    <flux:field variant="inline">
+                                        <flux:switch wire:model.live="featuresPayroll" data-test="wizard-features-payroll" />
+                                        <flux:label :badge="Section::Payroll->isExperimental() ? __('Experimental') : null">{{ __('Payroll') }}</flux:label>
+                                        <flux:description>{{ __('Run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE.') }}</flux:description>
+                                        <flux:error name="featuresPayroll" />
+                                    </flux:field>
+
+                                    @if ($this->turnsOnExperimentalPayroll())
+                                        <flux:checkbox
+                                            wire:model="payrollExperimentalAcknowledged"
+                                            :label="__('I understand payroll is experimental and I will check its results before paying employees or filing.')"
+                                            data-test="wizard-payroll-experimental-ack"
+                                        />
+                                    @endif
                                 @endif
                                 <flux:switch wire:model="featuresFixedAssets" :label="__('Fixed assets')" :description="__('Track capital assets and depreciation.')" data-test="wizard-features-fixed-assets" />
                                 <flux:switch wire:model="featuresRecurringBills" :label="__('Recurring bills')" :description="__('Schedule recurring vendor bills.')" data-test="wizard-features-recurring-bills" />
