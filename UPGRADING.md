@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.0` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.1` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -32,7 +32,7 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`). Each
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 adds none). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
@@ -43,6 +43,59 @@ newest first.
   `APP_KEY` decrypts every stored secret and session; `PASSKEYS_USER_HANDLE_SECRET`
   anchors every registered passkey. Both stay exactly as they were, and both are in
   every backup you take.
+
+## 1.5.0 → 1.5.1
+
+Released 2026-12-04. A security patch. `laravel/framework` moves from 13.43.0 to
+13.45.0 for GHSA-c25c-x5r7-2v5m (high), and a foreign currency deactivated under
+Settings → Currencies now shows **Reactivate**, which turns it back on with the AR and
+AP control accounts it already had. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` is unchanged and `laravel/framework` is the only dependency updated. **No
+migrations, no backfills, and no config or env changes.** `docker-compose.yml`,
+`backup.sh` and `restore.sh` are unchanged from 1.5.0. Forge / bare metal: the deploy
+script's `composer install` picks up the new lock file.
+
+**Coming from 1.4.6 or earlier?** Go straight to 1.5.1, but read 1.4.6 → 1.5.0 below
+first: that is where the migrations and the new `app:upgrade` steps are.
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.1` in the filenames.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.1 (or stay on 1.5, which moves to 1.5.1 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.1 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.1 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.1`. Under Settings → Currencies, an inactive
+foreign currency shows **Reactivate**.
+
+### Rolling back
+
+Nothing in the database changed, so you can deploy 1.5.0 again
+(`LINELEDGER_VERSION=1.5.0`, or `v1.5.0`) without a restore. A currency reactivated
+on 1.5.1 stays active.
 
 ## 1.4.6 → 1.5.0
 
