@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Enums\CompanyRole;
 use App\Models\Company;
 use App\Models\CompanyCurrency;
@@ -47,4 +48,49 @@ it('saves a manual exchange rate', function () {
         ->assertHasNoErrors();
 
     expect(ExchangeRate::query()->where('company_id', $this->company->id)->where('base_code', 'USD')->where('quote_code', 'CAD')->where('source', 'manual')->exists())->toBeTrue();
+});
+
+it('reactivates a deactivated foreign currency with its original control accounts', function () {
+    $page = Livewire::test('pages::settings.currencies', ['company' => $this->company])
+        ->set('f_currency_code', 'USD')
+        ->call('enable');
+
+    $usd = CompanyCurrency::withoutGlobalScopes()->where('company_id', $this->company->id)->where('currency_code', 'USD')->sole();
+
+    $page->call('deactivate', $usd->id)
+        ->assertSee('Reactivate')
+        ->call('reactivate', $usd->id)
+        ->assertHasNoErrors();
+
+    $rows = CompanyCurrency::withoutGlobalScopes()->where('company_id', $this->company->id)->where('currency_code', 'USD')->get();
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows->first()->is_active)->toBeTrue()
+        ->and($rows->first()->ar_account_id)->toBe($usd->ar_account_id)
+        ->and($rows->first()->ap_account_id)->toBe($usd->ap_account_id);
+});
+
+it('does not reactivate the home currency or another organization\'s currency', function () {
+    Livewire::test('pages::settings.currencies', ['company' => $this->company])
+        ->set('f_currency_code', 'USD')
+        ->call('enable');
+
+    $home = CompanyCurrency::withoutGlobalScopes()->where('company_id', $this->company->id)->where('is_home', true)->sole();
+
+    $other = Company::factory()->create(['currency_code' => 'CAD']);
+    app()->instance('current_company', $other);
+    app(EnableCompanyCurrency::class)->handle($other, 'EUR');
+    app()->instance('current_company', $this->company);
+    $foreign = CompanyCurrency::withoutGlobalScopes()->where('company_id', $other->id)->where('currency_code', 'EUR')->sole();
+    $foreign->forceFill(['is_active' => false])->save();
+
+    Livewire::test('pages::settings.currencies', ['company' => $this->company])
+        ->call('reactivate', $home->id)
+        ->assertNotFound();
+
+    Livewire::test('pages::settings.currencies', ['company' => $this->company])
+        ->call('reactivate', $foreign->id)
+        ->assertNotFound();
+
+    expect($foreign->fresh()->is_active)->toBeFalse();
 });
