@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Bill;
@@ -18,6 +19,8 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Sales Tax')] class extends Component {
+    use ExportsInDocumentLanguage;
+
     public Company $company;
 
     #[Url(as: 'start')]
@@ -61,8 +64,8 @@ new #[Title('Sales Tax')] class extends Component {
 
                 return [
                     'agency_id' => (int) $a->id,
-                    'agency' => $a->name,
-                    'payable_account' => optional($a->payableAccount)->code.' — '.optional($a->payableAccount)->name,
+                    'agency' => $a->label(),
+                    'payable_account' => optional($a->payableAccount)->code.' — '.$a->payableAccount?->displayName(),
                     'collected' => $row['collected'],
                     'paid' => $row['paid'],
                     'net' => $row['net'],
@@ -171,13 +174,15 @@ new #[Title('Sales Tax')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.sales-tax', [
-            'company' => $this->company,
-            'rows' => $this->rows,
-            'totals' => $this->totals(),
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-        ], "sales-tax-{$this->startDate}-{$this->endDate}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.sales-tax', [
+                'company' => $this->company,
+                'rows' => $this->rows,
+                'totals' => $this->totals(),
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+            ], "sales-tax-{$this->startDate}-{$this->endDate}.pdf");
+        });
     }
 
     #[Requires(null, PermissionAction::Print)]
@@ -227,22 +232,26 @@ new #[Title('Sales Tax')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportDrillPdf()
     {
-        $drill = $this->drill;
-        if (! $drill['agency'] || ! $drill['bucket']) {
-            return null;
-        }
+        return $this->inDocumentLanguage(function () {
+            $drill = $this->drill;
+            if (! $drill['agency'] || ! $drill['bucket']) {
+                return null;
+            }
 
-        $bucketSlug = $drill['bucket'];
-        $bucketLabel = $bucketSlug === 'paid' ? 'Paid ('.$this->company->jurisdiction->inputTaxLabel().')' : 'Collected on sales';
+            $bucketSlug = $drill['bucket'];
+            $bucketLabel = $bucketSlug === 'paid'
+                ? __('Paid (:label)', ['label' => $this->company->jurisdiction->inputTaxLabel()])
+                : __('Collected on sales');
 
-        return app(PdfExporter::class)->download('pdf.reports.sales-tax-detail', [
-            'company' => $this->company,
-            'agencyName' => $drill['agency']->name,
-            'bucketLabel' => $bucketLabel,
-            'lines' => $drill['lines'],
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-        ], "sales-tax-{$bucketSlug}-{$this->startDate}-{$this->endDate}.pdf");
+            return app(PdfExporter::class)->download('pdf.reports.sales-tax-detail', [
+                'company' => $this->company,
+                'agencyName' => $drill['agency']->label(),
+                'bucketLabel' => $bucketLabel,
+                'lines' => $drill['lines'],
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+            ], "sales-tax-{$bucketSlug}-{$this->startDate}-{$this->endDate}.pdf");
+        });
     }
 }; ?>
 

@@ -41,7 +41,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
             <li>{{ __('Select Enable. The app creates its AR and AP control accounts automatically — for example, "Accounts Receivable (USD)" and "Accounts Payable (USD)" — and the Exchange rates and Period-end revaluation sections appear below.') }}</li>
         </ol>
         <flux:text>
-            {{ __('Once enabled, a currency appears under Foreign currencies with an Active badge. Select Deactivate to stop offering it on new contacts and accounts; existing transactions are unaffected, but there is no Reactivate button on this page, so deactivate only when you are done with that currency. The list offers the major two-decimal currencies — USD, EUR, GBP, AUD, and the like. Currencies with no decimals or three, such as the Japanese yen, cannot be enabled yet.') }}
+            {{ __('Once enabled, a currency appears under Foreign currencies with an Active badge. Select Deactivate to stop offering it on new contacts and accounts; existing transactions are unaffected, and the row stays listed with an Inactive badge. Select Reactivate on that row to turn it back on with the same AR and AP control accounts it had before — no new accounts are created. The list offers the major two-decimal currencies — USD, EUR, GBP, AUD, and the like. Currencies with no decimals or three, such as the Japanese yen, cannot be enabled yet.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('Two accounts appear the first time') }}">

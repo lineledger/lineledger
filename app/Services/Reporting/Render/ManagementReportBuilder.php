@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\ReportPackage;
 use App\Services\Pdf\PdfMerger;
 use App\Services\Reporting\PdfExporter;
+use App\Support\Locales;
 use App\Support\Reporting\ComparisonPeriod;
 use App\Support\Reporting\RenderableReports;
 use App\Support\Reporting\ReportDatePresets;
@@ -20,6 +21,9 @@ use RuntimeException;
  * professional PDF: cover page, optional preliminary text, table of contents
  * with page numbers, each report rendered for the package's period, and
  * optional end notes — concatenated via {@see PdfMerger}.
+ *
+ * The package is the organization's own document, so all of it — front
+ * matter, table of contents and each report — is in its document language.
  */
 class ManagementReportBuilder
 {
@@ -40,6 +44,11 @@ class ManagementReportBuilder
      * @throws RuntimeException when no item in the package is renderable
      */
     public function build(ReportPackage $package): RenderedArtifact
+    {
+        return Locales::forOrganizationDocument($package->company, fn (): RenderedArtifact => $this->assemble($package));
+    }
+
+    private function assemble(ReportPackage $package): RenderedArtifact
     {
         $company = $package->company;
         [$preset, $start, $end] = $this->resolvePeriod($package, $company);
@@ -70,7 +79,7 @@ class ManagementReportBuilder
             );
 
             $reports[] = [
-                'label' => $item->label ?: $entry['label'],
+                'label' => $item->label ?: __($entry['label']),
                 'bytes' => $artifact->bytes,
                 'pages' => $this->merger->pageCount($artifact->bytes),
             ];
@@ -80,7 +89,7 @@ class ManagementReportBuilder
             throw new RuntimeException('None of the reports in this package can be rendered as PDF.');
         }
 
-        $period = $start->format('M j, Y').' – '.$end->format('M j, Y');
+        $period = Locales::formatDate($start, 'M j, Y').' – '.Locales::formatDate($end, 'M j, Y');
         $title = $package->title ?: $package->name;
 
         // Front matter before the TOC: cover, then optional preliminary text.

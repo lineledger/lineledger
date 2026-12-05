@@ -39,8 +39,8 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/settings/profile.png') }}"
-            alt="{{ __('The Profile settings page with Name and Email fields, the Interface language list, a Save button, and the Delete account section below') }}"
-            caption="{{ __('The Profile page. The Delete account section at the bottom permanently removes your account and everything it owns.') }}"
+            alt="{{ __('The Profile settings page with Name and Email fields, the Interface language list, a Save button, and the Delete account section below, which lists the organizations to delete first') }}"
+            caption="{{ __('The Profile page. Because this user owns organizations, Delete account lists them instead of offering the button that permanently removes the account and everything it owns.') }}"
         />
 
         <flux:text>
@@ -119,9 +119,12 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             {{ __('The top of the edit page holds the details that print on documents and drive the books: Company name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below.') }}
         </flux:text>
         <flux:text>
-            {{ __('The same block holds the Document language: the language of the organization’s invoices, invoice emails, and customer payment portal for every customer who has no language of their own (see') }}
+            {{ __('The same block holds the Document language: the language of the organization’s invoices, reports, invoice emails, and customer payment portal for every customer who has no language of their own (see') }}
             <a class="underline" href="{{ route('docs.languages') }}" wire:navigate>{{ __('Languages') }}</a>{{ __('). A UK organization also has a Company number field for its Companies House number, which prints on invoices and other forms beneath the VAT number (see') }}
             <a class="underline" href="{{ route('docs.united-kingdom') }}" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __(').') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Right below it, Paper size sets the page every PDF prints on — invoices, estimates, statements, reports and the rest: Letter (8.5 × 11 in), Legal (8.5 × 14 in) or A4. An organization in Canada or the United States starts on Letter, anywhere else on A4. Cheques, the CRA and Revenu Québec slips and the UK statutory accounts keep the size of their own forms.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Switching organizations') }}</flux:heading>
@@ -211,14 +214,17 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/settings/company-preferences.png') }}"
-            alt="{{ __('The organization edit page showing the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block with Show tips, the Daily insight AI switch, the AI assistant writes (MCP) switch, and the Cheque print alignment offsets') }}"
-            caption="{{ __('The preference blocks on the organization edit page. Show tips and the AI switches apply immediately; the rest save with the form.') }}"
+            alt="{{ __('The organization edit page from Document language and Paper size down through Timezone, the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block, the Daily insight, Bank statement import and AI assistant writes (MCP) switches, Deleting transactions, and the Cheque print alignment offsets') }}"
+            caption="{{ __('Document language, Paper size and the preference blocks on the organization edit page. Show tips and the AI switches apply immediately; the rest save with the form.') }}"
         />
 
         {{-- ───────────────────────── Feature toggles ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Feature toggles') }}</flux:heading>
         <flux:text>
             {{ __('Not every organization needs every module. The Features section of the edit page switches modules on or off: Employees, Payroll, Inventory, Fixed assets, Estimates, Sales orders, Purchase orders, Recurring invoices, Recurring bills, Classes and Locations (the two reporting dimensions), Budgets, Membership, and — when the Fundraising section is available to your organization — Donations & grants. Turning a feature off simply hides its sidebar entries and forms; it never deletes data, so you can turn it back on later and find everything intact. Fund accounting is not here: it lives in the Non-profit & charity block described below.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Payroll is offered to Canadian organizations only and carries an Experimental badge. Turning it on adds a checkbox, “I understand payroll is experimental and I will check its results before paying employees or filing.”, which you tick before saving.') }}
         </flux:text>
 
         <p><strong>{{ __('To turn a feature on or off:') }}</strong></p>
@@ -231,14 +237,14 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/settings/company-edit.png') }}"
-            alt="{{ __('The Features section of the organization edit page, with a switch for each module such as Employees, Payroll, Inventory, Fixed assets, Estimates, Classes, Locations, and Budgets') }}"
+            alt="{{ __('The Features section of the organization edit page, with a switch for each module such as Employees, Payroll (badged Experimental), Inventory, Fixed assets, Estimates, Classes, Locations, and Budgets') }}"
             caption="{{ __('The Features section. Each switch shows or hides a module for everyone in the organization; turning one off never deletes its data.') }}"
         />
 
         {{-- ──────────────────────────── Period lock ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Period lock (closing the books)') }}</flux:heading>
         <flux:text>
-            {{ __('The Owner, and anyone whose role includes Closing date (Full Access), can set a closing date that freezes every transaction on or before it, so a finished period cannot be changed by accident. The control lives in the Close the books section of the edit page: select Close the books (or Change lock date once one is set), pick a Lock date — a click anywhere in the field opens the calendar, and leaving it blank removes the lock — enter Your account password, and select Confirm. Every change is recorded in the audit log. See') }}
+            {{ __('The Owner, and anyone whose role includes Closing date (Full Access), can set a closing date that freezes every transaction on or before it, so a finished period cannot be changed by accident. The control lives in the Close the books section of the edit page: select Close the books (or Change lock date once one is set), pick a Lock date — a click anywhere in the field opens the calendar, and leaving it blank removes the lock — choose what happens When someone changes the closed period (Block, or Warn and confirm), enter Your account password, and select Confirm. Every change is recorded in the audit log. See') }}
             <a class="underline" href="{{ route('docs.accounting') }}" wire:navigate>{{ __('Accounting → Period locking') }}</a>
             {{ __('for exactly what it protects.') }}
         </flux:text>

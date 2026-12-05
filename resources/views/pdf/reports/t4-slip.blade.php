@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <title>T4 — {{ $slip['name'] }} — {{ $year }}</title>
@@ -22,33 +22,33 @@
 </head>
 <body>
     @php($fmt = fn ($c) => number_format($c / 100, 2))
-    <h1>T4 — Statement of Remuneration Paid</h1>
-    <div class="subtitle">{{ $company->name }} · Tax year {{ $year }}</div>
+    <h1>{{ __('T4 — Statement of Remuneration Paid') }}</h1>
+    <div class="subtitle">{{ $company->name }} · {{ __('Tax year') }} {{ $year }}</div>
     <div class="meta">
-        Employee: {{ $slip['name'] }}@if ($slip['sin_last4']) · SIN •••• {{ $slip['sin_last4'] }}@endif
-        @if ($slip['province']) · Province of employment (Box 10): {{ $slip['province'] }}@endif
+        {{ __('Employee: :name', ['name' => $slip['name']]) }}@if ($slip['sin_last4']) · {{ __('SIN') }} •••• {{ $slip['sin_last4'] }}@endif
+        @if ($slip['province']) · {{ __('Province of employment (Box 10): :province', ['province' => $slip['province']]) }}@endif
     </div>
 
     <table class="boxes">
         <tr>
-            <td><div class="box-label">Box 14 — Employment income</div><div class="box-value">{{ $fmt($slip['box14']) }}</div></td>
-            <td><div class="box-label">Box 16 — Employee CPP</div><div class="box-value">{{ $fmt($slip['box16']) }}</div></td>
-            <td><div class="box-label">Box 16A — Employee CPP2</div><div class="box-value">{{ $fmt($slip['box16a']) }}</div></td>
+            <td><div class="box-label">{{ __('Box 14 — Employment income') }}</div><div class="box-value">{{ $fmt($slip['box14']) }}</div></td>
+            <td><div class="box-label">{{ __('Box 16 — Employee CPP') }}</div><div class="box-value">{{ $fmt($slip['box16']) }}</div></td>
+            <td><div class="box-label">{{ __('Box 16A — Employee CPP2') }}</div><div class="box-value">{{ $fmt($slip['box16a']) }}</div></td>
         </tr>
         <tr>
-            <td><div class="box-label">Box 18 — Employee EI</div><div class="box-value">{{ $fmt($slip['box18']) }}</div></td>
-            <td><div class="box-label">Box 22 — Income tax deducted</div><div class="box-value">{{ $fmt($slip['box22']) }}</div></td>
-            <td><div class="box-label">Box 24 — EI insurable earnings</div><div class="box-value">{{ $fmt($slip['box24']) }}</div></td>
+            <td><div class="box-label">{{ __('Box 18 — Employee EI') }}</div><div class="box-value">{{ $fmt($slip['box18']) }}</div></td>
+            <td><div class="box-label">{{ __('Box 22 — Income tax deducted') }}</div><div class="box-value">{{ $fmt($slip['box22']) }}</div></td>
+            <td><div class="box-label">{{ __('Box 24 — EI insurable earnings') }}</div><div class="box-value">{{ $fmt($slip['box24']) }}</div></td>
         </tr>
         <tr>
-            <td><div class="box-label">Box 26 — CPP/QPP pensionable earnings</div><div class="box-value">{{ $fmt($slip['box26']) }}</div></td>
-            <td>@if (($slip['box17'] ?? 0) > 0)<div class="box-label">Box 17 — Employee QPP</div><div class="box-value">{{ $fmt($slip['box17']) }}</div>@endif</td>
-            <td>@if (($slip['box17a'] ?? 0) > 0)<div class="box-label">Box 17A — Employee QPP2</div><div class="box-value">{{ $fmt($slip['box17a']) }}</div>@endif</td>
+            <td><div class="box-label">{{ __('Box 26 — CPP/QPP pensionable earnings') }}</div><div class="box-value">{{ $fmt($slip['box26']) }}</div></td>
+            <td>@if (($slip['box17'] ?? 0) > 0)<div class="box-label">{{ __('Box 17 — Employee QPP') }}</div><div class="box-value">{{ $fmt($slip['box17']) }}</div>@endif</td>
+            <td>@if (($slip['box17a'] ?? 0) > 0)<div class="box-label">{{ __('Box 17A — Employee QPP2') }}</div><div class="box-value">{{ $fmt($slip['box17a']) }}</div>@endif</td>
         </tr>
         @if (($slip['box55'] ?? 0) > 0 || ($slip['box56'] ?? 0) > 0)
             <tr>
-                <td><div class="box-label">Box 55 — QPIP premiums</div><div class="box-value">{{ $fmt($slip['box55'] ?? 0) }}</div></td>
-                <td><div class="box-label">Box 56 — QPIP insurable earnings</div><div class="box-value">{{ $fmt($slip['box56'] ?? 0) }}</div></td>
+                <td><div class="box-label">{{ __('Box 55 — QPIP premiums') }}</div><div class="box-value">{{ $fmt($slip['box55'] ?? 0) }}</div></td>
+                <td><div class="box-label">{{ __('Box 56 — QPIP insurable earnings') }}</div><div class="box-value">{{ $fmt($slip['box56'] ?? 0) }}</div></td>
                 <td></td>
             </tr>
         @endif
@@ -56,18 +56,18 @@
 
     @if (! empty($slip['other']))
         <div class="other">
-            <strong>Other information</strong>
+            <strong>{{ __('Other information') }}</strong>
             <table>
                 @foreach ($slip['other'] as $box => $amount)
-                    <tr><td>Box {{ $box }}</td><td class="num">{{ $fmt($amount) }}</td></tr>
+                    <tr><td>{{ __('Box :box', ['box' => $box]) }}</td><td class="num">{{ $fmt($amount) }}</td></tr>
                 @endforeach
             </table>
         </div>
     @endif
 
     @if ($facsimile ?? false)
-        <div class="footer" style="font-weight: bold;">FACSIMILE — the official CRA {{ $year }} T4 template is not installed. Box figures are identical to the official form; install a flattened copy of the fillable T4 at storage/app/slip-templates/{{ $year }}/t4.pdf to print on the CRA form.</div>
+        <div class="footer" style="font-weight: bold;">{{ __('FACSIMILE — the official CRA :year T4 template is not installed. Box figures are identical to the official form; install a flattened copy of the fillable T4 at storage/app/slip-templates/:year/t4.pdf to print on the CRA form.', ['year' => $year]) }}</div>
     @endif
-    <div class="footer">Generated {{ \App\Support\Reporting\GeneratedAt::label($company) }}. Figures from posted pay runs in {{ $year }}. Verify against CRA requirements before issuing.</div>
+    <div class="footer">{{ __('Generated') }} {{ \App\Support\Reporting\GeneratedAt::label($company) }}. {{ __('Figures from posted pay runs in :year. Verify against CRA requirements before issuing.', ['year' => $year]) }}</div>
 </body>
 </html>

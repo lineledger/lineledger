@@ -1,20 +1,20 @@
 @extends('pdf.reports._combined-layout', [
-    'title' => 'Combined Cash Flow Statement',
-    'period' => $startDate.' to '.$endDate,
+    'title' => __('Combined Cash Flow Statement'),
+    'period' => $startDate.' '.__('to').' '.$endDate,
 ])
 
 @section('content')
 @php
     $activities = [
-        'operating' => 'Operating Activities',
-        'investing' => 'Investing Activities',
-        'financing' => 'Financing Activities',
+        'operating' => __('Operating Activities'),
+        'investing' => __('Investing Activities'),
+        'financing' => __('Financing Activities'),
     ];
 @endphp
 
 <table class="data">
     <thead>
-        <tr><th>Line</th><th class="num">Amount</th></tr>
+        <tr><th>{{ __('Line') }}</th><th class="num">{{ __('Amount') }}</th></tr>
     </thead>
     <tbody>
         @foreach ($activities as $key => $label)
@@ -22,7 +22,7 @@
 
             @if ($key === 'operating')
                 <tr>
-                    <td style="padding-left: 16px;">Net income</td>
+                    <td style="padding-left: 16px;">{{ __('Net income') }}</td>
                     <td class="num">{{ number_format($report['net_income'] / 100, 2) }}</td>
                 </tr>
             @endif
@@ -39,29 +39,29 @@
                 @endforeach
                 @if ($block['type'] === 'section')
                     <tr class="subtotal">
-                        <td style="text-align:right;">Total {{ $block['name'] }}</td>
+                        <td style="text-align:right;">{{ __('Total') }} {{ $block['name'] }}</td>
                         <td class="num">{{ number_format($block['subtotal'] / 100, 2) }}</td>
                     </tr>
                 @endif
             @endforeach
 
             <tr class="subtotal">
-                <td style="text-align:right;">Net cash from {{ $label }}</td>
+                <td style="text-align:right;">{{ __('Net cash from') }} {{ $label }}</td>
                 <td class="num">{{ number_format($report['total_'.$key] / 100, 2) }}</td>
             </tr>
         @endforeach
     </tbody>
     <tfoot>
         <tr class="total">
-            <td style="text-align:right;">Net change in cash</td>
+            <td style="text-align:right;">{{ __('Net change in cash') }}</td>
             <td class="num {{ $report['net_change'] < 0 ? 'neg' : '' }}">{{ number_format($report['net_change'] / 100, 2) }}</td>
         </tr>
         <tr>
-            <td style="text-align:right;">Cash at beginning of period</td>
+            <td style="text-align:right;">{{ __('Cash at beginning of period') }}</td>
             <td class="num">{{ number_format($report['cash_beginning'] / 100, 2) }}</td>
         </tr>
         <tr>
-            <td style="text-align:right;">Cash at end of period</td>
+            <td style="text-align:right;">{{ __('Cash at end of period') }}</td>
             <td class="num">{{ number_format($report['cash_ending'] / 100, 2) }}</td>
         </tr>
     </tfoot>

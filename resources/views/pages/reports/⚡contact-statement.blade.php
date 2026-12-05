@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Enums\AccountSubtype;
 use App\Enums\PermissionAction;
 use App\Enums\Section;
@@ -19,6 +20,8 @@ use Livewire\Component;
 
 new #[Title('Account Statement')] class extends Component
 {
+    use ExportsInDocumentLanguage;
+
     public Company $company;
 
     public Contact $contact;
@@ -159,15 +162,17 @@ new #[Title('Account Statement')] class extends Component
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.contact-statement', [
-            'company' => $this->company,
-            'contact' => $this->contact,
-            'title' => $this->isAr() ? 'AR Statement' : 'AP Statement',
-            'report' => $this->report,
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-            'showRep' => $this->isAr(),
-        ], $this->filenameStem().'.pdf');
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.contact-statement', [
+                'company' => $this->company,
+                'contact' => $this->contact,
+                'title' => $this->isAr() ? __('AR Statement') : __('AP Statement'),
+                'report' => $this->report,
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+                'showRep' => $this->isAr(),
+            ], $this->filenameStem().'.pdf');
+        });
     }
 }; ?>
 

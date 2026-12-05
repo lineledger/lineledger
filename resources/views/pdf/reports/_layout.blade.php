@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <title>{{ $title ?? 'Report' }} — {{ $company->name }}</title>
+    <title>{{ $title ?? __('Report') }} — {{ $company->name }}</title>
     <style>
         @page { margin: 28px 32px; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1f2937; }
@@ -39,7 +39,7 @@
                 @endisset
             </td>
             <td class="generated" style="width: 30%;">
-                Generated<br>{{ \App\Support\Reporting\GeneratedAt::label($company) }}
+                {{ __('Generated') }}<br>{{ \App\Support\Reporting\GeneratedAt::label($company) }}
             </td>
         </tr>
     </table>

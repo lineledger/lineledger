@@ -38,7 +38,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
         </ol>
 
         <flux:text>
-            {{ __('Accepted file types are PDF, PNG, JPG, JPEG, WEBP, and GIF, up to 10 MB each by default (the person who runs your server can change that limit). Staged items show up immediately with a status of Pending or Reading…, and the list refreshes itself every few seconds until the reading finishes — you do not need to reload the page.') }}
+            {{ __('Accepted file types are PDF, PNG, JPG, JPEG, WEBP, and GIF, up to 10 MB each by default (the person who runs your server can change that limit, and can also cap the file storage each organization may use — a document that would go past that cap is refused, or left out of an email). Staged items show up immediately with a status of Pending or Reading…, and the list refreshes itself every few seconds until the reading finishes — you do not need to reload the page.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('What the status badges mean') }}">

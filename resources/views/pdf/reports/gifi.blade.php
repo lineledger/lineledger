@@ -1,6 +1,6 @@
 @extends('pdf.reports._layout', [
     'title' => $title ?? __('GIFI Statement'),
-    'period' => $startDate.' to '.$endDate,
+    'period' => $startDate.' '.__('to').' '.$endDate,
 ])
 
 @section('content')

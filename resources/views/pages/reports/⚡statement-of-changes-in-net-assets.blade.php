@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportDateRange;
 use App\Concerns\Memorizable;
@@ -16,6 +17,7 @@ use Livewire\Component;
 
 new #[Title('Statement of Changes in Net Assets')] class extends Component
 {
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportDateRange;
     use Memorizable;
@@ -86,13 +88,15 @@ new #[Title('Statement of Changes in Net Assets')] class extends Component
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.statement-of-changes-in-net-assets', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-            'title' => $this->effectiveTitle('Statement of Changes in Net Assets'),
-        ], "statement-of-changes-in-net-assets-{$this->startDate}-{$this->endDate}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.statement-of-changes-in-net-assets', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+                'title' => $this->effectiveTitle(__('Statement of Changes in Net Assets')),
+            ], "statement-of-changes-in-net-assets-{$this->startDate}-{$this->endDate}.pdf");
+        });
     }
 }; ?>
 

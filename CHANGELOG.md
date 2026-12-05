@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-05
+
+**Highlights.** Each organization now chooses the paper its PDFs print on, and Canadian
+and American organizations move from A4 to Letter. Report PDFs print in the
+organization's document language, so a Quebec organization's financial statements
+come out in French. The in-app documentation and the getting-started manual are
+refreshed for 1.5.2. One migration, no backfills and no configuration changes. See
+`UPGRADING.md`.
+
+### Added
+
+- **Paper size.** Settings → Organizations has a **Paper size** beside the document
+  language: Letter (8.5 × 11 in), Legal (8.5 × 14 in) or A4. Invoices, estimates,
+  statements, receipts, reports and every other PDF print on it. Until now every PDF
+  printed on A4. An organization in Canada or the United States now defaults to
+  Letter, one anywhere else to A4, existing organizations included, until someone
+  picks a size. Cheques, the CRA and Revenu Québec slips and the UK statutory
+  accounts keep their own forms' sizes. Migration: adds a nullable
+  `companies.paper_size`.
+
+### Changed
+
+- **Report PDFs print in the organization's document language.** The income
+  statement, balance sheet, cash flow, trial balance, agings, ledgers, sales tax,
+  bank reconciliation, payroll summaries and the other report PDFs were English-only.
+  They are now translated, and print in the language the organization's invoices go
+  out in, whether downloaded, printed, emailed or sent on a schedule. The report on
+  screen stays in the viewer's language. Combined reports across several
+  organizations print in the viewer's language.
+- **Remittance periods and tax agencies are named in your language.** The PD7A and
+  Revenu Québec remittance pages and PDFs name the period in the active language
+  ("juin 2026", "T2 2026"), and the sales tax report names each agency the way the
+  rest of the app does ("Agence du revenu du Canada" in French).
+
+### Documentation
+
+- **In-app docs audited for 1.5.2.** Every page under Help was checked against the
+  app. Paper size and report-PDF language are described wherever a reader prints, and
+  pages that had fallen behind now cover Delete on estimates, sales orders, sales
+  receipts, bills, journal entries and tax payments, the file storage limit, the
+  Upcoming deadlines card, reactivating a currency, the payroll Experimental label
+  and its newer fields, the Audit log activity a custom role can be given, the site
+  administration Email page, and the MCP server's Upcoming deadlines tool.
+  Screenshots whose screens had changed were retaken.
+- **Getting-started manual refreshed for 1.5.2.** *LineLedger: Your First Month* was
+  re-run end to end: 29 of its 34 figures were retaken (the v1.5.2 footer, the
+  Deadlines sidebar entry, the wizard's Payroll switch, Users and roles), the prose
+  matches the current app, and the PDF is rebuilt on Letter paper.
+
+### Fixed
+
+- **`composer update` without dev packages.** The `post-update-cmd` hook ran
+  `php artisan boost:update` unconditionally; on a production server without dev
+  packages Boost isn't installed, so the command failed and the failure reached the
+  error tracker even though the hook ignored it. The hook now runs it only when
+  `vendor/laravel/boost` exists.
+
 ## [1.5.1] - 2026-12-04
 
 **Highlights.** A security patch. Laravel moves to 13.45 for a numeric-validation
@@ -2377,7 +2434,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/lineledger/lineledger/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/lineledger/lineledger/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/lineledger/lineledger/compare/v1.4.6...v1.5.0
 [1.4.6]: https://github.com/lineledger/lineledger/compare/v1.4.5...v1.4.6

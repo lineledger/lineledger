@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\EmailsReport;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportBasis;
 use App\Concerns\HasReportChart;
@@ -34,6 +35,7 @@ use Livewire\Component;
 new #[Title('Income Statement')] class extends Component
 {
     use EmailsReport;
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportBasis;
     use HasReportChart;
@@ -296,24 +298,26 @@ new #[Title('Income Statement')] class extends Component
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        $title = $this->effectiveTitle('Income Statement');
+        return $this->inDocumentLanguage(function () {
+            $title = $this->effectiveTitle(__('Income Statement'));
 
-        if ($this->isCashBasis()) {
-            $title .= ' — '.$this->basisLabel();
-        }
+            if ($this->isCashBasis()) {
+                $title .= ' — '.$this->basisLabel();
+            }
 
-        return app(PdfExporter::class)->download('pdf.reports.income-statement', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-            'showComparison' => $this->showComparison,
-            'comparisonNote' => $this->comparisonNote,
-            'title' => $title,
-            'labels' => $this->labels,
-            'fmt' => $this->numberFormat,
-            'notes' => $this->reportNotes,
-        ], "income-statement-{$this->startDate}-{$this->endDate}{$this->basisSuffix()}.pdf");
+            return app(PdfExporter::class)->download('pdf.reports.income-statement', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+                'showComparison' => $this->showComparison,
+                'comparisonNote' => $this->comparisonNote,
+                'title' => $title,
+                'labels' => $this->labels,
+                'fmt' => $this->numberFormat,
+                'notes' => $this->reportNotes,
+            ], "income-statement-{$this->startDate}-{$this->endDate}{$this->basisSuffix()}.pdf");
+        });
     }
 }; ?>
 

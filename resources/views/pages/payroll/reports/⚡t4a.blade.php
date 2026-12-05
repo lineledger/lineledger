@@ -2,6 +2,7 @@
 
 use App\Actions\Payroll\FinalizeSlipFiling;
 use App\Actions\Payroll\UnlockSlipFiling;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Enums\PermissionAction;
 use App\Enums\SlipType;
 use App\Livewire\Attributes\Requires;
@@ -21,6 +22,8 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('T4A slips')] class extends Component {
+    use ExportsInDocumentLanguage;
+
     public Company $company;
 
     #[Url(as: 'year')]
@@ -129,12 +132,14 @@ new #[Title('T4A slips')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.t4a', [
-            'company' => $this->company,
-            'rows' => $this->rows,
-            'totals' => $this->totals(),
-            'year' => $this->year,
-        ], "t4a-{$this->year}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.t4a', [
+                'company' => $this->company,
+                'rows' => $this->rows,
+                'totals' => $this->totals(),
+                'year' => $this->year,
+            ], "t4a-{$this->year}.pdf");
+        });
     }
 
     /**

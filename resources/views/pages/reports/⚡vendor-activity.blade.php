@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportDateRange;
 use App\Enums\PermissionAction;
@@ -25,6 +26,7 @@ use Livewire\WithPagination;
  * expense account, which never touch Accounts Payable. See VendorActivityBuilder.
  */
 new #[Title('Vendor Activity')] class extends Component {
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportDateRange;
     use WithPagination;
@@ -178,32 +180,34 @@ new #[Title('Vendor Activity')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        $rows = [];
+        return $this->inDocumentLanguage(function () {
+            $rows = [];
 
-        foreach ($this->exportRows() as $row) {
-            $rows[] = [
-                ['value' => $row['vendor']],
-                ['value' => $row['date']],
-                ['value' => $row['type'].($row['is_void'] ? ' ('.__('void').')' : '')],
-                ['value' => $row['doc_no']],
-                ['value' => $row['memo']],
-                ['value' => $row['account']],
-                ['value' => self::splitText($row)],
-                ['value' => number_format($row['amount'] / 100, 2), 'num' => true],
-            ];
-        }
+            foreach ($this->exportRows() as $row) {
+                $rows[] = [
+                    ['value' => $row['vendor']],
+                    ['value' => $row['date']],
+                    ['value' => $row['type'].($row['is_void'] ? ' ('.__('void').')' : '')],
+                    ['value' => $row['doc_no']],
+                    ['value' => $row['memo']],
+                    ['value' => $row['account']],
+                    ['value' => self::splitText($row)],
+                    ['value' => number_format($row['amount'] / 100, 2), 'num' => true],
+                ];
+            }
 
-        return app(PdfExporter::class)->download('pdf.reports.list-table', [
-            'company' => $this->company,
-            'title' => $this->effectiveTitle(__('Vendor Activity')),
-            'period' => implode(' · ', $this->exportMetaLines()),
-            'headers' => [
-                ['label' => __('Vendor')], ['label' => __('Date')], ['label' => __('Type')], ['label' => __('No.')],
-                ['label' => __('Memo')], ['label' => __('Account')], ['label' => __('Split')], ['label' => __('Amount'), 'num' => true],
-            ],
-            'rows' => $rows,
-            'emptyMessage' => __('No vendor transactions in this period.'),
-        ], $this->exportFilename('pdf'));
+            return app(PdfExporter::class)->download('pdf.reports.list-table', [
+                'company' => $this->company,
+                'title' => $this->effectiveTitle(__('Vendor Activity')),
+                'period' => implode(' · ', $this->exportMetaLines()),
+                'headers' => [
+                    ['label' => __('Vendor')], ['label' => __('Date')], ['label' => __('Type')], ['label' => __('No.')],
+                    ['label' => __('Memo')], ['label' => __('Account')], ['label' => __('Split')], ['label' => __('Amount'), 'num' => true],
+                ],
+                'rows' => $rows,
+                'emptyMessage' => __('No vendor transactions in this period.'),
+            ], $this->exportFilename('pdf'));
+        });
     }
 }; ?>
 

@@ -113,12 +113,12 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/estimates/actions-menu.png') }}"
-            alt="{{ __('A Pending estimate’s Actions menu open, showing Convert to sales order, Print, Edit, Accept, and Reject') }}"
-            caption="{{ __('The Actions menu on a Pending estimate: Convert to sales order, Print, Edit, Accept, and Reject. On a narrow window, Convert to invoice moves in here too.') }}"
+            alt="{{ __('A Pending estimate’s Actions menu open, showing Convert to sales order, Print, Edit, Accept, Reject, and Delete') }}"
+            caption="{{ __('The Actions menu on a Pending estimate: Convert to sales order, Print, Edit, Accept, Reject, and Delete. On a narrow window, Convert to invoice moves in here too.') }}"
         />
 
         <x-docs.callout type="note">
-            {{ __('Accept is offered only while the estimate is Pending; Reject is offered while it is Pending or Accepted. Accepting is optional — you can convert a still-Pending estimate straight to an invoice without marking it Accepted first. A Rejected estimate offers only Print and Edit. An Expired estimate cannot be converted, but it is still Pending underneath, so you can Accept it — it then shows as Accepted and can be converted — or edit it to push the Expires on date out.') }}
+            {{ __('Accept is offered only while the estimate is Pending; Reject is offered while it is Pending or Accepted. Accepting is optional — you can convert a still-Pending estimate straight to an invoice without marking it Accepted first. A Rejected estimate offers only Print, Edit, and Delete. An Expired estimate cannot be converted, but it is still Pending underneath, so you can Accept it — it then shows as Accepted and can be converted — or edit it to push the Expires on date out.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Convert to an invoice ───────────────────────── --}}
@@ -147,7 +147,7 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
         </flux:text>
 
         <x-docs.callout type="note">
-            {{ __('Converting is one-way and permanent. The estimate stays Converted and cannot be converted a second time — not even if the invoice or sales order it became is later voided or removed through the API. To bill the same quote again, create a new invoice.') }}
+            {{ __('Converting is one-way. The estimate stays Converted and cannot be converted a second time — not even if the invoice it became is later voided. Only if the invoice or sales order it became is deleted does the estimate show Converted document was deleted and offer Convert to invoice again, so you can bill the quote from scratch.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Print an estimate ───────────────────────── --}}
@@ -174,11 +174,11 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('Where the layout is set') }}">
-            {{ __('The printed estimate shares its look with your invoices. Settings → Invoices controls the header — whether the document logo, name, legal name, address, phone, email, and website print — plus the optional Qty, Item, and Tax line columns, whether the tax registration number prints, and the footer message. Description, Price Each, and Amount always print. The logo itself is the Document logo on the organization’s edit page under Settings → Organizations.') }}
+            {{ __('The printed estimate shares its look with your invoices. Settings → Invoices controls the header — whether the document logo, name, legal name, address, phone, email, and website print — plus the optional Qty, Item, and Tax line columns, whether the tax registration number prints, and the footer message. Description, Price Each, and Amount always print. The logo itself is the Document logo on the organization’s edit page under Settings → Organizations, and the page size is the organization’s Paper size there: Letter in Canada and the United States unless you choose Legal or A4, and A4 elsewhere.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('What an estimate does not do') }}">
-            {{ __('There is no Delete action — mark an estimate Rejected instead, and it stays on file with its history. Estimates are not sent by email from the app, do not appear in the Customer portal, and are not available through the API; invoices do all three.') }}
+            {{ __('Estimates are not sent by email from the app, do not appear in the Customer portal, and are not available through the API; invoices do all three. To get rid of an estimate, choose Delete from the Actions menu: it never touched your books, so it simply goes, and an invoice or sales order it became stays. Mark it Rejected instead if you would rather keep it on file with its history.') }}
         </x-docs.callout>
     </x-pages::docs.layout>
 </section>

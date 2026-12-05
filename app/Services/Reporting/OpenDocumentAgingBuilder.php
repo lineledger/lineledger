@@ -266,7 +266,7 @@ class OpenDocumentAgingBuilder
                     'doc_id' => $doc->id,
                     'doc_no' => (string) $doc->invoice_no,
                     'contact_id' => $doc->contact_id,
-                    'name' => $doc->contact?->qualifiedName() ?? '(unknown)',
+                    'name' => $doc->contact?->qualifiedName() ?? __('(unknown)'),
                     'doc_date' => $doc->invoice_date,
                     'due_date' => $doc->due_date,
                     'currency_code' => $doc->currency_code,
@@ -284,7 +284,7 @@ class OpenDocumentAgingBuilder
                     'doc_id' => $doc->id,
                     'doc_no' => (string) $doc->bill_no,
                     'contact_id' => $doc->contact_id,
-                    'name' => $doc->contact?->qualifiedName() ?? '(unknown)',
+                    'name' => $doc->contact?->qualifiedName() ?? __('(unknown)'),
                     'doc_date' => $doc->bill_date,
                     'due_date' => $doc->due_date,
                     'currency_code' => $doc->currency_code,
@@ -369,7 +369,7 @@ class OpenDocumentAgingBuilder
             $amount = (int) $bal - (int) ($openDocTotals[$contactId] ?? 0);
 
             if ($amount !== 0) {
-                $reconciling[$contactId] = ['name' => '(unknown)', 'amount' => $amount];
+                $reconciling[$contactId] = ['name' => __('(unknown)'), 'amount' => $amount];
             }
         }
 

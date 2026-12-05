@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasColumnToggles;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
@@ -24,6 +25,7 @@ use Livewire\Component;
 
 new #[Title('Open Invoices')] class extends Component
 {
+    use ExportsInDocumentLanguage;
     use HasColumnToggles;
     use HasCustomReportHeader;
     use HasReportAsOfDate;
@@ -240,12 +242,14 @@ new #[Title('Open Invoices')] class extends Component
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.open-invoices', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'asOf' => $this->asOf,
-            'title' => $this->effectiveTitle('Open Invoices'),
-        ], "open-invoices-{$this->asOf}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.open-invoices', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'asOf' => $this->asOf,
+                'title' => $this->effectiveTitle(__('Open Invoices')),
+            ], "open-invoices-{$this->asOf}.pdf");
+        });
     }
 }; ?>
 

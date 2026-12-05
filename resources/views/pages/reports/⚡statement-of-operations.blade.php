@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Accounting\RecognizeDeferredContribution;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportDateRange;
 use App\Concerns\HasReportDimensions;
@@ -32,6 +33,7 @@ use Livewire\Component;
 
 new #[Title('Statement of Operations')] class extends Component
 {
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportDateRange;
     use HasReportDimensions;
@@ -371,16 +373,18 @@ new #[Title('Statement of Operations')] class extends Component
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.income-statement', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-            'showComparison' => $this->showComparison,
-            'comparisonNote' => $this->comparisonNote,
-            'title' => $this->effectiveTitle('Statement of Operations'),
-            'labels' => StatementLabels::for($this->company),
-        ], "statement-of-operations-{$this->startDate}-{$this->endDate}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.income-statement', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+                'showComparison' => $this->showComparison,
+                'comparisonNote' => $this->comparisonNote,
+                'title' => $this->effectiveTitle(__('Statement of Operations')),
+                'labels' => StatementLabels::for($this->company),
+            ], "statement-of-operations-{$this->startDate}-{$this->endDate}.pdf");
+        });
     }
 }; ?>
 

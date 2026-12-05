@@ -112,12 +112,21 @@ class RemittancePeriodResolver
         return $out;
     }
 
+    /**
+     * The period's name in the active locale (the PD7A and Revenu Québec PDFs
+     * print in the organization's document language). Carbon's translator does
+     * the work, so this stays usable without the Laravel container.
+     */
     private function label(RemittanceFrequency $frequency, CarbonImmutable $start, CarbonImmutable $end): string
     {
+        $french = str_starts_with(CarbonImmutable::getLocale(), 'fr');
+
         return match ($frequency) {
-            RemittanceFrequency::Monthly => $start->format('F Y'),
-            RemittanceFrequency::Quarterly => 'Q'.$start->quarter.' '.$start->year,
-            default => $start->format('M j').'–'.$end->format('j, Y'),
+            RemittanceFrequency::Monthly => $start->translatedFormat('F Y'),
+            RemittanceFrequency::Quarterly => ($french ? 'T' : 'Q').$start->quarter.' '.$start->year,
+            default => $french
+                ? $start->format('j').'–'.$end->translatedFormat('j F Y')
+                : $start->format('M j').'–'.$end->format('j, Y'),
         };
     }
 

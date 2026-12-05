@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <title>1099 Summary — {{ $company->name }}</title>
+    <title>{{ __('1099 Summary') }} — {{ $company->name }}</title>
     <style>
         @page { margin: 28px 32px; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1f2937; }
@@ -18,43 +18,43 @@
     </style>
 </head>
 <body>
-    <h1>1099 Summary</h1>
+    <h1>{{ __('1099 Summary') }}</h1>
     <div class="subtitle">{{ $company->name }}</div>
     <div class="meta">
-        Calendar year: {{ $year }}<br>
-        Reporting threshold: {{ $threshold }}<br>
-        Generated {{ \App\Support\Reporting\GeneratedAt::label($company) }}
+        {{ __('Calendar year: :year', ['year' => $year]) }}<br>
+        {{ __('Reporting threshold: :amount', ['amount' => $threshold]) }}<br>
+        {{ __('Generated') }} {{ \App\Support\Reporting\GeneratedAt::label($company) }}
     </div>
 
     <table>
         <thead>
             <tr>
-                <th>Vendor</th>
-                <th>Tax ID</th>
-                <th class="num">Total paid</th>
+                <th>{{ __('Vendor') }}</th>
+                <th>{{ __('Tax ID') }}</th>
+                <th class="num">{{ __('Total paid') }}</th>
             </tr>
         </thead>
         <tbody>
         @forelse ($rows as $row)
             <tr>
-                <td>{{ $row['name'] }}{{ $row['meets_threshold'] ? '' : ' (below '.$threshold.')' }}</td>
+                <td>{{ $row['name'] }}{{ $row['meets_threshold'] ? '' : ' ('.__('below :amount', ['amount' => $threshold]).')' }}</td>
                 <td>{{ $row['tax_number'] ?: '—' }}</td>
                 <td class="num">{{ number_format($row['total_cents'] / 100, 2) }}</td>
             </tr>
         @empty
-            <tr><td colspan="3" style="text-align:center; color:#6b7280;">No 1099-tracked vendors with payments in {{ $year }}.</td></tr>
+            <tr><td colspan="3" style="text-align:center; color:#6b7280;">{{ __('No 1099-tracked vendors with payments in :year.', ['year' => $year]) }}</td></tr>
         @endforelse
         </tbody>
         @if (! empty($rows))
             <tfoot>
                 <tr>
-                    <td colspan="2" style="text-align:right;">Total ({{ $totals['count'] }})</td>
+                    <td colspan="2" style="text-align:right;">{{ __('Total (:count)', ['count' => $totals['count']]) }}</td>
                     <td class="num">{{ number_format($totals['total'] / 100, 2) }}</td>
                 </tr>
             </tfoot>
         @endif
     </table>
 
-    <div class="footer">Includes posted bill payments, cheques and pay-now expenses to 1099-tracked vendors during the calendar year. Leaves out payments charged to a credit card account or made with a card or payment-app method, which the card company or app reports on Form 1099-K. 1099-NEC Box 1 (nonemployee compensation).</div>
+    <div class="footer">{{ __('Includes posted bill payments, cheques and pay-now expenses to 1099-tracked vendors during the calendar year. Leaves out payments charged to a credit card account or made with a card or payment-app method, which the card company or app reports on Form 1099-K. 1099-NEC Box 1 (nonemployee compensation).') }}</div>
 </body>
 </html>

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <title>T4A Summary — {{ $company->name }} — {{ $year }}</title>
+    <title>{{ __('T4A Summary') }} — {{ $company->name }} — {{ $year }}</title>
     <style>
         @page { margin: 28px 32px; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1f2937; }
@@ -19,42 +19,42 @@
 </head>
 <body>
     @php($fmt = fn ($c) => number_format($c / 100, 2))
-    <h1>T4A Summary {{ $year }}</h1>
+    <h1>{{ __('T4A Summary') }} {{ $year }}</h1>
     <div class="subtitle">{{ $company->name }}</div>
     <div class="meta">
-        Calendar year: {{ $year }}<br>
-        Generated {{ \App\Support\Reporting\GeneratedAt::label($company) }}
+        {{ __('Calendar year: :year', ['year' => $year]) }}<br>
+        {{ __('Generated') }} {{ \App\Support\Reporting\GeneratedAt::label($company) }}
     </div>
 
     <table>
         <thead>
             <tr>
-                <th>Recipient</th>
-                <th>Business # / SIN</th>
-                <th class="num">Box 048 — Fees for services</th>
+                <th>{{ __('Recipient') }}</th>
+                <th>{{ __('Business # / SIN') }}</th>
+                <th class="num">{{ __('Box 048 — Fees for services') }}</th>
             </tr>
         </thead>
         <tbody>
         @forelse ($rows as $row)
             <tr>
-                <td>{{ $row['name'] }}{{ $row['meets_threshold'] ? '' : ' (below $500)' }}</td>
+                <td>{{ $row['name'] }}{{ $row['meets_threshold'] ? '' : ' ('.__('below $500').')' }}</td>
                 <td>{{ $row['tax_number'] ?: '—' }}</td>
                 <td class="num">{{ $fmt($row['box048_cents']) }}</td>
             </tr>
         @empty
-            <tr><td colspan="3" style="text-align:center; color:#6b7280;">No T4A-tracked contractors with payments in {{ $year }}.</td></tr>
+            <tr><td colspan="3" style="text-align:center; color:#6b7280;">{{ __('No T4A-tracked contractors with payments in :year.', ['year' => $year]) }}</td></tr>
         @endforelse
         </tbody>
         @if (! empty($rows))
             <tfoot>
                 <tr>
-                    <td colspan="2" style="text-align:right;">Total ({{ $totals['count'] }})</td>
+                    <td colspan="2" style="text-align:right;">{{ __('Total') }} ({{ $totals['count'] }})</td>
                     <td class="num">{{ $fmt($totals['total']) }}</td>
                 </tr>
             </tfoot>
         @endif
     </table>
 
-    <div class="footer">Includes posted bill payments and posted cheques to T4A-tracked contractors during the calendar year. T4A Box 048 (fees for services). Verify against CRA requirements before issuing.</div>
+    <div class="footer">{{ __('Includes posted bill payments and posted cheques to T4A-tracked contractors during the calendar year. T4A Box 048 (fees for services). Verify against CRA requirements before issuing.') }}</div>
 </body>
 </html>

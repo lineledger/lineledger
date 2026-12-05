@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <title>Sales Tax — {{ $company->name }}</title>
+    <title>{{ __('Sales Tax') }} — {{ $company->name }}</title>
     <style>
         @page { margin: 28px 32px; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1f2937; }
@@ -18,21 +18,21 @@
     </style>
 </head>
 <body>
-    <h1>Sales Tax</h1>
+    <h1>{{ __('Sales Tax') }}</h1>
     <div class="subtitle">{{ $company->name }}</div>
     <div class="meta">
-        Period: {{ $startDate }} → {{ $endDate }}<br>
-        Generated {{ \App\Support\Reporting\GeneratedAt::label($company) }}
+        {{ __('Period') }}: {{ $startDate }} → {{ $endDate }}<br>
+        {{ __('Generated') }} {{ \App\Support\Reporting\GeneratedAt::label($company) }}
     </div>
 
     <table>
         <thead>
             <tr>
-                <th>Agency</th>
-                <th>Payable account</th>
-                <th class="num">Collected on sales</th>
-                <th class="num">Paid ({{ $company->jurisdiction->inputTaxLabel() }})</th>
-                <th class="num">Net owing</th>
+                <th>{{ __('Agency') }}</th>
+                <th>{{ __('Payable account') }}</th>
+                <th class="num">{{ __('Collected on sales') }}</th>
+                <th class="num">{{ __('Paid (:label)', ['label' => $company->jurisdiction->inputTaxLabel()]) }}</th>
+                <th class="num">{{ __('Net owing') }}</th>
             </tr>
         </thead>
         <tbody>
@@ -45,13 +45,13 @@
                 <td class="num">{{ number_format($row['net'] / 100, 2) }}</td>
             </tr>
         @empty
-            <tr><td colspan="5" style="text-align:center; color:#6b7280;">No tax agencies configured.</td></tr>
+            <tr><td colspan="5" style="text-align:center; color:#6b7280;">{{ __('No tax agencies configured.') }}</td></tr>
         @endforelse
         </tbody>
         @if (! empty($rows))
             <tfoot>
                 <tr>
-                    <td colspan="2" style="text-align:right;">Totals</td>
+                    <td colspan="2" style="text-align:right;">{{ __('Totals') }}</td>
                     <td class="num">{{ number_format($totals['collected'] / 100, 2) }}</td>
                     <td class="num">{{ number_format($totals['paid'] / 100, 2) }}</td>
                     <td class="num">{{ number_format($totals['net'] / 100, 2) }}</td>
@@ -60,6 +60,6 @@
         @endif
     </table>
 
-    <div class="footer">Net owing is what you remit to the agency. Negative values mean the agency owes you a refund.</div>
+    <div class="footer">{{ __('Net owing is what you remit to the agency. Negative values mean the agency owes you a refund.') }}</div>
 </body>
 </html>
