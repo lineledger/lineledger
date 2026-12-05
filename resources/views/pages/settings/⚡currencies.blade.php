@@ -68,6 +68,20 @@ new #[Title('Currencies')] class extends Component {
     }
 
     #[Requires(null, PermissionAction::Modify)]
+    public function reactivate(int $companyCurrencyId, EnableCompanyCurrency $action): void
+    {
+        $currency = CompanyCurrency::query()->where('id', $companyCurrencyId)->where('is_home', false)->firstOrFail();
+
+        // The enable action turns an existing row back on, keeping its AR/AP
+        // control accounts, rather than creating new ones.
+        $action->handle($this->company, $currency->currency_code);
+
+        unset($this->foreignCurrencies, $this->availableOptions);
+
+        Flux::toast(variant: 'success', text: __(':code reactivated.', ['code' => $currency->currency_code]));
+    }
+
+    #[Requires(null, PermissionAction::Modify)]
     public function saveRate(ExchangeRateService $service): void
     {
         $validated = $this->validate([
@@ -227,6 +241,10 @@ new #[Title('Currencies')] class extends Component {
                                         @if ($currency->is_active)
                                             @callable($this, 'deactivate')
                                             <flux:button size="xs" variant="ghost" wire:click="deactivate({{ $currency->id }})" wire:confirm="{{ __('Deactivate :code? Existing transactions are unaffected.', ['code' => $currency->currency_code]) }}">{{ __('Deactivate') }}</flux:button>
+                                            @endcallable
+                                        @else
+                                            @callable($this, 'reactivate')
+                                            <flux:button size="xs" variant="ghost" wire:click="reactivate({{ $currency->id }})">{{ __('Reactivate') }}</flux:button>
                                             @endcallable
                                         @endif
                                     </flux:table.cell>
