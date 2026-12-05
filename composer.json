@@ -91,7 +91,7 @@
         ],
         "post-update-cmd": [
             "@php artisan vendor:publish --tag=laravel-assets --ansi --force",
-            "@php artisan boost:update --ansi >/dev/null 2>&1 || true"
+            "@php -r \"is_dir('vendor/laravel/boost') && passthru(escapeshellarg(PHP_BINARY).' artisan boost:update --ansi > /dev/null 2>&1');\""
         ],
         "post-root-package-install": [
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\""
