@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-04
+
+**Highlights.** A security patch. Laravel moves to 13.45 for a numeric-validation
+advisory, and a foreign currency you deactivate under Settings → Currencies can be
+reactivated there again. No migrations, no backfills and no configuration changes.
+See `UPGRADING.md`.
+
+### Security
+
+- **`laravel/framework` 13.45.0.** Fixes GHSA-c25c-x5r7-2v5m (CVE-2026-142610,
+  high): numeric validation could spend excessive resources on input with an extreme
+  exponent. Every version from 13.0.0 before 13.44.1 is affected, 1.5.0's 13.43.0
+  included. No other dependency changed.
+
+### Fixed
+
+- **Reactivate a foreign currency.** Deactivating a currency under Settings →
+  Currencies was one-way: the row showed no action once inactive, and the Enable
+  list left the currency out because the organization already had it. An inactive
+  currency now shows **Reactivate**, which turns it back on with the same AR and AP
+  control accounts it had before rather than creating new ones.
+
 ## [1.5.0] - 2026-12-03
 
 **Highlights.** Users and roles in the manner of QuickBooks Desktop Enterprise, with
@@ -2355,7 +2377,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/lineledger/lineledger/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/lineledger/lineledger/compare/v1.4.6...v1.5.0
 [1.4.6]: https://github.com/lineledger/lineledger/compare/v1.4.5...v1.4.6
 [1.4.5]: https://github.com/lineledger/lineledger/compare/v1.4.4...v1.4.5
