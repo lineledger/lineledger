@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\EmailsReport;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasColumnToggles;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportDateRange;
@@ -35,6 +36,7 @@ use Livewire\WithPagination;
  */
 new #[Title('Transactions')] class extends Component {
     use EmailsReport;
+    use ExportsInDocumentLanguage;
     use HasColumnToggles;
     use HasCustomReportHeader;
     use HasReportDateRange;
@@ -459,15 +461,17 @@ new #[Title('Transactions')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        // The PDF export stays ungrouped (flat rows; extra 'group' keys are
-        // ignored by the template) — grouping is an on-screen + CSV/XLSX concern.
-        return app(PdfExporter::class)->download('pdf.reports.transactions', [
-            'company' => $this->company,
-            'rows' => iterator_to_array($this->exportRows()),
-            'title' => $this->effectiveTitle('Transactions'),
-            'period' => $this->startDate.' to '.$this->endDate,
-            'context' => $this->exportContext(),
-        ], $this->exportFilename('pdf'));
+        return $this->inDocumentLanguage(function () {
+            // The PDF export stays ungrouped (flat rows; extra 'group' keys are
+            // ignored by the template) — grouping is an on-screen + CSV/XLSX concern.
+            return app(PdfExporter::class)->download('pdf.reports.transactions', [
+                'company' => $this->company,
+                'rows' => iterator_to_array($this->exportRows()),
+                'title' => $this->effectiveTitle(__('Transactions')),
+                'period' => $this->startDate.' '.__('to').' '.$this->endDate,
+                'context' => $this->exportContext(),
+            ], $this->exportFilename('pdf'));
+        });
     }
 
     /** Account/contact filter summary shown in export headers, or null when unfiltered. */

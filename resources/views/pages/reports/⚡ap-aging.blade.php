@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\EmailsReport;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasColumnToggles;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
@@ -21,6 +22,7 @@ use Livewire\Component;
 new #[Title('AP Aging')] class extends Component
 {
     use EmailsReport;
+    use ExportsInDocumentLanguage;
     use HasColumnToggles;
     use HasCustomReportHeader;
     use HasReportAsOfDate;
@@ -223,26 +225,29 @@ new #[Title('AP Aging')] class extends Component
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        if ($this->view === 'detail') {
-            return app(PdfExporter::class)->download('pdf.reports.aging-detail', [
-                'company' => $this->company,
-                'title' => $this->effectiveTitle('AP Aging Detail'),
-                'entityLabel' => 'Vendor',
-                'docLabel' => 'Bill',
-                'emptyMessage' => 'No open bills as of this date.',
-                'report' => $this->detailReport,
-                'asOf' => $this->asOf,
-            ], "ap-aging-detail-{$this->asOf}.pdf");
-        }
+        return $this->inDocumentLanguage(function () {
+            if ($this->view === 'detail') {
+                return app(PdfExporter::class)->download('pdf.reports.aging-detail', [
+                    'company' => $this->company,
+                    'title' => $this->effectiveTitle(__('AP Aging Detail')),
+                    'entityLabel' => __('Vendor'),
+                    'docLabel' => __('Bill'),
+                    'docNoLabel' => __('Bill #'),
+                    'emptyMessage' => __('No open bills as of this date.'),
+                    'report' => $this->detailReport,
+                    'asOf' => $this->asOf,
+                ], "ap-aging-detail-{$this->asOf}.pdf");
+            }
 
-        return app(PdfExporter::class)->download('pdf.reports.aging', [
-            'company' => $this->company,
-            'title' => $this->effectiveTitle('AP Aging'),
-            'entityLabel' => 'Vendor',
-            'emptyMessage' => 'No open bills as of this date.',
-            'report' => $this->report,
-            'asOf' => $this->asOf,
-        ], "ap-aging-{$this->asOf}.pdf");
+            return app(PdfExporter::class)->download('pdf.reports.aging', [
+                'company' => $this->company,
+                'title' => $this->effectiveTitle(__('AP Aging')),
+                'entityLabel' => __('Vendor'),
+                'emptyMessage' => __('No open bills as of this date.'),
+                'report' => $this->report,
+                'asOf' => $this->asOf,
+            ], "ap-aging-{$this->asOf}.pdf");
+        });
     }
 }; ?>
 

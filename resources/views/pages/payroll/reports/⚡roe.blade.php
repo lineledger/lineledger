@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Enums\JurisdictionCapability;
 use App\Enums\PermissionAction;
 use App\Enums\RoeReason;
@@ -18,6 +19,8 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Record of Employment')] class extends Component {
+    use ExportsInDocumentLanguage;
+
     public Company $company;
 
     #[Url(as: 'contact')]
@@ -80,14 +83,16 @@ new #[Title('Record of Employment')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function downloadPdf()
     {
-        $roe = $this->roe;
+        return $this->inDocumentLanguage(function () {
+            $roe = $this->roe;
 
-        abort_if($roe === null, 404);
+            abort_if($roe === null, 404);
 
-        return app(PdfExporter::class)->download('pdf.reports.roe', [
-            'company' => $this->company,
-            'roe' => $roe,
-        ], 'roe-'.$this->contactId.'.pdf');
+            return app(PdfExporter::class)->download('pdf.reports.roe', [
+                'company' => $this->company,
+                'roe' => $roe,
+            ], 'roe-'.$this->contactId.'.pdf');
+        });
     }
 
     #[Requires(null, PermissionAction::Print)]

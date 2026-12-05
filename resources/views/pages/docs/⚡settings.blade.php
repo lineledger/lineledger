@@ -119,9 +119,12 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             {{ __('The top of the edit page holds the details that print on documents and drive the books: Company name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below.') }}
         </flux:text>
         <flux:text>
-            {{ __('The same block holds the Document language: the language of the organization’s invoices, invoice emails, and customer payment portal for every customer who has no language of their own (see') }}
+            {{ __('The same block holds the Document language: the language of the organization’s invoices, reports, invoice emails, and customer payment portal for every customer who has no language of their own (see') }}
             <a class="underline" href="{{ route('docs.languages') }}" wire:navigate>{{ __('Languages') }}</a>{{ __('). A UK organization also has a Company number field for its Companies House number, which prints on invoices and other forms beneath the VAT number (see') }}
             <a class="underline" href="{{ route('docs.united-kingdom') }}" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __(').') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Beside it, Paper size sets the page every PDF prints on — invoices, estimates, statements, reports and the rest: Letter (8.5 × 11 in), Legal (8.5 × 14 in) or A4. An organization in Canada or the United States starts on Letter, anywhere else on A4. Cheques, the CRA and Revenu Québec slips and the UK statutory accounts keep the size of their own forms.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Switching organizations') }}</flux:heading>

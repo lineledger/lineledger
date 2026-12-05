@@ -1,6 +1,6 @@
 @extends('pdf.reports._layout', [
-    'title' => $title ?? 'Trial Balance',
-    'period' => 'as of '.$asOf,
+    'title' => $title ?? __('Trial Balance'),
+    'period' => __('as of').' '.$asOf,
 ])
 
 @section('content')
@@ -8,11 +8,11 @@
 <table class="data">
     <thead>
         <tr>
-            <th>Code</th>
-            <th>Account</th>
-            <th>Type</th>
-            <th class="num">Debit</th>
-            <th class="num">Credit</th>
+            <th>{{ __('Code') }}</th>
+            <th>{{ __('Account') }}</th>
+            <th>{{ __('Type') }}</th>
+            <th class="num">{{ __('Debit') }}</th>
+            <th class="num">{{ __('Credit') }}</th>
         </tr>
     </thead>
     <tbody>
@@ -25,12 +25,12 @@
                 <td class="num">{{ $row['credit'] ? $fmt->format($row['credit']) : '' }}</td>
             </tr>
         @empty
-            <tr><td colspan="5" style="text-align:center; color:#6b7280;">No activity through this date.</td></tr>
+            <tr><td colspan="5" style="text-align:center; color:#6b7280;">{{ __('No activity through this date.') }}</td></tr>
         @endforelse
     </tbody>
     <tfoot>
         <tr>
-            <td colspan="3" style="text-align:right;">Totals</td>
+            <td colspan="3" style="text-align:right;">{{ __('Totals') }}</td>
             <td class="num">{{ $fmt->format($report['totals']['debit']) }}</td>
             <td class="num">{{ $fmt->format($report['totals']['credit']) }}</td>
         </tr>
@@ -38,6 +38,6 @@
 </table>
 
 @if ($report['totals']['debit'] !== $report['totals']['credit'])
-    <div class="footer neg">Trial balance is out of balance — this should never happen.</div>
+    <div class="footer neg">{{ __('Trial balance is out of balance — this should never happen!') }}</div>
 @endif
 @endsection

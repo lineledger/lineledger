@@ -114,7 +114,7 @@ class ContactStatementBuilder
                     'date' => $date->toDateString(),
                     'sort' => $date->timestamp,
                     'doc_no' => $numbers[$r->source_type][$r->source_id] ?? $r->entry_no,
-                    'type' => $meta['label'],
+                    'type' => __($meta['label']),
                     'memo' => $r->entry_memo ?? $r->line_memo ?? '',
                     'sales_rep' => $reps[$r->source_type][$r->source_id] ?? '',
                     'customer_po' => $pos[$r->source_type][$r->source_id] ?? '',

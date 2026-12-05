@@ -1,6 +1,6 @@
 @extends('pdf.reports._layout', [
-    'title' => $title ?? 'Income Statement',
-    'period' => $startDate.' to '.$endDate.($comparisonNote ?? ''),
+    'title' => $title ?? __('Income Statement'),
+    'period' => $startDate.' '.__('to').' '.$endDate.($comparisonNote ?? ''),
 ])
 
 @section('content')
@@ -13,16 +13,16 @@
 <table class="data">
     <thead>
         <tr>
-            <th>Account</th>
-            <th class="num">Current</th>
-            @if ($showComparison) <th class="num">Prior</th> @endif
+            <th>{{ __('Account') }}</th>
+            <th class="num">{{ __('Current') }}</th>
+            @if ($showComparison) <th class="num">{{ __('Prior') }}</th> @endif
         </tr>
     </thead>
     <tbody>
         @php $sections = [
-            'income' => 'Income',
-            'cogs' => 'Cost of Goods Sold',
-            'expense' => 'Expenses',
+            'income' => __('Income'),
+            'cogs' => __('Cost of Goods Sold'),
+            'expense' => __('Expenses'),
         ]; @endphp
 
         @foreach ($sections as $key => $label)
@@ -49,7 +49,7 @@
                     @endforeach
                     @if ($block['type'] === 'section')
                         <tr class="subtotal">
-                            <td style="padding-left: 24px;">Total {{ $block['name'] }}</td>
+                            <td style="padding-left: 24px;">{{ __('Total') }} {{ $block['name'] }}</td>
                             <td class="num">{{ $fmt->format($block['subtotal']) }}</td>
                             @if ($showComparison)
                                 <td class="num" style="color:#6b7280;">{{ $fmt->format($block['prior_subtotal']) }}</td>
@@ -58,7 +58,7 @@
                     @endif
                 @endforeach
                 <tr class="subtotal">
-                    <td>Total {{ $label }}</td>
+                    <td>{{ __('Total') }} {{ $label }}</td>
                     <td class="num {{ $fmt->pdfClass($total) }}">{{ $fmt->format($total) }}</td>
                     @if ($showComparison)
                         <td class="num" style="color:#6b7280;">{{ $fmt->format($priorTotal) }}</td>

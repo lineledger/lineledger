@@ -10,6 +10,7 @@ use App\Enums\ContributionMethod;
 use App\Enums\Country;
 use App\Enums\LegalStructure;
 use App\Enums\OrganizationType;
+use App\Enums\PaperSize;
 use App\Enums\PeriodLockMode;
 use App\Enums\PermissionAction;
 use App\Enums\Section;
@@ -58,6 +59,8 @@ new class extends Component
     public string $timezone = 'UTC';
 
     public string $locale = 'en';
+
+    public string $paperSize = 'letter';
 
     public bool $autoApplyCustomerCredits = false;
 
@@ -176,6 +179,7 @@ new class extends Component
         $this->fiscalYearStartMonth = $company->fiscal_year_start_month;
         $this->timezone = $company->timezone ?: 'UTC';
         $this->locale = $company->locale ?: 'en';
+        $this->paperSize = $company->paperSize()->value;
         $this->autoApplyCustomerCredits = (bool) $company->auto_apply_customer_credits;
         $this->insightsAiNarration = $company->insightsAiNarrationEnabled();
         $this->bankImportAi = $company->bankImportAiEnabled();
@@ -251,6 +255,7 @@ new class extends Component
             'fiscalYearStartMonth' => ['required', 'integer', 'between:1,12'],
             'timezone' => ['required', 'string', Rule::in(timezone_identifiers_list())],
             'locale' => ['required', 'string', Rule::in(\App\Support\Locales::codes())],
+            'paperSize' => ['required', Rule::enum(PaperSize::class)],
             'autoApplyCustomerCredits' => ['boolean'],
             'requireTwoFactor' => ['boolean'],
             'featuresEmployees' => ['boolean'],
@@ -332,6 +337,7 @@ new class extends Component
                 'fiscal_year_start_month' => $validated['fiscalYearStartMonth'],
                 'timezone' => $validated['timezone'],
                 'locale' => $validated['locale'],
+                'paper_size' => $validated['paperSize'],
                 'auto_apply_customer_credits' => (bool) ($validated['autoApplyCustomerCredits'] ?? false),
                 'warn_duplicate_bill_no' => (bool) ($validated['warnDuplicateBillNo'] ?? false),
                 'cheque_offset_x' => ($validated['chequeOffsetX'] ?? '') !== '' ? (float) $validated['chequeOffsetX'] : null,
@@ -757,12 +763,24 @@ new class extends Component
                             <flux:select
                                 wire:model="locale"
                                 :label="__('Document language')"
-                                :description="__('Default language for invoices, invoice emails, and the customer payment portal. A customer can override this on their profile.')"
+                                :description="__('Default language for invoices, reports, invoice emails, and the customer payment portal. A customer can override this on their profile.')"
                                 required
                                 data-test="company-locale-select"
                             >
                                 @foreach (\App\Support\Locales::options() as $code => $label)
                                     <flux:select.option :value="$code">{{ $label }}</flux:select.option>
+                                @endforeach
+                            </flux:select>
+
+                            <flux:select
+                                wire:model="paperSize"
+                                :label="__('Paper size')"
+                                :description="__('Page size for invoices, statements, reports and other PDFs. Cheques and government slips keep their own form size.')"
+                                required
+                                data-test="company-paper-size-select"
+                            >
+                                @foreach (PaperSize::options() as $value => $label)
+                                    <flux:select.option :value="$value">{{ $label }}</flux:select.option>
                                 @endforeach
                             </flux:select>
 

@@ -1,6 +1,6 @@
 @extends('pdf.reports._layout', [
     'title' => $title,
-    'period' => $startDate.' to '.$endDate,
+    'period' => $startDate.' '.__('to').' '.$endDate,
     'metaLines' => [$contact->display_name],
 ])
 
@@ -10,21 +10,21 @@
 <table class="data">
     <thead>
         <tr>
-            <th>Date</th>
-            <th>Type</th>
-            <th>Doc #</th>
+            <th>{{ __('Date') }}</th>
+            <th>{{ __('Type') }}</th>
+            <th>{{ __('Doc #') }}</th>
             @if ($showRep)
-                <th>Rep</th>
+                <th>{{ __('Rep') }}</th>
             @endif
-            <th>Memo</th>
-            <th class="num">Debit</th>
-            <th class="num">Credit</th>
-            <th class="num">Running</th>
+            <th>{{ __('Memo') }}</th>
+            <th class="num">{{ __('Debit') }}</th>
+            <th class="num">{{ __('Credit') }}</th>
+            <th class="num">{{ __('Running') }}</th>
         </tr>
     </thead>
     <tbody>
         <tr class="italic">
-            <td colspan="{{ $cols - 1 }}">Opening balance</td>
+            <td colspan="{{ $cols - 1 }}">{{ __('Opening balance') }}</td>
             <td class="num">{{ number_format($report['opening'] / 100, 2) }}</td>
         </tr>
         @forelse ($report['lines'] as $line)
@@ -41,11 +41,11 @@
                 <td class="num">{{ number_format($line['running'] / 100, 2) }}</td>
             </tr>
         @empty
-            <tr><td colspan="{{ $cols }}" style="text-align:center; color:#6b7280;">No transactions in this range.</td></tr>
+            <tr><td colspan="{{ $cols }}" style="text-align:center; color:#6b7280;">{{ __('No transactions in this range.') }}</td></tr>
         @endforelse
         @if (! empty($report['lines']))
             <tr class="subtotal">
-                <td colspan="{{ $cols - 3 }}" style="text-align:right;">Period totals</td>
+                <td colspan="{{ $cols - 3 }}" style="text-align:right;">{{ __('Period totals') }}</td>
                 <td class="num">{{ number_format($report['period_debit'] / 100, 2) }}</td>
                 <td class="num">{{ number_format($report['period_credit'] / 100, 2) }}</td>
                 <td></td>
@@ -54,7 +54,7 @@
     </tbody>
     <tfoot>
         <tr>
-            <td colspan="{{ $cols - 1 }}" style="text-align:right;">Closing balance</td>
+            <td colspan="{{ $cols - 1 }}" style="text-align:right;">{{ __('Closing balance') }}</td>
             <td class="num">{{ number_format($report['closing'] / 100, 2) }}</td>
         </tr>
     </tfoot>

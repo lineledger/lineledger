@@ -13,6 +13,7 @@ use App\Enums\Industry;
 use App\Enums\JurisdictionCapability;
 use App\Enums\LegalStructure;
 use App\Enums\OrganizationType;
+use App\Enums\PaperSize;
 use App\Enums\PeriodLockMode;
 use App\Enums\RemittanceFrequency;
 use App\Enums\Section;
@@ -70,6 +71,7 @@ use Illuminate\Support\Facades\Storage;
     'fiscal_year_start_month',
     'timezone',
     'locale',
+    'paper_size',
     'auto_apply_customer_credits',
     'warn_duplicate_bill_no',
     'cheque_offset_x',
@@ -505,6 +507,15 @@ class Company extends Model
     public function getJurisdictionAttribute(): Country
     {
         return Country::tryFrom((string) $this->address_country) ?? Country::Canada;
+    }
+
+    /**
+     * The page size this organization's PDFs print on: its own choice, or its
+     * country's default (Letter in Canada and the US, A4 elsewhere).
+     */
+    public function paperSize(): PaperSize
+    {
+        return $this->paper_size ?? PaperSize::defaultFor($this->jurisdiction);
     }
 
     /**
@@ -1022,6 +1033,7 @@ class Company extends Model
             'setup_completed_at' => 'datetime',
             'lock_date' => 'date:Y-m-d',
             'lock_mode' => PeriodLockMode::class,
+            'paper_size' => PaperSize::class,
             'fiscal_year_start_month' => 'integer',
             'document_logo_max_height' => 'integer',
             'auto_apply_customer_credits' => 'boolean',

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <title>ROE worksheet — {{ $roe['employee'] }}</title>
+    <title>{{ __('ROE worksheet') }} — {{ $roe['employee'] }}</title>
     <style>
         @page { margin: 28px 32px; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1f2937; }
@@ -21,23 +21,23 @@
 </head>
 <body>
     @php($fmt = fn ($c) => number_format($c / 100, 2))
-    <h1>Record of Employment — Worksheet</h1>
+    <h1>{{ __('Record of Employment — Worksheet') }}</h1>
     <div class="subtitle">{{ $company->name }}</div>
 
     <table class="blocks">
-        <tr><td class="label">Employee</td><td>{{ $roe['employee'] }}@if ($roe['sin_last4']) (SIN •••• {{ $roe['sin_last4'] }})@endif</td></tr>
-        <tr><td class="label">Block 10 — First day worked</td><td>{{ $roe['first_day'] ?? '—' }}</td></tr>
-        <tr><td class="label">Block 11 — Last day for which paid</td><td>{{ $roe['last_day'] }}</td></tr>
-        <tr><td class="label">Block 12 — Final pay period ending</td><td>{{ $roe['final_period_end'] ?? '—' }}</td></tr>
-        <tr><td class="label">Block 16 — Reason for issuing</td><td>{{ $roe['reason_label'] }}</td></tr>
-        <tr><td class="label">Block 15A — Total insurable hours</td><td>{{ $roe['total_insurable_hours'] }}</td></tr>
-        <tr><td class="label">Block 15B — Total insurable earnings@if (isset($roe['block_15b_periods'])) (last {{ $roe['block_15b_periods'] }} pay periods)@endif</td><td>{{ $fmt($roe['total_insurable_earnings_cents']) }}</td></tr>
+        <tr><td class="label">{{ __('Employee') }}</td><td>{{ $roe['employee'] }}@if ($roe['sin_last4']) ({{ __('SIN') }} •••• {{ $roe['sin_last4'] }})@endif</td></tr>
+        <tr><td class="label">{{ __('Block 10 — First day worked') }}</td><td>{{ $roe['first_day'] ?? '—' }}</td></tr>
+        <tr><td class="label">{{ __('Block 11 — Last day for which paid') }}</td><td>{{ $roe['last_day'] }}</td></tr>
+        <tr><td class="label">{{ __('Block 12 — Final pay period ending') }}</td><td>{{ $roe['final_period_end'] ?? '—' }}</td></tr>
+        <tr><td class="label">{{ __('Block 16 — Reason for issuing') }}</td><td>{{ $roe['reason_label'] }}</td></tr>
+        <tr><td class="label">{{ __('Block 15A — Total insurable hours') }}</td><td>{{ $roe['total_insurable_hours'] }}</td></tr>
+        <tr><td class="label">{{ __('Block 15B — Total insurable earnings') }}@if (isset($roe['block_15b_periods'])) {{ __('(last :n pay periods)', ['n' => $roe['block_15b_periods']]) }}@endif</td><td>{{ $fmt($roe['total_insurable_earnings_cents']) }}</td></tr>
     </table>
 
-    <strong>Block 15C — Insurable earnings by pay period (most recent first)</strong>
+    <strong>{{ __('Block 15C — Insurable earnings by pay period (most recent first)') }}</strong>
     <table class="periods">
         <thead>
-            <tr><th>Pay period ending</th><th class="num">Insurable hours</th><th class="num">Insurable earnings</th></tr>
+            <tr><th>{{ __('Pay period ending') }}</th><th class="num">{{ __('Insurable hours') }}</th><th class="num">{{ __('Insurable earnings') }}</th></tr>
         </thead>
         <tbody>
         @foreach ($roe['periods'] as $p)
@@ -49,10 +49,10 @@
         @endforeach
         </tbody>
         <tfoot>
-            <tr><td>Total</td><td class="num">{{ $roe['total_insurable_hours'] }}</td><td class="num">{{ $fmt(array_sum(array_column($roe['periods'], 'insurable_earnings_cents'))) }}</td></tr>
+            <tr><td>{{ __('Total') }}</td><td class="num">{{ $roe['total_insurable_hours'] }}</td><td class="num">{{ $fmt(array_sum(array_column($roe['periods'], 'insurable_earnings_cents'))) }}</td></tr>
         </tfoot>
     </table>
 
-    <div class="footer">Generated {{ \App\Support\Reporting\GeneratedAt::label($company) }}. Transcribe into Service Canada ROE Web, or upload the ROE Web XML (.BLK) there with Upload a Payroll Extract File; ROE Web works out Block 15B from Block 15C. LineLedger does not submit the ROE.</div>
+    <div class="footer">{{ __('Generated') }} {{ \App\Support\Reporting\GeneratedAt::label($company) }}. {{ __('Transcribe into Service Canada ROE Web, or upload the ROE Web XML (.BLK) there with Upload a Payroll Extract File; ROE Web works out Block 15B from Block 15C. LineLedger does not submit the ROE.') }}</div>
 </body>
 </html>

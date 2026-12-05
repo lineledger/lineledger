@@ -120,6 +120,22 @@ final class Locales
     }
 
     /**
+     * Render an organization's own document (a report, a report package) in
+     * its document language, whoever is viewing: the same language its
+     * invoices go out in, and the same whether it is downloaded or emailed
+     * on a schedule from the queue.
+     *
+     * @template T
+     *
+     * @param  Closure(): T  $callback
+     * @return T
+     */
+    public static function forOrganizationDocument(Company $company, Closure $callback): mixed
+    {
+        return self::using(self::forDocument(null, $company), $callback);
+    }
+
+    /**
      * Render staff mail in the recipient's UI language when they have one.
      *
      * @template T

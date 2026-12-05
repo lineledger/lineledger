@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Enums\JurisdictionCapability;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
@@ -17,6 +18,8 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('1099 Summary')] class extends Component {
+    use ExportsInDocumentLanguage;
+
     public Company $company;
 
     #[Url(as: 'year')]
@@ -101,14 +104,16 @@ new #[Title('1099 Summary')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.form-1099', [
-            'company' => $this->company,
-            'rows' => $this->rows,
-            'totals' => $this->totals(),
-            'year' => $this->year,
-            // The PDF is printed in English, so the amount is too.
-            'threshold' => Money::fromCents(Form1099Threshold::centsFor($this->year), 'USD')->format('en'),
-        ], "1099-summary-{$this->year}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.form-1099', [
+                'company' => $this->company,
+                'rows' => $this->rows,
+                'totals' => $this->totals(),
+                'year' => $this->year,
+                // Formatted in the document language the PDF prints in.
+                'threshold' => Money::fromCents(Form1099Threshold::centsFor($this->year), 'USD')->format(),
+            ], "1099-summary-{$this->year}.pdf");
+        });
     }
 }; ?>
 

@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportDateRange;
 use App\Concerns\Memorizable;
@@ -19,6 +20,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('T2125 Business Activities')] class extends Component {
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportDateRange;
     use Memorizable;
@@ -148,14 +150,16 @@ new #[Title('T2125 Business Activities')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.t2125', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'cca' => $this->cca,
-            'netAfterCca' => $this->report['is']['net_income'] - $this->cca['total_cca_cents'],
-            'taxYear' => $this->taxYear(),
-            'title' => $this->effectiveTitle('T2125 Business Activities'),
-        ], "t2125-{$this->taxYear()}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.t2125', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'cca' => $this->cca,
+                'netAfterCca' => $this->report['is']['net_income'] - $this->cca['total_cca_cents'],
+                'taxYear' => $this->taxYear(),
+                'title' => $this->effectiveTitle(__('T2125 Business Activities')),
+            ], "t2125-{$this->taxYear()}.pdf");
+        });
     }
 }; ?>
 

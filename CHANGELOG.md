@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Paper size.** Settings → Organizations has a **Paper size** beside the document
+  language: Letter (8.5 × 11 in), Legal (8.5 × 14 in) or A4. Invoices, estimates,
+  statements, receipts, reports and every other PDF print on it. Until now every PDF
+  printed on A4. An organization in Canada or the United States now defaults to
+  Letter, one anywhere else to A4, existing organizations included, until someone
+  picks a size. Cheques, the CRA and Revenu Québec slips and the UK statutory
+  accounts keep their own forms' sizes. Migration: adds a nullable
+  `companies.paper_size`.
+
+### Changed
+
+- **Report PDFs print in the organization's document language.** The income
+  statement, balance sheet, cash flow, trial balance, agings, ledgers, sales tax,
+  bank reconciliation, payroll summaries and the other report PDFs were English-only.
+  They are now translated, and print in the language the organization's invoices go
+  out in, whether downloaded, printed, emailed or sent on a schedule. The report on
+  screen stays in the viewer's language. Combined reports across several
+  organizations print in the viewer's language.
+
 ## [1.5.1] - 2026-12-04
 
 **Highlights.** A security patch. Laravel moves to 13.45 for a numeric-validation

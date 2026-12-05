@@ -45,6 +45,9 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
         <flux:text>
             {{ __('A new organization in Quebec starts in French. Anywhere else it starts in the language of the person who created it, so someone working in French who sets up an Ontario or UK organization gets French documents — check the setting after creating one. Organizations that existed before languages were added start in English.') }}
         </flux:text>
+        <flux:text>
+            {{ __('Reports you download, print or email as a PDF — the income statement, balance sheet, trial balance, agings, sales tax, payroll summaries and the rest — print in the document language too, whatever language you use LineLedger in, so a French organization’s financial statements come out in French. The report on screen stays in your own language. Combined reports across several organizations print in your own language, since each organization has its own.') }}
+        </flux:text>
 
         {{-- ───────────────────────── Customer language ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('A customer’s language') }}</flux:heading>

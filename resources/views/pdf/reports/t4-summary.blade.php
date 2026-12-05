@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <title>T4 Summary — {{ $company->name }} — {{ $year }}</title>
+    <title>{{ __('T4 Summary') }} — {{ $company->name }} — {{ $year }}</title>
     <style>
         @page { margin: 28px 32px; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1f2937; }
@@ -18,15 +18,15 @@
 </head>
 <body>
     @php($fmt = fn ($c) => number_format($c / 100, 2))
-    <h1>T4 Summary {{ $year }}</h1>
-    <div class="subtitle">{{ $company->name }} · {{ $summary['slip_count'] }} slip(s)</div>
+    <h1>{{ __('T4 Summary') }} {{ $year }}</h1>
+    <div class="subtitle">{{ $company->name }} · {{ __(':count slip(s)', ['count' => $summary['slip_count']]) }}</div>
 
     <table>
         <thead>
             <tr>
-                <th>Employee</th>
-                <th class="num">14 Income</th><th class="num">16 CPP</th><th class="num">18 EI</th>
-                <th class="num">22 Tax</th><th class="num">24 EI ins.</th><th class="num">26 CPP pens.</th>
+                <th>{{ __('Employee') }}</th>
+                <th class="num">{{ __('14 Income') }}</th><th class="num">{{ __('16 CPP') }}</th><th class="num">{{ __('18 EI') }}</th>
+                <th class="num">{{ __('22 Tax') }}</th><th class="num">{{ __('24 EI ins.') }}</th><th class="num">{{ __('26 CPP pens.') }}</th>
             </tr>
         </thead>
         <tbody>
@@ -44,7 +44,7 @@
         </tbody>
         <tfoot>
             <tr>
-                <td>Totals</td>
+                <td>{{ __('Totals') }}</td>
                 <td class="num">{{ $fmt($summary['box14']) }}</td>
                 <td class="num">{{ $fmt($summary['box16'] + $summary['box16a']) }}</td>
                 <td class="num">{{ $fmt($summary['box18']) }}</td>
@@ -56,10 +56,10 @@
     </table>
 
     <p style="margin-top:14px;">
-        Employer CPP contributions: <strong>{{ $fmt($summary['employer_cpp']) }}</strong> &nbsp;·&nbsp;
-        Employer EI contributions: <strong>{{ $fmt($summary['employer_ei']) }}</strong>
+        {{ __('Employer CPP contributions:') }} <strong>{{ $fmt($summary['employer_cpp']) }}</strong> &nbsp;·&nbsp;
+        {{ __('Employer EI contributions:') }} <strong>{{ $fmt($summary['employer_ei']) }}</strong>
     </p>
 
-    <div class="footer">Generated {{ \App\Support\Reporting\GeneratedAt::label($company) }}. Figures from posted pay runs in {{ $year }}.</div>
+    <div class="footer">{{ __('Generated') }} {{ \App\Support\Reporting\GeneratedAt::label($company) }}. {{ __('Figures from posted pay runs in :year.', ['year' => $year]) }}</div>
 </body>
 </html>

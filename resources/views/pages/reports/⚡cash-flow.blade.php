@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\EmailsReport;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportChart;
 use App\Concerns\HasReportComparison;
@@ -23,6 +24,7 @@ use Livewire\Component;
 
 new #[Title('Cash Flow Statement')] class extends Component {
     use EmailsReport;
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportChart;
     use HasReportComparison;
@@ -170,16 +172,18 @@ new #[Title('Cash Flow Statement')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.cash-flow', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-            'showComparison' => $this->showComparison,
-            'comparisonNote' => $this->comparisonNote,
-            'title' => $this->effectiveTitle('Cash Flow Statement'),
-            'fmt' => $this->numberFormat,
-        ], "cash-flow-{$this->startDate}-{$this->endDate}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.cash-flow', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+                'showComparison' => $this->showComparison,
+                'comparisonNote' => $this->comparisonNote,
+                'title' => $this->effectiveTitle(__('Cash Flow Statement')),
+                'fmt' => $this->numberFormat,
+            ], "cash-flow-{$this->startDate}-{$this->endDate}.pdf");
+        });
     }
 }; ?>
 

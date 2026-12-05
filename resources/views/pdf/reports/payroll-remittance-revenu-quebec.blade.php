@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <title>Revenu Québec Remittance — {{ $company->name }}</title>
+    <title>{{ __('Revenu Québec Remittance') }} — {{ $company->name }}</title>
     <style>
         @page { margin: 28px 32px; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1f2937; }
@@ -23,32 +23,32 @@
 </head>
 <body>
     @php($fmt = fn ($c) => number_format($c / 100, 2))
-    <h1>Revenu Québec — Source Deductions &amp; Employer Contributions (TPZ-1015.R.14)</h1>
+    <h1>{{ __('Revenu Québec — Source Deductions & Employer Contributions (TPZ-1015.R.14)') }}</h1>
     <div class="subtitle">{{ $company->name }}</div>
     <div class="meta">
-        Remitting period: {{ $periodLabel }}<br>
-        Generated {{ \App\Support\Reporting\GeneratedAt::label($company) }}
+        {{ __('Remitting period: :period', ['period' => $periodLabel]) }}<br>
+        {{ __('Generated') }} {{ \App\Support\Reporting\GeneratedAt::label($company) }}
     </div>
 
     <table class="summary">
-        <tr><td class="label">Quebec income tax withheld</td><td class="num">{{ $fmt($summary['quebec_tax_cents']) }}</td></tr>
-        <tr><td class="label">Total QPP (employee + employer)</td><td class="num">{{ $fmt($summary['total_qpp_cents']) }}</td></tr>
-        <tr><td class="label">Total QPIP (employee + employer)</td><td class="num">{{ $fmt($summary['total_qpip_cents']) }}</td></tr>
-        <tr><td class="label">QHSF (employer)</td><td class="num">{{ $fmt($summary['qhsf_cents']) }}</td></tr>
-        <tr><td class="label">CNESST (employer)</td><td class="num">{{ $fmt($summary['cnesst_cents']) }}</td></tr>
-        <tr class="total"><td class="label">Amount of current payment</td><td class="num">{{ $fmt($summary['remittance_due_cents']) }}</td></tr>
+        <tr><td class="label">{{ __('Quebec income tax withheld') }}</td><td class="num">{{ $fmt($summary['quebec_tax_cents']) }}</td></tr>
+        <tr><td class="label">{{ __('Total QPP (employee + employer)') }}</td><td class="num">{{ $fmt($summary['total_qpp_cents']) }}</td></tr>
+        <tr><td class="label">{{ __('Total QPIP (employee + employer)') }}</td><td class="num">{{ $fmt($summary['total_qpip_cents']) }}</td></tr>
+        <tr><td class="label">{{ __('QHSF (employer)') }}</td><td class="num">{{ $fmt($summary['qhsf_cents']) }}</td></tr>
+        <tr><td class="label">{{ __('CNESST (employer)') }}</td><td class="num">{{ $fmt($summary['cnesst_cents']) }}</td></tr>
+        <tr class="total"><td class="label">{{ __('Amount of current payment') }}</td><td class="num">{{ $fmt($summary['remittance_due_cents']) }}</td></tr>
     </table>
 
     <div class="meta">
-        Quebec payroll: {{ $fmt($summary['quebec_gross_cents']) }} &nbsp;·&nbsp;
-        Quebec employees in period: {{ $summary['employee_count'] }}
+        {{ __('Quebec payroll: :amount', ['amount' => $fmt($summary['quebec_gross_cents'])]) }} &nbsp;·&nbsp;
+        {{ __('Quebec employees in period: :n', ['n' => $summary['employee_count']]) }}
     </div>
 
     <table class="runs">
         <thead>
             <tr>
-                <th>Run #</th><th>Pay date</th><th class="num">Employees</th><th class="num">Quebec gross</th>
-                <th class="num">QPP</th><th class="num">QPIP</th><th class="num">Quebec tax</th><th class="num">QHSF + CNESST</th><th class="num">Remittance</th>
+                <th>{{ __('Run #') }}</th><th>{{ __('Pay date') }}</th><th class="num">{{ __('Employees') }}</th><th class="num">{{ __('Quebec gross') }}</th>
+                <th class="num">{{ __('QPP') }}</th><th class="num">{{ __('QPIP') }}</th><th class="num">{{ __('Quebec tax') }}</th><th class="num">{{ __('QHSF + CNESST') }}</th><th class="num">{{ __('Remittance') }}</th>
             </tr>
         </thead>
         <tbody>
@@ -65,11 +65,11 @@
                 <td class="num">{{ $fmt($row['remittance_cents']) }}</td>
             </tr>
         @empty
-            <tr><td colspan="9" style="text-align:center; color:#6b7280;">No posted Quebec pay runs in this period.</td></tr>
+            <tr><td colspan="9" style="text-align:center; color:#6b7280;">{{ __('No posted Quebec pay runs in this period.') }}</td></tr>
         @endforelse
         </tbody>
     </table>
 
-    <div class="footer">Enter these totals on your TPZ-1015.R.14 in My Account for businesses at Revenu Québec. Includes posted pay runs whose pay date falls in the remitting period; amounts reflect any manual adjustments.</div>
+    <div class="footer">{{ __('Enter these totals on your TPZ-1015.R.14 in My Account for businesses at Revenu Québec. Includes posted pay runs whose pay date falls in the remitting period; amounts reflect any manual adjustments.') }}</div>
 </body>
 </html>
