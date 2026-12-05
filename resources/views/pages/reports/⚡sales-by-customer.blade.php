@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasColumnToggles;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportComparison;
@@ -22,6 +23,7 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Sales by Customer')] class extends Component {
+    use ExportsInDocumentLanguage;
     use HasColumnToggles;
     use HasCustomReportHeader;
     use HasReportComparison;
@@ -163,36 +165,38 @@ new #[Title('Sales by Customer')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        $money = fn (int $c): string => number_format($c / 100, 2);
-        $curTotal = (int) $this->rows->sum(fn (ComparisonRow $r): int => $r->amountCents);
+        return $this->inDocumentLanguage(function () {
+            $money = fn (int $c): string => number_format($c / 100, 2);
+            $curTotal = (int) $this->rows->sum(fn (ComparisonRow $r): int => $r->amountCents);
 
-        if ($this->showComparison()) {
-            $pct = fn (?float $p): string => $p === null ? '—' : number_format($p, 1).'%';
-            $priorTotal = (int) $this->rows->sum(fn (ComparisonRow $r): int => $r->priorAmountCents);
-            $headers = [['label' => 'Customer'], ['label' => 'Sales', 'num' => true], ['label' => 'Prior', 'num' => true], ['label' => 'Change', 'num' => true], ['label' => '% Change', 'num' => true]];
-            $rows = $this->rows->map(fn (ComparisonRow $r): array => [
-                ['value' => $r->label],
-                ['value' => $money($r->amountCents), 'num' => true],
-                ['value' => $money($r->priorAmountCents), 'num' => true],
-                ['value' => $money($r->changeCents()), 'num' => true],
-                ['value' => $pct($r->changePct()), 'num' => true],
-            ])->all();
-            $totals = [['value' => 'Total'], ['value' => $money($curTotal), 'num' => true], ['value' => $money($priorTotal), 'num' => true], ['value' => $money($curTotal - $priorTotal), 'num' => true], ['value' => '', 'num' => true]];
-        } else {
-            $headers = [['label' => 'Customer'], ['label' => 'Sales', 'num' => true]];
-            $rows = $this->rows->map(fn (ComparisonRow $r): array => [['value' => $r->label], ['value' => $money($r->amountCents), 'num' => true]])->all();
-            $totals = [['value' => 'Total'], ['value' => $money($curTotal), 'num' => true]];
-        }
+            if ($this->showComparison()) {
+                $pct = fn (?float $p): string => $p === null ? '—' : number_format($p, 1).'%';
+                $priorTotal = (int) $this->rows->sum(fn (ComparisonRow $r): int => $r->priorAmountCents);
+                $headers = [['label' => __('Customer')], ['label' => __('Sales'), 'num' => true], ['label' => __('Prior'), 'num' => true], ['label' => __('Change'), 'num' => true], ['label' => __('% Change'), 'num' => true]];
+                $rows = $this->rows->map(fn (ComparisonRow $r): array => [
+                    ['value' => $r->label],
+                    ['value' => $money($r->amountCents), 'num' => true],
+                    ['value' => $money($r->priorAmountCents), 'num' => true],
+                    ['value' => $money($r->changeCents()), 'num' => true],
+                    ['value' => $pct($r->changePct()), 'num' => true],
+                ])->all();
+                $totals = [['value' => __('Total')], ['value' => $money($curTotal), 'num' => true], ['value' => $money($priorTotal), 'num' => true], ['value' => $money($curTotal - $priorTotal), 'num' => true], ['value' => '', 'num' => true]];
+            } else {
+                $headers = [['label' => __('Customer')], ['label' => __('Sales'), 'num' => true]];
+                $rows = $this->rows->map(fn (ComparisonRow $r): array => [['value' => $r->label], ['value' => $money($r->amountCents), 'num' => true]])->all();
+                $totals = [['value' => __('Total')], ['value' => $money($curTotal), 'num' => true]];
+            }
 
-        return app(PdfExporter::class)->download('pdf.reports.list-table', [
-            'company' => $this->company,
-            'title' => $this->effectiveTitle('Sales by Customer'),
-            'period' => "{$this->startDate} to {$this->endDate}".$this->comparisonNote(),
-            'headers' => $headers,
-            'rows' => $rows,
-            'totals' => $totals,
-            'emptyMessage' => 'No sales in this period.',
-        ], "sales-by-customer-{$this->startDate}-{$this->endDate}.pdf");
+            return app(PdfExporter::class)->download('pdf.reports.list-table', [
+                'company' => $this->company,
+                'title' => $this->effectiveTitle(__('Sales by Customer')),
+                'period' => $this->startDate.' '.__('to').' '.$this->endDate.$this->comparisonNote(),
+                'headers' => $headers,
+                'rows' => $rows,
+                'totals' => $totals,
+                'emptyMessage' => __('No sales in this period.'),
+            ], "sales-by-customer-{$this->startDate}-{$this->endDate}.pdf");
+        });
     }
 }; ?>
 

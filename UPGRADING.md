@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.1` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.2` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -32,7 +32,7 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 adds none). Each
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 and 1.5.2 add none). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
@@ -43,6 +43,73 @@ newest first.
   `APP_KEY` decrypts every stored secret and session; `PASSKEYS_USER_HANDLE_SECRET`
   anchors every registered passkey. Both stay exactly as they were, and both are in
   every backup you take.
+
+## 1.5.1 → 1.5.2
+
+Released 2026-12-05. Each organization chooses the paper its PDFs print on, report
+PDFs print in the organization's document language, and the in-app documentation and
+the getting-started manual are refreshed for this release. The full list is in
+`CHANGELOG.md`.
+
+PHP `^8.5`, Laravel 13 and every dependency are the same as in 1.5.1.
+`docker-compose.yml`, `backup.sh` and `restore.sh` are unchanged. **One migration, no
+backfills, and no config or env changes.**
+
+**Coming from 1.4.6 or earlier?** Go straight to 1.5.2, but read 1.4.6 → 1.5.0 below
+first: that is where the migrations and the new `app:upgrade` steps are.
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.2` in the filenames.
+
+### What happens
+
+- **The migration** adds a nullable `companies.paper_size`. Empty means "the country's
+  default", so nothing is backfilled.
+- **PDFs change paper size for Canadian and American organizations.** Every PDF used
+  to print on A4. From 1.5.2 an organization in Canada or the United States prints on
+  Letter, and one anywhere else stays on A4, until someone picks Letter, Legal or A4
+  under Settings → Organizations → Paper size. Cheques, the CRA and Revenu Québec
+  slips and the UK statutory accounts keep their own forms' sizes.
+- **Report PDFs follow the organization's document language.** An organization whose
+  documents are in French now gets its report PDFs in French too, whoever downloads
+  them and whether they are downloaded, emailed or sent on a schedule. Reports on
+  screen stay in each person's own language.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.2 (or stay on 1.5, which moves to 1.5.2 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.2 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.2 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.2`. Settings → Organizations shows **Paper size**
+under Document language, and a Canadian organization's invoice PDF is 8.5 × 11 in.
+
+### Rolling back
+
+The only schema change is the added nullable column, which 1.5.1 ignores, so you can
+deploy 1.5.1 again (`LINELEDGER_VERSION=1.5.1`, or `v1.5.1`) without a restore. PDFs
+go back to A4 and report PDFs back to English until you return to 1.5.2, which still
+has each organization's paper size.
 
 ## 1.5.0 → 1.5.1
 

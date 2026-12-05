@@ -138,7 +138,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open the invoice you want to send.') }}</li>
             <li>{{ __('Open the Actions menu in the top-right corner.') }}</li>
-            <li>{{ __('Choose Send to client to email it — on an invoice raised for a membership member this reads Send to member — or choose Print to open a printable PDF copy in a new tab.') }}</li>
+            <li>{{ __('Choose Send to client to email it — on an invoice raised for a membership member this reads Send to member — or choose Print to open a printable PDF copy in a new tab. The PDF prints on the organization’s Paper size, set under Settings → Organizations: Letter in Canada and the United States unless you choose Legal or A4, and A4 elsewhere.') }}</li>
             <li>{{ __('In the send dialog, confirm the To address, add any CC or BCC recipients, edit the message, and select Send.') }}</li>
         </ol>
         <flux:text>
@@ -153,8 +153,8 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/customers/invoice-posted.png') }}"
-            alt="{{ __('A partly paid invoice showing its Partial status, GL entry link, line items, its Payments list with Paid and Balance due, and the Actions menu open with Print, Send to client, Edit, Credit Memo, and Void') }}"
-            caption="{{ __('A posted invoice. The “Receive payment” button records money against it; the GL entry link opens the journal entry it created; Actions holds Print, Send to client, Edit, Credit Memo, and Void.') }}"
+            alt="{{ __('A partly paid invoice showing its Partial status, GL entry link, line items, its Payments list with Paid and Balance due, and the Actions menu open with Print, Send to client, Edit, Credit Memo, Void, and Delete') }}"
+            caption="{{ __('A posted invoice. The “Receive payment” button records money against it; the GL entry link opens the journal entry it created; Actions holds Print, Send to client, Edit, Credit Memo, Void, and Delete.') }}"
         />
 
         <x-docs.callout type="note">
@@ -319,7 +319,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             <li>{{ __('Pick the Statement type. Open invoices lists each unpaid invoice with its due date and balance, plus an aging summary. Account activity lists every charge and payment over the period, with a running balance.') }}</li>
             <li>{{ __('Choose the Period, or set Start and End. For Open invoices the period starts out as All — every invoice still open on the End date. Narrow it and the invoices dated inside the range are listed, with everything still open from before the Start date gathered into one Balance forward row. Account activity starts at the fiscal year to date.') }}</li>
             <li>{{ __('Use Columns to choose what the statement shows. Date, the invoice or document number, and the balance always print; Memo, Due Date, Original Amount, P.O. #, Terms, Amount Paid, and Days Past Due are yours to switch on or off for Open invoices, and Type, P.O. #, and Memo for Account activity. P.O. # is the customer’s purchase-order number from each invoice.') }}</li>
-            <li>{{ __('Select View PDF to open it in a new tab, or Download to save it.') }}</li>
+            <li>{{ __('Select View PDF to open it in a new tab, or Download to save it. Like an invoice, it prints in the customer’s document language and on the organization’s paper size (Settings → Organizations).') }}</li>
             <li>{{ __('To email it, select Email…, confirm the To address (separate several with commas), add a CC if you like, tick “CC my business email” to keep a copy, edit the Message, and select Send.') }}</li>
         </ol>
 

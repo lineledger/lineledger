@@ -1,5 +1,5 @@
 @extends('pdf.reports._layout', [
-    'title' => $title ?? 'Chart',
+    'title' => $title ?? __('Chart'),
     'period' => ($period ?? null) ?: null,
 ])
 

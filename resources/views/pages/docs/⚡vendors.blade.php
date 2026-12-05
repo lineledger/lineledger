@@ -146,16 +146,17 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
             {{ __('A posted bill shows its status — Posted, then Partial and Paid as payments land, or Void — with a link to the GL entry it created and a running Balance due. The Payments applied panel lists each payment against it. The Pay bill button records a payment; everything else is on the Actions menu:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Print — opens a printable PDF copy of the bill in a new tab.') }}</li>
+            <li>{{ __('Print — opens a printable PDF copy of the bill in a new tab, on the Paper size set under Settings → Organizations.') }}</li>
             <li>{{ __('Edit — reopens the bill form. On a posted bill the button reads Save changes, and saving reposts the same journal entry in place; no new entry, no void-and-replace.') }}</li>
             <li>{{ __('Duplicate — starts a new bill for the same vendor with the same terms, memo, and lines, dated today with the next Bill #. Handy for a supplier who sends the same bill every month.') }}</li>
             <li>{{ __('Close settled balance — appears only when a journal entry has already paid down the bill’s balance in the ledger (typical after a migration). It closes the bill without posting anything new.') }}</li>
             <li>{{ __('Void — reverses the ledger entry (and any stock received) and keeps the voided bill on file.') }}</li>
+            <li>{{ __('Delete — removes the bill and its journal entry as if it was never entered; see the warning below.') }}</li>
         </ul>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/vendors/bill-show.png') }}"
-            alt="{{ __('A posted bill showing its Posted status, GL entry link, line items, balance due, and the Actions menu open with Print, Edit, Duplicate, and Void') }}"
+            alt="{{ __('A posted bill showing its Posted status, GL entry link, line items, balance due, and the Actions menu open with Print, Edit, Duplicate, Void, and Delete') }}"
             caption="{{ __('A posted bill with the Actions menu open. The “Pay bill” button records a payment against it; the GL entry link opens the journal entry it created.') }}"
         />
 
@@ -215,7 +216,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note">
-            {{ __('A bill payment debits Accounts Payable and credits the bank or credit-card account you paid from, and moves each applied bill from Posted to Partial or Paid. Editing a posted payment reposts the same journal entry in place; voiding it reopens the bills it paid and posts a reversing entry. A payment made by a cheque method is printable: open it and choose Print cheque from the Actions menu to render a cheque-formatted PDF for pre-printed stock. If the print sits a little off your stock, nudge it under Settings → Organizations → Cheque print alignment (Horizontal offset and Vertical offset, in points).') }}
+            {{ __('A bill payment debits Accounts Payable and credits the bank or credit-card account you paid from, and moves each applied bill from Posted to Partial or Paid. Editing a posted payment reposts the same journal entry in place; voiding it reopens the bills it paid and posts a reversing entry. A payment made by a cheque method is printable: open it and choose Print cheque from the Actions menu to render a cheque-formatted PDF for pre-printed stock. Cheques always print on letter-size voucher stock, whatever Paper size the organization uses. If the print sits a little off your stock, nudge it under Settings → Organizations → Cheque print alignment (Horizontal offset and Vertical offset, in points).') }}
         </x-docs.callout>
 
         {{-- ───────────────── Pay several suppliers at once ───────────────── --}}

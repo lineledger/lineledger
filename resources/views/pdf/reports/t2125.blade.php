@@ -1,6 +1,6 @@
 @extends('pdf.reports._layout', [
     'title' => $title ?? __('T2125 Business Activities'),
-    'period' => 'Tax year '.$taxYear,
+    'period' => __('Tax year').' '.$taxYear,
 ])
 
 @section('content')

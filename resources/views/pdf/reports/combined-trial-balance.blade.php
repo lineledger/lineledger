@@ -1,12 +1,12 @@
 @extends('pdf.reports._combined-layout', [
-    'title' => 'Combined Trial Balance',
-    'period' => 'as of '.$asOf,
+    'title' => __('Combined Trial Balance'),
+    'period' => __('as of').' '.$asOf,
 ])
 
 @section('content')
 <table class="data">
     <thead>
-        <tr><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr>
+        <tr><th>{{ __('Account') }}</th><th class="num">{{ __('Debit') }}</th><th class="num">{{ __('Credit') }}</th></tr>
     </thead>
     <tbody>
         @foreach ($report['companies'] as $sectionRow)
@@ -19,7 +19,7 @@
                 </tr>
             @endforeach
             <tr class="subtotal">
-                <td style="text-align:right;">Subtotal</td>
+                <td style="text-align:right;">{{ __('Subtotal') }}</td>
                 <td class="num">{{ number_format($sectionRow['total_debit'] / 100, 2) }}</td>
                 <td class="num">{{ number_format($sectionRow['total_credit'] / 100, 2) }}</td>
             </tr>
@@ -27,7 +27,7 @@
     </tbody>
     <tfoot>
         <tr class="total">
-            <td style="text-align:right;">Total</td>
+            <td style="text-align:right;">{{ __('Total') }}</td>
             <td class="num">{{ number_format($report['total_debit'] / 100, 2) }}</td>
             <td class="num">{{ number_format($report['total_credit'] / 100, 2) }}</td>
         </tr>

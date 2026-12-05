@@ -11,13 +11,13 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
         :subheading="__('Your at-a-glance view of the business.')"
     >
         <flux:text>
-            {{ __('The Dashboard is the first page you land on after signing in to an organization. It is a live financial overview: four headline numbers across the top, today’s insight, a row of charts, and your most recent transactions — all read straight from the posted books, so what you see always agrees with your reports. The examples below use our sample business, Demo Company Inc.') }}
+            {{ __('The Dashboard is the first page you land on after signing in to an organization. It is a live financial overview: today’s insight, your upcoming deadlines, four headline numbers, a row of charts, and your most recent transactions — the figures all read straight from the posted books, so what you see always agrees with your reports. The examples below use our sample business, Demo Company Inc.') }}
         </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/dashboard/dashboard.png') }}"
-            alt="{{ __('The Dashboard for Demo Company Inc. showing the Daily insight card, four summary cards, the Cash flow chart, and the Recent transactions list, with Dashboard and Insights at the top of the sidebar') }}"
-            caption="{{ __('The Dashboard for Demo Company Inc. The Daily insight card sits above the four summary cards — Cash on hand, Accounts receivable, Accounts payable, and Net income (MTD) — with the charts and Recent transactions below. Insights sits just under Dashboard in the sidebar.') }}"
+            alt="{{ __('The Dashboard for Demo Company Inc. showing the Daily insight card, the Upcoming deadlines card, four summary cards, the Cash flow chart, and the Recent transactions list, with Dashboard, Deadlines and Insights at the top of the sidebar') }}"
+            caption="{{ __('The Dashboard for Demo Company Inc. The Daily insight and Upcoming deadlines cards sit above the four summary cards — Cash on hand, Accounts receivable, Accounts payable, and Net income (MTD) — with the charts and Recent transactions below. Deadlines and Insights sit just under Dashboard in the sidebar.') }}"
         />
 
         {{-- ───────────────────────── Summary cards ───────────────────────── --}}
@@ -44,7 +44,7 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
             {{ __('Above the cards, a “Daily insight” card surfaces one thing worth knowing about Demo Company Inc. today — an overdue receivable to chase, a bill due soon, sales tax to set aside, a record sales month, and so on. A scheduled job picks the most relevant insight each morning and stores it; the card shows today’s insight, or yesterday’s if this morning’s has not run yet for your time zone. Nothing is computed while the page loads, so on a quiet day with nothing to say the card simply does not appear.') }}
         </flux:text>
         <flux:text>
-            {{ __('Each insight has a headline, a one-line explanation, and a button that takes you to the matching page — “View forecast”, for example. Select “Past insights” — or Insights in the sidebar, just under Dashboard — to browse earlier days, or close the card with the × to hide that day’s insight on this browser only; your colleagues still see it, and the next new insight reappears on its own. When the wording was phrased by AI from your aggregate totals, a small AI badge appears — the numbers themselves always come from your posted ledger.') }}
+            {{ __('Each insight has a headline, a one-line explanation, and a button that takes you to the matching page — “View forecast”, for example. Select “Past insights” — or Insights near the top of the sidebar — to browse earlier days, or close the card with the × to hide that day’s insight on this browser only; your colleagues still see it, and the next new insight reappears on its own. When the wording was phrased by AI from your aggregate totals, a small AI badge appears — the numbers themselves always come from your posted ledger.') }}
         </flux:text>
         <flux:text>
             {{ __('The Insights page is where the rest lives: a “Show daily insights on my dashboard” switch that hides the card altogether for you (and a button to bring today’s insight back if you closed it by mistake), the full history, and the Financial health panel of fiscal-year-to-date ratios. The') }}
@@ -121,6 +121,13 @@ new #[Title('Documentation — Dashboard')] class extends Component {}; ?>
             <a class="underline" href="{{ route('docs.reports') }}" wire:navigate>{{ __('Reports') }}</a>
             {{ __('page covers the rest of the reporting suite, including the historical Cash Flow statement that explains where cash already went.') }}
         </x-docs.callout>
+
+        {{-- ───────────────────────── Upcoming deadlines ───────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Upcoming deadlines') }}</flux:heading>
+        <flux:text>
+            {{ __('Between the daily insight and the cards, an Upcoming deadlines card lists the filings and payments that are overdue or due in the next two weeks — your own, plus the unassigned ones if you can complete deadlines — with the due date, who it is assigned to, and a status badge. Turn on Everyone’s to see the whole organization’s instead. Select a deadline to open it on the Deadlines page, or View all for the full list. The card appears only to people who can open Deadlines, and only while something is coming up. See') }}
+            <a class="underline" href="{{ route('docs.deadlines') }}" wire:navigate>{{ __('Deadlines') }}</a>{{ __('.') }}
+        </flux:text>
 
         {{-- ───────────────────────── Charts ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Charts') }}</flux:heading>

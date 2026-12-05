@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportDateRange;
 use App\Concerns\Memorizable;
@@ -25,6 +26,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('GIFI Statement')] class extends Component {
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportDateRange;
     use Memorizable;
@@ -215,13 +217,15 @@ new #[Title('GIFI Statement')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.gifi', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-            'title' => $this->effectiveTitle('GIFI Statement'),
-        ], "gifi-statement-{$this->startDate}-{$this->endDate}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.gifi', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+                'title' => $this->effectiveTitle(__('GIFI Statement')),
+            ], "gifi-statement-{$this->startDate}-{$this->endDate}.pdf");
+        });
     }
 }; ?>
 
