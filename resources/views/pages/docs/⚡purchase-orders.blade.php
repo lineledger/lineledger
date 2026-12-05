@@ -130,7 +130,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
             {{ __('The Actions menu on a purchase order gathers everything else you can do with it:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Print opens a PDF copy of the purchase order in a new tab — the version you send the vendor. It uses the logo, column choices, and footer message from Settings → Invoices, shows the Terms and Expected date, and prints your vendor message but never the memo.') }}</li>
+            <li>{{ __('Print opens a PDF copy of the purchase order in a new tab — the version you send the vendor. It uses the logo, column choices, and footer message from Settings → Invoices and the Paper size from Settings → Organizations, shows the Terms and Expected date, and prints your vendor message but never the memo.') }}</li>
             <li>{{ __('Edit reopens the form. It is available only while the order is Open (see Statuses below).') }}</li>
             <li>{{ __('Cancel order stops any further billing. It is offered only while the order is Open or Partial, and asks you to confirm.') }}</li>
             <li>{{ __('Create bill also lives here on a phone; on a larger screen it is the button beside the menu.') }}</li>

@@ -2,7 +2,7 @@
 
 This guide walks you through your first month of bookkeeping in LineLedger, from a brand-new account to a reconciled bank statement and a clean set of month-end reports.
 
-*Written for LineLedger 1.2.0 (October 2026).*
+*Written for LineLedger 1.5.2 (December 2026).*
 
 We follow a small, real-world story: the **Edgemont Photo Club**, an unincorporated association in North Vancouver, British Columbia. Riley Park, the club's volunteer treasurer, sets the club up in LineLedger on January 1, 2026. During January the club:
 
@@ -19,7 +19,7 @@ Nothing in this guide requires an accounting background. Where a bookkeeping ide
 
 > **Note.** LineLedger's interface says **organization** for what accountants might call the company, entity, or society — though a few screens, such as the last step of the setup wizard, still say *company*. They are the same thing. This guide says organization throughout.
 
-> **Tip.** Every number, name, and date in this guide comes from a real LineLedger session — the screenshots are unretouched. Follow along with your own club's details and your screens will match. The only dates that won't are the ones LineLedger takes from the real calendar: the months on the dashboard's cash-flow chart and the moment a reconciliation is completed follow the day you do the work — October 2026, for these screenshots.
+> **Tip.** Every number, name, and date in this guide comes from a real LineLedger session — the screenshots are unretouched. Follow along with your own club's details and your screens will match. The only dates that won't are the ones LineLedger takes from the real calendar: the months on the dashboard's cash-flow chart and the moment a reconciliation is completed follow the day you do the work — December 2026, for these screenshots.
 
 # Create Your Account and Organization
 
@@ -29,7 +29,7 @@ Everything starts at the registration page. If your club is self-hosting LineLed
 
 On the login page, click **Sign up** next to *Don't have an account?* (or browse to `/register`). On *Create an account*, fill in your name, email address, and a password (twice, to confirm it). Tick the box agreeing to the Terms of Service and Privacy Policy and click **Create account**.
 
-Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.2.0 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running.
+Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.5.2 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running.
 
 > **Note.** On the hosted LineLedger service, which runs a separate site for each country, a banner along the bottom of the sign-in pages may offer to take you to another country's site. A Canadian club belongs on the Canada site, so accept the offer only if it's pointing you there. A self-hosted server, like the one in these screenshots, never shows the banner.
 
@@ -87,7 +87,7 @@ Under *Select your industry*, keep the **Standardized accounts** tab selected an
 
 ## Step 4 — Features
 
-Under *What do you want to track?*, LineLedger pre-selects four features for a non-profit: **Employees**, **Fixed assets**, **Membership**, and **Donations & grants**. Keep **Membership** switched on — it adds Members, membership levels, dues billing, and the membership roster report — and switch the other three off: the photo club has no employees or fixed assets and isn't fundraising yet. Any feature can be turned on later in settings.
+Under *What do you want to track?*, LineLedger pre-selects four features for a non-profit: **Employees**, **Fixed assets**, **Membership**, and **Donations & grants**. Keep **Membership** switched on — it adds Members, membership levels, dues billing, and the membership roster report — and switch the other three off: the photo club has no employees or fixed assets and isn't fundraising yet. Tucked under *Employees*, a **Payroll** switch marked *Experimental* (Canadian payroll: CPP, EI, income tax, PD7A, T4 and ROE) starts off; leave it that way. Any feature can be turned on later in settings.
 
 ![Step 4 features](images/06-wizard-features.png)
 *Figure 6 — Membership is the one feature this club needs from day one; the other three suggestions are switched off.*
@@ -127,7 +127,7 @@ The last panel, *Ready to create your company*, sums up the choices that shape y
 
 ## Your new dashboard
 
-A few seconds later you land on the dashboard: cash on hand, accounts receivable, accounts payable, net income for the month, a cash-flow chart of the last six months, and a list of recent transactions — all zeros or empty, which is exactly right for a brand-new set of books. The blue card at the top is a short stack of getting-started tips; each one links to the page it describes and can be marked done as you go. Just below *Dashboard* in the sidebar, *Insights* keeps a short daily note about your books.
+A few seconds later you land on the dashboard: cash on hand, accounts receivable, accounts payable, net income for the month, a cash-flow chart of the last six months, and a list of recent transactions — all zeros or empty, which is exactly right for a brand-new set of books. The blue card at the top is a short stack of getting-started tips; each one links to the page it describes and can be marked done as you go. Just below *Dashboard* in the sidebar, *Deadlines* keeps a calendar of the filing and payment dates coming up, and *Insights* keeps a short daily note about your books.
 
 Because the club is a non-profit, LineLedger starts its sidebar with a few sales-minded pages hidden — Customers, Sales receipts, Credit memos, Purchase orders, and Vendor credits. That's why **Show all sections** sits at the bottom of the list: it brings them back for the moment, and *Show fewer* tucks them away again. The first tip, *Customize your sidebar*, opens *Settings → Sidebar* if you'd rather choose for good. *Inbox*, just above, collects receipts and bills you upload or email in; this guide doesn't need it.
 
@@ -445,6 +445,8 @@ With January reconciled, the reports almost write the treasurer's report for you
 ![Reports hub](images/34-reports-hub.png)
 *Figure 29 — The reports hub. Company & Financial at the top, then Non-profit; the membership roster is further down the page, under Membership.*
 
+> **Note.** A report's PDF, from **Download** or **Print**, comes out on the organization's paper size — Letter for a Canadian club — and in its document language, so a club that keeps its records in French gets French statements whatever language you use LineLedger in. Both are set under *Settings → Organizations* (*Paper size* and *Document language*); switch to A4 there if your printer or funder wants it.
+
 ## Balance sheet — what the club has
 
 Set *As of* to **2026-01-31**. Total assets $8.00 (all of it in Chequing), no liabilities, and net assets of $8.00. Because the club is a non-profit, the equity section speaks the right language: **Net Assets**, with the year's surplus shown as *Excess (deficiency) of revenue over expenses*.
@@ -484,7 +486,7 @@ January is closed: invoiced, collected, deposited, reconciled, and reported. A f
 
 - **Auto-renew dues.** Click **Edit** on a member's page and switch on *Auto-renew*, and LineLedger generates their renewal invoice each billing period — no February to-do list.
 - **More members.** *Members → New member* is the whole flow; the roster, dues billing, and reports scale with you. Existing contacts can be made members too.
-- **Invite the executive.** *Settings → Organizations* lets you invite the president or a co-signer with a role that matches what they should see — viewer access for the board, full books for a co-treasurer.
+- **Invite the executive.** *Settings → Users and roles* → **Invite user** brings in the president or a co-signer with a role that matches what they should see — *View-only* for the board, *Bookkeeper* for a co-treasurer.
   From then on, only one person edits a record at a time: open an invoice a colleague already
   has open and LineLedger shows who is editing it instead of the form, until they're done (an
   Owner or Admin can take over if they've walked away) — so two treasurers can never overwrite
@@ -571,4 +573,4 @@ Four documents touched the books in January. Here is each one's journal entry �
 
 Every entry above is also visible inside LineLedger — each posted document links to its GL entry (you saw *JE-000001* on the invoice page), and every posting is recorded in a tamper-evident audit log. The books don't just balance; they can prove it.
 
-*This guide was produced against LineLedger 1.2.0 in October 2026 using a live organization; all figures are real output. To regenerate it, see `docs/manuals/README.md` in the LineLedger repository.*
+*This guide was produced against LineLedger 1.5.2 in December 2026 using a live organization; all figures are real output. To regenerate it, see `docs/manuals/README.md` in the LineLedger repository.*

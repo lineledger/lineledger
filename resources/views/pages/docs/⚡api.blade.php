@@ -92,7 +92,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         <flux:heading size="lg" class="mt-8">{{ __('Base URL & spec') }}</flux:heading>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>{{ url('/api/v1') }}</code></pre>
         <flux:text>
-            {{ __('The full machine-readable OpenAPI spec (version 1.5.1, covering every resource) is available without a key at') }}
+            {{ __('The full machine-readable OpenAPI spec (version 1.5.2, covering every resource) is available without a key at') }}
             <a href="{{ url('/api/v1/openapi.json') }}" class="underline" target="_blank" rel="noopener">{{ url('/api/v1/openapi.json') }}</a>{{ __('.') }}
             {{ __('Import it into Postman, Insomnia, or your code generator. The interactive reference at the bottom of this page is generated from it.') }}
         </flux:text>
@@ -271,6 +271,11 @@ X-Api-Key: YOUR_API_KEY</code></pre>
                     <td>{{ __('Form 1099 Vendor Totals (US)') }}<br><code>form1099-tool</code></td>
                     <td>{{ __('1099-NEC vendor payment totals for a calendar year.') }}</td>
                     <td>{{ __('US organizations only; notes the year’s reporting threshold ($600 before 2026, $2,000 for 2026) and leaves out card payments.') }}</td>
+                </tr>
+                <tr>
+                    <td>{{ __('Upcoming deadlines') }}<br><code>upcoming-deadlines-tool</code></td>
+                    <td>{{ __('Filing and payment deadlines that are overdue or due in the next 30 days (up to a year), with who each is assigned to; can include ones already done in that window.') }}</td>
+                    <td>{{ __('Answers "what’s due soon?" Read-only — deadlines are marked done in the app.') }}</td>
                 </tr>
                 <tr>
                     <td>{{ __('Company profile') }}<br><code>company-profile-tool</code></td>

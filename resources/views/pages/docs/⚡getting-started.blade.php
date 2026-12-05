@@ -59,7 +59,7 @@ new #[Title('Documentation — Getting started')] class extends Component {}; ?>
         {{-- ─────────────────────── The sidebar at a glance ───────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The sidebar at a glance') }}</flux:heading>
         <flux:text>
-            {{ __('Everything you do lives in the left sidebar. Right under the organization switcher sit a Search… box (⌘K on a Mac, Ctrl+K on Windows) that finds invoices, bills, contacts, and more across the organization, and a small Calculator button. Dashboard and Insights always come next; below them the groups are arranged by what you are working on.') }}
+            {{ __('Everything you do lives in the left sidebar. Right under the organization switcher sit a Search… box (⌘K on a Mac, Ctrl+K on Windows) that finds invoices, bills, contacts, and more across the organization, and a small Calculator button. Dashboard, Deadlines and Insights come next — Deadlines for anyone whose role reaches the filing calendar, with a badge counting what is coming due (red once something is overdue); below them the groups are arranged by what you are working on.') }}
         </flux:text>
         <flux:text>
             {{ __('Demo Company Inc. sees the groups below. Your own list depends on the features you turned on when you created the organization and on your role — a group you have no access to simply does not appear, and a feature you switched off takes its links with it:') }}
@@ -71,7 +71,7 @@ new #[Title('Documentation — Getting started')] class extends Component {}; ?>
             <li>{{ __('Purchases — Vendors, Purchase orders, Bills, Vendor credits, Bill payments, Expenses, and Recurring.') }}</li>
             <li>{{ __('Inventory — Stock on hand and Adjustments.') }}</li>
             <li>{{ __('Employees — Employees and Reimbursements.') }}</li>
-            <li>{{ __('Payroll — Overview, Employee setup, Staff calendar, and Pay runs, then a Reports list: Remittance history, PD7A, Workers\' comp, T4 slips, Record of Employment, and Calculation check. The group appears once payroll is turned on.') }}</li>
+            <li>{{ __('Payroll — Overview (badged Experimental), Employee setup, Staff calendar, and Pay runs, then a Reports list: Remittance history, PD7A, Workers\' comp, T4 slips, Record of Employment, and Calculation check. The group appears once payroll is turned on.') }}</li>
             <li>{{ __('Accounting — Chart of Accounts, Journal, Journal templates, Recurring entries, Fixed assets, and — for Owners only — Opening balances.') }}</li>
             <li>{{ __('Reports — All Reports and Budgets, followed by any reports you have starred, each as a link of its own.') }}</li>
             <li>{{ __('Documents — Repository and Attachment index.') }}</li>
@@ -83,7 +83,7 @@ new #[Title('Documentation — Getting started')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/getting-started/sidebar.png') }}"
-            alt="{{ __('The LineLedger sidebar for Demo Company Inc. showing the organization switcher, the Search box with its ⌘K hint and the Calculator button, the Dashboard and Insights links, the Banking, Sales, Purchases, Inventory, Employees, Payroll, Accounting, Reports, Documents, and Inbox groups, and the account menu at the bottom') }}"
+            alt="{{ __('The LineLedger sidebar for Demo Company Inc. showing the organization switcher, the Search box with its ⌘K hint and the Calculator button, the Dashboard, Deadlines and Insights links, the Banking, Sales, Purchases, Inventory, Employees, Payroll, Accounting, Reports, Documents, and Inbox groups, and the account menu at the bottom') }}"
             caption="{{ __('The sidebar groups every area by what you are working on. The organization switcher and search sit at the top; your account menu — with Documentation, Support, and Settings — sits at the bottom.') }}"
         />
 
@@ -122,6 +122,7 @@ new #[Title('Documentation — Getting started')] class extends Component {}; ?>
         <flux:heading size="lg" class="mt-8">{{ __('Where to go next') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
             <li><a class="underline" href="{{ route('docs.dashboard') }}" wire:navigate>{{ __('Dashboard') }}</a> — {{ __('snapshot of your finances.') }}</li>
+            <li><a class="underline" href="{{ route('docs.deadlines') }}" wire:navigate>{{ __('Deadlines') }}</a> — {{ __('the filing and payment calendar, with email reminders.') }}</li>
             <li><a class="underline" href="{{ route('docs.insights') }}" wire:navigate>{{ __('Insights') }}</a> — {{ __('the daily insight card and the history of past insights.') }}</li>
             <li><a class="underline" href="{{ route('docs.banking') }}" wire:navigate>{{ __('Banking') }}</a> — {{ __('bank register, statement import, reconciliation, cheques.') }}</li>
             <li><a class="underline" href="{{ route('docs.fundraising') }}" wire:navigate>{{ __('Fundraising') }}</a> — {{ __('donations, grants, and official receipts.') }}</li>
@@ -149,6 +150,8 @@ new #[Title('Documentation — Getting started')] class extends Component {}; ?>
             <li><a class="underline" href="{{ route('docs.inbox') }}" wire:navigate>{{ __('Inbox') }}</a> — {{ __('capture receipts and bills by upload or email, then post the drafts.') }}</li>
             <li><a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Lists') }}</a> — {{ __('items, tax codes, payment terms, payment methods, other names.') }}</li>
             <li><a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings') }}</a> — {{ __('profile, security, appearance, team members, and organization configuration.') }}</li>
+            <li><a class="underline" href="{{ route('docs.users-and-roles') }}" wire:navigate>{{ __('Users and roles') }}</a> — {{ __('invite people and choose what each of them can do.') }}</li>
+            <li><a class="underline" href="{{ route('docs.languages') }}" wire:navigate>{{ __('Languages') }}</a> — {{ __('English and French, for you and for the documents you send.') }}</li>
             <li><a class="underline" href="{{ route('docs.migration') }}" wire:navigate>{{ __('Import from QuickBooks') }}</a> — {{ __('bring an existing set of books in.') }}</li>
             <li><a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API') }}</a> — {{ __('programmatic access via REST.') }}</li>
             <li><a class="underline" href="{{ route('docs.self-hosting') }}" wire:navigate>{{ __('Self-hosting & upgrades') }}</a> — {{ __('running LineLedger on your own server and keeping it current.') }}</li>
@@ -180,7 +183,7 @@ new #[Title('Documentation — Getting started')] class extends Component {}; ?>
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Settings → Appearance — pick a Theme (Light, Dark, or System, which follows your operating system), choose a Calculator mode for the sidebar calculator (Standard, or Adding machine, which works like an accountant\'s 10-key with a running total and a Total key), and switch Escape goes back on or off.') }}</li>
-            <li>{{ __('Settings → Sidebar — a switch for every group below Dashboard and Insights, and for every link in those groups. Dashboard and Insights have no switch and always show; starred reports have no switch either — un-star a report to take it off the sidebar. Turn off a whole group and all of its links go with it; select Save to apply, or Reset to defaults to bring everything back.') }}</li>
+            <li>{{ __('Settings → Sidebar — a switch for every group below Dashboard, Deadlines and Insights, and for every link in those groups. Dashboard, Deadlines and Insights have no switch and always show (Deadlines when your role reaches it); starred reports have no switch either — un-star a report to take it off the sidebar. Turn off a whole group and all of its links go with it; select Save to apply, or Reset to defaults to bring everything back.') }}</li>
         </ul>
         <flux:text>
             {{ __('Prefer to work in French? Choose Français as your Interface language under Settings → Profile — see') }}

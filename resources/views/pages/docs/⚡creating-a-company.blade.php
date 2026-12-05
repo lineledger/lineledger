@@ -47,7 +47,7 @@ new #[Title('Documentation — Create an organization')] class extends Component
         <p><strong>{{ __('To enter your organization info:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Type the Organization name — the legal or trading name your customers will recognize. It appears on invoices, statements, and emails.') }}</li>
-            <li>{{ __('Choose your Country — Canada, the United States, or the United Kingdom. This sets jurisdiction-specific accounts and tax wording.') }}</li>
+            <li>{{ __('Choose your Country — Canada, the United States, or the United Kingdom. This sets jurisdiction-specific accounts and tax wording, and the paper your PDFs print on: Letter in Canada and the United States, A4 in the United Kingdom (you can change it later in settings).') }}</li>
             <li>{{ __('Pick your Province (Canada), State (United States), or Nation (United Kingdom) from the list.') }}</li>
             <li>{{ __('Select your Base currency — Canadian dollars, US dollars, or pounds sterling. It is pre-filled to match the country.') }}</li>
             <li>{{ __('Set your Timezone. The wizard takes it from your browser; transaction dates default to today in this zone.') }}</li>
@@ -148,7 +148,7 @@ new #[Title('Documentation — Create an organization')] class extends Component
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Inventory — track stock on hand, costing, and cost of goods sold.') }}</li>
             <li>{{ __('Employees — track employees and reimbursements.') }}</li>
-            <li>{{ __('Payroll — run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE. Offered for Canadian organizations only.') }}</li>
+            <li>{{ __('Payroll — run Canadian payroll: pay employees, calculate CPP/EI/income tax, write cheques and prepare PD7A/T4/ROE. Offered for Canadian organizations only, and badged Experimental: turning it on adds a checkbox, “I understand payroll is experimental and I will check its results before paying employees or filing.”, which you tick before you can continue.') }}</li>
             <li>{{ __('Fixed assets — track capital assets and depreciation.') }}</li>
             <li>{{ __('Recurring bills — schedule recurring vendor bills.') }}</li>
         </ul>
@@ -264,7 +264,7 @@ new #[Title('Documentation — Create an organization')] class extends Component
         {{-- ─────────────────── After the wizard — opening balances ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('After the wizard — bringing in opening balances') }}</flux:heading>
         <flux:text>
-            {{ __('If you chose Start fresh but are moving from another system, your first job is to load the balances you are carrying over. Open Accounting → Opening balances from the sidebar — the link appears only for the organization’s Owner. The workspace keeps a draft trial balance as your target and quietly maintains one opening journal entry to match it, so you can enter figures in any order and come back to correct them.') }}
+            {{ __('If you chose Start fresh but are moving from another system, your first job is to load the balances you are carrying over. Open Accounting → Opening balances from the sidebar — the link appears for the organization’s Owner and for anyone whose role includes Opening balances. The workspace keeps a draft trial balance as your target and quietly maintains one opening journal entry to match it, so you can enter figures in any order and come back to correct them.') }}
         </flux:text>
 
         <p><strong>{{ __('To bring in your opening balances:') }}</strong></p>

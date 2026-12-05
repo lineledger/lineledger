@@ -40,7 +40,7 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
         {{-- ───────────────────────── Document language ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('An organization’s document language') }}</flux:heading>
         <flux:text>
-            {{ __('Every organization has a Document language: the language of the invoices, estimates, statements, and other forms it prints and emails, of those emails themselves, and of its customer payment portal. The Owner, or anyone whose role can change organization settings, sets it on the organization’s edit page under Settings → Organizations, beside the timezone.') }}
+            {{ __('Every organization has a Document language: the language of the invoices, estimates, statements, and other forms it prints and emails, of those emails themselves, and of its customer payment portal. The Owner, or anyone whose role can change organization settings, sets it on the organization’s edit page under Settings → Organizations, just above Paper size and Timezone.') }}
         </flux:text>
         <flux:text>
             {{ __('A new organization in Quebec starts in French. Anywhere else it starts in the language of the person who created it, so someone working in French who sets up an Ontario or UK organization gets French documents — check the setting after creating one. Organizations that existed before languages were added start in English.') }}
@@ -105,8 +105,8 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
             {{ __('A few things print in English whatever language is chosen:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Most report downloads. On screen every report is translated, but the PDF of a financial statement, the general ledger, the aging and sales tax reports, and the government slips and remittance reports (T4, T4A, RL-1, PD7A, and the rest) is in English. The payroll register and the T2125 are the exceptions.') }}</li>
-            <li>{{ __('The bank reconciliation PDF and the official donation receipt.') }}</li>
+            <li>{{ __('The official donation receipt.') }}</li>
+            <li>{{ __('Slips printed on the government’s own form: the CRA’s T4 is bilingual, and the RL-1 slip and summary are in French, as Revenu Québec publishes them.') }}</li>
             <li>{{ __('The way most amounts are written. Totals on screen and on printed documents keep the 1,234.56 style in French too, with the currency symbol in front.') }}</li>
             <li>{{ __('The screenshots on these documentation pages, which were taken in English.') }}</li>
         </ul>

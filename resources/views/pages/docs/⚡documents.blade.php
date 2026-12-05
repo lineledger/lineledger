@@ -73,7 +73,7 @@ new #[Title('Documentation — Documents')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('What you can upload') }}">
-            {{ __('Each file can be up to 10 MB. Allowed formats: PDF, images (PNG, JPG, JPEG, WEBP, GIF), Word (DOC, DOCX), Excel (XLS, XLSX), PowerPoint (PPT, PPTX), OpenDocument (ODT, ODS), CSV, and plain text — a wider set than transaction attachments elsewhere in the app, which share the same 10 MB limit but accept only PDF, images, Word, and Excel.') }}
+            {{ __('Each file can be up to 10 MB. Allowed formats: PDF, images (PNG, JPG, JPEG, WEBP, GIF), Word (DOC, DOCX), Excel (XLS, XLSX), PowerPoint (PPT, PPTX), OpenDocument (ODT, ODS), CSV, and plain text — a wider set than transaction attachments elsewhere in the app, which share the same 10 MB limit but accept only PDF, images, Word, and Excel. If whoever runs your server limits the file storage each organization may use, the repository shows File storage — what is used of the limit — under its heading, and an upload that would go past it is refused with that usage: delete files you no longer need, or upload smaller ones. Backups and logos do not count.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Open a file') }}</flux:heading>
@@ -120,14 +120,14 @@ new #[Title('Documentation — Documents')] class extends Component {}; ?>
         {{-- ───────────────────────── Attachment index ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Find any attachment with the Attachment index') }}</flux:heading>
         <flux:text>
-            {{ __('The Attachment index is a single table of every file attached to a record across the organization — invoices, bills, credit memos, vendor credits, cheques, expenses, fixed assets, bank reconciliations, customer and vendor records, and receipts captured by the Inbox. Use it when you remember a file existed but cannot remember exactly where you put it. Files stored in Documents folders are intentionally left out — this is the cross-transaction view.') }}
+            {{ __('The Attachment index is a single table of every file attached to a record across the organization — invoices, bills, credit memos, vendor credits, cheques, expenses, fixed assets, bank reconciliations, customer and vendor records, receipts captured by the Inbox, and confirmations attached to deadlines. Use it when you remember a file existed but cannot remember exactly where you put it. Files stored in Documents folders are intentionally left out — this is the cross-transaction view.') }}
         </flux:text>
 
         <p><strong>{{ __('To open the Attachment index:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Documents → Attachment index from the sidebar, or select Attachment index in the top-right corner of the repository.') }}</li>
             <li>{{ __('Type into “Search file name…” to filter by file name. The search matches the file name only, not the description.') }}</li>
-            <li>{{ __('Read the Attached to column to see which record holds the file. An invoice, bill, credit memo, or vendor credit shows its document number as a link that opens the record, and a fixed asset shows its name as a link. A customer or vendor row reads Contact followed by the contact’s name, with no link. A cheque, expense, bank reconciliation, or Inbox receipt row shows only the record type and its internal ID — “Cheque #12”, “Expense #5”, “BankReconciliation #3”, “InboxItem #8” — not the cheque number, the reference, or the statement date, and has no link either; use the file name, uploader, and date to place it, then open the record from its own area.') }}</li>
+            <li>{{ __('Read the Attached to column to see which record holds the file. An invoice, bill, credit memo, or vendor credit shows its document number as a link that opens the record, a fixed asset shows its name as a link, and a deadline shows its title as a link to it in the Deadlines list. A customer or vendor row reads Contact followed by the contact’s name, with no link. A cheque, expense, bank reconciliation, or Inbox receipt row shows only the record type and its internal ID — “Cheque #12”, “Expense #5”, “BankReconciliation #3”, “InboxItem #8” — not the cheque number, the reference, or the statement date, and has no link either; use the file name, uploader, and date to place it, then open the record from its own area.') }}</li>
             <li>{{ __('Select Repository in the top-right corner to return to the folder grid.') }}</li>
         </ol>
 
