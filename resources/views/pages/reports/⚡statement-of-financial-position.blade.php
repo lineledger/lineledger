@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Concerns\Memorizable;
@@ -26,6 +27,7 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Statement of Financial Position')] class extends Component {
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportAsOfDate;
     use Memorizable;
@@ -335,15 +337,17 @@ new #[Title('Statement of Financial Position')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.balance-sheet', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'asOf' => $this->asOf,
-            'showComparison' => $this->showComparison,
-            'comparisonNote' => $this->comparisonNote,
-            'title' => $this->effectiveTitle('Statement of Financial Position'),
-            'labels' => StatementLabels::for($this->company),
-        ], "statement-of-financial-position-{$this->asOf}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.balance-sheet', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'asOf' => $this->asOf,
+                'showComparison' => $this->showComparison,
+                'comparisonNote' => $this->comparisonNote,
+                'title' => $this->effectiveTitle(__('Statement of Financial Position')),
+                'labels' => StatementLabels::for($this->company),
+            ], "statement-of-financial-position-{$this->asOf}.pdf");
+        });
     }
 }; ?>
 

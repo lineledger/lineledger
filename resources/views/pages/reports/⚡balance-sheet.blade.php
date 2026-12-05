@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\EmailsReport;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Concerns\HasReportChart;
@@ -32,6 +33,7 @@ use Livewire\Component;
 
 new #[Title('Balance Sheet')] class extends Component {
     use EmailsReport;
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportAsOfDate;
     use HasReportChart;
@@ -363,17 +365,19 @@ new #[Title('Balance Sheet')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.balance-sheet', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'asOf' => $this->asOf,
-            'showComparison' => $this->showComparison,
-            'comparisonNote' => $this->comparisonNote,
-            'title' => $this->effectiveTitle('Balance Sheet'),
-            'labels' => $this->labels,
-            'fmt' => $this->numberFormat,
-            'notes' => $this->reportNotes,
-        ], "balance-sheet-{$this->asOf}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.balance-sheet', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'asOf' => $this->asOf,
+                'showComparison' => $this->showComparison,
+                'comparisonNote' => $this->comparisonNote,
+                'title' => $this->effectiveTitle(__('Balance Sheet')),
+                'labels' => $this->labels,
+                'fmt' => $this->numberFormat,
+                'notes' => $this->reportNotes,
+            ], "balance-sheet-{$this->asOf}.pdf");
+        });
     }
 }; ?>
 

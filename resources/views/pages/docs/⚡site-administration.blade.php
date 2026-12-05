@@ -36,7 +36,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         </ol>
 
         <flux:text>
-            {{ __('The portal has its own left-hand navigation with six pages: Overview, Security, Feature toggles, Users, Support, and Companies. The Support entry carries an amber badge with the number of tickets waiting for a reply.') }}
+            {{ __('The portal has its own left-hand navigation with seven pages: Overview, Security, Feature toggles, Email, Users, Support, and Companies. The Support entry carries an amber badge with the number of tickets waiting for a reply.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('Cross-tenant, and on the record') }}">
@@ -91,12 +91,18 @@ new #[Title('Documentation — Site administration')] class extends Component {}
 
         <flux:heading size="md" class="mt-6">{{ __('Main sections') }}</flux:heading>
         <flux:text>
-            {{ __('Each row is one of the app’s main sections — Customers, Vendors, Employees, Payroll, Inventory, Accounting, Banking, Inbox, Fundraising, Reports, Lists, and Documents — with a one-line description of what it covers and a switch. Turning a section off hides it from the sidebar and blocks its pages for every organization on the platform; anyone who follows an old link gets a 404. Settings is deliberately not on the list, because switching it off would lock every organization out of its own configuration.') }}
+            {{ __('Each row is one of the app’s main sections — Customers, Vendors, Employees, Payroll, Inventory, Accounting, Banking, Inbox, Fundraising, Reports, Lists, and Documents — with a one-line description of what it covers and a switch; Payroll carries an Experimental badge. Turning a section off hides it from the sidebar and blocks its pages for every organization on the platform; anyone who follows an old link gets a 404. Settings is deliberately not on the list, because switching it off would lock every organization out of its own configuration.') }}
         </flux:text>
 
         <x-docs.callout type="tip">
             {{ __('A platform-wide switch is a blunt instrument, so Payroll has a per-organization override. Turn the Payroll section off here and then grant it back to the organizations that need it from their Companies detail page (Payroll access, below). That lets you roll payroll out to a few organizations at a time, or keep it off for everyone except the ones you have set up.') }}
         </x-docs.callout>
+
+        {{-- ───────────────────────── Email ───────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Email') }}</flux:heading>
+        <flux:text>
+            {{ __('Email sets the mail server LineLedger sends invitations, password resets, reminders and alerts through. A line at the top says what it uses now: the SMTP server saved on this page, the server’s own settings from its environment, or nothing yet, in which case messages are only written to the log. Enter the SMTP server, Port, Username, Password, Send from address and Send from name, select Save, then Send a test email to me to check it arrives. Settings saved here take precedence over the environment; leave Password blank to keep the saved one, and Remove saved settings goes back to the server’s settings.') }}
+        </flux:text>
 
         {{-- ───────────────────────── Users ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Users') }}</flux:heading>
@@ -141,7 +147,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
 
         <flux:heading size="md" class="mt-6">{{ __('Help someone who is locked out') }}</flux:heading>
         <flux:text>
-            {{ __('The rest of the row menu is for support requests. Send password reset emails the same reset link the login page offers; you never handle the password itself. Reset 2FA clears a user’s authenticator enrolment and recovery codes when they have lost both — it also forgets their trusted devices, leaves any passkeys in place, and is refused if they are the last site admin with two-factor on, since that would lock every operator out of the portal. Mark email verified and Re-send verification unstick a new account whose verification mail never arrived. Edit changes the name or email; changing the email clears its verified status, so the user has to confirm the new address. Edit, Send password reset, Reset 2FA, and Mark email verified are each recorded in the security log as user_updated_by_admin against the user, with you as the actor; Re-send verification only sends the email and leaves no entry.') }}
+            {{ __('The rest of the row menu is for support requests. Send password reset emails the same reset link the login page offers; you never handle the password itself. Reset 2FA clears a user’s authenticator enrolment and recovery codes when they have lost both — it also forgets their trusted devices, leaves any passkeys in place, and is refused if they are the last site admin with two-factor on, since that would lock every operator out of the portal. Mark email verified and Re-send verification unstick a new account whose verification mail never arrived. Edit changes the name or email; changing the email clears its verified status, and on a server that requires verification the user has to confirm the new address. Edit, Send password reset, Reset 2FA, and Mark email verified are each recorded in the security log as user_updated_by_admin against the user, with you as the actor; Re-send verification only sends the email and leaves no entry.') }}
         </flux:text>
 
         {{-- ───────────────────────── Support tickets ───────────────────────── --}}

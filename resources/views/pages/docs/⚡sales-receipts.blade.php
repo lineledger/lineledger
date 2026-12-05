@@ -114,13 +114,13 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/sales-receipts/show.png') }}"
-            alt="{{ __('A posted sales receipt showing its Posted badge, the GL entry badge, the Total, Method and Reference tiles, the line items with a per-tax breakdown, and the Actions menu open with Print, Edit and Void') }}"
-            caption="{{ __('A posted sales receipt. The GL entry badge opens the journal entry; the Actions menu prints, edits, or voids it.') }}"
+            alt="{{ __('A posted sales receipt showing its Posted badge, the GL entry badge, the Total, Method and Reference tiles, the line items with a per-tax breakdown, and the Actions menu open with Print, Edit, Void and Delete') }}"
+            caption="{{ __('A posted sales receipt. The GL entry badge opens the journal entry; the Actions menu prints, edits, voids, or deletes it.') }}"
         />
 
         <p><strong>{{ __('From the Actions menu you can:') }}</strong></p>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Print — open a PDF of the receipt in a new tab, headed SALES RECEIPT with a PAID stamp, a Sold To block, and a Total Paid line, ready to hand or email to the customer. Your logo, the tax registration line, and the footer message come from Settings → Invoices; the receipt’s own memo prints in the footer as well.') }}</li>
+            <li>{{ __('Print — open a PDF of the receipt in a new tab, headed SALES RECEIPT with a PAID stamp, a Sold To block, and a Total Paid line, ready to hand or email to the customer. Your logo, the tax registration line, and the footer message come from Settings → Invoices; the receipt’s own memo prints in the footer as well. It prints on the organization’s paper size, set under Settings → Organizations.') }}</li>
             <li>{{ __('Edit — change a draft freely, or update a posted receipt. On a posted receipt the buttons collapse to a single Save changes, and saving reposts it in place, adjusting the same journal entry rather than creating another. A voided receipt cannot be edited, so Edit disappears from its menu.') }}</li>
             <li>{{ __('Void — for a posted receipt, reverse it: after you confirm, the app writes a reversing journal entry dated today, returns any issued stock to inventory, and keeps the voided receipt on file.') }}</li>
             <li>{{ __('Delete — remove a draft, posted or voided receipt from your books entirely, as if it was never entered. The audit log keeps a record of it; see Deleting a transaction in the Accounting guide.') }}</li>

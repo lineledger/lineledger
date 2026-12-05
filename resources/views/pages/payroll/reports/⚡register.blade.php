@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Company;
@@ -15,6 +16,8 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Payroll register')] class extends Component {
+    use ExportsInDocumentLanguage;
+
     public Company $company;
 
     #[Url(as: 'from')]
@@ -96,13 +99,15 @@ new #[Title('Payroll register')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.payroll-register', [
-            'company' => $this->company,
-            'rows' => $this->rows,
-            'summary' => $this->summary,
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-        ], $this->filename('pdf'));
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.payroll-register', [
+                'company' => $this->company,
+                'rows' => $this->rows,
+                'summary' => $this->summary,
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+            ], $this->filename('pdf'));
+        });
     }
 
     #[Requires(null, PermissionAction::Print)]

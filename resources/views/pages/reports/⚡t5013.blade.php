@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportDateRange;
 use App\Concerns\Memorizable;
@@ -17,6 +18,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('T5013 Partnership')] class extends Component {
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportDateRange;
     use Memorizable;
@@ -167,14 +169,16 @@ new #[Title('T5013 Partnership')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.t5013', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'allocation' => $this->allocation,
-            'startDate' => $this->startDate,
-            'endDate' => $this->endDate,
-            'title' => $this->effectiveTitle('T5013 Partnership'),
-        ], "t5013-{$this->startDate}-{$this->endDate}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.t5013', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'allocation' => $this->allocation,
+                'startDate' => $this->startDate,
+                'endDate' => $this->endDate,
+                'title' => $this->effectiveTitle(__('T5013 Partnership')),
+            ], "t5013-{$this->startDate}-{$this->endDate}.pdf");
+        });
     }
 }; ?>
 

@@ -181,7 +181,7 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
             <li>{{ __('Pick the Donation revenue account, or leave it on Default donation income account.') }}</li>
             <li>{{ __('Select Save draft. The receipt now carries its serial number, and the Eligible amount shown on its page is the fair market value minus the advantage.') }}</li>
             <li>{{ __('When everything is correct, open the receipt and select Issue receipt. Issuing freezes the receipt, records today as its issued date, fixes the eligible amount, and posts the in-kind ledger entry if there is one.') }}</li>
-            <li>{{ __('Once issued, select Print to open the official receipt as a PDF in a new tab. It carries your charity’s name and registration number, the receipt number, the dates the gift was received and the receipt was issued, the donor’s name and address, the amount received, any advantage, and the eligible amount for tax purposes.') }}</li>
+            <li>{{ __('Once issued, select Print to open the official receipt as a PDF in a new tab. It carries your charity’s name and registration number, the receipt number, the dates the gift was received and the receipt was issued, the donor’s name and address, the amount received, any advantage, and the eligible amount for tax purposes. It prints on the organization’s paper size, set under Settings → Organizations.') }}</li>
         </ol>
 
         <x-docs.figure

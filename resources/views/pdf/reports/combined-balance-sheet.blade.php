@@ -1,13 +1,13 @@
 @extends('pdf.reports._combined-layout', [
-    'title' => 'Combined Balance Sheet',
-    'period' => 'as of '.$asOf,
+    'title' => __('Combined Balance Sheet'),
+    'period' => __('as of').' '.$asOf,
 ])
 
 @section('content')
 @php $labels ??= \App\Support\Reporting\StatementLabels::forType(null); @endphp
 @foreach ([
-    ['title' => 'Assets', 'key' => 'assets', 'total' => $report['total_assets']],
-    ['title' => 'Liabilities', 'key' => 'liabilities', 'total' => $report['total_liabilities']],
+    ['title' => __('Assets'), 'key' => 'assets', 'total' => $report['total_assets']],
+    ['title' => __('Liabilities'), 'key' => 'liabilities', 'total' => $report['total_liabilities']],
     ['title' => $labels->equityShort(), 'key' => 'equity', 'total' => $report['total_equity']],
 ] as $sec)
     <table class="data" style="margin-bottom: 18px;">
@@ -29,19 +29,19 @@
                     @endforeach
                     @if ($block['type'] === 'section')
                         <tr class="subtotal">
-                            <td style="text-align:right;">Total {{ $block['name'] }}</td>
+                            <td style="text-align:right;">{{ __('Total') }} {{ $block['name'] }}</td>
                             <td class="num">{{ number_format($block['subtotal'] / 100, 2) }}</td>
                         </tr>
                     @endif
                 @endforeach
                 @if ($bsGroup['has_section'])
                     <tr class="subtotal">
-                        <td style="text-align:right;">Total {{ $bsGroup['label'] }}</td>
+                        <td style="text-align:right;">{{ __('Total') }} {{ $bsGroup['label'] }}</td>
                         <td class="num">{{ number_format($bsGroup['subtotal'] / 100, 2) }}</td>
                     </tr>
                 @endif
             @empty
-                <tr><td colspan="2" style="color:#6b7280;">No accounts.</td></tr>
+                <tr><td colspan="2" style="color:#6b7280;">{{ __('No accounts.') }}</td></tr>
             @endforelse
 
             @if ($sec['key'] === 'equity' && ($report['retained_earnings_prior'] ?? 0) !== 0)
@@ -60,7 +60,7 @@
         </tbody>
         <tfoot>
             <tr>
-                <td style="text-align:right;">Total {{ $sec['title'] }}</td>
+                <td style="text-align:right;">{{ __('Total') }} {{ $sec['title'] }}</td>
                 <td class="num">
                     @if ($sec['key'] === 'equity')
                         {{ number_format(($sec['total'] + ($report['retained_earnings_prior'] ?? 0) + $report['net_income_ytd']) / 100, 2) }}
@@ -81,6 +81,6 @@
 </table>
 
 @if ($report['total_assets'] !== $report['total_le'])
-    <div class="footer neg">Out of balance — difference {{ number_format(abs($report['total_assets'] - $report['total_le']) / 100, 2) }}.</div>
+    <div class="footer neg">{{ __('Out of balance — difference') }} {{ number_format(abs($report['total_assets'] - $report['total_le']) / 100, 2) }}.</div>
 @endif
 @endsection

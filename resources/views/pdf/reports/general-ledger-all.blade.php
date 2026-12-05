@@ -1,9 +1,9 @@
 @extends('pdf.reports._layout', [
-    'title' => 'General Ledger',
-    'period' => $startDate.' to '.$endDate,
+    'title' => $title ?? __('General Ledger'),
+    'period' => $startDate.' '.__('to').' '.$endDate,
     'metaLines' => [
-        'All accounts, grouped by entry',
-        $report['entry_count'].' entries · '.$report['line_count'].' lines',
+        __('All accounts, grouped by journal entry.'),
+        __(':count entries', ['count' => $report['entry_count']]).' · '.__(':count lines', ['count' => $report['line_count']]),
     ],
 ])
 
@@ -11,13 +11,13 @@
 <table class="data">
     <thead>
         <tr>
-            <th>Date</th>
-            <th>Entry #</th>
-            <th>Code</th>
-            <th>Account</th>
-            <th>Memo</th>
-            <th class="num">Debit</th>
-            <th class="num">Credit</th>
+            <th>{{ __('Date') }}</th>
+            <th>{{ __('Entry #') }}</th>
+            <th>{{ __('Code') }}</th>
+            <th>{{ __('Account') }}</th>
+            <th>{{ __('Memo') }}</th>
+            <th class="num">{{ __('Debit') }}</th>
+            <th class="num">{{ __('Credit') }}</th>
         </tr>
     </thead>
     <tbody>
@@ -42,19 +42,19 @@
             @endforeach
             <tr class="subtotal">
                 <td colspan="4"></td>
-                <td style="text-align:right;">Entry total</td>
+                <td style="text-align:right;">{{ __('Entry total') }}</td>
                 <td class="num">{{ number_format($entry['total_debit'] / 100, 2) }}</td>
                 <td class="num">{{ number_format($entry['total_credit'] / 100, 2) }}</td>
             </tr>
         @empty
-            <tr><td colspan="7" style="text-align:center; color:#6b7280;">No posted entries in this range.</td></tr>
+            <tr><td colspan="7" style="text-align:center; color:#6b7280;">{{ __('No posted entries in this range.') }}</td></tr>
         @endforelse
     </tbody>
     @if ($report['entry_count'] > 0)
         <tfoot>
             <tr>
                 <td colspan="4"></td>
-                <td style="text-align:right;">Grand total</td>
+                <td style="text-align:right;">{{ __('Grand total') }}</td>
                 <td class="num">{{ number_format($report['total_debit'] / 100, 2) }}</td>
                 <td class="num">{{ number_format($report['total_credit'] / 100, 2) }}</td>
             </tr>

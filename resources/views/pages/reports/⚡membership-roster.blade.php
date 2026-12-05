@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Company;
@@ -13,6 +14,8 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Membership Roster')] class extends Component {
+    use ExportsInDocumentLanguage;
+
     public Company $company;
 
     #[Url(as: 'active')]
@@ -88,30 +91,32 @@ new #[Title('Membership Roster')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.list-table', [
-            'company' => $this->company,
-            'title' => __('Membership Roster'),
-            'period' => null,
-            'headers' => [
-                ['label' => 'Member #'], ['label' => 'Name'], ['label' => 'Level'], ['label' => 'Status'],
-                ['label' => 'Joined'], ['label' => 'Expires'], ['label' => 'Open dues', 'num' => true],
-            ],
-            'rows' => collect($this->exportRows())->map(fn (array $row) => [
-                ['value' => $row['member_no']],
-                ['value' => $row['name']],
-                ['value' => $row['level']],
-                ['value' => $row['status']],
-                ['value' => $row['joined']],
-                ['value' => $row['expires']],
-                ['value' => number_format($row['open_dues'] / 100, 2), 'num' => true],
-            ])->all(),
-            'totals' => [
-                ['value' => 'Total'], ['value' => ''], ['value' => ''], ['value' => ''],
-                ['value' => ''], ['value' => ''],
-                ['value' => number_format($this->totalOpenDues() / 100, 2), 'num' => true],
-            ],
-            'emptyMessage' => 'No members.',
-        ], 'membership-roster.pdf');
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.list-table', [
+                'company' => $this->company,
+                'title' => __('Membership Roster'),
+                'period' => null,
+                'headers' => [
+                    ['label' => __('Member #')], ['label' => __('Name')], ['label' => __('Level')], ['label' => __('Status')],
+                    ['label' => __('Joined')], ['label' => __('Expires')], ['label' => __('Open dues'), 'num' => true],
+                ],
+                'rows' => collect($this->exportRows())->map(fn (array $row) => [
+                    ['value' => $row['member_no']],
+                    ['value' => $row['name']],
+                    ['value' => $row['level']],
+                    ['value' => $row['status']],
+                    ['value' => $row['joined']],
+                    ['value' => $row['expires']],
+                    ['value' => number_format($row['open_dues'] / 100, 2), 'num' => true],
+                ])->all(),
+                'totals' => [
+                    ['value' => __('Total')], ['value' => ''], ['value' => ''], ['value' => ''],
+                    ['value' => ''], ['value' => ''],
+                    ['value' => number_format($this->totalOpenDues() / 100, 2), 'num' => true],
+                ],
+                'emptyMessage' => __('No members.'),
+            ], 'membership-roster.pdf');
+        });
     }
 }; ?>
 

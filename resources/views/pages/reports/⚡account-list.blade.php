@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\EmailsReport;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Concerns\Memorizable;
@@ -20,6 +21,7 @@ use Livewire\Component;
 
 new #[Title('Account List')] class extends Component {
     use EmailsReport;
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportAsOfDate;
     use Memorizable;
@@ -142,25 +144,27 @@ new #[Title('Account List')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.list-table', [
-            'company' => $this->company,
-            'title' => $this->effectiveTitle('Account List'),
-            'period' => 'as of '.$this->asOf,
-            'headers' => [
-                ['label' => 'Code'], ['label' => 'Name'], ['label' => 'Type'], ['label' => 'Subtype'],
-                ['label' => 'Currency'], ['label' => 'Balance', 'num' => true], ['label' => 'Active'],
-            ],
-            'rows' => collect($this->rows)->map(fn (array $row) => [
-                ['value' => $row['code']],
-                ['value' => $row['name']],
-                ['value' => $row['type']],
-                ['value' => $row['subtype']],
-                ['value' => $row['currency']],
-                ['value' => number_format($row['balance'] / 100, 2), 'num' => true],
-                ['value' => $row['active'] ? 'Yes' : 'No'],
-            ])->all(),
-            'emptyMessage' => 'No accounts to list.',
-        ], "account-list-{$this->asOf}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.list-table', [
+                'company' => $this->company,
+                'title' => $this->effectiveTitle(__('Account List')),
+                'period' => __('as of :date', ['date' => $this->asOf]),
+                'headers' => [
+                    ['label' => __('Code')], ['label' => __('Name')], ['label' => __('Type')], ['label' => __('Subtype')],
+                    ['label' => __('Currency')], ['label' => __('Balance'), 'num' => true], ['label' => __('Active')],
+                ],
+                'rows' => collect($this->rows)->map(fn (array $row) => [
+                    ['value' => $row['code']],
+                    ['value' => $row['name']],
+                    ['value' => $row['type']],
+                    ['value' => $row['subtype']],
+                    ['value' => $row['currency']],
+                    ['value' => number_format($row['balance'] / 100, 2), 'num' => true],
+                    ['value' => $row['active'] ? __('Yes') : __('No')],
+                ])->all(),
+                'emptyMessage' => __('No accounts to list.'),
+            ], "account-list-{$this->asOf}.pdf");
+        });
     }
 }; ?>
 

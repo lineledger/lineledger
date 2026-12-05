@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\EmailsReport;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Concerns\HasReportNumberFormat;
@@ -21,6 +22,7 @@ use Livewire\Component;
 
 new #[Title('Trial Balance')] class extends Component {
     use EmailsReport;
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportAsOfDate;
     use HasReportNumberFormat;
@@ -133,13 +135,15 @@ new #[Title('Trial Balance')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.trial-balance', [
-            'company' => $this->company,
-            'report' => $this->report,
-            'asOf' => $this->asOf,
-            'title' => $this->effectiveTitle('Trial Balance'),
-            'fmt' => $this->numberFormat,
-        ], "trial-balance-{$this->asOf}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.trial-balance', [
+                'company' => $this->company,
+                'report' => $this->report,
+                'asOf' => $this->asOf,
+                'title' => $this->effectiveTitle(__('Trial Balance')),
+                'fmt' => $this->numberFormat,
+            ], "trial-balance-{$this->asOf}.pdf");
+        });
     }
 }; ?>
 

@@ -1,6 +1,7 @@
 <?php
 
 use App\Concerns\EmailsReport;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Concerns\Memorizable;
@@ -20,6 +21,7 @@ use Livewire\Component;
 
 new #[Title('Cash on Hand')] class extends Component {
     use EmailsReport;
+    use ExportsInDocumentLanguage;
     use HasCustomReportHeader;
     use HasReportAsOfDate;
     use Memorizable;
@@ -120,27 +122,29 @@ new #[Title('Cash on Hand')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.list-table', [
-            'company' => $this->company,
-            'title' => $this->effectiveTitle('Cash on Hand'),
-            'period' => 'as of '.$this->asOf,
-            'headers' => [
-                ['label' => 'Code'], ['label' => 'Account'], ['label' => 'Subtype'],
-                ['label' => 'Balance', 'num' => true],
-            ],
-            'rows' => collect($this->rows)->map(fn (array $row) => [
-                ['value' => $row['code']],
-                ['value' => $row['name']],
-                ['value' => $row['subtype']],
-                ['value' => number_format($row['balance'] / 100, 2), 'num' => true],
-            ])->push([
-                ['value' => ''],
-                ['value' => 'TOTAL'],
-                ['value' => ''],
-                ['value' => number_format($this->total / 100, 2), 'num' => true],
-            ])->all(),
-            'emptyMessage' => 'No bank or undeposited-funds accounts.',
-        ], "cash-on-hand-{$this->asOf}.pdf");
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.list-table', [
+                'company' => $this->company,
+                'title' => $this->effectiveTitle(__('Cash on Hand')),
+                'period' => __('as of').' '.$this->asOf,
+                'headers' => [
+                    ['label' => __('Code')], ['label' => __('Account')], ['label' => __('Subtype')],
+                    ['label' => __('Balance'), 'num' => true],
+                ],
+                'rows' => collect($this->rows)->map(fn (array $row) => [
+                    ['value' => $row['code']],
+                    ['value' => $row['name']],
+                    ['value' => $row['subtype']],
+                    ['value' => number_format($row['balance'] / 100, 2), 'num' => true],
+                ])->push([
+                    ['value' => ''],
+                    ['value' => __('TOTAL')],
+                    ['value' => ''],
+                    ['value' => number_format($this->total / 100, 2), 'num' => true],
+                ])->all(),
+                'emptyMessage' => __('No bank or undeposited-funds accounts.'),
+            ], "cash-on-hand-{$this->asOf}.pdf");
+        });
     }
 }; ?>
 

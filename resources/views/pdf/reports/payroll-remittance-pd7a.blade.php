@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <title>PD7A Remittance — {{ $company->name }}</title>
+    <title>{{ __('PD7A Remittance') }} — {{ $company->name }}</title>
     <style>
         @page { margin: 28px 32px; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1f2937; }
@@ -23,31 +23,31 @@
 </head>
 <body>
     @php($fmt = fn ($c) => number_format($c / 100, 2))
-    <h1>PD7A — Statement of Account for Current Source Deductions</h1>
+    <h1>{{ __('PD7A — Statement of Account for Current Source Deductions') }}</h1>
     <div class="subtitle">{{ $company->name }}</div>
     <div class="meta">
-        Remitting period: {{ $periodLabel }}<br>
-        Generated {{ \App\Support\Reporting\GeneratedAt::label($company) }}
+        {{ __('Remitting period: :period', ['period' => $periodLabel]) }}<br>
+        {{ __('Generated') }} {{ \App\Support\Reporting\GeneratedAt::label($company) }}
     </div>
 
     <table class="summary">
-        <tr><td class="label">Total CPP (employee + employer)</td><td class="num">{{ $fmt($summary['total_cpp_cents']) }}</td></tr>
-        <tr><td class="label">Total EI (employee + employer)</td><td class="num">{{ $fmt($summary['total_ei_cents']) }}</td></tr>
-        <tr><td class="label">Income tax withheld (federal + provincial)</td><td class="num">{{ $fmt($summary['tax_cents']) }}</td></tr>
-        <tr class="total"><td class="label">Amount of current payment</td><td class="num">{{ $fmt($summary['remittance_due_cents']) }}</td></tr>
+        <tr><td class="label">{{ __('Total CPP (employee + employer)') }}</td><td class="num">{{ $fmt($summary['total_cpp_cents']) }}</td></tr>
+        <tr><td class="label">{{ __('Total EI (employee + employer)') }}</td><td class="num">{{ $fmt($summary['total_ei_cents']) }}</td></tr>
+        <tr><td class="label">{{ __('Income tax withheld (federal + provincial)') }}</td><td class="num">{{ $fmt($summary['tax_cents']) }}</td></tr>
+        <tr class="total"><td class="label">{{ __('Amount of current payment') }}</td><td class="num">{{ $fmt($summary['remittance_due_cents']) }}</td></tr>
     </table>
 
     <div class="meta">
-        Gross payroll: {{ $fmt($summary['gross_payroll_cents']) }} &nbsp;·&nbsp;
-        Employees in period: {{ $summary['employee_count'] }} &nbsp;·&nbsp;
-        Employees in last pay period: {{ $summary['last_period_employee_count'] }}
+        {{ __('Gross payroll: :amount', ['amount' => $fmt($summary['gross_payroll_cents'])]) }} &nbsp;·&nbsp;
+        {{ __('Employees in period: :n', ['n' => $summary['employee_count']]) }} &nbsp;·&nbsp;
+        {{ __('Employees in last pay period: :n', ['n' => $summary['last_period_employee_count']]) }}
     </div>
 
     <table class="runs">
         <thead>
             <tr>
-                <th>Run #</th><th>Pay date</th><th class="num">Employees</th><th class="num">Gross</th>
-                <th class="num">CPP</th><th class="num">EI</th><th class="num">Income tax</th><th class="num">Remittance</th>
+                <th>{{ __('Run #') }}</th><th>{{ __('Pay date') }}</th><th class="num">{{ __('Employees') }}</th><th class="num">{{ __('Gross') }}</th>
+                <th class="num">{{ __('CPP') }}</th><th class="num">{{ __('EI') }}</th><th class="num">{{ __('Income tax') }}</th><th class="num">{{ __('Remittance') }}</th>
             </tr>
         </thead>
         <tbody>
@@ -63,11 +63,11 @@
                 <td class="num">{{ $fmt($row['remittance_cents']) }}</td>
             </tr>
         @empty
-            <tr><td colspan="8" style="text-align:center; color:#6b7280;">No posted pay runs in this period.</td></tr>
+            <tr><td colspan="8" style="text-align:center; color:#6b7280;">{{ __('No posted pay runs in this period.') }}</td></tr>
         @endforelse
         </tbody>
     </table>
 
-    <div class="footer">Enter these totals on your PD7A in CRA My Business Account. Includes posted pay runs whose pay date falls in the remitting period; amounts reflect any manual adjustments.</div>
+    <div class="footer">{{ __('Enter these totals on your PD7A in CRA My Business Account. Includes posted pay runs whose pay date falls in the remitting period; amounts reflect any manual adjustments.') }}</div>
 </body>
 </html>

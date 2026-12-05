@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <title>Sales Tax — {{ $bucketLabel }} — {{ $company->name }}</title>
+    <title>{{ __('Sales Tax') }} — {{ $bucketLabel }} — {{ $company->name }}</title>
     <style>
         @page { margin: 28px 32px; }
         body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1f2937; }
@@ -18,19 +18,19 @@
     </style>
 </head>
 <body>
-    <h1>Sales Tax — {{ $bucketLabel }}</h1>
+    <h1>{{ __('Sales Tax') }} — {{ $bucketLabel }}</h1>
     <div class="subtitle">{{ $company->name }} · {{ $agencyName }}</div>
     <div class="meta">
-        Period: {{ $startDate }} → {{ $endDate }}<br>
-        Generated {{ \App\Support\Reporting\GeneratedAt::label($company) }}
+        {{ __('Period') }}: {{ $startDate }} → {{ $endDate }}<br>
+        {{ __('Generated') }} {{ \App\Support\Reporting\GeneratedAt::label($company) }}
     </div>
 
     <table>
         <thead>
             <tr>
-                <th>Date</th>
-                <th>Document</th>
-                <th class="num">Amount</th>
+                <th>{{ __('Date') }}</th>
+                <th>{{ __('Document') }}</th>
+                <th class="num">{{ __('Amount') }}</th>
             </tr>
         </thead>
         <tbody>
@@ -40,19 +40,19 @@
                 <td>
                     {{ $line['doc_label'] }}
                     @if ($line['is_reversal'])
-                        <span class="tag">(reversal)</span>
+                        <span class="tag">({{ __('reversal') }})</span>
                     @endif
                 </td>
                 <td class="num">{{ number_format($line['amount_cents'] / 100, 2) }}</td>
             </tr>
         @empty
-            <tr><td colspan="3" style="text-align:center; color:#6b7280;">No activity in this bucket for the selected period.</td></tr>
+            <tr><td colspan="3" style="text-align:center; color:#6b7280;">{{ __('No activity in this bucket for the selected period.') }}</td></tr>
         @endforelse
         </tbody>
         @if ($lines->isNotEmpty())
             <tfoot>
                 <tr>
-                    <td colspan="2" style="text-align:right;">Total</td>
+                    <td colspan="2" style="text-align:right;">{{ __('Total') }}</td>
                     <td class="num">{{ number_format($lines->sum('amount_cents') / 100, 2) }}</td>
                 </tr>
             </tfoot>

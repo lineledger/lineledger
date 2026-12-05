@@ -90,7 +90,7 @@ final class ReportNumberFormat
     /** Appended to report subtitles so a rounded view is unambiguous. */
     public function unitsSuffix(): ?string
     {
-        return $this->units === 'thousands' ? ' · $ in thousands' : null;
+        return $this->units === 'thousands' ? ' · '.__('$ in thousands') : null;
     }
 
     /**

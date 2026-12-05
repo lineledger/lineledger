@@ -1,5 +1,6 @@
 <?php
 
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Attachment;
@@ -19,6 +20,7 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 
 new #[Title('Reconciliation detail')] class extends Component {
+    use ExportsInDocumentLanguage;
     use WithFileUploads;
 
     public Company $company;
@@ -227,14 +229,16 @@ new #[Title('Reconciliation detail')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reconciliations.show', [
-            'company' => $this->company,
-            'rec' => $this->reconciliation,
-            'detail' => $this->detail,
-            'clearedBalance' => $this->clearedBalanceCents(),
-            'difference' => $this->differenceCents(),
-            'currency' => $this->foreignCurrency(),
-        ], $this->baseFilename().'.pdf');
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reconciliations.show', [
+                'company' => $this->company,
+                'rec' => $this->reconciliation,
+                'detail' => $this->detail,
+                'clearedBalance' => $this->clearedBalanceCents(),
+                'difference' => $this->differenceCents(),
+                'currency' => $this->foreignCurrency(),
+            ], $this->baseFilename().'.pdf');
+        });
     }
 
     protected function baseFilename(): string

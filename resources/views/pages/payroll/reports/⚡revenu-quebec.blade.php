@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Payroll\RecordPayrollRemittance;
+use App\Concerns\ExportsInDocumentLanguage;
 use App\Enums\AccountSubtype;
 use App\Enums\PermissionAction;
 use App\Enums\RemittanceAgency;
@@ -24,6 +25,8 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Revenu Québec — Payroll remittance')] class extends Component {
+    use ExportsInDocumentLanguage;
+
     public Company $company;
 
     #[Url(as: 'period')]
@@ -194,12 +197,14 @@ new #[Title('Revenu Québec — Payroll remittance')] class extends Component {
     #[Requires(null, PermissionAction::Print)]
     public function exportPdf()
     {
-        return app(PdfExporter::class)->download('pdf.reports.payroll-remittance-revenu-quebec', [
-            'company' => $this->company,
-            'summary' => $this->summary,
-            'rows' => $this->rows,
-            'periodLabel' => $this->selectedPeriod()['label'],
-        ], $this->fileStem().'.pdf');
+        return $this->inDocumentLanguage(function () {
+            return app(PdfExporter::class)->download('pdf.reports.payroll-remittance-revenu-quebec', [
+                'company' => $this->company,
+                'summary' => $this->summary,
+                'rows' => $this->rows,
+                'periodLabel' => $this->selectedPeriod()['label'],
+            ], $this->fileStem().'.pdf');
+        });
     }
 }; ?>
 

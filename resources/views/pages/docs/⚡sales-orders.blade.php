@@ -135,15 +135,16 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
 
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Create invoice — on a phone or small tablet, this is where the fulfillment button lives; on a wider screen it sits beside the menu instead.') }}</li>
-            <li>{{ __('Print — opens a print-ready PDF of the order in a new tab to send or file. The customer message prints on it; the memo does not.') }}</li>
+            <li>{{ __('Print — opens a print-ready PDF of the order in a new tab to send or file, on the organization’s paper size. The customer message prints on it; the memo does not.') }}</li>
             <li>{{ __('Edit — change the order; offered only while it is still Open, because nothing has been invoiced yet.') }}</li>
             <li>{{ __('Cancel order — offered while the order is Open or Partial; it asks you to confirm and then closes the order out for good (see the warning below).') }}</li>
+            <li>{{ __('Delete — removes the order entirely, as if it was never entered. It is refused while an invoice created from the order still exists: delete that invoice first, or cancel the order instead. An estimate the order was converted from can then be converted again.') }}</li>
         </ul>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/sales-orders/actions-menu.png') }}"
-            alt="{{ __('An Open sales order with its Actions menu open, showing Print, Edit, and Cancel order') }}"
-            caption="{{ __('The Actions menu on an Open sales order. Edit disappears once anything has been invoiced; Cancel order disappears once the order is Closed.') }}"
+            alt="{{ __('An Open sales order with its Actions menu open, showing Print, Edit, Cancel order, and Delete') }}"
+            caption="{{ __('The Actions menu on an Open sales order. Edit disappears once anything has been invoiced; Cancel order disappears once the order is Closed or Cancelled.') }}"
         />
 
         <flux:text>

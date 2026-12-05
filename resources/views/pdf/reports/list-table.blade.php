@@ -20,7 +20,7 @@
                 @endforeach
             </tr>
         @empty
-            <tr><td colspan="{{ count($headers) }}" style="text-align:center; color:#6b7280;">{{ $emptyMessage ?? 'Nothing to report.' }}</td></tr>
+            <tr><td colspan="{{ count($headers) }}" style="text-align:center; color:#6b7280;">{{ $emptyMessage ?? __('Nothing to report.') }}</td></tr>
         @endforelse
     </tbody>
     @if (! empty($totals) && count($rows) > 0)

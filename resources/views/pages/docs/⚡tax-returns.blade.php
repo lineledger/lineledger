@@ -162,12 +162,14 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/tax-returns/payment-detail.png') }}"
-            alt="{{ __('A posted tax payment’s page showing the Posted badge, the GL entry link, the Ref badge, the Bank account and Direction cards, the breakdown table with Net tax remitted and Penalty rows and the Total through bank, the Posted-by stamp, and the red Void button') }}"
+            alt="{{ __('A posted tax payment’s page showing the Posted badge, the GL entry link, the Ref badge, the Bank account and Direction cards, the breakdown table with Net tax remitted and Penalty rows and the Total through bank, the Posted-by stamp, and the red Void and the Delete buttons') }}"
             caption="{{ __('A posted tax payment. The GL entry badge opens the journal entry; Void posts a reversing entry and frees the return for a corrected payment.') }}"
         />
 
         <x-docs.callout type="tip">
             {{ __('A return takes one payment at a time — while a posted payment exists, the Record payment button is hidden. Made a mistake? Open the payment and select Void: the app posts a reversing journal entry, marks the payment Void with a stamp of who voided it and when, and the return’s Record payment button comes back so you can record a corrected one.') }}
+            {{ __('Or select Delete to remove the payment as if it was never entered, which also brings Record payment back — see') }}
+            <a class="underline" href="{{ route('docs.accounting') }}#deleting-a-transaction" wire:navigate>{{ __('Deleting a transaction') }}</a>{{ __('.') }}
         </x-docs.callout>
 
         {{-- ──────────────────────────── Statuses ─────────────────────────────── --}}

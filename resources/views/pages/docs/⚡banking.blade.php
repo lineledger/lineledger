@@ -164,7 +164,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         {{-- ───────────────────────── Reconcile ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Reconcile an account') }}</flux:heading>
         <flux:text>
-            {{ __('Reconciling proves your records match the bank. You enter the statement’s ending balance and tick off every transaction the bank cleared; when the two agree, you complete the reconciliation and that period is confirmed. Past reconciliations stay listed on the Reconcile screen — open one to see exactly which lines were cleared and to download that list as CSV, Excel, or PDF.') }}
+            {{ __('Reconciling proves your records match the bank. You enter the statement’s ending balance and tick off every transaction the bank cleared; when the two agree, you complete the reconciliation and that period is confirmed. Past reconciliations stay listed on the Reconcile screen — open one to see exactly which lines were cleared and to download that list as CSV, Excel, or PDF. The PDF, like every report PDF, prints on the organization’s paper size and in its document language (Settings → Organizations).') }}
         </flux:text>
 
         <p><strong>{{ __('To reconcile an account:') }}</strong></p>
@@ -358,7 +358,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/banking/cheque-duplicate.png') }}"
-            alt="{{ __('A posted cheque with its Actions menu open showing Print cheque, Duplicate, and Void') }}"
+            alt="{{ __('A posted cheque with its Actions menu open showing Print cheque, Duplicate, Void, and Delete') }}"
             caption="{{ __('The Actions menu on a cheque. Duplicate opens a fresh draft with everything but the date and number copied — the usual way to re-issue a voided cheque.') }}"
         />
 
@@ -438,7 +438,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/banking/deposit-duplicate.png') }}"
-            alt="{{ __('A posted deposit page showing its lines and the Edit, Duplicate, and Void buttons in the header') }}"
+            alt="{{ __('A posted deposit page showing its lines and the Edit, Duplicate, Void, and Delete buttons in the header') }}"
             caption="{{ __('A posted deposit. Edit reposts it in place, Duplicate opens a new form that skips the original receipt lines so you pick fresh ones, and Void posts a reversing entry and releases the receipts.') }}"
         />
 
