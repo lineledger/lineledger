@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\Invoice;
 use App\Models\InvoiceReminderLog;
 use App\Services\Reporting\InvoicePdfRenderer;
+use App\Support\DocumentNumbers;
 use App\Support\Locales;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
@@ -82,7 +83,7 @@ class InvoiceReminderNotification extends Notification implements CustomerFacing
     {
         $companyName = $this->company->brand_name ?: $this->company->name;
         $senderName = $this->senderName ?: $companyName;
-        $amount = number_format($this->invoice->balanceCents() / 100, 2).' '.$this->company->currency_code;
+        $amount = DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number($this->invoice->balanceCents() / 100, 2)).' '.$this->company->currency_code;
         $renderer = app(InvoicePdfRenderer::class);
 
         $fromAddress = 'no-reply@'.Str::after(config('mail.from.address'), '@');

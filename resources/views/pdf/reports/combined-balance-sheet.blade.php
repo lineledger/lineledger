@@ -24,20 +24,20 @@
                     @foreach ($block['rows'] as $line)
                         <tr>
                             <td style="padding-left: {{ $block['type'] === 'section' ? '32px' : '16px' }};">{{ $line['name'] }}</td>
-                            <td class="num">{{ number_format($line['balance'] / 100, 2) }}</td>
+                            <td class="num">{{ \App\Support\DocumentNumbers::number($line['balance'] / 100, 2) }}</td>
                         </tr>
                     @endforeach
                     @if ($block['type'] === 'section')
                         <tr class="subtotal">
                             <td style="text-align:right;">{{ __('Total') }} {{ $block['name'] }}</td>
-                            <td class="num">{{ number_format($block['subtotal'] / 100, 2) }}</td>
+                            <td class="num">{{ \App\Support\DocumentNumbers::number($block['subtotal'] / 100, 2) }}</td>
                         </tr>
                     @endif
                 @endforeach
                 @if ($bsGroup['has_section'])
                     <tr class="subtotal">
                         <td style="text-align:right;">{{ __('Total') }} {{ $bsGroup['label'] }}</td>
-                        <td class="num">{{ number_format($bsGroup['subtotal'] / 100, 2) }}</td>
+                        <td class="num">{{ \App\Support\DocumentNumbers::number($bsGroup['subtotal'] / 100, 2) }}</td>
                     </tr>
                 @endif
             @empty
@@ -47,14 +47,14 @@
             @if ($sec['key'] === 'equity' && ($report['retained_earnings_prior'] ?? 0) !== 0)
                 <tr class="italic">
                     <td style="padding-left: 16px;">{{ $labels->retainedEarningsPriorRow() }}</td>
-                    <td class="num">{{ number_format($report['retained_earnings_prior'] / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($report['retained_earnings_prior'] / 100, 2) }}</td>
                 </tr>
             @endif
 
             @if ($sec['key'] === 'equity' && $report['net_income_ytd'] !== 0)
                 <tr class="italic">
                     <td style="padding-left: 16px;">{{ $labels->netIncomeYtd() }}</td>
-                    <td class="num">{{ number_format($report['net_income_ytd'] / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($report['net_income_ytd'] / 100, 2) }}</td>
                 </tr>
             @endif
         </tbody>
@@ -63,9 +63,9 @@
                 <td style="text-align:right;">{{ __('Total') }} {{ $sec['title'] }}</td>
                 <td class="num">
                     @if ($sec['key'] === 'equity')
-                        {{ number_format(($sec['total'] + ($report['retained_earnings_prior'] ?? 0) + $report['net_income_ytd']) / 100, 2) }}
+                        {{ \App\Support\DocumentNumbers::number(($sec['total'] + ($report['retained_earnings_prior'] ?? 0) + $report['net_income_ytd']) / 100, 2) }}
                     @else
-                        {{ number_format($sec['total'] / 100, 2) }}
+                        {{ \App\Support\DocumentNumbers::number($sec['total'] / 100, 2) }}
                     @endif
                 </td>
             </tr>
@@ -76,11 +76,11 @@
 <table class="data">
     <tr class="total">
         <td style="text-align:right; width: 70%;">{{ $labels->totalLiabilitiesAndEquity() }}</td>
-        <td class="num">{{ number_format($report['total_le'] / 100, 2) }}</td>
+        <td class="num">{{ \App\Support\DocumentNumbers::number($report['total_le'] / 100, 2) }}</td>
     </tr>
 </table>
 
 @if ($report['total_assets'] !== $report['total_le'])
-    <div class="footer neg">{{ __('Out of balance — difference') }} {{ number_format(abs($report['total_assets'] - $report['total_le']) / 100, 2) }}.</div>
+    <div class="footer neg">{{ __('Out of balance — difference') }} {{ \App\Support\DocumentNumbers::number(abs($report['total_assets'] - $report['total_le']) / 100, 2) }}.</div>
 @endif
 @endsection

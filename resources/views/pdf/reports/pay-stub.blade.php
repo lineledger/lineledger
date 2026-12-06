@@ -1,5 +1,5 @@
 @php
-    $money = fn ($cents) => 'CA$'.number_format((int) $cents / 100, 2, '.', ',');
+    $money = fn ($cents) => \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number((int) $cents / 100, 2), 'CA$');
     $showYtd = $show['ytd'];
     $cols = $showYtd ? 3 : 2;
 
@@ -63,7 +63,7 @@
                 <span class="muted small">{{ __('Run') }} {{ $line->payRun->run_no }}</span>
                 @if (($show['hours'] && (float) $line->hours_worked > 0) || ($show['rate'] && (int) $line->hourly_rate_cents > 0))
                     <br><span class="muted small">
-                        @if ($show['hours'] && (float) $line->hours_worked > 0){{ __('Hours') }}: {{ number_format((float) $line->hours_worked, 2) }}@endif
+                        @if ($show['hours'] && (float) $line->hours_worked > 0){{ __('Hours') }}: {{ \App\Support\DocumentNumbers::number((float) $line->hours_worked, 2) }}@endif
                         @if ($show['rate'] && (int) $line->hourly_rate_cents > 0) · {{ __('Rate') }}: {{ $money($line->hourly_rate_cents) }}/{{ __('hr') }}@endif
                     </span>
                 @endif
@@ -129,8 +129,8 @@
                 @foreach ($ytd['accruals'] as $a)
                     <tr>
                         <td>{{ $a['name'] }}</td>
-                        <td class="amt">{{ (int) $a['current_cents'] !== 0 ? $money($a['current_cents']) : number_format((float) $a['current_hours'], 2).' '.__('hrs') }}</td>
-                        @if ($showYtd)<td class="amt">{{ (int) $a['ytd_cents'] !== 0 ? $money($a['ytd_cents']) : number_format((float) $a['ytd_hours'], 2).' '.__('hrs') }}</td>@endif
+                        <td class="amt">{{ (int) $a['current_cents'] !== 0 ? $money($a['current_cents']) : \App\Support\DocumentNumbers::number((float) $a['current_hours'], 2).' '.__('hrs') }}</td>
+                        @if ($showYtd)<td class="amt">{{ (int) $a['ytd_cents'] !== 0 ? $money($a['ytd_cents']) : \App\Support\DocumentNumbers::number((float) $a['ytd_hours'], 2).' '.__('hrs') }}</td>@endif
                     </tr>
                 @endforeach
             </tbody>

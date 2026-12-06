@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Money format.** Settings → Organizations has a **Money format** beside the paper
+  size. Left on Automatic, the default, each document follows its own language: a
+  French invoice, statement or report prints 1 234,56 $ and 9,975 %, an English one
+  $1,234.56 and 9.975%. Until now every document printed 1,234.56, French ones
+  included. Picking 1,234.56, 1 234,56 or 1.234,56 applies that format to every
+  document whatever its language. It covers invoices and the other forms, statements,
+  report PDFs, quantities and tax rates on them, and the amounts in customer emails.
+  Screens keep 1,234.56, and cheques and slips printed on the official CRA and Revenu
+  Québec forms keep those forms' layout. Migration: adds a nullable
+  `companies.money_format`.
+
 ### Changed
 
 - **French uses the official French abbreviations throughout.** French screens,

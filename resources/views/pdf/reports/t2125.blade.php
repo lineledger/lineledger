@@ -13,15 +13,15 @@
                 <tr><td colspan="3" style="font-weight:bold; background:#f3f4f6;">{{ mb_strtoupper(__($half['label'])) }}</td></tr>
                 @foreach ($half['sections'] as $section)
                     @foreach ($section['lines'] as $line)
-                        <tr><td>{{ $line['code'] }}</td><td>{{ __($line['label']) }}</td><td class="num">{{ number_format($line['amount'] / 100, 2) }}</td></tr>
+                        <tr><td>{{ $line['code'] }}</td><td>{{ __($line['label']) }}</td><td class="num">{{ \App\Support\DocumentNumbers::number($line['amount'] / 100, 2) }}</td></tr>
                     @endforeach
                 @endforeach
-                <tr><td></td><td style="text-align:right; font-weight:bold;">{{ __('Total') }} {{ __($half['label']) }}</td><td class="num" style="font-weight:bold;">{{ number_format($half['total'] / 100, 2) }}</td></tr>
+                <tr><td></td><td style="text-align:right; font-weight:bold;">{{ __('Total') }} {{ __($half['label']) }}</td><td class="num" style="font-weight:bold;">{{ \App\Support\DocumentNumbers::number($half['total'] / 100, 2) }}</td></tr>
             @endif
         @endforeach
     </tbody>
     <tfoot>
-        <tr><td></td><td style="text-align:right;">{{ __('Net income before CCA') }}</td><td class="num">{{ number_format($report['is']['net_income'] / 100, 2) }}</td></tr>
+        <tr><td></td><td style="text-align:right;">{{ __('Net income before CCA') }}</td><td class="num">{{ \App\Support\DocumentNumbers::number($report['is']['net_income'] / 100, 2) }}</td></tr>
     </tfoot>
 </table>
 
@@ -32,18 +32,18 @@
         @forelse ($cca['rows'] as $row)
             <tr>
                 <td>{{ $row['label'] }}</td>
-                <td class="num">{{ number_format($row['opening_cents'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['additions_cents'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['cca_cents'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['closing_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['opening_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['additions_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['cca_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['closing_cents'] / 100, 2) }}</td>
             </tr>
         @empty
             <tr><td colspan="5" style="text-align:center; color:#6b7280;">{{ __('No CCA classes with activity.') }}</td></tr>
         @endforelse
     </tbody>
     <tfoot>
-        <tr><td colspan="3" style="text-align:right;">{{ __('Total CCA') }}</td><td class="num">{{ number_format($cca['total_cca_cents'] / 100, 2) }}</td><td></td></tr>
-        <tr><td colspan="3" style="text-align:right; font-weight:bold;">{{ __('Net income after CCA') }}</td><td class="num" style="font-weight:bold;">{{ number_format($netAfterCca / 100, 2) }}</td><td></td></tr>
+        <tr><td colspan="3" style="text-align:right;">{{ __('Total CCA') }}</td><td class="num">{{ \App\Support\DocumentNumbers::number($cca['total_cca_cents'] / 100, 2) }}</td><td></td></tr>
+        <tr><td colspan="3" style="text-align:right; font-weight:bold;">{{ __('Net income after CCA') }}</td><td class="num" style="font-weight:bold;">{{ \App\Support\DocumentNumbers::number($netAfterCca / 100, 2) }}</td><td></td></tr>
     </tfoot>
 </table>
 
@@ -56,10 +56,10 @@
                 <tr><td colspan="3" style="font-weight:bold; background:#f3f4f6;">{{ mb_strtoupper(__($half['label'])) }}</td></tr>
                 @foreach ($half['sections'] as $section)
                     @foreach ($section['lines'] as $line)
-                        <tr><td>{{ $line['code'] }}</td><td>{{ __($line['label']) }}</td><td class="num">{{ number_format($line['amount'] / 100, 2) }}</td></tr>
+                        <tr><td>{{ $line['code'] }}</td><td>{{ __($line['label']) }}</td><td class="num">{{ \App\Support\DocumentNumbers::number($line['amount'] / 100, 2) }}</td></tr>
                     @endforeach
                 @endforeach
-                <tr><td></td><td style="text-align:right; font-weight:bold;">{{ __('Total') }} {{ __($half['label']) }}</td><td class="num" style="font-weight:bold;">{{ number_format($half['total'] / 100, 2) }}</td></tr>
+                <tr><td></td><td style="text-align:right; font-weight:bold;">{{ __('Total') }} {{ __($half['label']) }}</td><td class="num" style="font-weight:bold;">{{ \App\Support\DocumentNumbers::number($half['total'] / 100, 2) }}</td></tr>
             @endif
         @endforeach
     </tbody>

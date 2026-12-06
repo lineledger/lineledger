@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Services\Reporting\CustomerStatementPdfRenderer;
 use App\Services\Reporting\OpenDocumentAgingBuilder;
+use App\Support\DocumentNumbers;
 use App\Support\Locales;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
@@ -95,7 +96,7 @@ class CustomerStatementNotification extends Notification implements CustomerFaci
         // statement types print as their total.
         $balance = app(OpenDocumentAgingBuilder::class)
             ->summaryRowForContact($this->company, 'ar', $end, $this->contact)['total'];
-        $amount = number_format($balance / 100, 2).' '.$this->company->currency_code;
+        $amount = DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number($balance / 100, 2)).' '.$this->company->currency_code;
 
         $renderer = app(CustomerStatementPdfRenderer::class);
 

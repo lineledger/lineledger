@@ -36,12 +36,12 @@
                         <td>{{ $row['doc_date'] }}</td>
                         <td>{{ $row['due_date'] }}</td>
                         <td class="num">{{ $row['days_overdue'] }}</td>
-                        <td class="num">{{ number_format($row['balance'] / 100, 2) }}</td>
+                        <td class="num">{{ \App\Support\DocumentNumbers::number($row['balance'] / 100, 2) }}</td>
                     </tr>
                 @endforeach
                 <tr>
                     <td colspan="5" style="text-align:right; font-style:italic; color:#6b7280;">{{ __('Total :bucket', ['bucket' => $bucket['label']]) }}</td>
-                    <td class="num" style="font-style:italic; color:#6b7280;">{{ number_format($bucket['subtotal'] / 100, 2) }}</td>
+                    <td class="num" style="font-style:italic; color:#6b7280;">{{ \App\Support\DocumentNumbers::number($bucket['subtotal'] / 100, 2) }}</td>
                 </tr>
             @endif
         @endforeach
@@ -54,12 +54,12 @@
                 <tr>
                     <td>—</td>
                     <td colspan="4">{{ $adjustment['name'] }}</td>
-                    <td class="num">{{ number_format($adjustment['amount'] / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($adjustment['amount'] / 100, 2) }}</td>
                 </tr>
             @endforeach
             <tr>
                 <td colspan="5" style="text-align:right; font-style:italic; color:#6b7280;">{{ __('Total adjustments') }}</td>
-                <td class="num" style="font-style:italic; color:#6b7280;">{{ number_format($report['adjustments_total'] / 100, 2) }}</td>
+                <td class="num" style="font-style:italic; color:#6b7280;">{{ \App\Support\DocumentNumbers::number($report['adjustments_total'] / 100, 2) }}</td>
             </tr>
         @endif
     </tbody>
@@ -67,7 +67,7 @@
         <tfoot>
             <tr>
                 <td colspan="5" style="text-align:right;">{{ __('Grand total') }}</td>
-                <td class="num">{{ number_format($report['grand_total'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($report['grand_total'] / 100, 2) }}</td>
             </tr>
         </tfoot>
     @endif

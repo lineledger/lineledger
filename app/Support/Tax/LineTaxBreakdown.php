@@ -3,6 +3,7 @@
 namespace App\Support\Tax;
 
 use App\Models\TaxCode;
+use App\Support\DocumentNumbers;
 
 /**
  * Builds the per-tax-code summary rows for a document — one row per distinct tax
@@ -40,7 +41,7 @@ final class LineTaxBreakdown
             }
         }
 
-        return trim($label.' '.self::formatRate($rate).'%');
+        return trim($label.' '.DocumentNumbers::percent(self::formatRate($rate)));
     }
 
     /**

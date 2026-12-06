@@ -3,6 +3,7 @@
 namespace App\Support\Reporting;
 
 use App\Enums\CustomerStatementType;
+use App\Support\DocumentNumbers;
 use App\Support\Locales;
 use Carbon\CarbonImmutable;
 
@@ -261,7 +262,7 @@ final class StatementColumns
 
     public static function money(int $cents): string
     {
-        return number_format($cents / 100, 2);
+        return DocumentNumbers::number($cents / 100, 2);
     }
 
     /**

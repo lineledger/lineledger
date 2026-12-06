@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Support\DocumentNumbers;
+use App\Support\Locales;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -85,14 +87,19 @@ class ReminderTier extends Model
     private function fillPlaceholders(string $template, Invoice $invoice): string
     {
         $company = $invoice->company;
-        $amount = trim(number_format($invoice->balanceCents() / 100, 2).' '.($company->currency_code ?? ''));
-        $due = $invoice->due_date ? CarbonImmutable::parse($invoice->due_date)->toDateString() : __('on receipt');
 
-        return strtr($template, [
-            ':invoice' => (string) $invoice->invoice_no,
-            ':amount' => $amount,
-            ':due' => $due,
-            ':company' => (string) ($company->brand_name ?: $company->name),
-        ]);
+        // The customer reads these in their document language and their
+        // organization's money format, like the invoice itself.
+        return Locales::forContactDocument($invoice->contact, $company, function () use ($template, $invoice, $company): string {
+            $amount = trim(DocumentNumbers::number($invoice->balanceCents() / 100, 2).' '.($company->currency_code ?? ''));
+            $due = $invoice->due_date ? CarbonImmutable::parse($invoice->due_date)->toDateString() : __('on receipt');
+
+            return strtr($template, [
+                ':invoice' => (string) $invoice->invoice_no,
+                ':amount' => $amount,
+                ':due' => $due,
+                ':company' => (string) ($company->brand_name ?: $company->name),
+            ]);
+        });
     }
 }
