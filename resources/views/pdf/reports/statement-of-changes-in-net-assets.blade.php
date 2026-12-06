@@ -18,20 +18,20 @@
         @foreach ($report['classes'] as $class)
             <tr>
                 <td>{{ $class['label'] }}</td>
-                <td class="num">{{ number_format($class['opening'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($class['excess'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($class['other'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($class['closing'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($class['opening'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($class['excess'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($class['other'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($class['closing'] / 100, 2) }}</td>
             </tr>
         @endforeach
     </tbody>
     <tfoot>
         <tr class="total">
             <td>{{ __('Total net assets') }}</td>
-            <td class="num">{{ number_format($report['total']['opening'] / 100, 2) }}</td>
-            <td class="num">{{ number_format($report['total']['excess'] / 100, 2) }}</td>
-            <td class="num">{{ number_format($report['total']['other'] / 100, 2) }}</td>
-            <td class="num">{{ number_format($report['total']['closing'] / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::number($report['total']['opening'] / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::number($report['total']['excess'] / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::number($report['total']['other'] / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::number($report['total']['closing'] / 100, 2) }}</td>
         </tr>
     </tfoot>
 </table>

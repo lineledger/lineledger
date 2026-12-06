@@ -20,24 +20,24 @@
                     @foreach ($block['rows'] as $line)
                         <tr>
                             <td style="padding-left: {{ $block['type'] === 'section' ? '32px' : '16px' }};">{{ $line['name'] }}</td>
-                            <td class="num">{{ number_format($line['current'] / 100, 2) }}</td>
+                            <td class="num">{{ \App\Support\DocumentNumbers::number($line['current'] / 100, 2) }}</td>
                         </tr>
                     @endforeach
                     @if ($block['type'] === 'section')
                         <tr class="subtotal">
                             <td style="text-align:right;">{{ __('Total') }} {{ $block['name'] }}</td>
-                            <td class="num">{{ number_format($block['subtotal'] / 100, 2) }}</td>
+                            <td class="num">{{ \App\Support\DocumentNumbers::number($block['subtotal'] / 100, 2) }}</td>
                         </tr>
                     @endif
                 @endforeach
                 <tr class="subtotal">
                     <td style="text-align:right;">{{ __('Total') }} {{ $label }}</td>
-                    <td class="num">{{ number_format($report['total_'.$key] / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($report['total_'.$key] / 100, 2) }}</td>
                 </tr>
                 @if ($key === 'cogs')
                     <tr class="subtotal">
                         <td style="text-align:right;">{{ $labels->grossProfit() }}</td>
-                        <td class="num">{{ number_format($report['gross_profit'] / 100, 2) }}</td>
+                        <td class="num">{{ \App\Support\DocumentNumbers::number($report['gross_profit'] / 100, 2) }}</td>
                     </tr>
                 @endif
             @endif
@@ -46,7 +46,7 @@
     <tfoot>
         <tr class="total">
             <td style="text-align:right;">{{ $labels->netIncome() }}</td>
-            <td class="num {{ $report['net_income'] < 0 ? 'neg' : '' }}">{{ number_format($report['net_income'] / 100, 2) }}</td>
+            <td class="num {{ $report['net_income'] < 0 ? 'neg' : '' }}">{{ \App\Support\DocumentNumbers::number($report['net_income'] / 100, 2) }}</td>
         </tr>
     </tfoot>
 </table>

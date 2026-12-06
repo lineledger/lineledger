@@ -148,7 +148,7 @@
                     @endforeach
                     <tr class="total">
                         <td colspan="{{ $labelSpan }}">{{ $totalDue < 0 ? __('Credit balance') : __('Total Due') }}</td>
-                        <td class="num">{{ $currencySymbol }}{{ $money($totalDue) }}</td>
+                        <td class="num">{{ \App\Support\DocumentNumbers::withSymbol($money($totalDue), $currencySymbol) }}</td>
                     </tr>
                 </tbody>
             </table>
@@ -176,7 +176,7 @@
                 @endforeach
                 <tr class="total">
                     <td colspan="{{ $labelSpan }}">{{ $totalDue < 0 ? __('Credit balance') : __('Balance Due') }}</td>
-                    <td class="num">{{ $currencySymbol }}{{ $money($data['statement']['closing']) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::withSymbol($money($data['statement']['closing']), $currencySymbol) }}</td>
                 </tr>
             </tbody>
         </table>

@@ -81,7 +81,7 @@
     @php
         $currencySymbol = \App\Support\Currency::symbol($invoice->currency_code ?: $company->currency_code);
         $dateFormat = $company->jurisdiction->shortDateFormat();
-        $money = fn (int $cents) => number_format($cents / 100, 2);
+        $money = fn (int $cents) => \App\Support\DocumentNumbers::number($cents / 100, 2);
         $contact = $invoice->contact;
 
         // Bill to: the person, then the organisation (when it is a different
@@ -125,15 +125,7 @@
         $logo = ($style?->show_logo ?? $settings->show_logo) ? $company->documentLogoDataUri() : null;
         // Whole quantities print bare (1), fractional ones to at least two
         // places (7.50, 0.125), the way QuickBooks prints them.
-        $qty = function ($q): string {
-            $q = (float) $q;
-            if (floor($q) === $q) {
-                return number_format($q, 0, '.', ',');
-            }
-            $text = rtrim(number_format($q, 4, '.', ','), '0');
-
-            return strlen(substr(strrchr($text, '.'), 1)) < 2 ? number_format($q, 2, '.', ',') : $text;
-        };
+        $qty = fn ($q): string => \App\Support\DocumentNumbers::quantity($q, 2, grouped: true);
     @endphp
 
     <table class="full top">
@@ -283,7 +275,7 @@
                             <tr><td class="k">{{ __('Discount') }}</td><td class="v">-{{ $money((int) $invoice->document_discount_cents) }}</td></tr>
                         @endif
                         @foreach ($taxSummary as $tax)
-                            <tr><td class="k">{{ $tax['label'] }}@if (! str_contains($tax['label'], '%')) {{ LineTaxBreakdown::formatRate($tax['rate']) }}%@endif</td><td class="v">{{ $money((int) $tax['tax_cents']) }}</td></tr>
+                            <tr><td class="k">{{ $tax['label'] }}@if (! str_contains($tax['label'], '%')) {{ \App\Support\DocumentNumbers::percent(LineTaxBreakdown::formatRate($tax['rate'])) }}@endif</td><td class="v">{{ $money((int) $tax['tax_cents']) }}</td></tr>
                         @endforeach
                     @endif
                     @if ($hasTax || $hasDiscount || $paid > 0 || $credits > 0)
@@ -297,7 +289,7 @@
                     @endif
                     <tr class="due">
                         <td class="k">{{ __('Balance Due') }}</td>
-                        <td class="v">{{ $currencySymbol }}{{ $money((int) $invoice->balanceCents()) }}</td>
+                        <td class="v">{{ \App\Support\DocumentNumbers::withSymbol($money((int) $invoice->balanceCents()), $currencySymbol) }}</td>
                     </tr>
                 </table>
             </td>

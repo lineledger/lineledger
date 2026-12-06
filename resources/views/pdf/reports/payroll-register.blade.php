@@ -1,4 +1,4 @@
-@php($money = fn ($cents) => 'CA$'.number_format((int) $cents / 100, 2, '.', ','))
+@php($money = fn ($cents) => \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number((int) $cents / 100, 2), 'CA$'))
 <!DOCTYPE html>
 <html>
 <head>

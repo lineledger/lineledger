@@ -40,13 +40,16 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
         {{-- ───────────────────────── Document language ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('An organization’s document language') }}</flux:heading>
         <flux:text>
-            {{ __('Every organization has a Document language: the language of the invoices, estimates, statements, and other forms it prints and emails, of those emails themselves, and of its customer payment portal. The Owner, or anyone whose role can change organization settings, sets it on the organization’s edit page under Settings → Organizations, just above Paper size and Timezone.') }}
+            {{ __('Every organization has a Document language: the language of the invoices, estimates, statements, and other forms it prints and emails, of those emails themselves, and of its customer payment portal. The Owner, or anyone whose role can change organization settings, sets it on the organization’s edit page under Settings → Organizations, just above Paper size, Money format and Timezone.') }}
         </flux:text>
         <flux:text>
             {{ __('A new organization in Quebec starts in French. Anywhere else it starts in the language of the person who created it, so someone working in French who sets up an Ontario or UK organization gets French documents — check the setting after creating one. Organizations that existed before languages were added start in English.') }}
         </flux:text>
         <flux:text>
             {{ __('Reports you download, print or email as a PDF — the income statement, balance sheet, trial balance, agings, sales tax, payroll summaries and the rest — print in the document language too, whatever language you use LineLedger in, so a French organization’s financial statements come out in French. The report on screen stays in your own language. Combined reports across several organizations print in your own language, since each organization has its own.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Amounts follow the organization’s Money format, set on the same page. Left on Automatic, each document uses the format of its own language: 1 234,56 $ in French and $1,234.56 in English, so a French invoice and an English one from the same organization each read the way their reader expects. Pick a format to use it on every document, whatever its language. It covers invoices and the other forms, statements, report PDFs and the amounts in customer emails. Screens keep 1,234.56, and cheques and slips printed on the official CRA and Revenu Québec forms keep those forms’ layout.') }}
         </flux:text>
 
         {{-- ───────────────────────── Customer language ───────────────────────── --}}

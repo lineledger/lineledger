@@ -36,15 +36,15 @@
                     <td>{{ $line['account_code'] }}</td>
                     <td>{{ $line['account_name'] }}</td>
                     <td>{{ $line['memo'] }}</td>
-                    <td class="num">{{ $line['debit'] ? number_format($line['debit'] / 100, 2) : '' }}</td>
-                    <td class="num">{{ $line['credit'] ? number_format($line['credit'] / 100, 2) : '' }}</td>
+                    <td class="num">{{ $line['debit'] ? \App\Support\DocumentNumbers::number($line['debit'] / 100, 2) : '' }}</td>
+                    <td class="num">{{ $line['credit'] ? \App\Support\DocumentNumbers::number($line['credit'] / 100, 2) : '' }}</td>
                 </tr>
             @endforeach
             <tr class="subtotal">
                 <td colspan="4"></td>
                 <td style="text-align:right;">{{ __('Entry total') }}</td>
-                <td class="num">{{ number_format($entry['total_debit'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($entry['total_credit'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($entry['total_debit'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($entry['total_credit'] / 100, 2) }}</td>
             </tr>
         @empty
             <tr><td colspan="7" style="text-align:center; color:#6b7280;">{{ __('No posted entries in this range.') }}</td></tr>
@@ -55,8 +55,8 @@
             <tr>
                 <td colspan="4"></td>
                 <td style="text-align:right;">{{ __('Grand total') }}</td>
-                <td class="num">{{ number_format($report['total_debit'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($report['total_credit'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($report['total_debit'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($report['total_credit'] / 100, 2) }}</td>
             </tr>
         </tfoot>
     @endif

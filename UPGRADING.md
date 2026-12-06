@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.2` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.3` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -32,7 +32,7 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 and 1.5.2 add none). Each
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.3 add none). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
@@ -43,6 +43,75 @@ newest first.
   `APP_KEY` decrypts every stored secret and session; `PASSKEYS_USER_HANDLE_SECRET`
   anchors every registered passkey. Both stay exactly as they were, and both are in
   every backup you take.
+
+## 1.5.2 → 1.5.3
+
+Released 2026-12-06. Each organization chooses how amounts print on its documents,
+French text uses the official French abbreviations throughout, editing an
+attachment's description works again, and the docs screenshots show the current
+sidebar. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5`, Laravel 13 and every dependency are the same as in 1.5.2.
+`docker-compose.yml`, `backup.sh` and `restore.sh` are unchanged. **One migration, no
+backfills, and no config or env changes.**
+
+**Coming from 1.5.1?** Go straight to 1.5.3. 1.5.2's migration runs on the way, so
+read 1.5.1 → 1.5.2 below too: Canadian and American organizations move to Letter
+paper, and report PDFs print in the organization's document language.
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.3` in the filenames.
+
+### What happens
+
+- **The migration** adds a nullable `companies.money_format`. Empty means "Automatic:
+  follow each document's language", so nothing is backfilled.
+- **French documents print amounts the French way.** Every document used to print
+  1,234.56. From 1.5.3 a document in French (an invoice, estimate, statement, report
+  PDF, or a customer email) prints 1 234,56 $ and 9,975 %, and one in English keeps
+  $1,234.56, until someone picks a format under Settings → Organizations → Money
+  format, which then applies to every document. Screens keep 1,234.56. Cheques and
+  slips on the official CRA and Revenu Québec forms are unchanged.
+- **French text uses the official abbreviations.** Screens, documents and docs in
+  French say RPC, AE, RRQ, RQAP, ARC, RE, IGRF, DPA and CSPAAT/CAT, and TPS, TVH, TVQ
+  and TVP, where some still said CPP, EI, QPP, QPIP, CRA, ROE, GIFI, CCA and WSIB/WCB.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.3 (or stay on 1.5, which moves to 1.5.3 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.3 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.3 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.3`. Settings → Organizations shows **Money
+format** under Paper size, and the invoice PDF of an organization whose documents are
+in French shows its total as 1 234,56 $.
+
+### Rolling back
+
+The only schema change is the added nullable column, which 1.5.2 ignores, so you can
+deploy 1.5.2 again (`LINELEDGER_VERSION=1.5.2`, or `v1.5.2`) without a restore.
+Documents go back to 1,234.56 and French text to the mixed abbreviations until you
+return to 1.5.3, which still has each organization's money format.
 
 ## 1.5.1 → 1.5.2
 

@@ -22,7 +22,7 @@
     </style>
 </head>
 <body>
-    @php($fmt = fn ($c) => number_format($c / 100, 2))
+    @php($fmt = fn ($c) => \App\Support\DocumentNumbers::number($c / 100, 2))
     <h1>{{ __('Revenu Québec — Source Deductions & Employer Contributions (TPZ-1015.R.14)') }}</h1>
     <div class="subtitle">{{ $company->name }}</div>
     <div class="meta">
