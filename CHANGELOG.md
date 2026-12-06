@@ -36,6 +36,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and its edit action shared a name, and the browser took the field. A test now
   checks every page for such a clash.
 
+### Documentation
+
+- **Docs screenshots show the current app.** 150 screenshots taken before the
+  Deadlines entry joined the sidebar now show it, and those of the settings pages show
+  the Users and roles entry. Nine of them are retaken in full because the page itself
+  had changed too, such as the customer form's Document language field. The
+  organization settings screenshot shows the Money format, and an unused screenshot of
+  the old members list is removed. The getting-started manual mentions the Money
+  format.
+
 ## [1.5.2] - 2026-12-05
 
 **Highlights.** Each organization now chooses the paper its PDFs print on, and Canadian
