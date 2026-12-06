@@ -39,7 +39,7 @@
             <tr>
                 <td>{{ $row['name'] }}{{ $row['meets_threshold'] ? '' : ' ('.__('below :amount', ['amount' => $threshold]).')' }}</td>
                 <td>{{ $row['tax_number'] ?: '—' }}</td>
-                <td class="num">{{ number_format($row['total_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['total_cents'] / 100, 2) }}</td>
             </tr>
         @empty
             <tr><td colspan="3" style="text-align:center; color:#6b7280;">{{ __('No 1099-tracked vendors with payments in :year.', ['year' => $year]) }}</td></tr>
@@ -49,7 +49,7 @@
             <tfoot>
                 <tr>
                     <td colspan="2" style="text-align:right;">{{ __('Total (:count)', ['count' => $totals['count']]) }}</td>
-                    <td class="num">{{ number_format($totals['total'] / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($totals['total'] / 100, 2) }}</td>
                 </tr>
             </tfoot>
         @endif

@@ -21,7 +21,7 @@
     </style>
 </head>
 <body>
-    @php($fmt = fn ($c) => number_format($c / 100, 2))
+    @php($fmt = fn ($c) => \App\Support\DocumentNumbers::number($c / 100, 2))
     <h1>{{ __('T4 — Statement of Remuneration Paid') }}</h1>
     <div class="subtitle">{{ $company->name }} · {{ __('Tax year') }} {{ $year }}</div>
     <div class="meta">

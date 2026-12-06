@@ -3,6 +3,7 @@
 namespace App\Services\Reporting;
 
 use App\Models\Company;
+use App\Support\DocumentNumbers;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Str;
 
@@ -86,7 +87,7 @@ final class FinancialRatios
 
         $rounded = round($value, 2);
 
-        return ['value' => $rounded, 'display' => number_format($rounded, 2).'×'];
+        return ['value' => $rounded, 'display' => DocumentNumbers::number($rounded, 2).'×'];
     }
 
     /**

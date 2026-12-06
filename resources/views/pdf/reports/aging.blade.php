@@ -20,12 +20,12 @@
         @forelse ($report['rows'] as $row)
             <tr>
                 <td>{{ $row['name'] }}</td>
-                <td class="num">{{ number_format($row['current'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['b1_30'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['b31_60'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['b61_90'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['b90_plus'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['total'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['current'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['b1_30'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['b31_60'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['b61_90'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['b90_plus'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['total'] / 100, 2) }}</td>
             </tr>
         @empty
             <tr><td colspan="7" style="text-align:center; color:#6b7280;">{{ $emptyMessage ?? __('No open documents as of this date.') }}</td></tr>
@@ -35,12 +35,12 @@
         <tfoot>
             <tr>
                 <td style="text-align:right;">{{ __('Totals') }}</td>
-                <td class="num">{{ number_format($report['totals']['current'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($report['totals']['b1_30'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($report['totals']['b31_60'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($report['totals']['b61_90'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($report['totals']['b90_plus'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($report['totals']['total'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($report['totals']['current'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($report['totals']['b1_30'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($report['totals']['b31_60'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($report['totals']['b61_90'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($report['totals']['b90_plus'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($report['totals']['total'] / 100, 2) }}</td>
             </tr>
         </tfoot>
     @endif

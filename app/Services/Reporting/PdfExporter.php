@@ -5,6 +5,7 @@ namespace App\Services\Reporting;
 use App\Enums\PaperSize;
 use App\Models\Company;
 use App\Models\ReportGroup;
+use App\Support\DocumentNumbers;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DomPdf;
 use Illuminate\Http\Response;
@@ -21,6 +22,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * Every PDF prints on its organization's paper size (Company::paperSize()):
  * the company in the view data, else the bound one, else a report group's
  * first company. See PaperSize for the documents that keep their own size.
+ * The same organization's money format applies to every number the template
+ * prints (DocumentNumbers).
  */
 class PdfExporter
 {
@@ -76,7 +79,12 @@ class PdfExporter
      */
     private function load(string $view, array $data): DomPdf
     {
-        return Pdf::loadView($view, $data)->setPaper(self::paperFor($data)->value, 'portrait');
+        $company = self::companyFor($data);
+
+        // loadView() renders the Blade template right away, so the scope
+        // covers every number it prints.
+        return DocumentNumbers::using($company, fn (): DomPdf => Pdf::loadView($view, $data))
+            ->setPaper(($company?->paperSize() ?? PaperSize::Letter)->value, 'portrait');
     }
 
     /**
@@ -85,6 +93,17 @@ class PdfExporter
      * @param  array<string, mixed>  $data
      */
     public static function paperFor(array $data): PaperSize
+    {
+        return self::companyFor($data)?->paperSize() ?? PaperSize::Letter;
+    }
+
+    /**
+     * The organization a render belongs to: the company in the view data,
+     * else the bound one, else a report group's first company.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function companyFor(array $data): ?Company
     {
         $company = $data['company'] ?? null;
 
@@ -96,7 +115,7 @@ class PdfExporter
             $company = $data['group']->companies()->orderBy('companies.id')->first();
         }
 
-        return $company instanceof Company ? $company->paperSize() : PaperSize::Letter;
+        return $company instanceof Company ? $company : null;
     }
 
     /** A guaranteed temp path (tempnam returning false fails loud, not later). */

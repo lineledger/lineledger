@@ -134,7 +134,7 @@
             @foreach ($bill->lines as $line)
                 <tr>
                     @if ($settings->show_qty_column)
-                        <td class="num">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
+                        <td class="num">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
                     @endif
                     @if ($settings->show_item_column)
                         <td>{{ optional($line->item)->name }}</td>
@@ -143,8 +143,8 @@
                     @if ($settings->show_tax_column)
                         <td>{{ optional($line->taxCode)->label() }}</td>
                     @endif
-                    <td class="num">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
-                    <td class="num">{{ number_format($line->line_subtotal_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_subtotal_cents / 100, 2) }}</td>
                 </tr>
             @endforeach
         </tbody>
@@ -153,26 +153,26 @@
     <table class="totals">
         <tr>
             <td>{{ __('Subtotal') }}</td>
-            <td class="num">{{ number_format($bill->subtotal_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::number($bill->subtotal_cents / 100, 2) }}</td>
         </tr>
         @foreach ($taxSummary as $tax)
             <tr>
                 <td>{{ LineTaxBreakdown::labelWithRate($tax['label'], $tax['rate']) }}</td>
-                <td class="num">{{ number_format($tax['tax_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($tax['tax_cents'] / 100, 2) }}</td>
             </tr>
         @endforeach
         <tr class="grand">
             <td>{{ __('Total') }}</td>
-            <td class="num">{{ $currencySymbol }}{{ number_format($bill->total_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($bill->total_cents / 100, 2), $currencySymbol) }}</td>
         </tr>
         @if ($bill->amount_paid_cents > 0)
             <tr>
                 <td>{{ __('Paid') }}</td>
-                <td class="num">{{ number_format($bill->amount_paid_cents / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($bill->amount_paid_cents / 100, 2) }}</td>
             </tr>
             <tr>
                 <td>{{ __('Balance Due') }}</td>
-                <td class="num">{{ $currencySymbol }}{{ number_format($bill->balanceCents() / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($bill->balanceCents() / 100, 2), $currencySymbol) }}</td>
             </tr>
         @endif
     </table>

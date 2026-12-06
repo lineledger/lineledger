@@ -52,17 +52,17 @@
     <table>
         <tr>
             <td>Amount received (fair market value of the gift)</td>
-            <td class="num">{{ $currencySymbol }}{{ number_format($receipt->amount_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($receipt->amount_cents / 100, 2), $currencySymbol) }}</td>
         </tr>
         @if ($receipt->advantage_cents > 0)
             <tr>
                 <td>Value of advantage @if ($receipt->advantage_description)({{ $receipt->advantage_description }})@endif</td>
-                <td class="num">{{ $currencySymbol }}{{ number_format($receipt->advantage_cents / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($receipt->advantage_cents / 100, 2), $currencySymbol) }}</td>
             </tr>
         @endif
         <tr>
             <td class="eligible">Eligible amount of gift for tax purposes</td>
-            <td class="num eligible">{{ $currencySymbol }}{{ number_format($receipt->eligible_amount_cents / 100, 2) }}</td>
+            <td class="num eligible">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($receipt->eligible_amount_cents / 100, 2), $currencySymbol) }}</td>
         </tr>
     </table>
 

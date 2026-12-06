@@ -110,8 +110,8 @@ new #[Title('1099 Summary')] class extends Component {
                 'rows' => $this->rows,
                 'totals' => $this->totals(),
                 'year' => $this->year,
-                // Formatted in the document language the PDF prints in.
-                'threshold' => Money::fromCents(Form1099Threshold::centsFor($this->year), 'USD')->format(),
+                // In the money format the PDF prints in.
+                'threshold' => \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number(Form1099Threshold::centsFor($this->year) / 100, 2), '$'),
             ], "1099-summary-{$this->year}.pdf");
         });
     }

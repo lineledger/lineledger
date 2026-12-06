@@ -113,10 +113,10 @@
             @foreach ($receipt->lines as $line)
                 <tr>
                     <td>{{ $line->description }}</td>
-                    <td class="num">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
-                    <td class="num">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}</td>
                     <td>{{ $line->taxCode?->label() ?? '—' }}</td>
-                    <td class="num">{{ number_format($line->line_total_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_total_cents / 100, 2) }}</td>
                 </tr>
             @endforeach
         </tbody>
@@ -125,15 +125,15 @@
     <table class="totals">
         <tr>
             <td>{{ __('Subtotal') }}</td>
-            <td class="num">{{ number_format($receipt->subtotal_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::number($receipt->subtotal_cents / 100, 2) }}</td>
         </tr>
         <tr>
             <td>{{ __('Tax') }}</td>
-            <td class="num">{{ number_format($receipt->tax_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::number($receipt->tax_cents / 100, 2) }}</td>
         </tr>
         <tr class="grand">
             <td>{{ __('Total Paid') }}</td>
-            <td class="num">{{ $currencySymbol }}{{ number_format($receipt->total_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($receipt->total_cents / 100, 2), $currencySymbol) }}</td>
         </tr>
     </table>
 

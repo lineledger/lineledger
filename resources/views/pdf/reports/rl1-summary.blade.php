@@ -18,7 +18,7 @@
     </style>
 </head>
 <body>
-    @php($fmt = fn ($c) => number_format($c / 100, 2))
+    @php($fmt = fn ($c) => \App\Support\DocumentNumbers::number($c / 100, 2))
     {{-- Finalized before boxes B.A, B.B and C: shown as it was issued, with one box B. --}}
     @php($legacy = ! array_key_exists('boxBA', $summary))
     <h1>RL-1 Sommaire {{ $year }}</h1>

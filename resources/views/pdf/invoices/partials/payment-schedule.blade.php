@@ -18,7 +18,7 @@
                 <tr>
                     <td>{{ $row['request']->label }}</td>
                     <td>{{ $row['request']->due_date?->toDateString() }}</td>
-                    <td class="num">{{ number_format($row['request']->amount_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($row['request']->amount_cents / 100, 2) }}</td>
                     <td class="num">{{ $row['status']->label() }}</td>
                 </tr>
             @endforeach

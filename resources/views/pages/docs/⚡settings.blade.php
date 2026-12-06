@@ -214,8 +214,8 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/settings/company-preferences.png') }}"
-            alt="{{ __('The organization edit page from Document language and Paper size down through Timezone, the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block, the Daily insight, Bank statement import and AI assistant writes (MCP) switches, Deleting transactions, and the Cheque print alignment offsets') }}"
-            caption="{{ __('Document language, Paper size and the preference blocks on the organization edit page. Show tips and the AI switches apply immediately; the rest save with the form.') }}"
+            alt="{{ __('The organization edit page from Document language, Paper size and Money format down through Timezone, the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block, the Daily insight, Bank statement import and AI assistant writes (MCP) switches, Deleting transactions, and the Cheque print alignment offsets') }}"
+            caption="{{ __('Document language, Paper size, Money format and the preference blocks on the organization edit page. Show tips and the AI switches apply immediately; the rest save with the form.') }}"
         />
 
         {{-- ───────────────────────── Feature toggles ─────────────────────── --}}

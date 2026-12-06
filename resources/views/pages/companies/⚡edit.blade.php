@@ -9,6 +9,7 @@ use App\Enums\AuditAction;
 use App\Enums\ContributionMethod;
 use App\Enums\Country;
 use App\Enums\LegalStructure;
+use App\Enums\MoneyFormat;
 use App\Enums\OrganizationType;
 use App\Enums\PaperSize;
 use App\Enums\PeriodLockMode;
@@ -61,6 +62,9 @@ new class extends Component
     public string $locale = 'en';
 
     public string $paperSize = 'letter';
+
+    /** '' = follow each document's language (stored as null). */
+    public string $moneyFormat = '';
 
     public bool $autoApplyCustomerCredits = false;
 
@@ -180,6 +184,7 @@ new class extends Component
         $this->timezone = $company->timezone ?: 'UTC';
         $this->locale = $company->locale ?: 'en';
         $this->paperSize = $company->paperSize()->value;
+        $this->moneyFormat = $company->money_format->value ?? '';
         $this->autoApplyCustomerCredits = (bool) $company->auto_apply_customer_credits;
         $this->insightsAiNarration = $company->insightsAiNarrationEnabled();
         $this->bankImportAi = $company->bankImportAiEnabled();
@@ -256,6 +261,7 @@ new class extends Component
             'timezone' => ['required', 'string', Rule::in(timezone_identifiers_list())],
             'locale' => ['required', 'string', Rule::in(\App\Support\Locales::codes())],
             'paperSize' => ['required', Rule::enum(PaperSize::class)],
+            'moneyFormat' => ['nullable', Rule::enum(MoneyFormat::class)],
             'autoApplyCustomerCredits' => ['boolean'],
             'requireTwoFactor' => ['boolean'],
             'featuresEmployees' => ['boolean'],
@@ -338,6 +344,7 @@ new class extends Component
                 'timezone' => $validated['timezone'],
                 'locale' => $validated['locale'],
                 'paper_size' => $validated['paperSize'],
+                'money_format' => ($validated['moneyFormat'] ?? '') ?: null,
                 'auto_apply_customer_credits' => (bool) ($validated['autoApplyCustomerCredits'] ?? false),
                 'warn_duplicate_bill_no' => (bool) ($validated['warnDuplicateBillNo'] ?? false),
                 'cheque_offset_x' => ($validated['chequeOffsetX'] ?? '') !== '' ? (float) $validated['chequeOffsetX'] : null,
@@ -781,6 +788,18 @@ new class extends Component
                             >
                                 @foreach (PaperSize::options() as $value => $label)
                                     <flux:select.option :value="$value">{{ $label }}</flux:select.option>
+                                @endforeach
+                            </flux:select>
+
+                            <flux:select
+                                wire:model="moneyFormat"
+                                :label="__('Money format')"
+                                :description="__('How amounts print on invoices, statements, reports, other PDFs and customer emails. Automatic follows each document’s language: 1 234,56 $ in French, $1,234.56 in English. Screens keep 1,234.56.')"
+                                data-test="company-money-format-select"
+                            >
+                                <flux:select.option value="">{{ __('Automatic (follows the document language)') }}</flux:select.option>
+                                @foreach (MoneyFormat::options(\App\Support\Currency::symbol((string) $currencyCode)) as $value => $example)
+                                    <flux:select.option :value="$value">{{ $example }}</flux:select.option>
                                 @endforeach
                             </flux:select>
 

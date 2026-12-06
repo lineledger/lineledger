@@ -107,7 +107,7 @@ it('edits the description from the attachment index', function () {
 
     Livewire::test('pages::documents.attached-index', ['company' => $this->company])
         ->assertSee('Description')
-        ->call('editDescription', $att->id)
+        ->call('openDescriptionEditor', $att->id)
         ->set('editDescription', 'Customer purchase order')
         ->call('saveDescription')
         ->assertHasNoErrors()
