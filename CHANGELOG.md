@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **French uses the official French abbreviations throughout.** French screens,
+  documents and docs said CPP, EI, QPP, QPIP, CRA, ROE, GIFI, CCA and WSIB/WCB in
+  places, beside RPC, AE and RRQ elsewhere, so a French pay stub mixed both. They
+  now say RPC, AE, RRQ, RQAP, ARC, RE, IGRF, DPA and CSPAAT/CAT everywhere, with TPS,
+  TVH, TVQ and TVP for the sales taxes. Form names that are the same in both
+  languages (T4, T4A, PD7A, RL-1, TD1) are unchanged.
+
 ## [1.5.2] - 2026-12-05
 
 **Highlights.** Each organization now chooses the paper its PDFs print on, and Canadian
