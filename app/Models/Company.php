@@ -12,6 +12,7 @@ use App\Enums\DentalBenefitsCode;
 use App\Enums\Industry;
 use App\Enums\JurisdictionCapability;
 use App\Enums\LegalStructure;
+use App\Enums\MoneyFormat;
 use App\Enums\OrganizationType;
 use App\Enums\PaperSize;
 use App\Enums\PeriodLockMode;
@@ -72,6 +73,7 @@ use Illuminate\Support\Facades\Storage;
     'timezone',
     'locale',
     'paper_size',
+    'money_format',
     'auto_apply_customer_credits',
     'warn_duplicate_bill_no',
     'cheque_offset_x',
@@ -1034,6 +1036,7 @@ class Company extends Model
             'lock_date' => 'date:Y-m-d',
             'lock_mode' => PeriodLockMode::class,
             'paper_size' => PaperSize::class,
+            'money_format' => MoneyFormat::class,
             'fiscal_year_start_month' => 'integer',
             'document_logo_max_height' => 'integer',
             'auto_apply_customer_credits' => 'boolean',

@@ -108,7 +108,7 @@
                     <tr>
                         <td>{{ optional($app->invoice)->invoice_no }}</td>
                         <td>{{ \App\Support\Locales::formatDate($app->invoice?->invoice_date, $dateFormat) }}</td>
-                        <td class="num">{{ number_format($app->amount_cents / 100, 2) }}</td>
+                        <td class="num">{{ \App\Support\DocumentNumbers::number($app->amount_cents / 100, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>
@@ -118,7 +118,7 @@
     <table class="totals">
         <tr class="grand">
             <td>{{ __('Amount Received') }}</td>
-            <td class="num">{{ $currencySymbol }}{{ number_format($receipt->amount_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($receipt->amount_cents / 100, 2), $currencySymbol) }}</td>
         </tr>
     </table>
 

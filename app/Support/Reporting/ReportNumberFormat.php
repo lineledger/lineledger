@@ -2,6 +2,8 @@
 
 namespace App\Support\Reporting;
 
+use App\Support\DocumentNumbers;
+
 /**
  * Display preferences for money figures on the core statements (QuickBooks
  * "Negative numbers" / "Show numbers" options): how negatives render
@@ -66,7 +68,8 @@ final class ReportNumberFormat
             default => [$cents / 100, 2],
         };
 
-        $formatted = number_format(abs($value), $decimals);
+        // A document's money format inside a PDF, 1,234.56 on screen.
+        $formatted = DocumentNumbers::number(abs($value), $decimals);
 
         if ($value < 0) {
             return $this->negativeStyle === 'paren' ? '('.$formatted.')' : '-'.$formatted;

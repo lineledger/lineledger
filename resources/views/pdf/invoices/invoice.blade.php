@@ -196,20 +196,20 @@
                         @endif
                     </td>
                     @if ($settings->show_qty_column)
-                        <td class="num">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
+                        <td class="num">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
                     @endif
                     @if ($settings->show_tax_column)
                         <td>{{ optional($line->taxCode)->label() }}</td>
                     @endif
                     @if ($settings->show_unit_column)
                         <td class="num">
-                            {{ number_format($line->unit_price_cents / 100, 2) }}
+                            {{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}
                             @if ($line->line_discount_cents)
-                                <div class="muted" style="font-size: 9px;">{{ __('less :amt disc', ['amt' => number_format($line->line_discount_cents / 100, 2)]) }}</div>
+                                <div class="muted" style="font-size: 9px;">{{ __('less :amt disc', ['amt' => \App\Support\DocumentNumbers::number($line->line_discount_cents / 100, 2)]) }}</div>
                             @endif
                         </td>
                     @endif
-                    <td class="num">{{ number_format($line->line_subtotal_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_subtotal_cents / 100, 2) }}</td>
                 </tr>
             @endforeach
         </tbody>
@@ -218,28 +218,28 @@
     <table class="totals">
         <tr>
             <td>{{ __('Subtotal') }}</td>
-            <td class="num">{{ number_format($invoice->subtotal_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::number($invoice->subtotal_cents / 100, 2) }}</td>
         </tr>
         @if ((int) $invoice->document_discount_cents !== 0)
             <tr>
                 <td>{{ __('Discount') }}</td>
-                <td class="num">-{{ number_format($invoice->document_discount_cents / 100, 2) }}</td>
+                <td class="num">-{{ \App\Support\DocumentNumbers::number($invoice->document_discount_cents / 100, 2) }}</td>
             </tr>
         @endif
         @foreach ($taxSummary as $tax)
             <tr>
                 <td>{{ LineTaxBreakdown::labelWithRate($tax['label'], $tax['rate']) }}</td>
-                <td class="num">{{ number_format($tax['tax_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($tax['tax_cents'] / 100, 2) }}</td>
             </tr>
         @endforeach
         <tr class="grand">
             <td>{{ __('Total') }}</td>
-            <td class="num">{{ $currencySymbol }}{{ number_format($invoice->total_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($invoice->total_cents / 100, 2), $currencySymbol) }}</td>
         </tr>
         @if ($invoice->amount_paid_cents > 0)
             <tr>
                 <td>{{ __('Paid') }}</td>
-                <td class="num">{{ number_format($invoice->amount_paid_cents / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($invoice->amount_paid_cents / 100, 2) }}</td>
             </tr>
         @endif
         {{-- What a credit memo or write-off closed (Invoice::$reconciled_cents),
@@ -247,13 +247,13 @@
         @if ($invoice->reconciled_cents > 0)
             <tr>
                 <td>{{ __('Credits and adjustments') }}</td>
-                <td class="num">{{ number_format($invoice->reconciled_cents / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($invoice->reconciled_cents / 100, 2) }}</td>
             </tr>
         @endif
         @if ($invoice->amount_paid_cents > 0 || $invoice->reconciled_cents > 0)
             <tr>
                 <td>{{ __('Balance Due') }}</td>
-                <td class="num">{{ $currencySymbol }}{{ number_format($invoice->balanceCents() / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($invoice->balanceCents() / 100, 2), $currencySymbol) }}</td>
             </tr>
         @endif
     </table>

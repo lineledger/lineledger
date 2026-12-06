@@ -149,7 +149,7 @@
             @foreach ($salesOrder->lines as $line)
                 <tr>
                     @if ($settings->show_qty_column)
-                        <td class="num">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
+                        <td class="num">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
                     @endif
                     @if ($settings->show_item_column)
                         <td>{{ optional($line->item)->name }}</td>
@@ -164,12 +164,12 @@
                         <td>{{ optional($line->taxCode)->label() }}</td>
                     @endif
                     <td class="num">
-                        {{ number_format($line->unit_price_cents / 100, 2) }}
+                        {{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}
                         @if ($line->line_discount_cents)
-                            <div class="muted" style="font-size: 9px;">{{ __('less :amt disc', ['amt' => number_format($line->line_discount_cents / 100, 2)]) }}</div>
+                            <div class="muted" style="font-size: 9px;">{{ __('less :amt disc', ['amt' => \App\Support\DocumentNumbers::number($line->line_discount_cents / 100, 2)]) }}</div>
                         @endif
                     </td>
-                    <td class="num">{{ number_format($line->line_subtotal_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_subtotal_cents / 100, 2) }}</td>
                 </tr>
             @endforeach
         </tbody>
@@ -178,17 +178,17 @@
     <table class="totals">
         <tr>
             <td>{{ __('Subtotal') }}</td>
-            <td class="num">{{ number_format($salesOrder->subtotal_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::number($salesOrder->subtotal_cents / 100, 2) }}</td>
         </tr>
         @foreach ($taxSummary as $tax)
             <tr>
                 <td>{{ LineTaxBreakdown::labelWithRate($tax['label'], $tax['rate']) }}</td>
-                <td class="num">{{ number_format($tax['tax_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($tax['tax_cents'] / 100, 2) }}</td>
             </tr>
         @endforeach
         <tr class="grand">
             <td>{{ __('Total') }}</td>
-            <td class="num">{{ $currencySymbol }}{{ number_format($salesOrder->total_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($salesOrder->total_cents / 100, 2), $currencySymbol) }}</td>
         </tr>
     </table>
 

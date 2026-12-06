@@ -113,7 +113,7 @@
                     <tr>
                         <td>{{ optional($app->bill)->bill_no }}</td>
                         <td>{{ \App\Support\Locales::formatDate($app->bill?->bill_date, $dateFormat) }}</td>
-                        <td class="num">{{ number_format($app->amount_cents / 100, 2) }}</td>
+                        <td class="num">{{ \App\Support\DocumentNumbers::number($app->amount_cents / 100, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>
@@ -123,7 +123,7 @@
     <table class="totals">
         <tr class="grand">
             <td>{{ __('Amount Paid') }}</td>
-            <td class="num">{{ $currencySymbol }}{{ number_format($payment->amount_cents / 100, 2) }}</td>
+            <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($payment->amount_cents / 100, 2), $currencySymbol) }}</td>
         </tr>
     </table>
 

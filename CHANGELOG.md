@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Money format.** Settings → Organizations has a **Money format** beside the paper
+  size. Left on Automatic, the default, each document follows its own language: a
+  French invoice, statement or report prints 1 234,56 $ and 9,975 %, an English one
+  $1,234.56 and 9.975%. Until now every document printed 1,234.56, French ones
+  included. Picking 1,234.56, 1 234,56 or 1.234,56 applies that format to every
+  document whatever its language. It covers invoices and the other forms, statements,
+  report PDFs, quantities and tax rates on them, and the amounts in customer emails.
+  Screens keep 1,234.56, and cheques and slips printed on the official CRA and Revenu
+  Québec forms keep those forms' layout. Migration: adds a nullable
+  `companies.money_format`.
+
+### Changed
+
+- **French uses the official French abbreviations throughout.** French screens,
+  documents and docs said CPP, EI, QPP, QPIP, CRA, ROE, GIFI, CCA and WSIB/WCB in
+  places, beside RPC, AE and RRQ elsewhere, so a French pay stub mixed both. They
+  now say RPC, AE, RRQ, RQAP, ARC, RE, IGRF, DPA and CSPAAT/CAT everywhere, with TPS,
+  TVH, TVQ and TVP for the sales taxes. Form names that are the same in both
+  languages (T4, T4A, PD7A, RL-1, TD1) are unchanged.
+
+### Fixed
+
+- **Editing an attachment's description works again.** On the attachments list under
+  Documents, clicking a file's description did nothing: the page's description field
+  and its edit action shared a name, and the browser took the field. A test now
+  checks every page for such a clash.
+
+### Documentation
+
+- **Docs screenshots show the current app.** 150 screenshots taken before the
+  Deadlines entry joined the sidebar now show it, and those of the settings pages show
+  the Users and roles entry. Nine of them are retaken in full because the page itself
+  had changed too, such as the customer form's Document language field. The
+  organization settings screenshot shows the Money format, and an unused screenshot of
+  the old members list is removed. The getting-started manual mentions the Money
+  format.
+
 ## [1.5.2] - 2026-12-05
 
 **Highlights.** Each organization now chooses the paper its PDFs print on, and Canadian

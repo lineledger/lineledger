@@ -42,7 +42,7 @@ new #[Title('Attachment index')] class extends Component {
         $this->resetPage();
     }
 
-    public function editDescription(int $id): void
+    public function openDescriptionEditor(int $id): void
     {
         $attachment = Attachment::findOrFail($id);
 
@@ -138,7 +138,7 @@ new #[Title('Attachment index')] class extends Component {
                             <x-attachment-link :attachment="$attachment" :company="$company" />
                         </td>
                         <td class="px-4 py-2">
-                            <button type="button" wire:click="editDescription({{ $attachment->id }})"
+                            <button type="button" wire:click="openDescriptionEditor({{ $attachment->id }})"
                                 class="group flex items-center gap-1.5 text-left hover:underline" data-test="attachment-description">
                                 @if ($attachment->description)
                                     <span class="text-muted-foreground">{{ $attachment->description }}</span>

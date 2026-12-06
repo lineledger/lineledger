@@ -17,7 +17,7 @@
     </style>
 </head>
 <body>
-    @php($fmt = fn ($c) => number_format($c / 100, 2))
+    @php($fmt = fn ($c) => \App\Support\DocumentNumbers::number($c / 100, 2))
     {{-- RL-1.G-V: leave B.A, B.B, C, E and H blank when nothing was withheld. --}}
     @php($blankIfNone = fn ($c) => (int) $c === 0 ? '' : $fmt($c))
     <h1>RL-1 — Revenus d'emploi et revenus divers</h1>

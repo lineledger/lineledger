@@ -40,9 +40,9 @@
             <tr>
                 <td>{{ $row['agency'] }}</td>
                 <td>{{ $row['payable_account'] }}</td>
-                <td class="num">{{ number_format($row['collected'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['paid'] / 100, 2) }}</td>
-                <td class="num">{{ number_format($row['net'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['collected'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['paid'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['net'] / 100, 2) }}</td>
             </tr>
         @empty
             <tr><td colspan="5" style="text-align:center; color:#6b7280;">{{ __('No tax agencies configured.') }}</td></tr>
@@ -52,9 +52,9 @@
             <tfoot>
                 <tr>
                     <td colspan="2" style="text-align:right;">{{ __('Totals') }}</td>
-                    <td class="num">{{ number_format($totals['collected'] / 100, 2) }}</td>
-                    <td class="num">{{ number_format($totals['paid'] / 100, 2) }}</td>
-                    <td class="num">{{ number_format($totals['net'] / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($totals['collected'] / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($totals['paid'] / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($totals['net'] / 100, 2) }}</td>
                 </tr>
             </tfoot>
         @endif

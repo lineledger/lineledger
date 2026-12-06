@@ -107,7 +107,8 @@ final class Locales
     }
 
     /**
-     * Render a customer/vendor document in that contact's document language.
+     * Render a customer/vendor document in that contact's document language,
+     * with its organization's money format (DocumentNumbers).
      *
      * @template T
      *
@@ -116,14 +117,14 @@ final class Locales
      */
     public static function forContactDocument(?Contact $contact, ?Company $company, Closure $callback): mixed
     {
-        return self::using(self::forDocument($contact, $company), $callback);
+        return self::using(self::forDocument($contact, $company), fn () => DocumentNumbers::using($company, $callback));
     }
 
     /**
      * Render an organization's own document (a report, a report package) in
      * its document language, whoever is viewing: the same language its
      * invoices go out in, and the same whether it is downloaded or emailed
-     * on a schedule from the queue.
+     * on a schedule from the queue. Numbers follow its money format.
      *
      * @template T
      *
@@ -132,7 +133,7 @@ final class Locales
      */
     public static function forOrganizationDocument(Company $company, Closure $callback): mixed
     {
-        return self::using(self::forDocument(null, $company), $callback);
+        return self::using(self::forDocument(null, $company), fn () => DocumentNumbers::using($company, $callback));
     }
 
     /**

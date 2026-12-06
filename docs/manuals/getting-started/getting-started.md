@@ -445,7 +445,7 @@ With January reconciled, the reports almost write the treasurer's report for you
 ![Reports hub](images/34-reports-hub.png)
 *Figure 29 — The reports hub. Company & Financial at the top, then Non-profit; the membership roster is further down the page, under Membership.*
 
-> **Note.** A report's PDF, from **Download** or **Print**, comes out on the organization's paper size — Letter for a Canadian club — and in its document language, so a club that keeps its records in French gets French statements whatever language you use LineLedger in. Both are set under *Settings → Organizations* (*Paper size* and *Document language*); switch to A4 there if your printer or funder wants it.
+> **Note.** A report's PDF, from **Download** or **Print**, comes out on the organization's paper size — Letter for a Canadian club — and in its document language, so a club that keeps its records in French gets French statements whatever language you use LineLedger in. Both are set under *Settings → Organizations* (*Paper size* and *Document language*); switch to A4 there if your printer or funder wants it. Amounts follow the *Money format* beside them: left on *Automatic*, a French PDF writes 1 234,56 $ and an English one $1,234.56.
 
 ## Balance sheet — what the club has
 

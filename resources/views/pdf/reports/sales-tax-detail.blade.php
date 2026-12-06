@@ -43,7 +43,7 @@
                         <span class="tag">({{ __('reversal') }})</span>
                     @endif
                 </td>
-                <td class="num">{{ number_format($line['amount_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($line['amount_cents'] / 100, 2) }}</td>
             </tr>
         @empty
             <tr><td colspan="3" style="text-align:center; color:#6b7280;">{{ __('No activity in this bucket for the selected period.') }}</td></tr>
@@ -53,7 +53,7 @@
             <tfoot>
                 <tr>
                     <td colspan="2" style="text-align:right;">{{ __('Total') }}</td>
-                    <td class="num">{{ number_format($lines->sum('amount_cents') / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($lines->sum('amount_cents') / 100, 2) }}</td>
                 </tr>
             </tfoot>
         @endif
