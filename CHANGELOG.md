@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-06
+
+**Highlights.** Each organization now chooses how amounts print on its documents:
+left on Automatic, French invoices, statements and reports write 1 234,56 $ and
+English ones $1,234.56. French text uses the official French abbreviations
+throughout, editing an attachment's description works again, and the docs
+screenshots show the current sidebar. One migration, no backfills and no
+configuration changes. See `UPGRADING.md`.
+
 ### Added
 
 - **Money format.** Settings → Organizations has a **Money format** beside the paper
@@ -2473,7 +2482,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/lineledger/lineledger/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/lineledger/lineledger/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/lineledger/lineledger/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/lineledger/lineledger/compare/v1.4.6...v1.5.0
