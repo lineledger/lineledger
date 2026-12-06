@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   TVH, TVQ and TVP for the sales taxes. Form names that are the same in both
   languages (T4, T4A, PD7A, RL-1, TD1) are unchanged.
 
+### Fixed
+
+- **Editing an attachment's description works again.** On the attachments list under
+  Documents, clicking a file's description did nothing: the page's description field
+  and its edit action shared a name, and the browser took the field. A test now
+  checks every page for such a clash.
+
 ## [1.5.2] - 2026-12-05
 
 **Highlights.** Each organization now chooses the paper its PDFs print on, and Canadian
