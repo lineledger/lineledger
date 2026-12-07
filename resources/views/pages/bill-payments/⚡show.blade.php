@@ -11,8 +11,11 @@ use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\BillPayment;
 use App\Models\Company;
 use App\Services\Posting\BillPaymentPoster;
+use App\Support\Accounting\RealizedExchange;
+use App\Support\Currency;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -33,6 +36,39 @@ new #[Title('Payment')] class extends Component {
     {
         $this->company = $company;
         $this->payment = $payment->load('contact', 'paidFromAccount', 'applications.bill', 'journalEntry');
+    }
+
+    /**
+     * What a foreign-currency payment converted at: its currency, its own
+     * exchange rate, the home value that gives, and the exchange gain (+) or
+     * loss (−) its journal entry booked against the bills it paid. Null for a
+     * home-currency payment. The rate and home value are null until the
+     * payment has a rate, the realized figure until it is posted. The home
+     * value is the amount at the rate, as the bank side is booked.
+     *
+     * @return array{currency: string, rate: ?string, home_cents: ?int, realized_cents: ?int}|null
+     */
+    #[Computed]
+    public function exchange(): ?array
+    {
+        $currency = $this->payment->getAttribute('currency_code');
+
+        if ($this->company->isHomeCurrency($currency)) {
+            return null;
+        }
+
+        $entry = $this->payment->status === BillPaymentStatus::Posted ? $this->payment->journalEntry : null;
+        $exchangeAccountId = $this->company->exchange_gain_loss_account_id;
+        $rate = Currency::normalizeRate($this->payment->getAttribute('fx_rate'));
+
+        return [
+            'currency' => mb_strtoupper((string) $currency),
+            'rate' => $rate,
+            'home_cents' => $rate === null ? null : Currency::toHomeCents((int) $this->payment->amount_cents, $rate),
+            'realized_cents' => $entry === null
+                ? null
+                : RealizedExchange::bookedCents($entry->lines, $exchangeAccountId === null ? null : (int) $exchangeAccountId),
+        ];
     }
 
     #[Requires(null, PermissionAction::Delete)]
@@ -126,7 +162,12 @@ new #[Title('Payment')] class extends Component {
     <div class="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
         <div>
             <flux:text class="text-muted-foreground">{{ __('Amount') }}</flux:text>
-            <div class="text-lg font-mono">{{ number_format($payment->amount_cents / 100, 2) }}</div>
+            <div class="text-lg font-mono">
+                {{ number_format($payment->amount_cents / 100, 2) }}
+                @if ($this->exchange)
+                    <span class="text-sm text-muted-foreground" data-test="payment-currency">{{ $this->exchange['currency'] }}</span>
+                @endif
+            </div>
         </div>
         <div>
             <flux:text class="text-muted-foreground">{{ __('Method') }}</flux:text>
@@ -137,6 +178,49 @@ new #[Title('Payment')] class extends Component {
             <div>{{ $payment->reference ?? '—' }}</div>
         </div>
     </div>
+
+    {{-- A foreign-currency payment converts at its own rate; what that left
+         against the bills' rates is the realized exchange gain or loss. --}}
+    @if ($this->exchange)
+        <div class="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4" data-test="payment-exchange">
+            <div>
+                <flux:text class="text-muted-foreground">{{ __('Exchange rate') }}</flux:text>
+                <div class="font-mono" data-test="payment-exchange-rate">
+                    @if ($this->exchange['rate'] !== null)
+                        1 {{ $this->exchange['currency'] }} = {{ $this->exchange['rate'] }} {{ $company->currency_code }}
+                    @else
+                        —
+                    @endif
+                </div>
+            </div>
+            <div>
+                <flux:text class="text-muted-foreground">{{ __('Home value') }}</flux:text>
+                <div class="font-mono" data-test="payment-home-value">
+                    @if ($this->exchange['home_cents'] !== null)
+                        {{ number_format($this->exchange['home_cents'] / 100, 2) }} {{ $company->currency_code }}
+                    @else
+                        —
+                    @endif
+                </div>
+            </div>
+            @if ($this->exchange['realized_cents'] !== null)
+                <div>
+                    <flux:text class="text-muted-foreground" data-test="payment-exchange-result-label">
+                        @if ($this->exchange['realized_cents'] < 0)
+                            {{ __('Exchange loss') }}
+                        @elseif ($this->exchange['realized_cents'] > 0)
+                            {{ __('Exchange gain') }}
+                        @else
+                            {{ __('Exchange gain or loss') }}
+                        @endif
+                    </flux:text>
+                    <div class="font-mono" data-test="payment-exchange-result">
+                        {{ number_format(abs($this->exchange['realized_cents']) / 100, 2) }} {{ $company->currency_code }}
+                    </div>
+                </div>
+            @endif
+        </div>
+    @endif
 
     @if ($payment->applications->isNotEmpty())
         <flux:heading class="mb-2">{{ __('Applied to') }}</flux:heading>

@@ -272,3 +272,20 @@ it('documents overpayment refunds and signed deposit lines', function () {
         ->and($schemas['Cheque']['properties'])->toHaveKeys(['refunded_receipt_id', 'from_invoice_id'])
         ->and($schemas['DepositInput']['properties']['lines']['items']['properties']['amount_cents']['minimum'])->toBeLessThan(0);
 });
+
+it('documents a payment\'s own exchange rate on receipts and bill payments', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+    $schemas = $spec['components']['schemas'];
+
+    foreach (['Receipt', 'BillPayment'] as $resource) {
+        expect($schemas[$resource]['properties'])->toHaveKeys(['currency_code', 'fx_rate', 'home_amount_cents'])
+            ->and($schemas[$resource]['properties']['fx_rate']['type'])->toBe(['string', 'null'])
+            ->and($schemas[$resource]['properties']['home_amount_cents']['type'])->toBe(['integer', 'null']);
+
+        // Optional on the way in: a string or a number, never required.
+        expect($schemas["{$resource}Input"]['properties'])->toHaveKey('fx_rate')
+            ->and($schemas["{$resource}Input"]['properties']['fx_rate']['type'])->toBe(['string', 'number', 'null'])
+            ->and($schemas["{$resource}Input"]['properties']['fx_rate']['description'])->toContain('at most 8 decimal places')
+            ->and($schemas["{$resource}Input"]['required'])->not->toContain('fx_rate');
+    }
+});

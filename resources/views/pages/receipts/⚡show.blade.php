@@ -15,6 +15,8 @@ use App\Models\Company;
 use App\Models\CustomerReceipt;
 use App\Services\Posting\ChequePoster;
 use App\Services\Posting\ReceiptPoster;
+use App\Support\Accounting\RealizedExchange;
+use App\Support\Currency;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -105,6 +107,37 @@ new #[Title('Receipt')] class extends Component {
     public function refundReceipts()
     {
         return $this->receipt->refundReceipts()->where('status', '!=', ReceiptStatus::Void->value)->orderBy('id')->get();
+    }
+
+    /**
+     * What a foreign-currency payment converted at: its currency, its own
+     * exchange rate, the home value that gives, and the exchange gain (+) or
+     * loss (−) its journal entry booked against the invoices it paid. Null for
+     * a home-currency payment. The rate and home value are null until the
+     * payment has a rate, the realized figure until it is posted. The home
+     * value is the amount at the rate, as the deposit is booked.
+     *
+     * @return array{currency: string, rate: ?string, home_cents: ?int, realized_cents: ?int}|null
+     */
+    #[Computed]
+    public function exchange(): ?array
+    {
+        if ($this->company->isHomeCurrency($this->receipt->currency_code)) {
+            return null;
+        }
+
+        $entry = $this->receipt->status === ReceiptStatus::Posted ? $this->receipt->journalEntry : null;
+        $exchangeAccountId = $this->company->exchange_gain_loss_account_id;
+        $rate = Currency::normalizeRate($this->receipt->getAttribute('fx_rate'));
+
+        return [
+            'currency' => mb_strtoupper((string) $this->receipt->currency_code),
+            'rate' => $rate,
+            'home_cents' => $rate === null ? null : Currency::toHomeCents((int) $this->receipt->amount_cents, $rate),
+            'realized_cents' => $entry === null
+                ? null
+                : RealizedExchange::bookedCents($entry->lines, $exchangeAccountId === null ? null : (int) $exchangeAccountId),
+        ];
     }
 
     #[Requires(null, PermissionAction::Delete)]
@@ -204,7 +237,12 @@ new #[Title('Receipt')] class extends Component {
     <div class="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
         <div>
             <flux:text class="text-muted-foreground">{{ __('Amount') }}</flux:text>
-            <div class="text-lg font-mono">{{ number_format($receipt->amount_cents / 100, 2) }}</div>
+            <div class="text-lg font-mono">
+                {{ number_format($receipt->amount_cents / 100, 2) }}
+                @if ($this->exchange)
+                    <span class="text-sm text-muted-foreground" data-test="receipt-currency">{{ $this->exchange['currency'] }}</span>
+                @endif
+            </div>
         </div>
         <div>
             <flux:text class="text-muted-foreground">{{ __('Method') }}</flux:text>
@@ -221,6 +259,49 @@ new #[Title('Receipt')] class extends Component {
             </div>
         @endif
     </div>
+
+    {{-- A foreign-currency payment converts at its own rate; what that left
+         against the invoices' rates is the realized exchange gain or loss. --}}
+    @if ($this->exchange)
+        <div class="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4" data-test="receipt-exchange">
+            <div>
+                <flux:text class="text-muted-foreground">{{ __('Exchange rate') }}</flux:text>
+                <div class="font-mono" data-test="receipt-exchange-rate">
+                    @if ($this->exchange['rate'] !== null)
+                        1 {{ $this->exchange['currency'] }} = {{ $this->exchange['rate'] }} {{ $company->currency_code }}
+                    @else
+                        —
+                    @endif
+                </div>
+            </div>
+            <div>
+                <flux:text class="text-muted-foreground">{{ __('Home value') }}</flux:text>
+                <div class="font-mono" data-test="receipt-home-value">
+                    @if ($this->exchange['home_cents'] !== null)
+                        {{ number_format($this->exchange['home_cents'] / 100, 2) }} {{ $company->currency_code }}
+                    @else
+                        —
+                    @endif
+                </div>
+            </div>
+            @if ($this->exchange['realized_cents'] !== null)
+                <div>
+                    <flux:text class="text-muted-foreground" data-test="receipt-exchange-result-label">
+                        @if ($this->exchange['realized_cents'] < 0)
+                            {{ __('Exchange loss') }}
+                        @elseif ($this->exchange['realized_cents'] > 0)
+                            {{ __('Exchange gain') }}
+                        @else
+                            {{ __('Exchange gain or loss') }}
+                        @endif
+                    </flux:text>
+                    <div class="font-mono" data-test="receipt-exchange-result">
+                        {{ number_format(abs($this->exchange['realized_cents']) / 100, 2) }} {{ $company->currency_code }}
+                    </div>
+                </div>
+            @endif
+        </div>
+    @endif
 
     @if ($receipt->isRefund())
         <flux:callout icon="arrow-uturn-left" class="mb-4" data-test="receipt-refund-of">

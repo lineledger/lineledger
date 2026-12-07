@@ -535,6 +535,20 @@ negative `amount_cents`, linked back through `refunded_receipt_id` and
 refund nets out of the next deposit like any card receipt, and a deposit whose
 refunds outweigh its receipts posts with a negative total, as money out of the bank.
 
+**A payment in a foreign currency converts at its own rate.** A receipt from a
+customer in a foreign currency, and a bill payment to a vendor in one, take an
+optional `fx_rate`: the rate the bank used, home units per 1 foreign unit, above
+zero, at most 8 decimal places (`"1.35"`; send a string to keep every digit). It is
+saved on that payment alone and never changes the organization's exchange rates.
+The bank leg posts at it, each invoice or bill is cleared at the rate it was booked
+at, and the difference posts to Exchange Gain or Loss. Without `fx_rate` the payment
+takes the rate on file for its date the first time it posts (manual rate first, then
+the daily fetched rate). Unlike other optional fields, leaving `fx_rate` out of a
+`PATCH` keeps the saved rate, even when the date changes; sending it replaces the
+rate, and a posted payment is reposted at the new one. On a home-currency payment
+`fx_rate` is a `422`. Receipts and bill payments report `currency_code`, `fx_rate`
+and `home_amount_cents` (the amount at that rate), all `null` in the home currency.
+
 ### 5.4 Reconcile what you've sent
 
 Because v1 has no idempotency keys, the safe retry pattern is search-then-create:

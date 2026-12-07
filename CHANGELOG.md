@@ -41,6 +41,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again. A receipt voided this way does not hold back the donation it was made from:
   the donation can still be deleted, and the void receipt stays on file without it.
   Issued receipts void and reissue as before.
+- **A payment takes the exchange rate your bank used.** Receive payment and Pay bills
+  show an **Exchange rate** box when the customer or vendor is in a foreign currency.
+  It starts as the rate on file for the payment date and says where that rate came
+  from, fetched automatically or entered by hand in Settings. Type your bank's rate
+  over it and the payment converts at that rate: the bank side posts at it, the
+  invoice or bill is cleared at the rate it was booked at, and the difference posts
+  to Exchange Gain or Loss. The rate is saved on that payment only and never adds or
+  changes a rate under Settings → Currencies. A filled-in rate follows the date; a
+  typed one stays. Editing a posted payment shows its saved rate, with **Use the rate
+  on file** beside it, and saving a new rate reposts the payment in place. Until now
+  a payment took the rate on file once, the first time it posted, with nowhere to see
+  or change it, so a manual rate entered afterward to match the bank changed nothing.
+  Payments made from Pay multiple suppliers still take the rate on file; edit one
+  afterward to give it your bank's rate. No migration.
+- **Payments show their rate and their exchange gain or loss.** A foreign-currency
+  payment's page lists its exchange rate, its home value and the exchange gain or
+  loss it posted. On a foreign invoice each row under Payments reads "Paid at 1.35"
+  with that payment's gain or loss on the invoice, beside the invoice's own rate in
+  the Home equivalent row, and a foreign bill's Payments applied table says the same
+  under a line giving the rate the bill was booked at. Home-currency documents look
+  as they did.
+- **The API takes and reports a payment's rate.** Creating or updating a receipt or
+  a bill payment accepts an optional `fx_rate` (home units per 1 foreign unit, above
+  zero, at most 8 decimal places; send a string). Left out on create, the payment
+  takes the rate on file when it first posts, as before. Left out on update, the
+  saved rate is kept even when the date changes; sent, it replaces the rate and a
+  posted payment is reposted. On a home-currency payment `fx_rate` is a 422. Both
+  resources now report `currency_code`, `fx_rate` and `home_amount_cents`, all
+  `null` in the home currency.
+- **Remove a manual exchange rate.** Each of your own Manual rows in the rates table
+  on Settings → Currencies has a **Remove** button, for anyone who can change
+  settings. Fetched rates are shared by every organization on the server and have
+  none. Your manual rates now stay in that table however old they are, because an
+  old one keeps applying until a newer one is entered. Under the form, a note says
+  when a manual rate applies: from its date until you enter a newer one, and only to
+  transactions posted after you save it.
+
+### Fixed
+
+- **A foreign payment's home value follows its amount.** `home_amount_cents` on a
+  receipt or bill payment was set once, when the rate was first locked, so editing
+  the amount of a posted foreign payment left the old home value behind. The Form
+  1099 totals read that column for bill payments. It is now brought back to the
+  amount at the payment's rate every time the payment is saved or posted.
+
+### Documentation
+
+- **Multi-currency docs cover a payment's own rate.** A new section explains typing
+  your bank's rate on a payment, correcting it on a posted one, and where the
+  exchange difference shows; the page also says when a manual rate applies and how
+  to remove one, and no longer says a payment always locks the rate in force on its
+  date.
 
 ### Security
 

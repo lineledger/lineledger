@@ -4,11 +4,13 @@ namespace App\Actions\Purchasing;
 
 use App\Enums\BillPaymentStatus;
 use App\Enums\BillType;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\BillPayment;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Support\Accounting\PaymentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -22,6 +24,14 @@ use Illuminate\Support\Facades\DB;
  * of this organization, this payee and this payment's kind, for no more than
  * the bill still owes. What the payment doesn't apply stays on account.
  *
+ * A payment in a foreign currency may carry fx_rate, the rate the bank used
+ * (home units per 1 foreign unit, above zero, at most 8 decimals). It is saved
+ * on this payment only, with the home value it gives, and never touches the
+ * organization's exchange rates. Sent again on an edit it replaces the saved
+ * rate; left out, the saved rate stays, or the poster locks the rate on file
+ * for the payment date the first time the payment posts. A rate sent for a
+ * home-currency payment is refused ({@see PaymentExchangeRate}).
+ *
  * Expected $data shape (cents-based, framework-agnostic):
  *   contact_id:           int
  *   payment_type:         ?string  'vendor'|'reimbursement' (default vendor)
@@ -31,6 +41,7 @@ use Illuminate\Support\Facades\DB;
  *   payment_method_id:    ?int
  *   reference:            ?string
  *   amount_cents:         int
+ *   fx_rate:              ?string  (foreign-currency payments only; null → keep or look up)
  *   memo:                 ?string
  *   applications: array<int, array{bill_id: int, amount_cents: int}>
  */
@@ -43,6 +54,8 @@ final class SaveBillPayment
 
     /**
      * @param  array<string, mixed>  $data
+     *
+     * @throws PostingValidationException
      */
     public function handle(array $data, ?BillPayment $payment = null): BillPayment
     {
@@ -85,6 +98,19 @@ final class SaveBillPayment
                 $existing,
             );
 
+            // A payment keeps the currency it was created in. A rate sent with it
+            // is this payment's own; one already saved stays unless replaced.
+            $currencyCode = $existing
+                ? $existing->getAttribute('currency_code')
+                : $this->resolveCurrencyCode($company, $data);
+
+            $header += PaymentExchangeRate::columns(
+                ! $company->isHomeCurrency($currencyCode),
+                $data['fx_rate'] ?? null,
+                $existing?->getAttribute('fx_rate'),
+                $header['amount_cents'],
+            );
+
             if ($payment && $payment->exists) {
                 $previousBillIds = $payment->applications()->pluck('bill_id')->map(fn ($id) => (int) $id)->all();
                 $previousContactId = (int) $payment->contact_id;
@@ -95,7 +121,7 @@ final class SaveBillPayment
                     'payment_no' => $data['payment_no']
                         ?? $this->numbers->next($company, BillPayment::class, 'payment_no', 'PAY'),
                     'status' => BillPaymentStatus::Draft,
-                    'currency_code' => $this->resolveCurrencyCode($company, $data),
+                    'currency_code' => $currencyCode,
                 ]);
             }
 

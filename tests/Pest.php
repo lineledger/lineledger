@@ -7,6 +7,7 @@ use App\Contracts\CompanyAccess;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\Activity;
+use App\Enums\BillType;
 use App\Enums\CompanyRole;
 use App\Enums\PredefinedRole;
 use App\Enums\Section;
@@ -33,6 +34,7 @@ use App\Models\RolePermission;
 use App\Models\User;
 use App\Services\Access\PermissionResolver;
 use App\Services\Payroll\CalculatePayRun;
+use App\Services\Posting\BillPoster;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Posting\ReceiptPoster;
@@ -766,4 +768,75 @@ function fluxSwitchRendersDisabled(string $html, string $dataTest): bool
     expect($matches)->not->toBeEmpty("the {$dataTest} switch was not rendered");
 
     return (bool) preg_match('/\sdisabled(?=[\s>=\/])/', $matches[0]);
+}
+
+/**
+ * A posted, tax-free invoice of $foreignCents in $customer's foreign currency,
+ * locked at $rate (home units per 1 foreign unit) — for the tests of a
+ * payment's own exchange rate. Expects the company to be bound as current and
+ * the currency to be enabled.
+ */
+function paymentRateForeignInvoice(Contact $customer, int $foreignCents, string $rate, string $date = '2026-03-01'): Invoice
+{
+    $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
+
+    $invoice = Invoice::create([
+        'contact_id' => $customer->id,
+        'invoice_no' => 'INV-'.uniqid(),
+        'invoice_date' => $date,
+        'due_date' => $date,
+        'currency_code' => $customer->currency_code,
+        'fx_rate' => $rate,
+    ]);
+
+    $invoice->lines()->create([
+        'account_id' => $income->id,
+        'description' => 'Export sale',
+        'quantity' => '1',
+        'unit_price_cents' => $foreignCents,
+        'line_subtotal_cents' => $foreignCents,
+        'line_tax_cents' => 0,
+        'line_total_cents' => $foreignCents,
+        'line_order' => 0,
+    ]);
+
+    app(InvoicePoster::class)->post($invoice);
+
+    return $invoice->fresh();
+}
+
+/**
+ * A posted, tax-free vendor bill of $foreignCents in $vendor's foreign
+ * currency, locked at $rate — the payables twin of
+ * paymentRateForeignInvoice(). Expects the company to be bound as current and
+ * the currency to be enabled.
+ */
+function paymentRateForeignBill(Contact $vendor, int $foreignCents, string $rate, string $date = '2026-03-01'): Bill
+{
+    $expense = Account::query()->where('subtype', AccountSubtype::Expense->value)->orderBy('code')->firstOrFail();
+
+    $bill = Bill::create([
+        'contact_id' => $vendor->id,
+        'bill_type' => BillType::Vendor,
+        'bill_no' => 'BILL-'.uniqid(),
+        'bill_date' => $date,
+        'due_date' => $date,
+        'currency_code' => $vendor->currency_code,
+        'fx_rate' => $rate,
+    ]);
+
+    $bill->lines()->create([
+        'account_id' => $expense->id,
+        'description' => 'Imported service',
+        'quantity' => '1',
+        'unit_price_cents' => $foreignCents,
+        'line_subtotal_cents' => $foreignCents,
+        'line_tax_cents' => 0,
+        'line_total_cents' => $foreignCents,
+        'line_order' => 0,
+    ]);
+
+    app(BillPoster::class)->post($bill);
+
+    return $bill->fresh();
 }
