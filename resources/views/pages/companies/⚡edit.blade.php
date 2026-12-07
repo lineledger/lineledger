@@ -15,9 +15,11 @@ use App\Enums\PaperSize;
 use App\Enums\PeriodLockMode;
 use App\Enums\PermissionAction;
 use App\Enums\Section;
+use App\Enums\SecurityEvent;
 use App\Models\Company;
 use App\Rules\CompanyName;
 use App\Services\Audit\AccountingAuditRecorder;
+use App\Services\Audit\SecurityLogRecorder;
 use App\Support\CompanyPermissions;
 use App\Support\Currency;
 use App\Support\Storage\StorageDisks;
@@ -67,6 +69,9 @@ new class extends Component
     public string $moneyFormat = '';
 
     public bool $autoApplyCustomerCredits = false;
+
+    /** The organization's AI master switch; the three AI opt-ins below it only count while it is on. */
+    public bool $aiFeatures = true;
 
     public bool $insightsAiNarration = false;
 
@@ -186,9 +191,12 @@ new class extends Component
         $this->paperSize = $company->paperSize()->value;
         $this->moneyFormat = $company->money_format->value ?? '';
         $this->autoApplyCustomerCredits = (bool) $company->auto_apply_customer_credits;
-        $this->insightsAiNarration = $company->insightsAiNarrationEnabled();
-        $this->bankImportAi = $company->bankImportAiEnabled();
-        $this->agenticWrites = $company->agenticWritesEnabled();
+        // The saved choices, not what is in effect: with AI features off they
+        // stay as they were, ready for when the switch goes back on.
+        $this->aiFeatures = $company->aiFeaturesEnabled();
+        $this->insightsAiNarration = $company->insightsAiNarrationOptedIn();
+        $this->bankImportAi = $company->bankImportAiOptedIn();
+        $this->agenticWrites = $company->agenticWritesOptedIn();
         $this->allowTransactionDeletion = $company->allowsTransactionDeletion();
         $this->warnDuplicateBillNo = (bool) $company->warn_duplicate_bill_no;
         $this->chequeOffsetX = $company->cheque_offset_x !== null ? (string) $company->cheque_offset_x : '';
@@ -479,6 +487,52 @@ new class extends Component
     }
 
     /**
+     * Instant-save toggle for the organization's AI master switch. Off stops
+     * every AI feature for this organization and refuses MCP connections,
+     * whatever the switches below it say; their saved choices are kept and
+     * apply again once it is back on. Owner/Admin only, gated by the same
+     * `update` policy as the company form; every change is written to the
+     * security log.
+     */
+    public function updatedAiFeatures(bool $value): void
+    {
+        Gate::authorize('update', $this->companyModel);
+
+        $previous = $this->companyModel->aiFeaturesEnabled();
+        $this->companyModel->setAiState(['enabled' => $value]);
+
+        if ($previous !== $value) {
+            app(SecurityLogRecorder::class)->record(
+                SecurityEvent::AiFeaturesSettingChanged,
+                Auth::user(),
+                metadata: ['from' => $previous, 'to' => $value],
+                company: $this->companyModel,
+            );
+        }
+
+        Flux::toast(variant: 'success', text: $value
+            ? __('AI features are on for this organization.')
+            : __('AI features are off for this organization.'));
+    }
+
+    /**
+     * Whether an AI opt-in must be refused because the organization's AI
+     * features are off, saying so when it is. The page renders those switches
+     * disabled then; this is the same rule for a request that sets one anyway.
+     * Turning a switch off is always allowed.
+     */
+    private function refusesAiOptIn(bool $value): bool
+    {
+        if (! $value || $this->companyModel->aiFeaturesEnabled()) {
+            return false;
+        }
+
+        Flux::toast(variant: 'warning', text: __('Turn on AI features for this organization first.'));
+
+        return true;
+    }
+
+    /**
      * Instant-save toggle for AI-phrased daily insights — the per-company
      * opt-in half of the double gate (the operator half is
      * config('insights.ai.enabled') + an Anthropic key). Owner/Admin only,
@@ -487,6 +541,12 @@ new class extends Component
     public function updatedInsightsAiNarration(bool $value): void
     {
         Gate::authorize('update', $this->companyModel);
+
+        if ($this->refusesAiOptIn($value)) {
+            $this->insightsAiNarration = $this->companyModel->insightsAiNarrationOptedIn();
+
+            return;
+        }
 
         $this->companyModel->setInsightsState(['ai_narration' => $value]);
 
@@ -502,6 +562,12 @@ new class extends Component
     public function updatedBankImportAi(bool $value): void
     {
         Gate::authorize('update', $this->companyModel);
+
+        if ($this->refusesAiOptIn($value)) {
+            $this->bankImportAi = $this->companyModel->bankImportAiOptedIn();
+
+            return;
+        }
 
         $this->companyModel->setBankingState(['ai_import' => $value]);
 
@@ -522,9 +588,15 @@ new class extends Component
         Gate::authorize('update', $this->companyModel);
 
         if ($value && ! (bool) config('mcp.write_enabled', false)) {
-            $this->agenticWrites = $this->companyModel->agenticWritesEnabled();
+            $this->agenticWrites = $this->companyModel->agenticWritesOptedIn();
 
             Flux::toast(variant: 'warning', text: __('The site operator has not enabled AI assistant writes on this server.'));
+
+            return;
+        }
+
+        if ($this->refusesAiOptIn($value)) {
+            $this->agenticWrites = $this->companyModel->agenticWritesOptedIn();
 
             return;
         }
@@ -851,7 +923,24 @@ new class extends Component
 
                             @php
                                 $aiLocked = ! app(\App\Support\Security\SensitiveFeatureGate::class)->allows(\App\Enums\SensitiveFeature::Ai, $companyModel, auth()->user());
+                                // With AI features off an opt-in can't be turned on; one already on can still be turned off.
+                                $aiOff = ! $aiFeatures;
+                                $aiOptInBlocked = $aiLocked || $aiOff;
                             @endphp
+
+                            {{-- Always shown: even with no AI configured on the server, it decides whether AI assistants may connect over MCP. --}}
+                            <div class="space-y-3 rounded-lg border border-border p-4" data-test="company-ai-features-section">
+                                <div>
+                                    <flux:heading size="sm">{{ __('AI features') }}</flux:heading>
+                                    <flux:subheading>{{ __('One switch for everything AI in this organization: AI-written daily insights, receipt reading and category suggestions, AI help with bank statements, and AI assistants connected over MCP.') }}</flux:subheading>
+                                </div>
+                                <flux:switch
+                                    wire:model.live="aiFeatures"
+                                    :label="__('Allow AI features')"
+                                    :description="__('When off, LineLedger sends nothing from this organization to an AI service, and AI assistants cannot connect to it over MCP. Your other AI choices are kept and apply again when you turn this back on.')"
+                                    data-test="company-ai-features-input"
+                                />
+                            </div>
 
                             @if (config('insights.ai.enabled') && config('services.anthropic.key'))
                                 <div class="space-y-3 rounded-lg border border-border p-4">
@@ -863,9 +952,12 @@ new class extends Component
                                         wire:model.live="insightsAiNarration"
                                         :label="__('Write my daily insight with AI')"
                                         :description="__('Sends only summarized totals — never customer names, transaction details, or descriptions — to Anthropic to write your daily insight. When off, insights still appear using LineLedger\'s built-in wording.')"
-                                        :disabled="$aiLocked && ! $insightsAiNarration"
+                                        :disabled="$aiOptInBlocked && ! $insightsAiNarration"
                                         data-test="company-insights-ai-input"
                                     />
+                                    @if ($aiOff)
+                                        <flux:text class="text-sm text-muted-foreground" data-test="company-insights-ai-off-note">{{ __('Not in effect while AI features are off for this organization.') }}</flux:text>
+                                    @endif
                                     <x-two-factor-required :feature="\App\Enums\SensitiveFeature::Ai" :company="$companyModel" />
                                 </div>
                             @endif
@@ -880,15 +972,19 @@ new class extends Component
                                         wire:model.live="bankImportAi"
                                         :label="__('Use AI to read bank statements')"
                                         :description="__('Sends a few sample rows of a CSV whose columns aren\'t recognized, or a PDF statement whose text can\'t be read, to Anthropic. When off, you map the columns yourself, or upload a CSV or OFX export instead of the PDF.')"
-                                        :disabled="$aiLocked && ! $bankImportAi"
+                                        :disabled="$aiOptInBlocked && ! $bankImportAi"
                                         data-test="company-bank-import-ai-input"
                                     />
+                                    @if ($aiOff)
+                                        <flux:text class="text-sm text-muted-foreground" data-test="company-bank-import-ai-off-note">{{ __('Not in effect while AI features are off for this organization.') }}</flux:text>
+                                    @endif
                                     <x-two-factor-required :feature="\App\Enums\SensitiveFeature::Ai" :company="$companyModel" />
                                 </div>
                             @endif
 
                             @php
                                 $mcpWritesOperatorEnabled = (bool) config('mcp.write_enabled', false);
+                                $agenticWritesDisabled = ! $mcpWritesOperatorEnabled || ($aiOff && ! $agenticWrites);
                             @endphp
                             <div class="space-y-3 rounded-lg border border-border p-4" data-test="company-agentic-writes-section">
                                 <div>
@@ -899,9 +995,12 @@ new class extends Component
                                     wire:model.live="agenticWrites"
                                     :label="__('Allow AI assistant writes')"
                                     :description="__('Applies to this organization only. The site operator must also turn on writes on the server (MCP_WRITE_ENABLED); both switches must be on before any proposal is accepted.')"
-                                    :disabled="! $mcpWritesOperatorEnabled"
+                                    :disabled="$agenticWritesDisabled"
                                     data-test="company-agentic-writes-input"
                                 />
+                                @if ($aiOff)
+                                    <flux:text class="text-sm text-muted-foreground" data-test="company-agentic-writes-ai-off-note">{{ __('Not in effect while AI features are off for this organization.') }}</flux:text>
+                                @endif
                                 @unless ($mcpWritesOperatorEnabled)
                                     <flux:text class="text-sm text-muted-foreground" data-test="company-agentic-writes-operator-off">{{ __('The site operator has not enabled AI assistant writes on this server, so this switch cannot be turned on yet.') }}</flux:text>
                                 @endunless

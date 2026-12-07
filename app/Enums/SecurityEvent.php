@@ -54,6 +54,12 @@ enum SecurityEvent: string
     case InboundEmailSettingChanged = 'inbound_email_setting_changed';
     case InboundEmailTokenRotated = 'inbound_email_token_rotated';
 
+    // An organization's AI master switch was turned off or back on
+    // (organization settings → AI features). Off stops every AI feature and
+    // refuses MCP connections, so who changed it, and which way, is kept: the
+    // old and new values live in the metadata as `from` and `to`.
+    case AiFeaturesSettingChanged = 'ai_features_setting_changed';
+
     // A user revoked an authorized OAuth application (e.g. an MCP client) from
     // their own Settings → Security → Authorized applications screen. The
     // revoked client id + name live in the metadata.
