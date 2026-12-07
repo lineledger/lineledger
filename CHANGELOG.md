@@ -94,6 +94,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to remove one, and no longer says a payment always locks the rate in force on its
   date.
 
+### Changed
+
+- **Dependencies updated.** `livewire/livewire` 4.4.11, `laravel/passport` 13.12.0,
+  `laravel/mcp` 1.3.0, `laravel/nightwatch` 1.30.7, `openspout/openspout` 5.15.4,
+  `smalot/pdfparser` 2.14.0 and `resend/resend-php` 1.19.0, with the Symfony
+  components they share moving from 8.1 to 8.2.0 and Guzzle to 8.6.4; `vite` 8.4.1,
+  `autoprefixer` 10.7.1 and `concurrently` 10.1.0 in the front end; Pint 1.32.3,
+  Pail 1.3.0 and Pao 1.1.6 among the development tools; and the setup-node action
+  (7.2.0) in CI. No migrations and no configuration changes.
+
 ### Security
 
 - **Passkey libraries updated.** `web-auth/webauthn-lib` 5.3.18,
