@@ -119,7 +119,7 @@ class ProcessInboxItem implements ShouldQueue
      */
     private function companyOcrEnabled(Company $company): bool
     {
-        return (bool) data_get($company->settings, 'inbox.ocr_enabled', false)
+        return $company->inboxOcrEnabled()
             && app(SensitiveFeatureGate::class)->allows(SensitiveFeature::Ai, $company);
     }
 

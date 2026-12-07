@@ -120,6 +120,26 @@ it('uses AI once the organization opts in', function () {
         ->and($this->intelligence->calls)->toBe(1);
 });
 
+it('stays off for an opted-in organization while its AI features are off', function () {
+    $this->company->setBankingState(['ai_import' => true]);
+    $this->company->setAiState(['enabled' => false]);
+
+    $import = bankAiSwitchImport($this->bank);
+    app(StatementImportProcessor::class)->process($import);
+
+    expect($import->fresh()->status)->toBe(BankStatementImportStatus::NeedsMapping)
+        ->and($this->intelligence->calls)->toBe(0);
+
+    // Back on, the saved opt-in applies again.
+    $this->company->setAiState(['enabled' => true]);
+
+    $again = bankAiSwitchImport($this->bank);
+    app(StatementImportProcessor::class)->process($again);
+
+    expect($again->fresh()->status)->toBe(BankStatementImportStatus::Ready)
+        ->and($this->intelligence->calls)->toBe(1);
+});
+
 it('reads the switch from the import’s organization when the job runs', function () {
     $import = bankAiSwitchImport($this->bank);
 
