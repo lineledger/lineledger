@@ -223,6 +223,9 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
             <li>{{ __('Type a Reason — it is required — and select Void receipt.') }}</li>
             <li>{{ __('The receipt keeps its number, shows a Void badge and “Voided:” followed by your reason, and can still be printed: the PDF comes out stamped CANCELLED, so you can produce it if the CRA asks.') }}</li>
         </ol>
+        <flux:text>
+            {{ __('A draft that should never be issued is voided the same way: open it, select Void, and type a Reason. It was never issued and posted nothing, so nothing is reversed; the number it took when it was saved stays on file as void and is never used again.') }}
+        </flux:text>
 
         <p><strong>{{ __('To correct an issued receipt:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">

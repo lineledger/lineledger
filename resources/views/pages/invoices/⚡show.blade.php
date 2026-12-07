@@ -30,6 +30,8 @@ use App\Services\Posting\ReceiptPoster;
 use App\Services\Sales\PaymentRequestScheduleStatus;
 use App\Support\Mail\Recipients;
 use App\Support\Access\CurrentViewer;
+use App\Support\Accounting\RealizedExchange;
+use App\Support\Currency;
 use App\Support\Money;
 use App\Support\Tax\LineTaxBreakdown;
 use Carbon\CarbonImmutable;
@@ -333,6 +335,42 @@ new #[Title('Invoice')] class extends Component {
             ->get()
             ->sortBy(fn (ReceiptApplication $a) => [$a->receipt->receipt_date->toDateString(), $a->receipt->id])
             ->values();
+    }
+
+    /**
+     * On a foreign-currency invoice, what each payment in the Payments list
+     * converted at: the payment's own exchange rate and the exchange gain (+)
+     * or loss (−) of the part applied here, against the rate this invoice was
+     * booked at. Keyed by application id; empty on a home-currency invoice.
+     * The payment's page has the figure its journal entry booked, which over
+     * several invoices can differ from these shares by a cent.
+     *
+     * @return array<int, array{rate: string, realized_cents: int}>
+     */
+    #[Computed]
+    public function paymentExchange(): array
+    {
+        if ($this->company->isHomeCurrency($this->invoice->currency_code)) {
+            return [];
+        }
+
+        $invoiceRate = Currency::normalizeRate($this->invoice->fx_rate);
+        $rows = [];
+
+        foreach ($this->payments as $application) {
+            $rate = Currency::normalizeRate($application->receipt->getAttribute('fx_rate'));
+
+            if ($rate === null) {
+                continue;
+            }
+
+            $rows[(int) $application->id] = [
+                'rate' => $rate,
+                'realized_cents' => RealizedExchange::receivableShareCents((int) $application->amount_cents, $rate, $invoiceRate),
+            ];
+        }
+
+        return $rows;
     }
 
     /**
@@ -771,6 +809,15 @@ new #[Title('Invoice')] class extends Component {
                                 @endif
                                 @if ($application->receipt->reference)
                                     <span class="text-muted-foreground">· {{ $application->receipt->reference }}</span>
+                                @endif
+                                {{-- A foreign invoice: the payment's own rate, and what it gained or lost against the invoice's. --}}
+                                @if (array_key_exists($application->id, $this->paymentExchange))
+                                    <span class="text-muted-foreground" data-test="invoice-payment-rate">· {{ __('Paid at :rate', ['rate' => $this->paymentExchange[$application->id]['rate']]) }}</span>
+                                    @if ($this->paymentExchange[$application->id]['realized_cents'] < 0)
+                                        <span class="text-muted-foreground" data-test="invoice-payment-exchange">· {{ __('Exchange loss: :amount', ['amount' => number_format(abs($this->paymentExchange[$application->id]['realized_cents']) / 100, 2).' '.$company->currency_code]) }}</span>
+                                    @elseif ($this->paymentExchange[$application->id]['realized_cents'] > 0)
+                                        <span class="text-muted-foreground" data-test="invoice-payment-exchange">· {{ __('Exchange gain: :amount', ['amount' => number_format($this->paymentExchange[$application->id]['realized_cents'] / 100, 2).' '.$company->currency_code]) }}</span>
+                                    @endif
                                 @endif
                             </a>
                             <span class="font-mono">{{ number_format($application->amount_cents / 100, 2) }}</span>

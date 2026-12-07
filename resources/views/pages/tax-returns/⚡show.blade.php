@@ -6,6 +6,7 @@ use App\Enums\TaxReturnPaymentStatus;
 use App\Enums\TaxReturnStatus;
 use App\Livewire\Attributes\GuardsEditLock;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\Bill;
 use App\Models\Cheque;
@@ -25,6 +26,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Tax return')] class extends Component {
+    use DeletesTransaction;
     use ShowsEditLock;
 
     public Company $company;
@@ -229,6 +231,13 @@ new #[Title('Tax return')] class extends Component {
                         @reaches('tax-returns.edit')
                         <flux:menu.item icon="pencil" :href="route('tax-returns.edit', ['company' => $company->slug, 'tax_return' => $taxReturn->id])" wire:navigate data-test="edit-tax-return-button">{{ __('Edit') }}</flux:menu.item>
                         @endreaches
+                        {{-- Only a draft is deleted: a filed return is voided, and a voided one is kept. --}}
+                        @callable($this, 'prepareDelete')
+                        <flux:menu.separator />
+                        <flux:menu.item icon="trash" variant="danger" wire:click="prepareDelete" data-test="delete-transaction-button">
+                            {{ __('Delete') }}
+                        </flux:menu.item>
+                        @endcallable
                     @endif
                     @if ($taxReturn->status === TaxReturnStatus::Filed)
                         @unless ($hasOpenPayment)
@@ -435,4 +444,6 @@ new #[Title('Tax return')] class extends Component {
             </div>
         </div>
     </flux:modal>
+    <x-transaction-delete-dialog :preview="$deletionPreview" :document="$taxReturn" />
+    <x-period-lock-override :company="$company" :message="$periodLockMessage" />
 </section>

@@ -9,6 +9,7 @@ use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
+use App\Support\Accounting\PaymentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -32,6 +33,14 @@ use Illuminate\Support\Facades\DB;
  * of this organization and this customer, for no more than the invoice still
  * owes. What the receipt doesn't apply stays on account as customer credit.
  *
+ * A receipt in a foreign currency may carry fx_rate, the rate the bank used
+ * (home units per 1 foreign unit, above zero, at most 8 decimals). It is saved
+ * on this receipt only, with the home value it gives, and never touches the
+ * organization's exchange rates. Sent again on an edit it replaces the saved
+ * rate; left out, the saved rate stays, or the poster locks the rate on file
+ * for the receipt date the first time the receipt posts. A rate sent for a
+ * home-currency receipt is refused ({@see PaymentExchangeRate}).
+ *
  * Expected $data shape (cents-based, framework-agnostic):
  *   contact_id:            int
  *   receipt_no:            ?string  (null → auto-generated)
@@ -40,6 +49,7 @@ use Illuminate\Support\Facades\DB;
  *   payment_method_id:     ?int
  *   reference:             ?string
  *   amount_cents:          int
+ *   fx_rate:               ?string  (foreign-currency receipts only; null → keep or look up)
  *   memo:                  ?string
  *   applications: array<int, array{invoice_id: int, amount_cents: int}>
  */
@@ -52,6 +62,8 @@ final class SaveReceipt
 
     /**
      * @param  array<string, mixed>  $data
+     *
+     * @throws PostingValidationException
      */
     public function handle(array $data, ?CustomerReceipt $receipt = null): CustomerReceipt
     {
@@ -98,6 +110,19 @@ final class SaveReceipt
             // still owes — whatever the form, the API or any other caller sent.
             $this->poster->ensureApplicationsPayable((int) $company->id, (int) $data['contact_id'], $data['applications'] ?? [], $existing);
 
+            // A receipt keeps the currency it was created in. A rate sent with it
+            // is this receipt's own; one already saved stays unless replaced.
+            $currencyCode = $existing
+                ? $existing->currency_code
+                : $this->resolveCurrencyCode($company, $data);
+
+            $header += PaymentExchangeRate::columns(
+                ! $company->isHomeCurrency($currencyCode),
+                $data['fx_rate'] ?? null,
+                $existing?->getAttribute('fx_rate'),
+                $header['amount_cents'],
+            );
+
             if ($receipt && $receipt->exists) {
                 $previousInvoiceIds = $receipt->applications()->pluck('invoice_id')->map(fn ($id) => (int) $id)->all();
                 $previousContactId = (int) $receipt->contact_id;
@@ -107,7 +132,7 @@ final class SaveReceipt
                     'receipt_no' => $data['receipt_no']
                         ?? $this->numbers->next($company, CustomerReceipt::class, 'receipt_no', 'REC'),
                     'status' => ReceiptStatus::Draft,
-                    'currency_code' => $this->resolveCurrencyCode($company, $data),
+                    'currency_code' => $currencyCode,
                 ]);
             }
 

@@ -19,6 +19,7 @@ use App\Enums\CompanyRole;
 use App\Enums\DonationReceiptStatus;
 use App\Enums\DonationStatus;
 use App\Enums\GiftType;
+use App\Exceptions\Deletion\DeletionBlockedException;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
@@ -27,6 +28,7 @@ use App\Models\DonationReceipt;
 use App\Models\User;
 use App\Services\Charity\DonationReceiptIssuer;
 use App\Services\Charity\T3010Calculator;
+use App\Services\Deletion\TransactionDeleter;
 use App\Services\EditLocks\EditLockManager;
 use App\Services\Fundraising\DonationPoster;
 use Carbon\CarbonImmutable;
@@ -189,6 +191,81 @@ it('voids the draft receipt of a voided donation so it can never be issued', fun
     expect($receipt->fresh()->status)->toBe(DonationReceiptStatus::Void)
         ->and($receipt->fresh()->void_reason)->toContain($donation->donation_no)
         ->and(fn () => app(DonationReceiptIssuer::class)->issue($receipt->fresh()))->toThrow(InvalidArgumentException::class);
+});
+
+it('still deletes a donation after its draft receipt was voided, and keeps that receipt\'s number on file', function (bool $posted) {
+    $donation = app(SaveDonation::class)->handle($this->donationData);
+    $receipt = spawnedReceiptSyncReceipt($donation);
+    $deleter = app(TransactionDeleter::class);
+
+    if ($posted) {
+        app(DonationPoster::class)->post($donation->fresh());
+    }
+
+    // While the receipt is a draft the donation deletes, and takes it along.
+    expect($deleter->preview($donation->fresh())->blockers)->toBe([]);
+
+    Livewire::test('pages::donation-receipts.show', ['company' => $this->company, 'donationReceipt' => $receipt])
+        ->set('voidReason', 'Ticked by mistake')
+        ->call('void')
+        ->assertHasNoErrors();
+
+    // The receipt was never issued, so it is no reason to keep the donation:
+    // a draft donation has no Void to fall back on.
+    expect($receipt->fresh()->status)->toBe(DonationReceiptStatus::Void)
+        ->and($deleter->preview($donation->fresh())->blockers)->toBe([]);
+
+    $deleter->delete($donation->fresh());
+
+    $kept = $receipt->fresh();
+
+    expect(Donation::withTrashed()->whereKey($donation->id)->exists())->toBeFalse()
+        ->and($kept->status)->toBe(DonationReceiptStatus::Void)
+        ->and($kept->receipt_no)->toBe('DR-000001')
+        ->and($kept->void_reason)->toBe('Ticked by mistake')
+        ->and($kept->donation_id)->toBeNull();
+
+    // Its number stays spent, and its page still opens.
+    $next = app(SaveDonationReceipt::class)->handle([
+        'donor_name' => 'Jane Donor', 'gift_type' => 'cash', 'gift_date' => '2026-03-02', 'amount_cents' => 10000,
+    ]);
+
+    expect($next->receipt_no)->toBe('DR-000002');
+
+    Livewire::test('pages::donation-receipts.show', ['company' => $this->company, 'donationReceipt' => $kept])
+        ->assertOk()
+        ->assertDontSeeHtml('data-test="donation-receipt-donation"');
+})->with([
+    'a draft donation, which has no Void' => [false],
+    'a posted donation' => [true],
+]);
+
+it('deletes a voided donation whose draft receipt was voided with it, and keeps the receipt', function () {
+    $donation = app(SaveDonation::class)->handle($this->donationData);
+    app(DonationPoster::class)->post($donation->fresh());
+    $receipt = spawnedReceiptSyncReceipt($donation);
+    app(DonationPoster::class)->void($donation->fresh());
+
+    app(TransactionDeleter::class)->delete($donation->fresh());
+
+    expect(Donation::withTrashed()->whereKey($donation->id)->exists())->toBeFalse()
+        ->and($receipt->fresh()->status)->toBe(DonationReceiptStatus::Void)
+        ->and($receipt->fresh()->donation_id)->toBeNull();
+});
+
+it('still refuses to delete a donation whose receipt was issued and then voided', function () {
+    $donation = app(SaveDonation::class)->handle($this->donationData);
+    app(DonationPoster::class)->post($donation->fresh());
+    $receipt = spawnedReceiptSyncReceipt($donation);
+    app(DonationReceiptIssuer::class)->issue($receipt);
+    app(DonationReceiptIssuer::class)->void($receipt->fresh(), 'Donor request');
+
+    $blockers = app(TransactionDeleter::class)->preview($donation->fresh())->blockers;
+
+    expect($blockers)->toHaveCount(1)
+        ->and($blockers[0]->message)->toContain($receipt->receipt_no)
+        ->and(fn () => app(TransactionDeleter::class)->delete($donation->fresh()))->toThrow(DeletionBlockedException::class)
+        ->and($receipt->fresh()->donation_id)->toBe($donation->id);
 });
 
 it('replaces an issued receipt when its draft donation is changed', function () {

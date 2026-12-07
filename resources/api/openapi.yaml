@@ -711,7 +711,7 @@ paths:
     parameters: [{ $ref: '#/components/parameters/taxReturn' }]
     get: { tags: [Tax], summary: Get a tax return, responses: { '200': {$ref: '#/components/responses/TaxReturn'}, '404': {$ref: '#/components/responses/NotFound'}, '500': {$ref: '#/components/responses/InternalError'} } }
     patch: { tags: [Tax], summary: "Update a draft (filed: 409)", requestBody: {$ref: '#/components/requestBodies/TaxReturn'}, responses: { '200': {$ref: '#/components/responses/TaxReturn'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
-    delete: { tags: [Tax], summary: Delete a draft return (filed or voided returns cannot be deleted), responses: { '204': {description: Deleted.}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
+    delete: { tags: [Tax], summary: "Delete a draft return for good: the audit log and the Voided/Deleted Transactions report keep a record, and its number is not handed out again. An optional reason is kept with the record. 409 for a filed return (void it) or a voided one (it is kept)", responses: { '204': {description: Deleted.}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
   /tax-returns/{taxReturn}/file:
     parameters: [{ $ref: '#/components/parameters/taxReturn' }]
     post: { tags: [Tax], summary: "File a draft tax return (snapshots the contributing lines and posts the adjustments coded to other accounts; 422 when it doesn't agree with the tax payable account unless accepted_difference_cents names the difference)", requestBody: {$ref: '#/components/requestBodies/TaxReturnFile'}, responses: { '200': {$ref: '#/components/responses/TaxReturn'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
@@ -1111,7 +1111,10 @@ components:
         deposit_to_account_id: { type: integer }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"] }
-        amount_cents: { type: integer, description: "Negative on a refund receipt created through /credit-memos/{creditMemo}/refund or /invoices/{invoice}/refund." }
+        amount_cents: { type: integer, description: "In the receipt's currency. Negative on a refund receipt created through /credit-memos/{creditMemo}/refund or /invoices/{invoice}/refund." }
+        currency_code: { type: [string, "null"], description: "The receipt's currency when it is a foreign one (the customer's); null for the home currency." }
+        fx_rate: { type: [string, "null"], description: "On a foreign-currency receipt: the rate it converts at, home units per 1 foreign unit, e.g. \"1.35\". The rate sent as fx_rate, or else the rate on file for receipt_date, locked the first time the receipt posts. Null on a home-currency receipt and on a draft with no rate yet." }
+        home_amount_cents: { type: [integer, "null"], description: "amount_cents at fx_rate, in home-currency cents: what the deposit account receives. Null whenever fx_rate is." }
         unapplied_cents: { type: integer, description: "The part of amount_cents neither applied to an invoice nor refunded (the customer's credit on this receipt). To apply it, update the receipt with its full header and the complete applications list; to pay it back, POST /invoices/{invoice}/refund. Always 0 on a refund receipt." }
         refunded_cents: { type: integer, description: "Paid back to the customer out of this receipt's unapplied credit, by card refund or refund cheque (drafts included). Always 0 on a refund receipt." }
         credit_memo_id: { type: [integer, "null"], description: "On a refund receipt: the credit memo it refunds." }
@@ -1140,7 +1143,8 @@ components:
         deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account. An update may also keep the account the receipt is already saved on." }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"], maxLength: 100 }
-        amount_cents: { type: integer, minimum: 1, maximum: 999999999999 }
+        amount_cents: { type: integer, minimum: 1, maximum: 999999999999, description: "In the customer's currency." }
+        fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the exchange rate the bank used, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this receipt alone and never changes the organization's exchange rates. The deposit posts at this rate, each invoice is cleared at its own rate, and the difference posts to Exchange Gain or Loss. Left out or null on create, the receipt takes the rate on file for receipt_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when receipt_date changes; sent on update, it replaces the saved rate and a posted receipt is reposted at it. 422 on a home-currency receipt." }
         memo: { type: [string, "null"] }
         applications:
           type: array
@@ -1253,7 +1257,10 @@ components:
         paid_from_account_id: { type: integer }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"] }
-        amount_cents: { type: integer }
+        amount_cents: { type: integer, description: "In the payment's currency." }
+        currency_code: { type: [string, "null"], description: "The payment's currency when it is a foreign one (the payee's); null for the home currency." }
+        fx_rate: { type: [string, "null"], description: "On a foreign-currency payment: the rate it converts at, home units per 1 foreign unit, e.g. \"1.35\". The rate sent as fx_rate, or else the rate on file for payment_date, locked the first time the payment posts. Null on a home-currency payment and on a draft with no rate yet." }
+        home_amount_cents: { type: [integer, "null"], description: "amount_cents at fx_rate, in home-currency cents: what leaves the paid-from account. Null whenever fx_rate is." }
         memo: { type: [string, "null"] }
         status: { type: string, enum: [draft, posted, void] }
         posted_at: { type: [string, "null"], format: date-time }
@@ -1278,7 +1285,8 @@ components:
         paid_from_account_id: { type: integer, description: "Bank or credit-card account the payment comes from. An update may also keep the account the payment is already saved on." }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"], maxLength: 100 }
-        amount_cents: { type: integer, minimum: 1, maximum: 999999999999 }
+        amount_cents: { type: integer, minimum: 1, maximum: 999999999999, description: "In the payee's currency." }
+        fx_rate: { type: [string, number, "null"], description: "Only for a payee in a foreign currency: the exchange rate the bank used, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this payment alone and never changes the organization's exchange rates. The paid-from account posts at this rate, each bill is cleared at its own rate, and the difference posts to Exchange Gain or Loss. Left out or null on create, the payment takes the rate on file for payment_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when payment_date changes; sent on update, it replaces the saved rate and a posted payment is reposted at it. 422 on a home-currency payment." }
         memo: { type: [string, "null"] }
         applications:
           type: array
