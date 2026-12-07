@@ -160,6 +160,22 @@ it('does not call AI when the company toggle is off', function () {
     Http::assertNothingSent();
 });
 
+it('does not call AI for an opted-in company while its AI features are off', function () {
+    config()->set('inbox.ai.enabled', true);
+    config()->set('inbox.ai.driver', 'http');
+    config()->set('services.anthropic.key', 'test-key');
+    $this->company->setInboxState(['ocr_enabled' => true]);
+    $this->company->setAiState(['enabled' => false]);
+
+    Http::fake();
+
+    $import = stageCsvImport($this->bank, twoLineCsv());
+    app(StatementImportProcessor::class)->process($import);
+
+    expect(lineLike($import, 'new merchant')->suggested_account_id)->toBeNull();
+    Http::assertNothingSent();
+});
+
 it('lets an explicit bank rule win over history', function () {
     BankRule::create([
         'name' => 'Coffee',
