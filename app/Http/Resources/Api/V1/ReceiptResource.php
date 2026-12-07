@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Api\V1;
 
 use App\Models\CustomerReceipt;
+use App\Support\Currency;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -31,6 +32,13 @@ class ReceiptResource extends JsonResource
             'payment_method_id' => $this->payment_method_id,
             'reference' => $this->reference,
             'amount_cents' => (int) $this->amount_cents,
+            // A foreign-currency receipt: its currency, the rate it converts
+            // at (typed on the receipt, or the rate on file locked at first
+            // post) and the home value that gives. All null on a
+            // home-currency receipt; the last two null until a rate is set.
+            'currency_code' => $this->currency_code,
+            'fx_rate' => Currency::normalizeRate($this->getAttribute('fx_rate')),
+            'home_amount_cents' => $this->home_amount_cents !== null ? (int) $this->home_amount_cents : null,
             // The part neither applied to an invoice nor refunded — the
             // customer's credit on this receipt. Applying it is a PUT/PATCH
             // with the full applications list (existing rows plus the new

@@ -6,6 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\ReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\LockedRows;
+use App\Livewire\Concerns\EntersPaymentExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -29,6 +30,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Receive payment')] class extends Component {
+    use EntersPaymentExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -83,6 +85,21 @@ new #[Title('Receive payment')] class extends Component {
         return $this->receipt;
     }
 
+    protected function exchangeRatePayment(): ?Model
+    {
+        return $this->receipt;
+    }
+
+    protected function exchangeRateContactId(): ?int
+    {
+        return $this->contact_id;
+    }
+
+    protected function exchangeRateDate(): string
+    {
+        return $this->receipt_date;
+    }
+
     public function mount(Company $company, ?CustomerReceipt $receipt = null): void
     {
         $this->company = $company;
@@ -104,6 +121,7 @@ new #[Title('Receive payment')] class extends Component {
             $this->memo = $receipt->memo ?? '';
 
             $this->refreshApplyTable();
+            $this->syncPaymentExchangeRate();
 
             return;
         }
@@ -124,6 +142,8 @@ new #[Title('Receive payment')] class extends Component {
                 $this->applyContactPaymentDefault();
             }
         }
+
+        $this->syncPaymentExchangeRate();
     }
 
     public string $recent_invoice_id = '';
@@ -142,6 +162,7 @@ new #[Title('Receive payment')] class extends Component {
 
         $this->refreshApplyTable();
         $this->applyContactPaymentDefault();
+        $this->syncPaymentExchangeRate();
     }
 
     /**
@@ -192,6 +213,7 @@ new #[Title('Receive payment')] class extends Component {
         $this->contact_query = '';
         $this->applyTable = [];
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
+        $this->syncPaymentExchangeRate();
     }
 
     public function clearContact(): void
@@ -207,6 +229,7 @@ new #[Title('Receive payment')] class extends Component {
         $this->contact_query = '';
         $this->applyTable = [];
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
+        $this->syncPaymentExchangeRate();
     }
 
     /**
@@ -219,6 +242,15 @@ new #[Title('Receive payment')] class extends Component {
      * the guard cannot simply be "the table has numbers in it".)
      */
     public bool $distributionIsAuto = true;
+
+    /**
+     * An exchange rate the form filled in follows the date; one that was
+     * typed, or saved on the payment, stays.
+     */
+    public function updatedReceiptDate(): void
+    {
+        $this->syncPaymentExchangeRate();
+    }
 
     public function updatedAmount(): void
     {
@@ -361,7 +393,8 @@ new #[Title('Receive payment')] class extends Component {
             'reference' => ['nullable', 'string', 'max:100'],
             'amount' => ['required', 'string', new MoneyString],
             'memo' => ['nullable', 'string'],
-        ]);
+            ...$this->paymentExchangeRateRules(),
+        ], $this->paymentExchangeRateMessages());
 
         $amountCents = Money::fromString($validated['amount'])->cents;
 
@@ -420,6 +453,8 @@ new #[Title('Receive payment')] class extends Component {
                     'payment_method_id' => $validated['payment_method_id'] ?: null,
                     'reference' => $validated['reference'] ?: null,
                     'amount_cents' => $amountCents,
+                    // The bank's rate, on a foreign-currency payment only.
+                    'fx_rate' => $this->paymentExchangeRateForSave(),
                     'memo' => $validated['memo'] ?: null,
                     'applications' => $applications,
                 ], $this->receipt);
@@ -586,6 +621,14 @@ new #[Title('Receive payment')] class extends Component {
 
         return $total;
     }
+
+    /**
+     * The amount as typed, in cents; 0 while it is blank or half-typed.
+     */
+    public function amountCents(): int
+    {
+        return Money::tryFromString($this->amount)?->cents ?? 0;
+    }
 }; ?>
 
 <section class="w-full">
@@ -632,7 +675,7 @@ new #[Title('Receive payment')] class extends Component {
             @endif
 
             <flux:input wire:model="receipt_no" :label="__('Receipt #')" required data-test="receipt-no-input" />
-            <flux:input type="date" wire:model="receipt_date" :label="__('Date')" required data-test="receipt-date-input" />
+            <flux:input type="date" wire:model.live="receipt_date" :label="__('Date')" required data-test="receipt-date-input" />
             <x-amount-input model="amount" :label="__('Amount')" placeholder="0.00" required data-test="receipt-amount-input" />
 
             <flux:select wire:model="deposit_to_account_id" :label="__('Deposit to')" required data-test="receipt-deposit-select">
@@ -650,6 +693,17 @@ new #[Title('Receive payment')] class extends Component {
             </flux:select>
             <flux:input wire:model="reference" :label="__('Reference')" :placeholder="$company->jurisdiction->chequeLabel('ref')" />
         </div>
+
+        {{-- A payment in a foreign currency converts at its own rate: the bank's. --}}
+        @if ($this->paymentCurrency())
+            <x-payment-exchange-rate
+                :currency="$this->paymentCurrency()"
+                :home="$company->currency_code"
+                :rate="$fx_rate"
+                :amount-cents="$this->amountCents()"
+                :on-file="$fxRateOnFile"
+            />
+        @endif
 
         <flux:input wire:model="memo" :label="__('Memo')" />
 

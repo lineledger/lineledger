@@ -12,6 +12,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * @property int|null $home_amount_cents
+ */
 #[Fillable([
     'company_id', 'contact_id', 'payment_type', 'payment_no', 'payment_date',
     'paid_from_account_id', 'payment_method_id', 'reference',

@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
  * @property ReceiptStatus|null $status
  * @property Carbon|null $receipt_date
  * @property string|null $currency_code
+ * @property int|null $home_amount_cents
  */
 #[Fillable([
     'company_id', 'contact_id', 'credit_memo_id', 'refunded_receipt_id', 'from_invoice_id',

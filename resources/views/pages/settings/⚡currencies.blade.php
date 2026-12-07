@@ -103,6 +103,27 @@ new #[Title('Currencies')] class extends Component {
         Flux::toast(variant: 'success', text: __('Exchange rate saved.'));
     }
 
+    /**
+     * Remove one of this organization's own manual rates. A fetched rate has
+     * no organization — every organization on the server reads it — so it is
+     * never removable from here, and neither is another organization's rate.
+     * Transactions already posted keep the rate they locked.
+     */
+    #[Requires(null, PermissionAction::Modify)]
+    public function deleteRate(int $rateId): void
+    {
+        $rate = ExchangeRate::query()
+            ->where('company_id', $this->company->id)
+            ->where('source', ExchangeRate::SOURCE_MANUAL)
+            ->findOrFail($rateId);
+
+        $rate->delete();
+
+        unset($this->recentRates);
+
+        Flux::toast(variant: 'success', text: __('Exchange rate removed.'));
+    }
+
     #[Requires(Activity::Journal, PermissionAction::Create)]
     public function runRevaluation(RunHomeCurrencyAdjustment $action): void
     {
@@ -184,16 +205,37 @@ new #[Title('Currencies')] class extends Component {
         return $this->availableToAdd();
     }
 
+    /**
+     * The 25 most recent rates, fetched and manual, plus every manual rate of
+     * this organization however old. A manual rate keeps applying until a
+     * newer one is entered, so one from months ago can still be the rate in
+     * use; it has to stay listed to be found and removed.
+     */
     #[Computed]
     public function recentRates()
     {
-        return ExchangeRate::query()
+        $home = mb_strtoupper((string) $this->company->currency_code);
+
+        $recent = ExchangeRate::query()
             ->where(fn ($q) => $q->whereNull('company_id')->orWhere('company_id', $this->company->id))
-            ->where('quote_code', mb_strtoupper((string) $this->company->currency_code))
+            ->where('quote_code', $home)
             ->orderByDesc('rate_date')
             ->orderByDesc('id')
             ->limit(25)
             ->get();
+
+        $manual = ExchangeRate::query()
+            ->where('company_id', $this->company->id)
+            ->where('source', ExchangeRate::SOURCE_MANUAL)
+            ->where('quote_code', $home)
+            ->orderByDesc('rate_date')
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get();
+
+        return $recent->merge($manual)
+            ->sortBy([['rate_date', 'desc'], ['id', 'desc']])
+            ->values();
     }
 }; ?>
 
@@ -286,6 +328,11 @@ new #[Title('Currencies')] class extends Component {
                         <flux:button type="submit">{{ __('Save rate') }}</flux:button>
                     </form>
 
+                    <flux:text class="mt-2 text-xs text-muted-foreground" data-test="manual-rate-help">
+                        {{ __('A manual rate applies from its date until you enter a newer one, and only to transactions posted after you save it.') }}
+                        {{ __('To use your bank’s rate for one payment, enter it on the payment instead.') }}
+                    </flux:text>
+
                     @if ($this->recentRates->isNotEmpty())
                         <flux:table class="mt-4">
                             <flux:table.columns>
@@ -293,6 +340,7 @@ new #[Title('Currencies')] class extends Component {
                                 <flux:table.column>{{ __('Pair') }}</flux:table.column>
                                 <flux:table.column>{{ __('Rate') }}</flux:table.column>
                                 <flux:table.column>{{ __('Source') }}</flux:table.column>
+                                <flux:table.column></flux:table.column>
                             </flux:table.columns>
                             <flux:table.rows>
                                 @foreach ($this->recentRates as $rate)
@@ -302,6 +350,14 @@ new #[Title('Currencies')] class extends Component {
                                         <flux:table.cell variant="strong">{{ rtrim(rtrim($rate->rate, '0'), '.') }}</flux:table.cell>
                                         <flux:table.cell>
                                             <flux:badge size="sm" :color="$rate->source === 'manual' ? 'blue' : 'zinc'">{{ ucfirst($rate->source) }}</flux:badge>
+                                        </flux:table.cell>
+                                        <flux:table.cell>
+                                            {{-- Only the organization's own manual rates: a fetched rate is shared by every organization. --}}
+                                            @if ($rate->company_id !== null && (int) $rate->company_id === (int) $company->id && $rate->source === ExchangeRate::SOURCE_MANUAL)
+                                                @callable($this, 'deleteRate')
+                                                <flux:button size="xs" variant="ghost" wire:click="deleteRate({{ $rate->id }})" wire:confirm="{{ __('Remove the manual :pair rate for :date? Transactions already posted keep the rate they were posted at.', ['pair' => $rate->base_code.' → '.$rate->quote_code, 'date' => $rate->rate_date->toDateString()]) }}" data-test="remove-rate-button">{{ __('Remove') }}</flux:button>
+                                                @endcallable
+                                            @endif
                                         </flux:table.cell>
                                     </flux:table.row>
                                 @endforeach

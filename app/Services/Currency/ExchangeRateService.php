@@ -12,11 +12,12 @@ use Carbon\CarbonImmutable;
  * (base = foreign, quote = home), so the value returned plugs straight into
  * {@see Currency::toHomeCents()}.
  *
- * Resolution order for rateFor():
+ * Resolution order for rateFor() and quoteFor():
  *   1. company manual override, most recent on or before the date
  *   2. global provider rate, most recent on or before the date
  *   3. an on-demand provider fetch for that exact date (cached as a global row)
- *   4. throw MissingExchangeRateException so the UI can force a manual entry
+ *   4. rateFor() throws MissingExchangeRateException so the UI can force a
+ *      manual entry; quoteFor() returns null
  */
 class ExchangeRateService
 {
@@ -35,25 +36,36 @@ class ExchangeRateService
             return '1';
         }
 
-        $override = $this->lookupStored($company->id, $foreign, $home, $asOf);
+        $quote = $this->resolve($company, $foreign, $home, $asOf);
 
-        if ($override !== null) {
-            return $override;
+        if ($quote === null) {
+            throw MissingExchangeRateException::for($foreign, $home, $asOf->toDateString());
         }
 
-        $global = $this->lookupStored(null, $foreign, $home, $asOf);
+        return $quote->rate;
+    }
 
-        if ($global !== null) {
-            return $global;
+    /**
+     * The rate rateFor() would return for $foreign as of $asOf, with where it
+     * came from (manual or fetched) and the date it is for, so a form can
+     * show the rate on file beside a field the user may overtype.
+     *
+     * Null when there is no rate to quote: $foreign is the home currency, or
+     * nothing is on file on or before the date and the provider has nothing
+     * for it either (where rateFor() throws). Like rateFor(), a rate found
+     * only by the on-demand fetch is stored as a global row, and a provider
+     * that fails outright (a network error) throws.
+     */
+    public function quoteFor(Company $company, string $foreign, CarbonImmutable $asOf, ?string $home = null): ?ExchangeRateQuote
+    {
+        $home = mb_strtoupper($home ?? (string) $company->currency_code);
+        $foreign = mb_strtoupper($foreign);
+
+        if ($foreign === $home) {
+            return null;
         }
 
-        $fetched = $this->fetchAndStore($foreign, $home, $asOf);
-
-        if ($fetched !== null) {
-            return $fetched;
-        }
-
-        throw MissingExchangeRateException::for($foreign, $home, $asOf->toDateString());
+        return $this->resolve($company, $foreign, $home, $asOf);
     }
 
     /**
@@ -76,10 +88,21 @@ class ExchangeRateService
     }
 
     /**
+     * The one lookup behind rateFor() and quoteFor(), in the order the class
+     * docblock gives. Both codes are already upper-case and differ.
+     */
+    private function resolve(Company $company, string $foreign, string $home, CarbonImmutable $asOf): ?ExchangeRateQuote
+    {
+        return $this->lookupStored($company->id, $foreign, $home, $asOf)
+            ?? $this->lookupStored(null, $foreign, $home, $asOf)
+            ?? $this->fetchAndStore($foreign, $home, $asOf);
+    }
+
+    /**
      * Most recent stored rate for the pair on or before $asOf, or null. A null
      * $companyId targets the global provider rows.
      */
-    private function lookupStored(?int $companyId, string $foreign, string $home, CarbonImmutable $asOf): ?string
+    private function lookupStored(?int $companyId, string $foreign, string $home, CarbonImmutable $asOf): ?ExchangeRateQuote
     {
         $row = ExchangeRate::query()
             ->when(
@@ -94,14 +117,22 @@ class ExchangeRateService
             ->orderByDesc('id')
             ->first();
 
-        return $row?->rate !== null ? (string) $row->rate : null;
+        if ($row === null) {
+            return null;
+        }
+
+        return new ExchangeRateQuote(
+            (string) $row->rate,
+            (string) $row->source,
+            CarbonImmutable::parse($row->rate_date),
+        );
     }
 
     /**
      * Fetch the pair from the provider for $asOf and cache it as a global row.
      * Returns null when the provider has no data (handled as a missing rate).
      */
-    private function fetchAndStore(string $foreign, string $home, CarbonImmutable $asOf): ?string
+    private function fetchAndStore(string $foreign, string $home, CarbonImmutable $asOf): ?ExchangeRateQuote
     {
         $rates = $this->provider->rates($foreign, [$home], $asOf);
 
@@ -125,6 +156,6 @@ class ExchangeRateService
             ],
         );
 
-        return $rate;
+        return new ExchangeRateQuote($rate, ExchangeRate::SOURCE_API, $asOf->startOfDay());
     }
 }
