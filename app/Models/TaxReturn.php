@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\GuardsPostedDeletion;
 use App\Enums\TaxReturnStatus;
+use App\Exceptions\Posting\PostedDocumentDeletionException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -23,7 +25,29 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class TaxReturn extends Model
 {
-    use BelongsToCompany, HasFactory, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasFactory, SoftDeletes;
+
+    /**
+     * The entry GuardsPostedDeletion checks: filing posts the return's
+     * adjustments as one entry, when any are coded to another account.
+     */
+    public function postedEntryColumn(): string
+    {
+        return 'adjustment_journal_entry_id';
+    }
+
+    protected static function booted(): void
+    {
+        // GuardsPostedDeletion sees only that entry, and most filings post
+        // none. A filed return is a legal filing and a voided one the record
+        // of it, so neither is deleted by any path: TransactionDeleter refuses
+        // both as well (TaxReturnDeletionHandler), and gets no way through.
+        static::deleting(function (TaxReturn $return): void {
+            if ($return->getAttribute('status') !== TaxReturnStatus::Draft) {
+                throw new PostedDocumentDeletionException("TaxReturn #{$return->getKey()} has been filed and cannot be deleted; a filed return is voided, and a voided one is kept.");
+            }
+        });
+    }
 
     /**
      * @return BelongsTo<TaxAgency, $this>

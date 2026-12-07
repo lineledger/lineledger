@@ -247,7 +247,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
             {{ __('Nothing disappears without a trace. The audit log records the deletion with a full copy of what was deleted, who deleted it, when and why, and the chain still verifies. Reports › Voided/Deleted Transactions lists every transaction voided or deleted in a period, and opens a deleted one as it stood. A deleted document’s number, and its journal entry’s number, are never handed out again automatically, though you can type a document number back in by hand. An old link to a deleted document opens that record instead.') }}
         </flux:text>
         <x-docs.callout type="note">
-            {{ __('Delete needs the same Delete permission as Void. An owner can turn off deleting posted and voided transactions in the organization settings, for void-only books; drafts, estimates and orders can always be deleted. Filed tax returns and issued official donation receipts are only ever voided. A deleted cheque’s number stays spent on its bank account.') }}
+            {{ __('Delete needs the same Delete permission as Void. An owner can turn off deleting posted and voided transactions in the organization settings, for void-only books; drafts, estimates and orders can always be deleted. Filed tax returns and issued official donation receipts are only ever voided; a draft tax return can be deleted from its Actions menu. A deleted cheque’s number stays spent on its bank account.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Source-linked entries') }}</flux:heading>
