@@ -7,6 +7,7 @@ use App\Exceptions\Posting\AlreadyPostedException;
 use App\Http\Middleware\AuthenticateApiKey;
 use App\Http\Middleware\BindMcpCompany;
 use App\Http\Middleware\CheckSiteMaintenance;
+use App\Http\Middleware\EnsureAiFeaturesEnabled;
 use App\Http\Middleware\EnsureApiAbility;
 use App\Http\Middleware\EnsureApiPermission;
 use App\Http\Middleware\EnsureCompanyMembership;
@@ -100,6 +101,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'portal.company' => ResolvePortalCompany::class,
             'portal.audience' => EnsurePortalAudience::class,
             'mcp.company' => BindMcpCompany::class,
+            // After whichever middleware binds the organization on an MCP route.
+            'ai.enabled' => EnsureAiFeaturesEnabled::class,
             '2fa.confirm' => RequireTwoFactorConfirmation::class,
             'api.edit_lock' => RejectEditLockedRecords::class,
         ]);

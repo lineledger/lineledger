@@ -757,6 +757,20 @@ function grantedMember(Company $company, array $grants): User
 }
 
 /**
+ * Whether the rendered Flux switch carrying $dataTest has a `disabled`
+ * attribute. Matches the attribute token only: Flux's class list holds
+ * `[&[disabled]]:…` selectors, so a plain substring check would always hit.
+ */
+function fluxSwitchRendersDisabled(string $html, string $dataTest): bool
+{
+    preg_match('/<ui-switch[^>]*data-test="'.preg_quote($dataTest, '/').'"[^>]*>/', $html, $matches);
+
+    expect($matches)->not->toBeEmpty("the {$dataTest} switch was not rendered");
+
+    return (bool) preg_match('/\sdisabled(?=[\s>=\/])/', $matches[0]);
+}
+
+/**
  * A posted, tax-free invoice of $foreignCents in $customer's foreign currency,
  * locked at $rate (home units per 1 foreign unit) — for the tests of a
  * payment's own exchange rate. Expects the company to be bound as current and
