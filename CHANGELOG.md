@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Delete a draft tax return.** A draft sales tax return could only be edited or
+  filed, so one started by mistake stayed on the list for good. Its Actions menu now
+  has **Delete**, with the same dialog and the role's same Delete permission as any
+  other draft: the return and its adjustments are removed, the audit log and the
+  Voided/Deleted Transactions report keep a record of it, its number is not handed out
+  again, and an old link to it opens that record. A filed return is a legal filing and
+  is still voided, never deleted, and a voided return stays on file. Through the API,
+  `DELETE /tax-returns/{id}` now deletes a draft the same way. It used to only hide the
+  row (a soft delete), which kept it in the database and off that report; it still
+  answers `204`, and `409` for a filed or voided return. Drafts the API hid in earlier
+  releases are finished by `app:upgrade`'s existing `deletions:purge-soft-deleted`
+  step, each leaving a "Draft (earlier release)" record. No migration.
+- **Void a draft official donation receipt.** A draft receipt made by mistake had no
+  way out: it could not be deleted, and only an issued receipt could be voided. A
+  draft's page now has **Void**, which asks for a reason as voiding an issued receipt
+  does. The draft was never issued and posted nothing, so nothing is reversed; the
+  serial number it took when it was saved stays on file as void and is never used
+  again. A receipt voided this way does not hold back the donation it was made from:
+  the donation can still be deleted, and the void receipt stays on file without it.
+  Issued receipts void and reissue as before.
 - **A payment takes the exchange rate your bank used.** Receive payment and Pay bills
   show an **Exchange rate** box when the customer or vendor is in a foreign currency.
   It starts as the rate on file for the payment date and says where that rate came

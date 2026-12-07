@@ -103,7 +103,11 @@ class PurgeSoftDeletedCommand extends Command
             }
 
             $table = (new $class)->getTable();
-            $entryColumn = $type === DeletableDocumentType::Grant ? 'award_journal_entry_id' : 'journal_entry_id';
+            $entryColumn = match ($type) {
+                DeletableDocumentType::Grant => 'award_journal_entry_id',
+                DeletableDocumentType::TaxReturn => 'adjustment_journal_entry_id',
+                default => 'journal_entry_id',
+            };
             $hasEntry = Schema::hasColumn($table, $entryColumn);
             $hasStripe = Schema::hasColumn($table, 'stripe_payment_intent_id');
 

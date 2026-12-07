@@ -364,6 +364,12 @@ have a posted state, and the HTTP verbs map onto it:
 | `DELETE /{resource}/{id}?permanent=true` | Deletes, `204`. | **Deletes** it as if never entered (posted or voided): the document, its lines and its journal entries leave the books and every report; the audit log keeps the record. `204`, or `409` with a `blockers` array when something still depends on it (a payment applied, a deposit holding it, …), or `422` for a closed period or a filed tax return. An optional `reason` is kept with the record. |
 | `POST /{resource}/{id}/void` | `409` (nothing to reverse; delete it). | **Voids**, returns `200` and the voided document; `409` once voided. |
 
+Tax returns are the exception to the `DELETE` rows. A filed return is a legal filing,
+so `DELETE /tax-returns/{id}` deletes only a draft: `204`, with the same record kept
+in the audit log and on the Voided/Deleted Transactions report, and an optional
+`reason`. A filed or voided return answers `409`, with or without `permanent=true`;
+void a filed return with `POST /tax-returns/{id}/void`.
+
 `PATCH`/`PUT`, `DELETE` and `POST /{resource}/{id}/{action}` on an existing record
 return **`423`** while someone has that record open for editing in the web app
 (bank reconciliations, stock adjustments and tax-return payments excepted) — see

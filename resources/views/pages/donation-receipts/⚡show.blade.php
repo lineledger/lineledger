@@ -45,6 +45,8 @@ new #[Title('Donation receipt')] class extends Component {
         try {
             app(DonationReceiptIssuer::class)->issue($this->receipt);
         } catch (\InvalidArgumentException $e) {
+            // One refusal is that someone voided it since this page loaded it.
+            $this->receipt->refresh();
             Flux::toast(variant: 'danger', text: $e->getMessage());
 
             return;
@@ -60,7 +62,23 @@ new #[Title('Donation receipt')] class extends Component {
     {
         $this->validate(['voidReason' => ['required', 'string', 'max:255']]);
 
-        app(DonationReceiptIssuer::class)->void($this->receipt, $this->voidReason);
+        $issuer = app(DonationReceiptIssuer::class);
+
+        // A draft was never issued, so it has no ledger entry to reverse; the
+        // number it took when it was saved stays on file as void all the same.
+        try {
+            $this->receipt->isDraft()
+                ? $issuer->voidDraft($this->receipt, $this->voidReason)
+                : $issuer->void($this->receipt, $this->voidReason);
+        } catch (\InvalidArgumentException $e) {
+            // Issued or voided by someone else since this page loaded it: show
+            // it as it now stands, with the Void that fits.
+            $this->receipt->refresh();
+            Flux::modal('void-receipt')->close();
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
 
         $this->receipt->refresh();
         $this->voidReason = '';
@@ -115,6 +133,11 @@ new #[Title('Donation receipt')] class extends Component {
                 @endreaches
                 @callable($this, 'issue')
                 <flux:button variant="primary" icon="check" wire:click="issue" data-test="donation-receipt-issue-button">{{ __('Issue receipt') }}</flux:button>
+                @endcallable
+                @callable($this, 'void')
+                <flux:modal.trigger name="void-receipt">
+                    <flux:button variant="danger" icon="x-mark" data-test="donation-receipt-void-button">{{ __('Void') }}</flux:button>
+                </flux:modal.trigger>
                 @endcallable
             @elseif ($receipt->isIssued())
                 <flux:button variant="ghost" icon="printer" :href="route('donation-receipts.print', ['company' => $company, 'donationReceipt' => $receipt])" target="_blank" data-test="donation-receipt-print-button">{{ __('Print') }}</flux:button>
@@ -198,7 +221,11 @@ new #[Title('Donation receipt')] class extends Component {
     <flux:modal name="void-receipt" class="max-w-lg">
         <form wire:submit="void" class="space-y-6">
             <flux:heading size="lg">{{ __('Void receipt') }}</flux:heading>
-            <flux:text>{{ __('The serial number is retained on the record, as the CRA requires. Any in-kind GL entry is reversed.') }}</flux:text>
+            @if ($receipt->isDraft())
+                <flux:text data-test="void-draft-receipt-note">{{ __('This receipt was never issued. Voiding it keeps its number on file as void, so the number is never used again, and the receipt can no longer be issued.') }}</flux:text>
+            @else
+                <flux:text>{{ __('The serial number is retained on the record, as the CRA requires. Any in-kind GL entry is reversed.') }}</flux:text>
+            @endif
             <flux:input wire:model="voidReason" :label="__('Reason')" required data-test="void-reason-input" />
             <div class="flex justify-end gap-2">
                 <flux:modal.close><flux:button variant="filled">{{ __('Cancel') }}</flux:button></flux:modal.close>

@@ -95,7 +95,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('One person edits a record at a time') }}">
-            {{ __('Only a saved draft is locked. If a teammate already has one open on the Edit form, you see who is editing instead of the form, and anyone whose role can take over edit locks (Full Access, or the Owner) can take over. File new return has no saved record yet, so it is never locked — two people can open it at once. The return’s page shows a banner naming who is editing it, with a Take over editing button for them, and while they hold the lock File return and Void are refused straight away with a message — try again once they are done. See') }}
+            {{ __('Only a saved draft is locked. If a teammate already has one open on the Edit form, you see who is editing instead of the form, and anyone whose role can take over edit locks (Full Access, or the Owner) can take over. File new return has no saved record yet, so it is never locked — two people can open it at once. The return’s page shows a banner naming who is editing it, with a Take over editing button for them, and while they hold the lock File return, Void and Delete are refused straight away with a message — try again once they are done. See') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings → Edit locks') }}</a>
             {{ __('for how a lock is held and released.') }}
         </x-docs.callout>
@@ -103,7 +103,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         {{-- ─────────────────────────── The return’s page ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The return’s page') }}</flux:heading>
         <flux:text>
-            {{ __('Selecting a Return # opens the return’s page, headed Tax return and its number, with the agency and period beneath. Badges show the status — Draft, Filed, or Void — plus Ref: with your filing reference once you have entered one, and a Filed stamp with the date, time, and who filed it. The buttons in the top-right corner depend on the status: a draft shows File return and an Actions menu holding Edit; a filed return shows Record payment (or Record refund, when the agency owes you) until a payment is posted, and an Actions menu holding Void.') }}
+            {{ __('Selecting a Return # opens the return’s page, headed Tax return and its number, with the agency and period beneath. Badges show the status — Draft, Filed, or Void — plus Ref: with your filing reference once you have entered one, and a Filed stamp with the date, time, and who filed it. The buttons in the top-right corner depend on the status: a draft shows File return and an Actions menu holding Edit and Delete; a filed return shows Record payment (or Record refund, when the agency owes you) until a payment is posted, and an Actions menu holding Void.') }}
         </flux:text>
         <flux:text>
             {{ __('Below the header, four tiles show Collected, Paid (ITCs), Adjustments, and Net owing, and the table lists the lines on the return with their Date, Entry #, Document, Bucket, and Amount. For a draft these are worked out live from the ledger and recalculate until you file; for a filed return they are the frozen snapshot. Any adjustments follow in their own table — a filed return links to the journal entry they posted — and then the Reconciliation panel. Beneath them the agency’s registration number appears when one is on file, followed by your Notes. Only a draft can be edited; a filed return is frozen, so to change one, void it and file a new return.') }}
@@ -175,7 +175,18 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         {{-- ──────────────────────────── Statuses ─────────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Statuses') }}</flux:heading>
         <flux:text>
-            {{ __('A return moves through three statuses: Draft → Filed → Void. A draft can still be edited from Actions → Edit, and its numbers keep recalculating from your journal entries. Filing freezes the snapshot, posts any adjustments coded to other accounts, locks the period for that agency, and unlocks Record payment. Voiding reverses the adjustments’ journal entry on its original date (refused if that date is on or before your closing date), marks the return Void, keeps the snapshot rows for your audit trail, and unlocks the period so you can post in it again.') }}
+            {{ __('A return moves through three statuses: Draft → Filed → Void. A draft can still be edited from Actions → Edit or deleted from Actions → Delete, and its numbers keep recalculating from your journal entries. Filing freezes the snapshot, posts any adjustments coded to other accounts, locks the period for that agency, and unlocks Record payment. Voiding reverses the adjustments’ journal entry on its original date (refused if that date is on or before your closing date), marks the return Void, keeps the snapshot rows for your audit trail, and unlocks the period so you can post in it again.') }}
+        </flux:text>
+
+        <p><strong>{{ __('To delete a draft return:') }}</strong></p>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('Open the draft and choose Delete from the Actions menu.') }}</li>
+            <li>{{ __('The dialog confirms that the draft never reached your books. Type a Reason if you want one kept with the record of the deletion.') }}</li>
+            <li>{{ __('Select Delete tax return. The draft and its adjustments are removed, and you land on the Tax returns list.') }}</li>
+        </ol>
+        <flux:text>
+            {{ __('The audit log and the Voided/Deleted Transactions report keep a record of the deleted draft, and its Return # is not handed out again. Delete is offered on a draft only: a filed return is a legal filing, so it is voided instead, and a voided return stays on file as the record of that filing. See') }}
+            <a class="underline" href="{{ route('docs.accounting') }}#deleting-a-transaction" wire:navigate>{{ __('Deleting a transaction') }}</a>{{ __('.') }}
         </flux:text>
 
         <p><strong>{{ __('To void a filed return:') }}</strong></p>

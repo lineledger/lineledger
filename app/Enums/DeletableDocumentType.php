@@ -21,6 +21,7 @@ use App\Models\PurchaseOrder;
 use App\Models\SalesOrder;
 use App\Models\SalesReceipt;
 use App\Models\StockAdjustment;
+use App\Models\TaxReturn;
 use App\Models\TaxReturnPayment;
 use App\Models\Transfer;
 use App\Models\VendorCredit;
@@ -49,6 +50,7 @@ enum DeletableDocumentType: string
     case SalesOrder = 'sales_order';
     case PurchaseOrder = 'purchase_order';
     case StockAdjustment = 'stock_adjustment';
+    case TaxReturn = 'tax_return';
     case TaxReturnPayment = 'tax_return_payment';
     case Donation = 'donation';
     case Grant = 'grant';
@@ -78,6 +80,7 @@ enum DeletableDocumentType: string
             self::SalesOrder => SalesOrder::class,
             self::PurchaseOrder => PurchaseOrder::class,
             self::StockAdjustment => StockAdjustment::class,
+            self::TaxReturn => TaxReturn::class,
             self::TaxReturnPayment => TaxReturnPayment::class,
             self::Donation => Donation::class,
             self::Grant => Grant::class,
@@ -129,6 +132,7 @@ enum DeletableDocumentType: string
             self::SalesOrder => __('Sales order'),
             self::PurchaseOrder => __('Purchase order'),
             self::StockAdjustment => __('Stock adjustment'),
+            self::TaxReturn => __('Tax return'),
             self::TaxReturnPayment => __('Tax payment'),
             self::Donation => __('Donation'),
             self::Grant => __('Grant'),
@@ -158,6 +162,7 @@ enum DeletableDocumentType: string
             self::SalesOrder => __('sales order'),
             self::PurchaseOrder => __('purchase order'),
             self::StockAdjustment => __('stock adjustment'),
+            self::TaxReturn => __('tax return'),
             self::TaxReturnPayment => __('tax payment'),
             self::Donation => __('donation'),
             self::Grant => __('grant'),
@@ -190,6 +195,7 @@ enum DeletableDocumentType: string
             self::SalesOrder => 'order_no',
             self::PurchaseOrder => 'po_no',
             self::StockAdjustment => 'adjustment_no',
+            self::TaxReturn => 'tax_return_no',
             self::TaxReturnPayment => 'payment_no',
             self::Donation => 'donation_no',
             self::Grant => 'grant_no',
@@ -217,6 +223,7 @@ enum DeletableDocumentType: string
             self::SalesOrder => 'order_date',
             self::PurchaseOrder => 'po_date',
             self::StockAdjustment => 'adjustment_date',
+            self::TaxReturn => 'period_end',
             self::TaxReturnPayment => 'payment_date',
             self::Donation => 'donation_date',
             self::Grant => 'period_start',
@@ -261,9 +268,10 @@ enum DeletableDocumentType: string
             // A stock adjustment tracks posted_at, and a grant's entry is its
             // award entry: neither fits the integrity check's status/entry pair.
             // A calculated pay run has no entry yet either, and a remittance is
-            // recorded paid.
+            // recorded paid. A tax return has no journal_entry_id at all: filing
+            // posts an entry only for its adjustments, and often none.
             self::JournalEntry, self::Estimate, self::SalesOrder, self::PurchaseOrder, self::StockAdjustment, self::Grant,
-            self::PayRun, self::PayrollRemittance => null,
+            self::PayRun, self::PayrollRemittance, self::TaxReturn => null,
         };
     }
 
@@ -286,6 +294,7 @@ enum DeletableDocumentType: string
             self::SalesOrder => 'sales-orders.index',
             self::PurchaseOrder => 'purchase-orders.index',
             self::StockAdjustment => 'inventory.adjustments.index',
+            self::TaxReturn => 'tax-returns.index',
             self::TaxReturnPayment => 'tax-returns.show',
             self::Donation => 'donations.index',
             self::Grant => 'grants.index',
@@ -342,6 +351,7 @@ enum DeletableDocumentType: string
             self::SalesOrder => 'sales-orders.show',
             self::PurchaseOrder => 'purchase-orders.show',
             self::StockAdjustment => 'inventory.adjustments.index',
+            self::TaxReturn => 'tax-returns.show',
             self::TaxReturnPayment => 'tax-returns.payments.show',
             self::Donation => 'donations.show',
             self::Grant => 'grants.show',
@@ -370,6 +380,7 @@ enum DeletableDocumentType: string
             self::SalesOrder => 'salesOrder',
             self::PurchaseOrder => 'purchaseOrder',
             self::StockAdjustment => 'stockAdjustment',
+            self::TaxReturn => 'tax_return',
             self::TaxReturnPayment => 'payment',
             self::Donation => 'donation',
             self::Grant => 'grant',
@@ -398,6 +409,7 @@ enum DeletableDocumentType: string
             self::SalesOrder => AuditAction::SalesOrderDeleted,
             self::PurchaseOrder => AuditAction::PurchaseOrderDeleted,
             self::StockAdjustment => AuditAction::StockAdjustmentDeleted,
+            self::TaxReturn => AuditAction::TaxReturnDeleted,
             self::TaxReturnPayment => AuditAction::TaxReturnPaymentDeleted,
             self::Donation => AuditAction::DonationDeleted,
             self::Grant => AuditAction::GrantDeleted,

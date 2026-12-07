@@ -8,7 +8,6 @@ use App\Models\CurrencyRevaluation;
 use App\Models\DonationReceipt;
 use App\Models\GrantRecognition;
 use App\Models\OpeningBalanceState;
-use App\Models\TaxReturn;
 use App\Services\Deletion\Handlers\BillDeletionHandler;
 use App\Services\Deletion\Handlers\BillPaymentDeletionHandler;
 use App\Services\Deletion\Handlers\ChequeDeletionHandler;
@@ -28,6 +27,7 @@ use App\Services\Deletion\Handlers\PurchaseOrderDeletionHandler;
 use App\Services\Deletion\Handlers\SalesOrderDeletionHandler;
 use App\Services\Deletion\Handlers\SalesReceiptDeletionHandler;
 use App\Services\Deletion\Handlers\StockAdjustmentDeletionHandler;
+use App\Services\Deletion\Handlers\TaxReturnDeletionHandler;
 use App\Services\Deletion\Handlers\TaxReturnPaymentDeletionHandler;
 use App\Services\Deletion\Handlers\TransferDeletionHandler;
 use App\Services\Deletion\Handlers\VendorCreditDeletionHandler;
@@ -64,6 +64,7 @@ final class DeletableDocuments
             DeletableDocumentType::SalesOrder->value => SalesOrderDeletionHandler::class,
             DeletableDocumentType::PurchaseOrder->value => PurchaseOrderDeletionHandler::class,
             DeletableDocumentType::StockAdjustment->value => StockAdjustmentDeletionHandler::class,
+            DeletableDocumentType::TaxReturn->value => TaxReturnDeletionHandler::class,
             DeletableDocumentType::TaxReturnPayment->value => TaxReturnPaymentDeletionHandler::class,
             DeletableDocumentType::Donation->value => DonationDeletionHandler::class,
             DeletableDocumentType::Grant->value => GrantDeletionHandler::class,
@@ -84,7 +85,6 @@ final class DeletableDocuments
     {
         return [
             GrantRecognition::class => 'Part of its grant; it goes when the grant does.',
-            TaxReturn::class => 'A filed return is a legal filing: it is voided, never deleted.',
             DonationReceipt::class => 'An issued official donation receipt must be kept (CRA); it is voided, never deleted.',
             CurrencyRevaluation::class => 'System entry: the revaluation run owns and rebuilds it.',
             OpeningBalanceState::class => 'System entry: the Opening Balances workspace maintains it.',
