@@ -42,6 +42,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the donation can still be deleted, and the void receipt stays on file without it.
   Issued receipts void and reissue as before.
 
+### Security
+
+- **Passkey libraries updated.** `web-auth/webauthn-lib` 5.3.18,
+  `spomky-labs/pki-framework` 1.6.4 and `spomky-labs/cbor-php` 3.4.3, the libraries
+  behind passkey sign-in (required through `laravel/passkeys`). They fix advisories
+  published on 2026-12-04 and 2026-12-05, among them GHSA-3m9m-888v-4275: an `x5c`
+  sent as a CBOR map bypassed attestation chain validation. Lock file only; no other
+  dependency changed.
+
 ## [1.5.3] - 2026-12-06
 
 **Highlights.** Each organization now chooses how amounts print on its documents:
