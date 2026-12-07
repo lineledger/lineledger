@@ -200,6 +200,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             <li>{{ __('Auto-apply customer credits on invoice post — when a new invoice is posted, the oldest unapplied customer receipts are used to pay it down automatically.') }}</li>
             <li>{{ __('Warn if duplicate bill number is used — when entering a bill, warns if this supplier already has a bill with the same reference number. You can still save it.') }}</li>
             <li>{{ __('Getting-started tips — Show tips restarts the dashboard tour from the first tip, for new users who dismissed it too soon.') }}</li>
+            <li>{{ __('AI features — “Allow AI features” is the one switch for everything AI in the organization, and it is on unless you turn it off. While it is off, LineLedger sends nothing from the organization to an AI service — no AI-written daily insight, receipt reading, category suggestions or AI help with bank statements — and AI assistants connected over MCP are refused. The AI switches below it, and Read receipts automatically under Settings → Inbox email, are greyed out with a note; what they were set to is kept and applies again when you turn AI features back on. Each change is recorded on the Security tab of the Audit Logs report.') }}</li>
             <li>{{ __('Daily insight — “Write my daily insight with AI” sends only summarized totals — never customer names, transaction details, or descriptions — to Anthropic to word the note on your dashboard. When off, insights still appear using LineLedger’s built-in wording. The block appears only when your operator has enabled the AI layer.') }}</li>
             <li>{{ __('Bank statement import — “Use AI to read bank statements” lets a statement the app can’t read on its own go to Anthropic: a few sample rows of a CSV whose columns it doesn’t recognise, or a PDF whose text it can’t read. When off, you map the columns yourself, or upload a CSV or OFX export instead. The block appears only when your operator has enabled bank-import AI.') }}</li>
             <li>{{ __('Deleting transactions — Allow deleting posted and voided transactions lets members whose role includes Delete remove them as if they were never entered, while the audit log keeps a record. Turn it off for void-only books; drafts can always be deleted. Each change to it is recorded in the audit log.') }}</li>
@@ -214,7 +215,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/settings/company-preferences.png') }}"
-            alt="{{ __('The organization edit page from Document language, Paper size and Money format down through Timezone, the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block, the Daily insight, Bank statement import and AI assistant writes (MCP) switches, Deleting transactions, and the Cheque print alignment offsets') }}"
+            alt="{{ __('The organization edit page from Document language, Paper size and Money format down through Timezone, the Auto-apply customer credits and Warn if duplicate bill number switches, the Getting-started tips block, the AI features switch, the Daily insight, Bank statement import and AI assistant writes (MCP) switches, Deleting transactions, and the Cheque print alignment offsets') }}"
             caption="{{ __('Document language, Paper size, Money format and the preference blocks on the organization edit page. Show tips and the AI switches apply immediately; the rest save with the form.') }}"
         />
 
@@ -524,6 +525,9 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             {{ __('LineLedger ships a read-only Model Context Protocol (MCP) connector that lets an AI assistant answer plain-language questions about Demo Company Inc.’s books — “who owes me money?”, “how did last quarter look?”, “am I low on any stock?” It reads only from your posted general ledger and can never create, edit, or delete anything. Connect it with an API key or by signing in over OAuth; the') }}
             <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API documentation') }}</a>
             {{ __('covers the setup.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('An organization that has turned off Allow AI features (see Bookkeeping and dashboard preferences above) refuses every assistant, whether it connects with an API key or over OAuth, until the switch is back on. Its API keys and authorized applications are kept, so nothing has to be set up again.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('AI assistant writes (MCP)') }}</flux:heading>

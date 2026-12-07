@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An organization can turn AI off.** The organization edit page has an **Allow AI
+  features** switch, on by default so nothing changes until someone turns it off.
+  While it is off, LineLedger sends nothing from that organization to an AI service
+  (no AI-written daily insight, receipt reading, category suggestions or AI help
+  with bank statements), whatever each feature's own switch says, and both MCP
+  servers answer it with 403, by API key and by OAuth. The other AI switches are
+  greyed out with a note, including **Read receipts automatically** under Settings →
+  Inbox email; their settings, the organization's API keys and its authorized
+  applications are kept and work again once the switch is back on. The REST API is
+  not affected. Each change is recorded as `ai_features_setting_changed` on the
+  Security tab of the Audit Logs report. No migration: the setting lives in the
+  organization's existing settings.
 - **Delete a draft tax return.** A draft sales tax return could only be edited or
   filed, so one started by mistake stayed on the list for good. Its Actions menu now
   has **Delete**, with the same dialog and the role's same Delete permission as any
