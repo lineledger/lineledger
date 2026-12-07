@@ -670,12 +670,53 @@ class Company extends Model
     }
 
     /**
-     * Whether this company has opted in to AI-phrased daily insights. Default
-     * OFF: until an owner flips the switch (and the operator has enabled
-     * insights AI with an Anthropic key — see config/insights.php), narration
-     * is fully deterministic and nothing leaves the server.
+     * The organization's master switch for AI. On by default; an owner turns
+     * it off on the organization settings page. While off, nothing from this
+     * organization is sent to an AI service (daily insight wording, receipt
+     * reading, category suggestions, bank-statement import) and both MCP
+     * servers refuse it (see EnsureAiFeaturesEnabled). Each feature's own
+     * opt-in is kept and applies again once the switch is back on.
+     *
+     * A new AI feature must check this, directly or through one of the
+     * `*Enabled()` methods below.
+     */
+    public function aiFeaturesEnabled(): bool
+    {
+        return (bool) data_get($this->settings, 'ai.enabled', true);
+    }
+
+    /**
+     * Persist the organization's AI preferences, merging into the existing
+     * `settings` JSON without disturbing other keys.
+     *
+     * @param  array{enabled?: bool}  $state
+     */
+    public function setAiState(array $state): void
+    {
+        $settings = $this->settings ?? [];
+        $settings['ai'] = array_merge($settings['ai'] ?? [], $state);
+
+        $this->forceFill(['settings' => $settings])->save();
+    }
+
+    /**
+     * Whether AI-phrased daily insights are in effect for this company: it has
+     * opted in and its AI master switch is on. Default OFF: until an owner
+     * flips the switch (and the operator has enabled insights AI with an
+     * Anthropic key — see config/insights.php), narration is fully
+     * deterministic and nothing leaves the server.
      */
     public function insightsAiNarrationEnabled(): bool
+    {
+        return $this->aiFeaturesEnabled() && $this->insightsAiNarrationOptedIn();
+    }
+
+    /**
+     * The saved daily-insight choice on its own, whatever the AI master switch
+     * says. For the settings page; everything else asks
+     * {@see self::insightsAiNarrationEnabled()}.
+     */
+    public function insightsAiNarrationOptedIn(): bool
     {
         return (bool) data_get($this->settings, 'insights.ai_narration', false);
     }
@@ -723,14 +764,25 @@ class Company extends Model
     }
 
     /**
-     * Whether this company has opted in to AI receipt OCR on the document inbox.
-     * The per-company half of the doubly-opt-in gate (the operator half is
+     * Whether AI receipt OCR on the document inbox is in effect for this
+     * company: it has opted in and its AI master switch is on. The per-company
+     * half of the doubly-opt-in gate (the operator half is
      * config('inbox.ai.enabled') + an Anthropic key — see InboxServiceProvider).
      * Default OFF: until an owner flips it, inbox documents go straight to manual
      * review and nothing is ever sent to Anthropic. Mirrors
      * {@see self::insightsAiNarrationEnabled()}.
      */
     public function inboxOcrEnabled(): bool
+    {
+        return $this->aiFeaturesEnabled() && $this->inboxOcrOptedIn();
+    }
+
+    /**
+     * The saved receipt-OCR choice on its own, whatever the AI master switch
+     * says. For the settings page; everything else asks
+     * {@see self::inboxOcrEnabled()}.
+     */
+    public function inboxOcrOptedIn(): bool
     {
         return (bool) data_get($this->settings, 'inbox.ocr_enabled', false);
     }
@@ -750,15 +802,26 @@ class Company extends Model
     }
 
     /**
-     * Whether this company has opted in to the AI layer of bank-statement
-     * import (column mapping for an unrecognized CSV, reading a PDF the text
-     * extractor can't). The per-company half of the doubly-opt-in gate (the
-     * operator half is config('banking.statement_import.ai.enabled') + an
-     * Anthropic key — see BankingServiceProvider). Default OFF: until an
-     * owner flips it, imports stay deterministic and no statement leaves the
-     * server. Mirrors {@see self::insightsAiNarrationEnabled()}.
+     * Whether the AI layer of bank-statement import (column mapping for an
+     * unrecognized CSV, reading a PDF the text extractor can't) is in effect
+     * for this company: it has opted in and its AI master switch is on. The
+     * per-company half of the doubly-opt-in gate (the operator half is
+     * config('banking.statement_import.ai.enabled') + an Anthropic key — see
+     * BankingServiceProvider). Default OFF: until an owner flips it, imports
+     * stay deterministic and no statement leaves the server. Mirrors
+     * {@see self::insightsAiNarrationEnabled()}.
      */
     public function bankImportAiEnabled(): bool
+    {
+        return $this->aiFeaturesEnabled() && $this->bankImportAiOptedIn();
+    }
+
+    /**
+     * The saved bank-import AI choice on its own, whatever the AI master
+     * switch says. For the settings page; everything else asks
+     * {@see self::bankImportAiEnabled()}.
+     */
+    public function bankImportAiOptedIn(): bool
     {
         return (bool) data_get($this->settings, 'banking.ai_import', false);
     }
@@ -778,12 +841,23 @@ class Company extends Model
     }
 
     /**
-     * Whether this company has opted in to agentic (write-enabled) MCP. The
-     * per-company half of the doubly-opt-in gate (the operator half is
-     * config('mcp.write_enabled') — see ProposesWrites::requireAgenticWritesEnabled()).
-     * Default OFF. Mirrors {@see self::insightsAiNarrationEnabled()}.
+     * Whether agentic (write-enabled) MCP is in effect for this company: it
+     * has opted in and its AI master switch is on. The per-company half of the
+     * doubly-opt-in gate (the operator half is config('mcp.write_enabled') —
+     * see ProposesWrites::requireAgenticWritesEnabled()). Default OFF. Mirrors
+     * {@see self::insightsAiNarrationEnabled()}.
      */
     public function agenticWritesEnabled(): bool
+    {
+        return $this->aiFeaturesEnabled() && $this->agenticWritesOptedIn();
+    }
+
+    /**
+     * The saved agentic-writes choice on its own, whatever the AI master
+     * switch says. For the settings page; everything else asks
+     * {@see self::agenticWritesEnabled()}.
+     */
+    public function agenticWritesOptedIn(): bool
     {
         return (bool) data_get($this->settings, 'mcp.agentic_writes', false);
     }

@@ -207,6 +207,29 @@ it('falls back to AI for a vendor with no contact or history', function () {
     assertClassifySent();
 });
 
+it('neither reads the receipt nor suggests a category with AI while AI features are off', function () {
+    enableInboxAi($this->company);
+    $this->company->setAiState(['enabled' => false]);
+
+    fakeAnthropic([
+        'vendor' => 'Unknown Co',
+        'total' => 60.00,
+        'currency' => 'CAD',
+        'date' => '2026-06-20',
+        'line_items' => [],
+    ], classifyCode: $this->expenseB->code);
+
+    $item = stageReceiptItem($this->company, $this->user);
+    (new ProcessInboxItem($item->id))->handle(app(ReceiptIntelligence::class));
+
+    $item->refresh();
+
+    expect($item->status->value)->toBe('needs_review')
+        ->and($item->extracted)->toBeNull();
+
+    Http::assertNothingSent();
+});
+
 it('pre-selects a deterministic history category on the review page without AI', function () {
     $vendor = Contact::factory()->vendor()->create(['display_name' => 'Recurring Vendor']);
     postedExpenseForVendor($this->bank, $vendor->id, $this->expenseA, now()->subDays(7)->toDateString());

@@ -35,7 +35,9 @@ new #[Title('Inbox email')] class extends Component
         Gate::authorize('update', $this->company);
 
         $this->inboundEnabled = (bool) $this->company->inbound_email_enabled;
-        $this->ocrEnabled = $this->company->inboxOcrEnabled();
+        // The saved choice, not what is in effect: it is kept while the
+        // organization's AI features are off.
+        $this->ocrEnabled = $this->company->inboxOcrOptedIn();
     }
 
     /**
@@ -121,6 +123,17 @@ new #[Title('Inbox email')] class extends Component
 
         Gate::authorize('update', $this->company);
 
+        // With the organization's AI features off the switch renders disabled;
+        // this is the same rule for a request that turns it on anyway. Turning
+        // it off, or saving it as it already was, is always allowed.
+        if ($this->ocrEnabled && ! $this->company->aiFeaturesEnabled() && ! $this->company->inboxOcrOptedIn()) {
+            $this->ocrEnabled = false;
+
+            Flux::toast(variant: 'warning', text: __('Turn on AI features for this organization first.'));
+
+            return;
+        }
+
         $this->company->setInboxState(['ocr_enabled' => $this->ocrEnabled]);
 
         Flux::toast(variant: 'success', text: __('Receipt reading preference saved.'));
@@ -192,12 +205,24 @@ new #[Title('Inbox email')] class extends Component
                 @if ($this->ocrOffered())
                     <flux:separator />
 
+                    @php
+                        // With AI features off it can't be turned on; if it is already on it can still be turned off.
+                        $aiOff = ! $company->aiFeaturesEnabled();
+                        $ocrSwitchDisabled = $aiOff && ! $ocrEnabled;
+                    @endphp
                     <form wire:submit="saveOcr" class="space-y-4">
                         <flux:switch
                             wire:model="ocrEnabled"
                             :label="__('Read receipts automatically')"
                             :description="__('Use AI to extract the vendor, total and date from each document so a draft is pre-filled for review.')"
+                            :disabled="$ocrSwitchDisabled"
                             data-test="ocr-enabled" />
+                        @if ($aiOff)
+                            <flux:text class="text-sm text-muted-foreground" data-test="ocr-ai-off-note">
+                                {{ __('Not in effect while AI features are off for this organization.') }}
+                                <flux:link :href="route('companies.edit', ['company' => $company->slug])" wire:navigate>{{ __('Open organization settings') }}</flux:link>
+                            </flux:text>
+                        @endif
                         <x-two-factor-required :feature="\App\Enums\SensitiveFeature::Ai" :company="$company" />
                         <flux:button type="submit" variant="primary" data-test="save-ocr">{{ __('Save') }}</flux:button>
                     </form>

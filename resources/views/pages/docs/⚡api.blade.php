@@ -318,6 +318,9 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         <flux:text>
             {{ __('You can connect an MCP client two ways: with an API key you create yourself, or with OAuth — sign in once and let the client manage tokens for you. Pick whichever your client supports best. Either way the assistant sees exactly one organization.') }}
         </flux:text>
+        <flux:text>
+            {{ __('Either way, too, the organization must allow AI features. If Allow AI features is off on its edit page (Settings → Organizations → Edit organization), both MCP servers answer every request with 403 and a message saying so, until someone who can change organization settings turns it back on. The REST API is not affected.') }}
+        </flux:text>
 
         <p><strong>{{ __('To connect with an API key:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
