@@ -171,7 +171,7 @@ it('guards exactly the show page methods that change the record', function (stri
 
     expect($guarded)->toBe($methods);
 })->with([
-    'tax return' => ['pages::tax-returns.show', ['file', 'void']],
+    'tax return' => ['pages::tax-returns.show', ['confirmDelete', 'file', 'void']],
     'asset' => ['pages::assets.show', ['archive', 'delete', 'restore']],
 ]);
 

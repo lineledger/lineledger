@@ -1,17 +1,21 @@
 <?php
 
 use App\Enums\AccountSubtype;
+use App\Enums\DeletableDocumentType;
+use App\Enums\DeletedTransactionState;
 use App\Enums\TaxReturnStatus;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
+use App\Models\DeletedTransaction;
 use App\Models\Invoice;
 use App\Models\TaxCode;
 use App\Models\TaxReturn;
 use App\Models\TaxReturnAdjustment;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\TaxCalculator;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -147,12 +151,43 @@ it('voids a filed tax return', function () {
     expect(TaxReturn::withoutGlobalScopes()->find($id)->void_reason)->toBe('Filed in error');
 });
 
-it('deletes a draft tax return', function () {
-    $id = $this->postJson('/api/v1/tax-returns', taxReturnPayload(), taxAuthHeader())->json('data.id');
+it('deletes a draft tax return for good, keeping a record and its number', function () {
+    $created = $this->postJson('/api/v1/tax-returns', taxReturnPayload(), taxAuthHeader())->json('data');
+    $id = $created['id'];
 
     $this->deleteJson("/api/v1/tax-returns/{$id}", [], taxAuthHeader())->assertStatus(204);
 
     $this->getJson("/api/v1/tax-returns/{$id}", taxAuthHeader())->assertStatus(404);
+
+    // Removed, not hidden: no soft-deleted row is left behind.
+    $record = DeletedTransaction::withoutGlobalScopes()->where('company_id', $this->company->id)->sole();
+
+    expect(DB::table('tax_returns')->where('id', $id)->exists())->toBeFalse()
+        ->and($record->document_type)->toBe(DeletableDocumentType::TaxReturn)
+        ->and($record->state_at_deletion)->toBe(DeletedTransactionState::Draft)
+        ->and($record->document_number)->toBe($created['tax_return_no'])
+        ->and($record->deleted_via)->toBe('api');
+
+    // The number is not handed out again.
+    expect($this->postJson('/api/v1/tax-returns', taxReturnPayload(), taxAuthHeader())->json('data.tax_return_no'))
+        ->not->toBe($created['tax_return_no']);
+});
+
+it('refuses to delete a filed or voided tax return', function () {
+    seedTaxableInvoice(10000);
+    $id = $this->postJson('/api/v1/tax-returns', taxReturnPayload(), taxAuthHeader())->json('data.id');
+    $this->postJson("/api/v1/tax-returns/{$id}/file", [], taxAuthHeader())->assertStatus(200);
+
+    $this->deleteJson("/api/v1/tax-returns/{$id}", [], taxAuthHeader())
+        ->assertStatus(409)
+        ->assertJsonPath('message', 'Only draft tax returns can be deleted; file then void instead.');
+
+    $this->postJson("/api/v1/tax-returns/{$id}/void", ['void_reason' => 'Filed in error'], taxAuthHeader())->assertStatus(200);
+
+    $this->deleteJson("/api/v1/tax-returns/{$id}", [], taxAuthHeader())->assertStatus(409);
+
+    expect(TaxReturn::withoutGlobalScopes()->find($id)->status)->toBe(TaxReturnStatus::Void)
+        ->and(DeletedTransaction::withoutGlobalScopes()->where('company_id', $this->company->id)->exists())->toBeFalse();
 });
 
 it('returns 404 for another company\'s tax return', function () {
@@ -246,7 +281,8 @@ it('deletes a draft together with its adjustments', function () {
 
     $this->deleteJson("/api/v1/tax-returns/{$id}", [], taxAuthHeader())->assertStatus(204);
 
-    expect(TaxReturnAdjustment::withoutGlobalScopes()->where('tax_return_id', $id)->exists())->toBeFalse();
+    expect(TaxReturnAdjustment::withoutGlobalScopes()->where('tax_return_id', $id)->exists())->toBeFalse()
+        ->and(DB::table('tax_returns')->where('id', $id)->exists())->toBeFalse();
 });
 
 it('rejects an adjustment with a zero amount or another company’s account', function () {
