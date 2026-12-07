@@ -110,9 +110,14 @@ final class DocumentReferenceRegistry
             'stock_adjustments' => [
                 'stock_adjustment_lines.stock_adjustment_id' => self::OWNED,
             ],
+            'tax_returns' => [
+                'tax_return_lines.tax_return_id' => self::OWNED, // a draft has none; a filed or voided return refuses
+                'tax_return_adjustments.tax_return_id' => self::OWNED,
+                'tax_return_payments.tax_return_id' => self::BLOCKS,
+            ],
             'tax_return_payments' => [],
             'donations' => [
-                'donation_receipts.donation_id' => self::BLOCKS, // an issued or voided receipt; a draft one goes with it
+                'donation_receipts.donation_id' => self::BLOCKS, // an issued receipt, or one voided after being issued; a draft goes with it, and one voided as a draft is kept and detached
             ],
             'grants' => [
                 'grant_recognitions.grant_id' => self::OWNED,

@@ -651,22 +651,33 @@ class BillPaymentPoster
         }
     }
 
+    /**
+     * The payment's exchange rate, with its home value kept beside it. A rate
+     * already on the payment wins: the one the user typed, or the one locked
+     * at an earlier post, so a repost converts at the same rate until someone
+     * changes it. Otherwise the rate on file for the payment date is locked
+     * now. Either way home_amount_cents is brought back to the amount at that
+     * rate, which an edit to the amount alone would otherwise leave stale.
+     */
     protected function lockPaymentRate(BillPayment $payment): string
     {
-        if ($payment->fx_rate !== null) {
-            return (string) $payment->fx_rate;
+        $stored = $payment->fx_rate !== null;
+
+        $rate = $stored
+            ? (string) $payment->fx_rate
+            : $this->exchangeRates->rateFor(
+                $payment->company,
+                (string) $payment->currency_code,
+                CarbonImmutable::parse($payment->payment_date),
+            );
+
+        $home = Currency::toHomeCents((int) $payment->amount_cents, $rate);
+
+        if (! $stored) {
+            $payment->forceFill(['fx_rate' => $rate, 'home_amount_cents' => $home])->save();
+        } elseif ($payment->home_amount_cents !== $home) {
+            $payment->forceFill(['home_amount_cents' => $home])->save();
         }
-
-        $rate = $this->exchangeRates->rateFor(
-            $payment->company,
-            (string) $payment->currency_code,
-            CarbonImmutable::parse($payment->payment_date),
-        );
-
-        $payment->forceFill([
-            'fx_rate' => $rate,
-            'home_amount_cents' => Currency::toHomeCents((int) $payment->amount_cents, $rate),
-        ])->save();
 
         return $rate;
     }

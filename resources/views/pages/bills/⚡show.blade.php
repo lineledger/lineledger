@@ -15,6 +15,8 @@ use App\Models\Company;
 use App\Services\AttachmentService;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\BillReconciler;
+use App\Support\Accounting\RealizedExchange;
+use App\Support\Currency;
 use App\Support\Tax\LineTaxBreakdown;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
@@ -124,6 +126,61 @@ new #[Title('Bill')] class extends Component {
     public function attachments()
     {
         return $this->bill->attachments()->get();
+    }
+
+    /**
+     * On a foreign-currency bill, what each payment in the Payments applied
+     * table converted at: the payment's own exchange rate (null until it has
+     * one) and, once it is posted, the exchange gain (+) or loss (−) of the
+     * part applied here, against the rate this bill was booked at. Keyed by
+     * application id; empty on a home-currency bill. The payment's page has
+     * the figure its journal entry booked, which over several bills can
+     * differ from these shares by a cent.
+     *
+     * @return array<int, array{rate: ?string, realized_cents: ?int}>
+     */
+    #[Computed]
+    public function paymentExchange(): array
+    {
+        if ($this->company->isHomeCurrency($this->bill->currency_code)) {
+            return [];
+        }
+
+        $billRate = Currency::normalizeRate($this->bill->fx_rate);
+        $rows = [];
+
+        foreach ($this->bill->paymentApplications as $application) {
+            $payment = $application->payment;
+
+            if ($payment === null || $payment->status === BillPaymentStatus::Void) {
+                continue;
+            }
+
+            $rate = Currency::normalizeRate($payment->getAttribute('fx_rate'));
+
+            $rows[(int) $application->id] = [
+                'rate' => $rate,
+                'realized_cents' => $rate === null || $payment->status !== BillPaymentStatus::Posted
+                    ? null
+                    : RealizedExchange::payableShareCents((int) $application->amount_cents, $rate, $billRate),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The rate a foreign-currency bill was booked at, as its payments list
+     * shows it; null for a home-currency bill or one with no rate yet.
+     */
+    #[Computed]
+    public function bookedRate(): ?string
+    {
+        if ($this->company->isHomeCurrency($this->bill->currency_code)) {
+            return null;
+        }
+
+        return Currency::normalizeRate($this->bill->fx_rate);
     }
 }; ?>
 
@@ -319,6 +376,12 @@ new #[Title('Bill')] class extends Component {
     @if ($appliedPayments->isNotEmpty())
         <div class="mt-6" data-test="bill-payment-applications">
             <flux:heading size="sm" class="mb-2">{{ __('Payments applied') }}</flux:heading>
+            {{-- A foreign bill: the rate it was booked at, to read each payment's own rate against. --}}
+            @if ($this->bookedRate !== null)
+                <flux:text class="mb-2 text-sm text-muted-foreground" data-test="bill-booked-rate">
+                    {{ __('This bill was booked at :rate. Each payment converts at its own rate, and the difference is the exchange gain or loss.', ['rate' => '1 '.$bill->currency_code.' = '.$this->bookedRate.' '.$company->currency_code]) }}
+                </flux:text>
+            @endif
             <div class="overflow-x-auto rounded-lg border border-border">
                 <table class="w-full text-sm">
                     <thead class="bg-muted">
@@ -333,6 +396,17 @@ new #[Title('Bill')] class extends Component {
                             <tr wire:key="bpa-{{ $app->id }}" data-test="bill-payment-application-row">
                                 <td class="px-4 py-2 font-mono">
                                     <a href="{{ route('bill-payments.show', ['company' => $company->slug, 'payment' => $app->payment->id]) }}" wire:navigate class="underline">{{ $app->payment->payment_no }}</a>
+                                    {{-- A foreign bill: the payment's own rate, and what it gained or lost against the bill's. --}}
+                                    @if (array_key_exists($app->id, $this->paymentExchange) && $this->paymentExchange[$app->id]['rate'] !== null)
+                                        <div class="font-sans text-xs text-muted-foreground">
+                                            <span data-test="bill-payment-rate">{{ __('Paid at :rate', ['rate' => $this->paymentExchange[$app->id]['rate']]) }}</span>
+                                            @if ($this->paymentExchange[$app->id]['realized_cents'] !== null && $this->paymentExchange[$app->id]['realized_cents'] < 0)
+                                                <span data-test="bill-payment-exchange">· {{ __('Exchange loss: :amount', ['amount' => number_format(abs($this->paymentExchange[$app->id]['realized_cents']) / 100, 2).' '.$company->currency_code]) }}</span>
+                                            @elseif ($this->paymentExchange[$app->id]['realized_cents'] !== null && $this->paymentExchange[$app->id]['realized_cents'] > 0)
+                                                <span data-test="bill-payment-exchange">· {{ __('Exchange gain: :amount', ['amount' => number_format($this->paymentExchange[$app->id]['realized_cents'] / 100, 2).' '.$company->currency_code]) }}</span>
+                                            @endif
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-2">{{ $app->payment->payment_date->toDateString() }}</td>
                                 <td class="px-4 py-2 text-right font-mono">{{ number_format($app->amount_cents / 100, 2) }}</td>

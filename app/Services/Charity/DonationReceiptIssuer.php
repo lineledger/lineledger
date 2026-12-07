@@ -30,7 +30,8 @@ use InvalidArgumentException;
  *  - void():      issued → void. Retains the serial number (CRA requires voided
  *                 receipts be kept) and reverses any in-kind GL entry.
  *  - voidDraft(): draft → void, for a draft that must never be issued (its
- *                 donation was voided); the serial it took is kept the same way.
+ *                 donation was voided, or it was voided from its own page); the
+ *                 serial it took is kept the same way.
  *  - reissue():   voids the original and returns a fresh draft that references it,
  *                 so a corrected receipt carries a new serial linked to the cancelled
  *                 one. A spawned receipt's draft stays linked to the donation.
@@ -69,6 +70,8 @@ final class DonationReceiptIssuer
         $this->assertReceiptIsIssuable($receipt, $eligible);
 
         return DB::transaction(function () use ($receipt, $company, $eligible): DonationReceipt {
+            $this->assertStillDraft($receipt);
+
             $entry = null;
 
             if ($receipt->postsInKindEntry()) {
@@ -132,8 +135,9 @@ final class DonationReceiptIssuer
 
     /**
      * Draft → void, for a draft that must never be issued: its donation was
-     * voided. The serial number was taken when the draft was saved, so it stays
-     * on file as void like any cancelled receipt; nothing was posted to reverse.
+     * voided, or the user voided it from its page. The serial number was taken
+     * when the draft was saved, so it stays on file as void like any cancelled
+     * receipt; nothing was posted to reverse.
      */
     public function voidDraft(DonationReceipt $receipt, string $reason): DonationReceipt
     {
@@ -142,6 +146,8 @@ final class DonationReceiptIssuer
         }
 
         return DB::transaction(function () use ($receipt, $reason): DonationReceipt {
+            $this->assertStillDraft($receipt);
+
             $receipt->forceFill([
                 'status' => DonationReceiptStatus::Void,
                 'voided_at' => now(),
@@ -199,6 +205,25 @@ final class DonationReceiptIssuer
 
             return $draft;
         });
+    }
+
+    /**
+     * Reads the receipt's status again under a row lock, inside the caller's
+     * transaction. The model in hand was loaded when the request began, and
+     * Issue and a draft's Void are both offered on the same page: without
+     * this, a draft void could land on a receipt someone had just issued and
+     * leave the entry it posted unreversed, or an issue could revive a receipt
+     * just voided. Whichever commits second finds the receipt changed and stops.
+     */
+    protected function assertStillDraft(DonationReceipt $receipt): void
+    {
+        $status = $receipt->newQuery()->whereKey($receipt->getKey())->lockForUpdate()->value('status');
+
+        if ($status !== DonationReceiptStatus::Draft) {
+            throw new InvalidArgumentException(__('Receipt :number is no longer a draft, so nothing was changed. Check where it stands and try again.', [
+                'number' => $receipt->receipt_no,
+            ]));
+        }
     }
 
     /**

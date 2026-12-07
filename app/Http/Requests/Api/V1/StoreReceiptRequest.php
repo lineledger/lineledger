@@ -42,6 +42,9 @@ class StoreReceiptRequest extends FormRequest
             'payment_method_id' => ['nullable', 'integer', $inCompany('payment_methods')],
             'reference' => ['nullable', 'string', 'max:100'],
             'amount_cents' => ['required', 'integer', 'min:1', 'max:999999999999'],
+            // The rate the bank used, for a payment in a foreign currency. The
+            // Action refuses one sent for a home-currency payment.
+            'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
             'memo' => ['nullable', 'string'],
 
             'applications' => ['nullable', 'array', 'max:1000'],

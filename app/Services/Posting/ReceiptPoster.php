@@ -908,24 +908,32 @@ class ReceiptPoster
     }
 
     /**
-     * Lock the receipt's exchange rate (reused on repost) and cache the home value.
+     * The receipt's exchange rate, with its home value kept beside it. A rate
+     * already on the receipt wins: the one the user typed, or the one locked
+     * at an earlier post, so a repost converts at the same rate until someone
+     * changes it. Otherwise the rate on file for the receipt date is locked
+     * now. Either way home_amount_cents is brought back to the amount at that
+     * rate, which an edit to the amount alone would otherwise leave stale.
      */
     protected function lockReceiptRate(CustomerReceipt $receipt): string
     {
-        if ($receipt->fx_rate !== null) {
-            return (string) $receipt->fx_rate;
+        $stored = $receipt->fx_rate !== null;
+
+        $rate = $stored
+            ? (string) $receipt->fx_rate
+            : $this->exchangeRates->rateFor(
+                $receipt->company,
+                (string) $receipt->currency_code,
+                CarbonImmutable::parse($receipt->receipt_date),
+            );
+
+        $home = Currency::toHomeCents((int) $receipt->amount_cents, $rate);
+
+        if (! $stored) {
+            $receipt->forceFill(['fx_rate' => $rate, 'home_amount_cents' => $home])->save();
+        } elseif ($receipt->home_amount_cents !== $home) {
+            $receipt->forceFill(['home_amount_cents' => $home])->save();
         }
-
-        $rate = $this->exchangeRates->rateFor(
-            $receipt->company,
-            (string) $receipt->currency_code,
-            CarbonImmutable::parse($receipt->receipt_date),
-        );
-
-        $receipt->forceFill([
-            'fx_rate' => $rate,
-            'home_amount_cents' => Currency::toHomeCents((int) $receipt->amount_cents, $rate),
-        ])->save();
 
         return $rate;
     }

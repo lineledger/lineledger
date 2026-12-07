@@ -8,6 +8,7 @@ use App\Enums\DonationReceiptStatus;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\DonationReceipt;
 use App\Models\JournalEntry;
 use App\Models\User;
 use App\Services\Charity\DonationReceiptIssuer;
@@ -102,6 +103,56 @@ test('voiding a receipt retains its serial and a new receipt does not reuse the 
 
     $next = app(SaveDonationReceipt::class)->handle(donationReceiptData());
     expect($next->receipt_no)->toBe('DR-000002');
+});
+
+test('a draft void refuses a receipt issued since it was loaded, and leaves the entry it posted alone', function () {
+    $asset = Account::query()->where('type', AccountType::Asset->value)->orderBy('code')->firstOrFail();
+    $receipt = app(SaveDonationReceipt::class)->handle(donationReceiptData([
+        'gift_type' => 'in_kind',
+        'amount_cents' => 80000,
+        'in_kind_description' => 'Donated laptop',
+        'debit_account_id' => $asset->id,
+        'revenue_account_id' => $this->income->id,
+    ]));
+
+    // One request loads the draft; another issues it before the first voids.
+    $stale = DonationReceipt::query()->findOrFail($receipt->id);
+    app(DonationReceiptIssuer::class)->issue($receipt);
+
+    expect($stale->isDraft())->toBeTrue()
+        ->and(fn () => app(DonationReceiptIssuer::class)->voidDraft($stale, 'Entered twice'))->toThrow(InvalidArgumentException::class);
+
+    $current = $receipt->fresh();
+
+    expect($current->status)->toBe(DonationReceiptStatus::Issued)
+        ->and($current->void_reason)->toBeNull()
+        ->and($current->journalEntry->is_posted)->toBeTrue()
+        ->and($current->journalEntry->isVoided())->toBeFalse()
+        ->and(app(ReportCalculator::class)->balanceAsOf($asset->fresh(), CarbonImmutable::parse('2026-12-31')))->toBe(80000);
+});
+
+test('issuing refuses a receipt voided as a draft since it was loaded, and posts nothing', function () {
+    $asset = Account::query()->where('type', AccountType::Asset->value)->orderBy('code')->firstOrFail();
+    $receipt = app(SaveDonationReceipt::class)->handle(donationReceiptData([
+        'gift_type' => 'in_kind',
+        'amount_cents' => 80000,
+        'in_kind_description' => 'Donated laptop',
+        'debit_account_id' => $asset->id,
+        'revenue_account_id' => $this->income->id,
+    ]));
+
+    $stale = DonationReceipt::query()->findOrFail($receipt->id);
+    app(DonationReceiptIssuer::class)->voidDraft($receipt, 'Entered twice');
+
+    expect($stale->isDraft())->toBeTrue()
+        ->and(fn () => app(DonationReceiptIssuer::class)->issue($stale))->toThrow(InvalidArgumentException::class);
+
+    $current = $receipt->fresh();
+
+    expect($current->status)->toBe(DonationReceiptStatus::Void)
+        ->and($current->journal_entry_id)->toBeNull()
+        ->and($current->issued_date)->toBeNull()
+        ->and(JournalEntry::query()->count())->toBe(0);
 });
 
 test('reissuing voids the original and links a fresh draft', function () {

@@ -435,7 +435,8 @@ Route::prefix('{company}')
         // Tax returns
         Route::livewire('tax-returns', 'pages::tax-returns.index')->name('tax-returns.index');
         Route::livewire('tax-returns/create', 'pages::tax-returns.form')->name('tax-returns.create');
-        Route::livewire('tax-returns/{tax_return}', 'pages::tax-returns.show')->name('tax-returns.show');
+        Route::livewire('tax-returns/{tax_return}', 'pages::tax-returns.show')->name('tax-returns.show')
+            ->missing(DeletedRecordRedirect::for(DeletableDocumentType::TaxReturn));
         Route::livewire('tax-returns/{tax_return}/edit', 'pages::tax-returns.form')->name('tax-returns.edit');
         Route::livewire('tax-returns/{tax_return}/payments/create', 'pages::tax-returns.payment-form')->name('tax-returns.payments.create');
         Route::livewire('tax-returns/{tax_return}/payments/{payment}', 'pages::tax-returns.payment-show')->name('tax-returns.payments.show')

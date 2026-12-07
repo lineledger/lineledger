@@ -6,6 +6,7 @@ use App\Enums\BillStatus;
 use App\Enums\BillType;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\LockedRows;
+use App\Livewire\Concerns\EntersPaymentExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -28,6 +29,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Pay bills')] class extends Component {
+    use EntersPaymentExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -66,6 +68,21 @@ new #[Title('Pay bills')] class extends Component {
         return $this->payment;
     }
 
+    protected function exchangeRatePayment(): ?Model
+    {
+        return $this->payment;
+    }
+
+    protected function exchangeRateContactId(): ?int
+    {
+        return $this->contact_id;
+    }
+
+    protected function exchangeRateDate(): string
+    {
+        return $this->payment_date;
+    }
+
     public function mount(Company $company, ?BillPayment $payment = null): void
     {
         $this->company = $company;
@@ -84,6 +101,7 @@ new #[Title('Pay bills')] class extends Component {
             $this->memo = $payment->memo ?? '';
 
             $this->refreshApplyTable();
+            $this->syncPaymentExchangeRate();
 
             return;
         }
@@ -102,17 +120,30 @@ new #[Title('Pay bills')] class extends Component {
                 $this->refreshApplyTable();
             }
         }
+
+        $this->syncPaymentExchangeRate();
     }
 
     public function updatedContactRole(): void
     {
         $this->contact_id = null;
         $this->applyTable = [];
+        $this->syncPaymentExchangeRate();
+    }
+
+    /**
+     * An exchange rate the form filled in follows the date; one that was
+     * typed, or saved on the payment, stays.
+     */
+    public function updatedPaymentDate(): void
+    {
+        $this->syncPaymentExchangeRate();
     }
 
     public function updatedContactId(): void
     {
         $this->refreshApplyTable();
+        $this->syncPaymentExchangeRate();
 
         // Default the memo to the supplier's account number so it prints on the
         // payment cheque (QuickBooks behaviour). The user can still overwrite it.
@@ -190,8 +221,10 @@ new #[Title('Pay bills')] class extends Component {
             'payment_method_id' => ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $companyId)],
             'reference' => [$this->isChequeMethod() ? 'required' : 'nullable', 'string', 'max:100'],
             'memo' => ['nullable', 'string'],
+            ...$this->paymentExchangeRateRules(),
         ], [
             'reference.required' => __('Cheque # is required when paying by cheque.'),
+            ...$this->paymentExchangeRateMessages(),
         ]);
 
         $applications = [];
@@ -234,6 +267,8 @@ new #[Title('Pay bills')] class extends Component {
                     'payment_method_id' => $validated['payment_method_id'] ?: null,
                     'reference' => $validated['reference'] ?: null,
                     'amount_cents' => $totalCents,
+                    // The bank's rate, on a foreign-currency payment only.
+                    'fx_rate' => $this->paymentExchangeRateForSave(),
                     'memo' => $validated['memo'] ?: null,
                     'applications' => $applications,
                 ], $this->payment);
@@ -400,7 +435,7 @@ new #[Title('Pay bills')] class extends Component {
             </flux:select>
 
             <flux:input wire:model="payment_no" :label="__('Payment #')" required data-test="payment-no-input" />
-            <flux:input type="date" wire:model="payment_date" :label="__('Date')" required />
+            <flux:input type="date" wire:model.live="payment_date" :label="__('Date')" required data-test="payment-date-input" />
 
             <flux:select wire:model="paid_from_account_id" :label="__('Pay from')" required data-test="payment-from-select">
                 <flux:select.option value="">{{ __('— Select —') }}</flux:select.option>
@@ -417,6 +452,17 @@ new #[Title('Pay bills')] class extends Component {
             </flux:select>
             <flux:input wire:model="reference" :label="$this->isChequeMethod() ? __('Cheque #') : __('Reference')" :required="$this->isChequeMethod()" :placeholder="$this->isChequeMethod() ? __('e.g. 1023') : ''" data-test="payment-reference-input" />
         </div>
+
+        {{-- A payment in a foreign currency converts at its own rate: the bank's. --}}
+        @if ($this->paymentCurrency())
+            <x-payment-exchange-rate
+                :currency="$this->paymentCurrency()"
+                :home="$company->currency_code"
+                :rate="$fx_rate"
+                :amount-cents="$this->totalApplied()"
+                :on-file="$fxRateOnFile"
+            />
+        @endif
 
         <flux:input wire:model="memo" :label="__('Memo')" />
 
