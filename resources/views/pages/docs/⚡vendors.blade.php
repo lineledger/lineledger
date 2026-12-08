@@ -133,6 +133,11 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
             {{ __('Each line can carry up to two tax codes — handy where GST and PST (or QST) are charged separately. Every code you tick gets its own small amount field under the tax picker, labelled with the code and showing its calculated amount as the placeholder. If the supplier’s tax does not match to the penny, type the exact figure in that tax’s field — on a GST + PST line you can correct the GST, the PST, or both, each on its own. Leave a field blank to keep the calculated amount. With no tax code ticked there is nothing to correct, so no field shows.') }}
         </x-docs.callout>
 
+        <x-docs.callout type="note" heading="{{ __('In another currency') }}">
+            {{ __('When the customer or vendor is in a foreign currency, the form adds an Exchange rate box below the lines, filled in with the rate on file for the date. Type another rate, such as the one on the supplier’s invoice, to use it on this document only. See') }}
+            <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="note" heading="{{ __('Bill numbers and duplicate warnings') }}">
             {{ __('Two different numbers live on a bill. The Bill # is your own sequence — you can edit it, but it must be unique within the organization, and a number already in use is rejected. The Vendor reference is the supplier’s invoice number, and the app can use it to catch a bill you have likely already entered: if the chosen supplier already has a non-void bill carrying the same Vendor reference, saving opens a “Possible duplicate bill” prompt with Cancel and Save anyway. It is only a heads-up — it never blocks the save — and it stays quiet when the reference is blank or the vendor is new. The check is on by default; to turn it off, switch off “Warn if duplicate bill number is used” under Settings → Organizations.') }}
         </x-docs.callout>
