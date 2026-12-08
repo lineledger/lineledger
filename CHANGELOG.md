@@ -122,6 +122,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tax_returns.outside_scheme_journal_line_ids` and `tax_returns.flat_rate`, and a
   nullable `tax_return_lines.flat_rate_treatment`. No backfill and no `app:upgrade`
   step.
+- **Choose the MySQL version for Docker installs.** `MYSQL_VERSION` in `.env` sets the
+  image for the `mysql` and `backup` containers. It defaults to 8.4, so nothing changes
+  until you set it, and 8.4 stays the version LineLedger is tested on. 9.7 also works,
+  but the move is one-way: README → MySQL version has the steps, including the
+  `mysql_native_password` check, since MySQL 9 removed that sign-in method.
+  `docker-compose.yml` and `.env.example` changed. On a Droplet, `lineledger upgrade`
+  now refuses a release whose compose file would start MySQL 8.4 on a 9.7 database,
+  and copies an `image:` line edited by hand into `MYSQL_VERSION` before it replaces
+  the compose file.
 
 ### Fixed
 
