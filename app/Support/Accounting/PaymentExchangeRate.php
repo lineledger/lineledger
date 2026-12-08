@@ -5,6 +5,7 @@ namespace App\Support\Accounting;
 use App\Actions\Purchasing\SaveBillPayment;
 use App\Actions\Sales\SaveReceipt;
 use App\Exceptions\Posting\PostingValidationException;
+use App\Services\Currency\FixedExchangeRate;
 use App\Support\Currency;
 
 /**
@@ -34,11 +35,12 @@ final class PaymentExchangeRate
      * @param  bool  $foreign  whether the payment is in a foreign currency
      * @param  mixed  $given  the caller's fx_rate; null or blank means none was sent
      * @param  mixed  $stored  the fx_rate already saved on the payment, null when it has none
+     * @param  string|null  $fixedReason  why the stored rate can't change ({@see FixedExchangeRate}), or null when it can
      * @return array{fx_rate?: string, home_amount_cents?: int} columns to merge into the payment's header
      *
      * @throws PostingValidationException
      */
-    public static function columns(bool $foreign, mixed $given, mixed $stored, int $amountCents): array
+    public static function columns(bool $foreign, mixed $given, mixed $stored, int $amountCents, ?string $fixedReason = null): array
     {
         $storedRate = $foreign && $stored !== null ? Currency::normalizeRate($stored) : null;
 
@@ -54,6 +56,10 @@ final class PaymentExchangeRate
 
         if ($rate === null) {
             throw new PostingValidationException(__('Enter an exchange rate above zero, with at most 8 decimal places.'));
+        }
+
+        if ($fixedReason !== null && $storedRate !== null && $rate !== $storedRate) {
+            throw new PostingValidationException($fixedReason);
         }
 
         return [

@@ -6,7 +6,9 @@ use App\Enums\DepositStatus;
 use App\Models\Deposit;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\CompanyReferences;
+use App\Support\Accounting\DocumentExchangeRate;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -32,6 +34,9 @@ use Illuminate\Support\Facades\DB;
  *   deposit_no:      ?string  (null → auto-generated, DEP prefix)
  *   deposit_date:    string
  *   memo:            ?string
+ *   fx_rate:         ?string  (bank account in a foreign currency only: the deposit's own
+ *                             exchange rate, home units per 1 foreign unit; null → keep the
+ *                             saved rate, or lock the rate on file when it first posts)
  *   lines: array<int, array<string, mixed>>
  */
 final class SaveDeposit
@@ -69,7 +74,22 @@ final class SaveDeposit
                 $header['deposit_no'] = $data['deposit_no'];
             }
 
-            if ($deposit && $deposit->exists) {
+            // A deposit converts at its own rate, in its bank account's currency.
+            // A rate sent with it replaces the saved one. One saved for another
+            // currency, before the deposit moved to another bank account, means
+            // nothing now and goes, so the poster locks the rate on file afresh.
+            $existing = $deposit && $deposit->exists ? $deposit : null;
+            $currency = AccountForeignCurrency::of($company, $data['bank_account_id']);
+
+            $header += DocumentExchangeRate::columns(
+                $currency !== null,
+                $data['fx_rate'] ?? null,
+                $existing?->getAttribute('fx_rate'),
+                storedApplies: $existing !== null && AccountForeignCurrency::of($company, $existing->bank_account_id) === $currency,
+            );
+
+            if ($existing) {
+                $deposit = $existing;
                 $deposit->update($header);
             } else {
                 $deposit = Deposit::create($header + [

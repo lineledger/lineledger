@@ -138,6 +138,16 @@ new #[Title('Sales receipt')] class extends Component {
         </div>
     </div>
 
+    @if ($receipt->isForeignCurrency())
+        <x-document-exchange-rate
+            class="mb-4"
+            :currency="mb_strtoupper((string) $receipt->currency_code)"
+            :home="$company->currency_code"
+            :rate="$receipt->fx_rate"
+            :amount-cents="(int) $receipt->total_cents"
+        />
+    @endif
+
     <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-sm">
             <thead class="bg-muted">

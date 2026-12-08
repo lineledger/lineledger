@@ -1079,6 +1079,9 @@ components:
         total_cents: { type: integer }
         amount_paid_cents: { type: integer }
         balance_cents: { type: integer, description: "What is still owed: total less receipts applied less any balance reconciled away by a journal entry. Prefer this over computing total_cents minus amount_paid_cents." }
+        currency_code: { type: [string, "null"], description: "The invoice's currency when it is a foreign one (the customer's, fixed when the invoice is created); null for the home currency." }
+        fx_rate: { type: [string, "null"], description: "On a foreign-currency invoice: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for invoice_date, locked the first time the invoice posts. Null on a home-currency invoice and on a draft with no rate yet." }
+        home_total_cents: { type: [integer, "null"], description: "total_cents at fx_rate, in home-currency cents: what the receivable is booked at. Set when a foreign invoice posts; null in the home currency." }
         memo: { type: [string, "null"] }
         customer_po: { type: [string, "null"], description: "The customer's purchase-order number, the invoice's Customer PO #." }
         posted_at: { type: [string, "null"], format: date-time }
@@ -1098,6 +1101,7 @@ components:
         form_style_id: { type: [integer, "null"], description: "The form style used when the invoice is printed or emailed." }
         memo: { type: [string, "null"] }
         customer_po: { type: [string, "null"], maxLength: 100, description: "The customer's purchase-order number, shown as Customer PO # on the invoice. On update, leaving it out clears it." }
+        fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the invoice's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this invoice alone and never changes the organization's exchange rates. Left out or null on create, the invoice takes the rate on file for invoice_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when invoice_date changes; sent on update, it replaces the saved rate and a posted invoice is reposted at it. 422 on a home-currency invoice, and 422 for a different rate while posted receipts are applied to the invoice (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/InvoiceLineInput' } }
 
     # ---- Receipts -------------------------------------------------------
@@ -1170,6 +1174,9 @@ components:
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
         total_cents: { type: integer }
+        currency_code: { type: [string, "null"], description: "The credit memo's currency when it is a foreign one (the customer's); null for the home currency." }
+        fx_rate: { type: [string, "null"], description: "On a foreign-currency credit memo: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for credit_memo_date, locked the first time the memo posts. Null on a home-currency memo and on a draft with no rate yet." }
+        home_total_cents: { type: [integer, "null"], description: "total_cents at fx_rate, in home-currency cents: what the receivable is credited. Null until a foreign memo posts, and on a home-currency memo." }
         memo: { type: [string, "null"] }
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
@@ -1184,6 +1191,7 @@ components:
         sales_rep_id: { type: [integer, "null"], description: "Employee contact credited with the sale. Must be a contact with is_employee set; reps only surface in the UI when the Employees feature is on." }
         credit_memo_date: { type: string, format: date }
         memo: { type: [string, "null"] }
+        fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the credit memo's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this memo alone; it never changes the organization's exchange rates. Left out or null on create, the memo takes the rate on file for credit_memo_date when it first posts. Left out or null on update, the saved rate is kept, even when credit_memo_date changes; sent on update, it replaces the saved rate and a posted memo is reposted at it. 422 on a home-currency memo." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/CreditMemoLineInput' } }
     CreditMemoRefundInput:
       type: object
@@ -1226,6 +1234,9 @@ components:
         tax_cents: { type: integer }
         total_cents: { type: integer }
         amount_paid_cents: { type: integer }
+        currency_code: { type: [string, "null"], description: "The bill's currency when it is a foreign one (the vendor's); null for the home currency." }
+        fx_rate: { type: [string, "null"], description: "On a foreign-currency bill: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for bill_date, locked the first time the bill posts. Null on a home-currency bill and on a draft with no rate yet." }
+        home_total_cents: { type: [integer, "null"], description: "total_cents at fx_rate, in home-currency cents: what the bill adds to accounts payable. Null until a foreign bill posts, and on a home-currency bill." }
         memo: { type: [string, "null"] }
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
@@ -1243,6 +1254,7 @@ components:
         due_date: { type: [string, "null"], format: date, description: "On or after bill_date." }
         terms_id: { type: [integer, "null"] }
         memo: { type: [string, "null"] }
+        fx_rate: { type: [string, number, "null"], description: "Only for a vendor in a foreign currency: the bill's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this bill alone and never changes the organization's exchange rates. Left out or null on create, the bill takes the rate on file for bill_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when bill_date changes; sent on update, it replaces the saved rate and a posted bill is reposted at it. 422 on a home-currency bill, and 422 for a different rate while posted payments are applied to the bill (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/DocumentLineInput' } }
 
     # ---- Bill payments --------------------------------------------------
@@ -1345,6 +1357,9 @@ components:
         from_invoice_id: { type: [integer, "null"], description: "Set when the refund cheque was issued from an invoice." }
         memo: { type: [string, "null"] }
         amount_cents: { type: integer, description: "Sum of the lines including tax." }
+        currency_code: { type: [string, "null"], description: "The bank account's currency when it is a foreign one; null for the home currency." }
+        fx_rate: { type: [string, "null"], description: "On a cheque drawn on a foreign-currency bank account: the rate it converts at, home units per 1 foreign unit, e.g. \"1.35\". The rate sent as fx_rate, or else the rate on file for cheque_date, locked the first time it posts. Null for a home-currency bank account and on a draft with no rate yet." }
+        home_amount_cents: { type: [integer, "null"], description: "amount_cents at fx_rate, in home-currency cents: what the bank account moves by in the ledger. Null whenever currency_code is." }
         status: { type: string, enum: [draft, posted, void] }
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
@@ -1364,6 +1379,7 @@ components:
         payee_address:
           allOf: [{ $ref: '#/components/schemas/Address' }]
           description: "Mailing address snapshotted onto the cheque. Omit the key and the payee contact's billing address is used; send it (even with null fields) to override."
+        fx_rate: { type: [string, number, "null"], description: "Only when bank_account_id is in a foreign currency: this cheque's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this cheque alone; it never changes the organization's exchange rates. Left out or null on create, the rate on file for cheque_date is locked when it first posts. Left out or null on update, the saved rate is kept (even when cheque_date changes) unless bank_account_id moves to an account in another currency, which drops it so the new currency's rate on file is locked. 422 for a home-currency bank account." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/ChequeLineInput' } }
 
     # ---- Deposits -------------------------------------------------------
@@ -1376,6 +1392,9 @@ components:
         deposit_date: { type: string, format: date }
         memo: { type: [string, "null"] }
         amount_cents: { type: integer }
+        currency_code: { type: [string, "null"], description: "The bank account's currency when it is a foreign one; null for the home currency." }
+        fx_rate: { type: [string, "null"], description: "On a deposit into a foreign-currency bank account: the rate it converts at, home units per 1 foreign unit, e.g. \"1.35\". The rate sent as fx_rate, or else the rate on file for deposit_date, locked the first time it posts. Null for a home-currency bank account and on a draft with no rate yet." }
+        home_amount_cents: { type: [integer, "null"], description: "amount_cents at fx_rate, in home-currency cents: what the bank account moves by in the ledger. Null whenever currency_code is." }
         status: { type: string, enum: [draft, posted, void] }
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
@@ -1399,6 +1418,7 @@ components:
         deposit_no: { type: [string, "null"], maxLength: 40, description: "Must be unique within the company; accepted on update too. Omit for the next number in sequence." }
         deposit_date: { type: string, format: date }
         memo: { type: [string, "null"] }
+        fx_rate: { type: [string, number, "null"], description: "Only when bank_account_id is in a foreign currency: this deposit's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this deposit alone; it never changes the organization's exchange rates. Left out or null on create, the rate on file for deposit_date is locked when it first posts. Left out or null on update, the saved rate is kept (even when deposit_date changes) unless bank_account_id moves to an account in another currency, which drops it so the new currency's rate on file is locked. 422 for a home-currency bank account." }
         lines:
           type: array
           minItems: 1

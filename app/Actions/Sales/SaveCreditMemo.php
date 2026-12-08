@@ -7,9 +7,11 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Models\TaxCode;
+use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -25,6 +27,9 @@ use Illuminate\Support\Facades\DB;
  *   credit_memo_date: string
  *   memo:             ?string
  *   customer_message: ?string
+ *   fx_rate:          ?string  (foreign credit memo only: its own exchange rate, home
+ *                              units per 1 foreign unit; null → keep the saved rate, or
+ *                              lock the rate on file when it first posts)
  *   lines: array<int, array{
  *     item_id: ?int, account_id: int, description: ?string, service_date: ?string,
  *     quantity: string|int|float, unit_price_cents: int,
@@ -38,6 +43,7 @@ final class SaveCreditMemo
         protected DocumentNumberGenerator $numbers,
         protected TaxCalculator $taxCalculator,
         protected CreditMemoPoster $poster,
+        protected FixedExchangeRate $fixedRates,
     ) {}
 
     /**
@@ -63,14 +69,31 @@ final class SaveCreditMemo
                 $header['credit_memo_no'] = $data['credit_memo_no'];
             }
 
-            if ($memo && $memo->exists) {
+            // A credit memo keeps the currency it was created in. A rate sent
+            // with it is this memo's own; one already saved stays unless replaced.
+            $existing = $memo && $memo->exists ? $memo : null;
+            $currencyCode = $existing
+                ? $existing->getAttribute('currency_code')
+                : $this->resolveCurrencyCode($company, $data);
+
+            $header += DocumentExchangeRate::columns(
+                ! $company->isHomeCurrency($currencyCode),
+                $data['fx_rate'] ?? null,
+                $existing?->getAttribute('fx_rate'),
+                fixedReason: $this->fixedRates->reason($existing),
+            );
+
+            if ($existing) {
+                $memo = $existing;
                 $memo->update($header);
             } else {
                 $memo = CreditMemo::create($header + [
                     'credit_memo_no' => $data['credit_memo_no']
                         ?? $this->numbers->next($company, CreditMemo::class, 'credit_memo_no', 'CM'),
                     'status' => CreditMemoStatus::Draft,
-                    'currency_code' => $this->resolveCurrencyCode($company, $data),
+                    // Fixed at creation. Without a rate of its own, the rate on
+                    // file is locked when it first posts.
+                    'currency_code' => $currencyCode,
                 ]);
             }
 

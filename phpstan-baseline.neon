@@ -739,10 +739,10 @@ parameters:
 			path: app/Livewire/Concerns/DeletesTransaction.php
 
 		-
-			message: '#^Trait App\\Livewire\\Concerns\\EntersPaymentExchangeRate is used zero times and is not analysed\.$#'
+			message: '#^Trait App\\Livewire\\Concerns\\EntersExchangeRate is used zero times and is not analysed\.$#'
 			identifier: trait.unused
 			count: 1
-			path: app/Livewire/Concerns/EntersPaymentExchangeRate.php
+			path: app/Livewire/Concerns/EntersExchangeRate.php
 
 		-
 			message: '#^Trait App\\Livewire\\Concerns\\GuardsEditLockedForm is used zero times and is not analysed\.$#'

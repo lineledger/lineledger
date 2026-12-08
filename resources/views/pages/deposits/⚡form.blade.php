@@ -9,6 +9,7 @@ use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\LockedRows;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -40,6 +41,7 @@ use Livewire\Component;
 
 new #[Title('Make deposit')] class extends Component
 {
+    use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -100,6 +102,33 @@ new #[Title('Make deposit')] class extends Component
         return $this->deposit;
     }
 
+    protected function exchangeRateDocument(): ?Model
+    {
+        return $this->deposit;
+    }
+
+    /**
+     * A deposit is in its bank account's currency, whichever account is picked.
+     */
+    protected function exchangeRateCurrencyCode(): ?string
+    {
+        return $this->currencyOfAccount($this->bank_account_id);
+    }
+
+    protected function exchangeRateDate(): string
+    {
+        return $this->deposit_date;
+    }
+
+    /**
+     * The saved rate is for the bank account the deposit was saved with, which
+     * the form may since have moved it off.
+     */
+    protected function exchangeRateSavedCurrency(): ?string
+    {
+        return $this->deposit?->exists ? $this->currencyOfAccount($this->deposit->bank_account_id) : null;
+    }
+
     public function mount(Company $company, ?Deposit $deposit = null): void
     {
         $this->company = $company;
@@ -115,6 +144,7 @@ new #[Title('Make deposit')] class extends Component
             $this->otherLines = $this->mapOtherLines($deposit);
 
             $this->loadAvailableReceipts();
+            $this->syncExchangeRate();
 
             return;
         }
@@ -128,6 +158,8 @@ new #[Title('Make deposit')] class extends Component
         if ($this->duplicateFromId) {
             $this->prefillFrom($this->duplicateFromId);
         }
+
+        $this->syncExchangeRate();
     }
 
     /**
@@ -492,7 +524,8 @@ new #[Title('Make deposit')] class extends Component
             'otherLines.*.amount' => ['nullable', 'string', new MoneyString],
             'otherLines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
             'otherLines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
-        ]);
+            ...$this->exchangeRateRules(),
+        ], $this->exchangeRateMessages());
 
         // Validate at least one included line
         $included = collect($this->availableReceipts)->where('included', true);
@@ -584,6 +617,7 @@ new #[Title('Make deposit')] class extends Component
             'deposit_no' => $validated['deposit_no'],
             'deposit_date' => $validated['deposit_date'],
             'memo' => $validated['memo'] ?: null,
+            'fx_rate' => $this->exchangeRateForSave(),
             'lines' => $lines,
         ];
     }
@@ -678,6 +712,16 @@ new #[Title('Make deposit')] class extends Component
     public function updatedBankAccountId(): void
     {
         LastBankAccount::remember($this->company, $this->bank_account_id);
+        $this->syncExchangeRate();
+    }
+
+    /**
+     * A new date brings the rate on file for it, filled in unless a rate was
+     * typed (see EntersExchangeRate).
+     */
+    public function updatedDepositDate(): void
+    {
+        $this->syncExchangeRate();
     }
 
     #[Computed]
@@ -774,7 +818,7 @@ new #[Title('Make deposit')] class extends Component
 
     <form wire:submit="save" class="space-y-6">
         <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <flux:select wire:model="bank_account_id" :label="__('Deposit to')" required data-test="deposit-bank-select">
+            <flux:select wire:model.live="bank_account_id" :label="__('Deposit to')" required data-test="deposit-bank-select">
                 <flux:select.option value="">{{ __('— Select bank —') }}</flux:select.option>
                 @foreach ($this->bankAccounts as $opt)
                     <flux:select.option :value="$opt->id">{{ $opt->code }} — {{ $opt->displayName() }}</flux:select.option>
@@ -782,7 +826,7 @@ new #[Title('Make deposit')] class extends Component
             </flux:select>
 
             <flux:input wire:model="deposit_no" :label="__('Deposit #')" required data-test="deposit-no-input" />
-            <flux:input type="date" wire:model="deposit_date" :label="__('Date')" required />
+            <flux:input type="date" wire:model.live="deposit_date" :label="__('Date')" required />
         </div>
 
         <flux:input wire:model="memo" :label="__('Memo')" />
@@ -933,6 +977,18 @@ new #[Title('Make deposit')] class extends Component
             <span class="text-base font-semibold">{{ __('Deposit total') }}</span>
             <span class="text-lg font-mono font-semibold" data-test="deposit-total">{{ number_format($this->totalCents() / 100, 2) }}</span>
         </div>
+
+        @if ($this->exchangeRateCurrency() !== null)
+            <x-exchange-rate-field
+                :currency="$this->exchangeRateCurrency()"
+                :home="$company->currency_code"
+                :rate="$fx_rate"
+                :amount-cents="$this->totalCents()"
+                :on-file="$fxRateOnFile"
+                :fixed="$fxRateFixed"
+                :help="__('Filled in with the rate on file for the date. Type another rate to use it on this transaction only; the rates in Settings stay as they are.')"
+            />
+        @endif
 
         @if ($this->totalCents() < 0)
             <flux:text class="text-sm text-amber-700 dark:text-amber-400" data-test="deposit-negative-note">

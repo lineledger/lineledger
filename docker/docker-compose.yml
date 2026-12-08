@@ -73,12 +73,13 @@ services:
       mysql:
         condition: service_healthy
 
-  # mysql is pinned to the 8.4 LTS line on purpose: 8.4.x patch releases
-  # arrive with a normal `docker compose pull`, but a MAJOR version change
-  # (e.g. to 9.x) is a separate procedure — back up with backup.sh, read the
-  # MySQL upgrade notes for the target version, then change the tag.
+  # MySQL 8.4 LTS is the default and what LineLedger is tested on: its 8.4.x
+  # patch releases arrive with a normal `docker compose pull`. MYSQL_VERSION in
+  # .env picks another line (the backup service follows it too). Moving to 9.7
+  # is a one-way, by-hand procedure: README.md -> MySQL version. Never set it
+  # back to 8.4 afterwards; MySQL 8.4 can't open a data directory 9.7 upgraded.
   mysql:
-    image: mysql:8.4
+    image: mysql:${MYSQL_VERSION:-8.4}
     restart: unless-stopped
     # No binlog on a single-node install: it's replication/PITR overhead, and
     # with it on, MySQL blocks the non-SUPER app user from creating the
@@ -105,7 +106,7 @@ services:
   # attachments and other uploads live in the storage volume, which backup.sh
   # archives alongside a dump on demand.
   backup:
-    image: mysql:8.4
+    image: mysql:${MYSQL_VERSION:-8.4}
     profiles: [backup]
     restart: unless-stopped
     depends_on:

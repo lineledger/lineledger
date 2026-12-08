@@ -6,7 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\ReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\LockedRows;
-use App\Livewire\Concerns\EntersPaymentExchangeRate;
+use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -30,7 +30,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Receive payment')] class extends Component {
-    use EntersPaymentExchangeRate;
+    use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -85,14 +85,14 @@ new #[Title('Receive payment')] class extends Component {
         return $this->receipt;
     }
 
-    protected function exchangeRatePayment(): ?Model
+    protected function exchangeRateDocument(): ?Model
     {
         return $this->receipt;
     }
 
-    protected function exchangeRateContactId(): ?int
+    protected function exchangeRateCurrencyCode(): ?string
     {
-        return $this->contact_id;
+        return $this->currencyOfDocumentOrContact($this->contact_id);
     }
 
     protected function exchangeRateDate(): string
@@ -121,7 +121,7 @@ new #[Title('Receive payment')] class extends Component {
             $this->memo = $receipt->memo ?? '';
 
             $this->refreshApplyTable();
-            $this->syncPaymentExchangeRate();
+            $this->syncExchangeRate();
 
             return;
         }
@@ -143,7 +143,7 @@ new #[Title('Receive payment')] class extends Component {
             }
         }
 
-        $this->syncPaymentExchangeRate();
+        $this->syncExchangeRate();
     }
 
     public string $recent_invoice_id = '';
@@ -162,7 +162,7 @@ new #[Title('Receive payment')] class extends Component {
 
         $this->refreshApplyTable();
         $this->applyContactPaymentDefault();
-        $this->syncPaymentExchangeRate();
+        $this->syncExchangeRate();
     }
 
     /**
@@ -213,7 +213,7 @@ new #[Title('Receive payment')] class extends Component {
         $this->contact_query = '';
         $this->applyTable = [];
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
-        $this->syncPaymentExchangeRate();
+        $this->syncExchangeRate();
     }
 
     public function clearContact(): void
@@ -229,7 +229,7 @@ new #[Title('Receive payment')] class extends Component {
         $this->contact_query = '';
         $this->applyTable = [];
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
-        $this->syncPaymentExchangeRate();
+        $this->syncExchangeRate();
     }
 
     /**
@@ -249,7 +249,7 @@ new #[Title('Receive payment')] class extends Component {
      */
     public function updatedReceiptDate(): void
     {
-        $this->syncPaymentExchangeRate();
+        $this->syncExchangeRate();
     }
 
     public function updatedAmount(): void
@@ -393,8 +393,8 @@ new #[Title('Receive payment')] class extends Component {
             'reference' => ['nullable', 'string', 'max:100'],
             'amount' => ['required', 'string', new MoneyString],
             'memo' => ['nullable', 'string'],
-            ...$this->paymentExchangeRateRules(),
-        ], $this->paymentExchangeRateMessages());
+            ...$this->exchangeRateRules(),
+        ], $this->exchangeRateMessages());
 
         $amountCents = Money::fromString($validated['amount'])->cents;
 
@@ -454,7 +454,7 @@ new #[Title('Receive payment')] class extends Component {
                     'reference' => $validated['reference'] ?: null,
                     'amount_cents' => $amountCents,
                     // The bank's rate, on a foreign-currency payment only.
-                    'fx_rate' => $this->paymentExchangeRateForSave(),
+                    'fx_rate' => $this->exchangeRateForSave(),
                     'memo' => $validated['memo'] ?: null,
                     'applications' => $applications,
                 ], $this->receipt);
@@ -695,13 +695,15 @@ new #[Title('Receive payment')] class extends Component {
         </div>
 
         {{-- A payment in a foreign currency converts at its own rate: the bank's. --}}
-        @if ($this->paymentCurrency())
-            <x-payment-exchange-rate
-                :currency="$this->paymentCurrency()"
+        @if ($this->exchangeRateCurrency())
+            <x-exchange-rate-field
+                :currency="$this->exchangeRateCurrency()"
                 :home="$company->currency_code"
                 :rate="$fx_rate"
                 :amount-cents="$this->amountCents()"
                 :on-file="$fxRateOnFile"
+                :fixed="$fxRateFixed"
+                :help="__('Type the rate your bank used. It is saved on this payment only and does not change the rates in Settings.')"
             />
         @endif
 

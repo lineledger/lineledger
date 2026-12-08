@@ -7,9 +7,11 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\SalesReceipt;
 use App\Models\TaxCode;
+use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -27,6 +29,9 @@ use Illuminate\Support\Facades\DB;
  *   reference:             ?string (cheque #, auth code, …)
  *   memo:                 ?string
  *   currency_code:        ?string
+ *   fx_rate:              ?string (foreign receipt only: its own exchange rate, home
+ *                                 units per 1 foreign unit; null → keep the saved rate,
+ *                                 or lock the rate on file when it first posts)
  *   lines: array<int, array{
  *     item_id: ?int, account_id: int, description: ?string, service_date: ?string,
  *     quantity: string|int|float, unit_price_cents: int, line_discount_cents: ?int,
@@ -39,6 +44,7 @@ final class SaveSalesReceipt
     public function __construct(
         protected DocumentNumberGenerator $numbers,
         protected TaxCalculator $taxCalculator,
+        protected FixedExchangeRate $fixedRates,
     ) {}
 
     /**
@@ -66,14 +72,32 @@ final class SaveSalesReceipt
                 $header['sales_receipt_no'] = $data['sales_receipt_no'];
             }
 
-            if ($receipt && $receipt->exists) {
+            // A sales receipt keeps the currency it was created in. A rate sent
+            // with it is this receipt's own; one already saved stays unless
+            // replaced, and can't be while a deposit holds the receipt.
+            $existing = $receipt && $receipt->exists ? $receipt : null;
+            $currencyCode = $existing
+                ? $existing->getAttribute('currency_code')
+                : $this->resolveCurrencyCode($company, $data);
+
+            $header += DocumentExchangeRate::columns(
+                ! $company->isHomeCurrency($currencyCode),
+                $data['fx_rate'] ?? null,
+                $existing?->getAttribute('fx_rate'),
+                fixedReason: $this->fixedRates->reason($existing),
+            );
+
+            if ($existing) {
+                $receipt = $existing;
                 $receipt->update($header);
             } else {
                 $receipt = SalesReceipt::create($header + [
                     'sales_receipt_no' => $data['sales_receipt_no']
                         ?? $this->numbers->next($company, SalesReceipt::class, 'sales_receipt_no', 'SR'),
                     'status' => SalesReceiptStatus::Draft,
-                    'currency_code' => $this->resolveCurrencyCode($company, $data),
+                    // Fixed at creation. Without a rate of its own, the rate on
+                    // file is locked when it first posts.
+                    'currency_code' => $currencyCode,
                 ]);
             }
 

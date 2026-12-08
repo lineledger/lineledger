@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Api\V1;
 
 use App\Models\Bill;
+use App\Support\Currency;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -30,6 +31,10 @@ class BillResource extends JsonResource
             'tax_cents' => (int) $this->tax_cents,
             'total_cents' => (int) $this->total_cents,
             'amount_paid_cents' => (int) $this->amount_paid_cents,
+            // getAttribute: the bill's currency columns carry no @property for Larastan.
+            'currency_code' => $this->getAttribute('currency_code'),
+            'fx_rate' => Currency::normalizeRate($this->getAttribute('fx_rate')),
+            'home_total_cents' => $this->getAttribute('home_total_cents') !== null ? (int) $this->getAttribute('home_total_cents') : null,
             'memo' => $this->memo,
             'posted_at' => optional($this->posted_at)->toIso8601String(),
             'journal_entry_id' => $this->journal_entry_id,

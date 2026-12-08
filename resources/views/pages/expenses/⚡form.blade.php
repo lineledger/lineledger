@@ -4,6 +4,7 @@ use App\Actions\Purchasing\SaveExpense;
 use App\Enums\AccountSubtype;
 use App\Enums\ExpenseStatus;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Livewire\Concerns\ManagesPayeeCombo;
@@ -35,6 +36,7 @@ use App\Support\Access\RecordRedirect;
 
 new #[Title('Expense')] class extends Component
 {
+    use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
     use ManagesPayeeCombo;
@@ -69,6 +71,33 @@ new #[Title('Expense')] class extends Component
     protected function editLockRecord(): ?Model
     {
         return $this->expense;
+    }
+
+    protected function exchangeRateDocument(): ?Model
+    {
+        return $this->expense;
+    }
+
+    /**
+     * An expense is in the currency of the account it is paid from.
+     */
+    protected function exchangeRateCurrencyCode(): ?string
+    {
+        return $this->currencyOfAccount($this->payment_account_id);
+    }
+
+    protected function exchangeRateDate(): string
+    {
+        return $this->expense_date;
+    }
+
+    /**
+     * The saved rate is for the account the expense was saved with, which the
+     * form may since have moved it off.
+     */
+    protected function exchangeRateSavedCurrency(): ?string
+    {
+        return $this->expense?->exists ? $this->currencyOfAccount($this->expense->payment_account_id) : null;
     }
 
     public function mount(Company $company, ?Expense $expense = null): void
@@ -116,6 +145,8 @@ new #[Title('Expense')] class extends Component
             $this->payment_account_id = LastBankAccount::recall($company, $this->paymentAccounts) ?? $account?->id;
             $this->lines = [$this->emptyLine()];
         }
+
+        $this->syncExchangeRate();
     }
 
     public function updatedPaymentAccountId(): void
@@ -130,6 +161,17 @@ new #[Title('Expense')] class extends Component
         if ($isBanking || ! $this->payment_account_id) {
             LastBankAccount::remember($this->company, $this->payment_account_id);
         }
+
+        $this->syncExchangeRate();
+    }
+
+    /**
+     * A new date brings the rate on file for it, filled in unless a rate was
+     * typed (see EntersExchangeRate).
+     */
+    public function updatedExpenseDate(): void
+    {
+        $this->syncExchangeRate();
     }
 
     /**
@@ -312,10 +354,12 @@ new #[Title('Expense')] class extends Component
             'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
             'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
             ...AttachmentService::uploadRules(),
+            ...$this->exchangeRateRules(),
         ], [
             // The payee picker has no "use as typed" escape: a new expense's
             // payee must be picked or quick-added as an Other name.
             'payee_name.required' => __('Choose a payee, or add the name as an Other name.'),
+            ...$this->exchangeRateMessages(),
         ]);
 
         $this->expense = app(SaveExpense::class)->handle([
@@ -326,6 +370,7 @@ new #[Title('Expense')] class extends Component
             'payee_contact_id' => $validated['payee_contact_id'] ?: null,
             'payee_name' => $validated['payee_name'],
             'memo' => $validated['memo'] ?: null,
+            'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn ($line) => [
                 'account_id' => $line['account_id'],
                 'description' => $line['description'] ?? '',
@@ -525,7 +570,7 @@ new #[Title('Expense')] class extends Component
                 @endforeach
             </flux:select>
 
-            <flux:input type="date" wire:model="expense_date" :label="__('Date')" required />
+            <flux:input type="date" wire:model.live="expense_date" :label="__('Date')" required />
             <flux:input wire:model="reference" :label="__('Reference no.')" :description="__('Confirmation or cheque number (optional).')" data-test="expense-reference-input" />
 
             <div class="md:col-span-2">
@@ -673,6 +718,18 @@ new #[Title('Expense')] class extends Component
                 <div class="flex justify-between text-base"><span class="font-semibold">{{ __('Total') }}</span><span class="font-mono font-semibold">{{ number_format($this->totalCents() / 100, 2) }}</span></div>
             </div>
         </div>
+
+        @if ($this->exchangeRateCurrency() !== null)
+            <x-exchange-rate-field
+                :currency="$this->exchangeRateCurrency()"
+                :home="$company->currency_code"
+                :rate="$fx_rate"
+                :amount-cents="$this->totalCents()"
+                :on-file="$fxRateOnFile"
+                :fixed="$fxRateFixed"
+                :help="__('Filled in with the rate on file for the date. Type another rate to use it on this transaction only; the rates in Settings stay as they are.')"
+            />
+        @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
 

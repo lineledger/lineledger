@@ -37,6 +37,9 @@ class StoreDepositRequest extends FormRequest
             'deposit_no' => ['nullable', 'string', 'max:40', Rule::unique('deposits', 'deposit_no')->where('company_id', $company->id)],
             'deposit_date' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
+            // The deposit's own exchange rate, when its bank account is in a
+            // foreign currency (see SaveDeposit).
+            'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
 
             'lines' => ['required', 'array', 'min:1', 'max:1000'],
             'lines.*.customer_receipt_id' => ['nullable', 'integer', $inCompany('customer_receipts')],

@@ -49,6 +49,8 @@ class UpdateBillRequest extends FormRequest
             'due_date' => ['nullable', 'date', 'after_or_equal:bill_date'],
             'terms_id' => ['nullable', 'integer', $inCompany('payment_terms')],
             'memo' => ['nullable', 'string'],
+            // A foreign-currency bill's own exchange rate (see SaveBill).
+            'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
 
             'lines' => ['required', 'array', 'min:1', 'max:1000'],
             'lines.*.description' => ['nullable', 'string', 'max:1000'],
