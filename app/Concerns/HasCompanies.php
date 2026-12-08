@@ -6,6 +6,7 @@ use App\Enums\CompanyPermission;
 use App\Enums\CompanyRole;
 use App\Enums\Section;
 use App\Models\Company;
+use App\Models\CompanyInvitation;
 use App\Models\Membership;
 use App\Models\ReportGroup;
 use App\Services\Access\PermissionResolver;
@@ -114,6 +115,43 @@ trait HasCompanies
         URL::defaults(['company' => $company->slug]);
 
         return true;
+    }
+
+    /**
+     * Invitations waiting for this person: pending, sent to their address, and
+     * to organizations they don't already belong to.
+     *
+     * Only a verified address counts, whatever REQUIRE_EMAIL_VERIFICATION says.
+     * Anyone can register any address, so listing invitations by an unproven one
+     * would let them join without the code that was emailed to its owner.
+     *
+     * @return Collection<int, CompanyInvitation>
+     */
+    public function pendingInvitations(): Collection
+    {
+        if (! $this->hasVerifiedEmail()) {
+            return new Collection;
+        }
+
+        return CompanyInvitation::query()
+            ->pending()
+            ->forEmail((string) $this->email)
+            ->whereNotIn('company_id', $this->companies()->pluck('companies.id'))
+            ->with(['company', 'inviter'])
+            ->oldest()
+            ->oldest('id')
+            ->get()
+            ->toBase();
+    }
+
+    /**
+     * The route someone who belongs to no organization yet starts on: the
+     * invitations waiting for them, so an invited person is never asked to set
+     * one up first, or else the welcome wizard.
+     */
+    public function companylessLandingRoute(): string
+    {
+        return $this->pendingInvitations()->isNotEmpty() ? 'invitations.index' : 'welcome.create-company';
     }
 
     public function belongsToCompany(Company $company): bool

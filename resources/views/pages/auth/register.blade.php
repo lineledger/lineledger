@@ -5,6 +5,14 @@
         <!-- Session Status -->
         <x-auth-session-status class="text-center" :status="session('status')" />
 
+        @php($invitation = \App\Support\Invitations\InvitationEntry::fromQuery())
+        @if ($invitation)
+            <flux:callout icon="envelope" data-test="invitation-callout">
+                <flux:callout.heading>{{ $invitation->headline() }}</flux:callout.heading>
+                <flux:callout.text>{{ __('Create your account with :email to accept the invitation.', ['email' => $invitation->email]) }}</flux:callout.text>
+            </flux:callout>
+        @endif
+
         <form method="POST" action="{{ route('register.store') }}" class="flex flex-col gap-6">
             @csrf
             <!-- Name -->
@@ -23,7 +31,7 @@
             <flux:input
                 name="email"
                 :label="__('Email address')"
-                :value="old('email')"
+                :value="old('email', $invitation?->email)"
                 type="email"
                 required
                 autocomplete="email"
@@ -85,7 +93,7 @@
 
         <div class="space-x-1 rtl:space-x-reverse text-center text-sm text-muted-foreground">
             <span>{{ __('Already have an account?') }}</span>
-            <flux:link :href="route('login')" wire:navigate>{{ __('Log in') }}</flux:link>
+            <flux:link :href="route('login', array_filter(['invitation' => $invitation?->code]))" wire:navigate>{{ __('Log in') }}</flux:link>
         </div>
     </div>
 </x-layouts::auth>
