@@ -21,7 +21,9 @@ beforeEach(function () {
     $this->user = User::factory()->create(['locale' => 'en']);
     actAsCompanyOwner($this->company, $this->user);
 
-    postEntry($this->company, now()->toDateString(), [
+    // The organization's own today: the reports run to it, and after midnight
+    // UTC that is still the day before the server's.
+    postEntry($this->company, $this->company->currentDateTime()->toDateString(), [
         ['account' => acctOfType($this->company, AccountType::Asset), 'debit' => 10000],
         ['account' => acctOfType($this->company, AccountType::Income), 'credit' => 10000],
     ]);

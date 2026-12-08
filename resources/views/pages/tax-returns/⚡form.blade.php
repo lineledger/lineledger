@@ -1,10 +1,15 @@
 <?php
 
+use App\Enums\FlatRateTreatment;
+use App\Enums\SalesTaxBucket;
 use App\Enums\TaxReturnAdjustmentKind;
 use App\Enums\TaxReturnStatus;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Models\Account;
+use App\Models\Bill;
+use App\Models\Cheque;
 use App\Models\Company;
+use App\Models\Expense;
 use App\Models\TaxAgency;
 use App\Models\TaxReturn;
 use App\Rules\MoneyString;
@@ -12,8 +17,10 @@ use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Tax\TaxReturnCalculator;
 use App\Services\Tax\TaxReturnFigures;
 use App\Services\Tax\TaxReturnFiler;
+use App\Services\Tax\VatDocumentValues;
 use App\Support\Accounting\ControlAccountRoles;
 use App\Support\Money;
+use App\Support\Tax\FlatRateScheme;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
@@ -51,6 +58,18 @@ new #[Title('Tax return')] class extends Component {
     public array $excludedLineIds = [];
 
     /**
+     * Journal line IDs the reviewer has ticked "outside the scheme", for a UK
+     * return under HMRC's Flat Rate Scheme: a sale of capital goods whose VAT
+     * was reclaimed (its VAT is due in full), or a purchase of capital goods
+     * of £2,000 or more including VAT (its VAT is reclaimed). A tick covers
+     * the whole document. Like the exclusions, the browser can write this, so
+     * only an id on a line the preview still treats as outside is ever saved.
+     *
+     * @var int[]
+     */
+    public array $outsideSchemeLineIds = [];
+
+    /**
      * Manual adjustments to the return, as typed: amounts are decimal strings.
      *
      * @var array<int, array{kind: string, account_id: ?int, amount: string, memo: string}>
@@ -86,6 +105,7 @@ new #[Title('Tax return')] class extends Component {
             $this->filing_reference = $tax_return->filing_reference ?? '';
             $this->notes = $tax_return->notes ?? '';
             $this->excludedLineIds = array_map('intval', $tax_return->excluded_journal_line_ids ?? []);
+            $this->outsideSchemeLineIds = array_map('intval', $tax_return->outside_scheme_journal_line_ids ?? []);
             $this->adjustments = $tax_return->adjustments->map(fn ($adjustment) => [
                 'kind' => $adjustment->kind->value,
                 'account_id' => (int) $adjustment->account_id,
@@ -135,7 +155,9 @@ new #[Title('Tax return')] class extends Component {
     #[Computed]
     public function agency(): ?TaxAgency
     {
-        return $this->tax_agency_id ? TaxAgency::query()->with('payableAccount')->find($this->tax_agency_id) : null;
+        return $this->tax_agency_id
+            ? TaxAgency::query()->with('payableAccount', 'flatRateIncomeAccount', 'flatRateExpenseAccount')->find($this->tax_agency_id)
+            : null;
     }
 
     /**
@@ -237,7 +259,56 @@ new #[Title('Tax return')] class extends Component {
             $end,
             $this->excludedLineIds,
             $this->usableAdjustments(),
+            $this->outsideSchemeLineIds,
         );
+    }
+
+    /**
+     * Purchases ticked outside the scheme that cost less than £2,000 including
+     * VAT. Under the Flat Rate Scheme input VAT can only be reclaimed on a
+     * single purchase of capital goods of £2,000 or more including VAT (VAT
+     * Notice 733 §15:
+     * https://www.gov.uk/guidance/flat-rate-scheme-for-small-businesses-vat-notice-733--2),
+     * so these are shown as a warning — never a block, since the form cannot
+     * tell what was bought. A vendor credit is a refund, not a purchase, and a
+     * manual journal line has no price to test; neither is listed.
+     *
+     * @return list<array{label: string, gross_cents: int}>
+     */
+    #[Computed]
+    public function smallOutsidePurchases(): array
+    {
+        $figures = $this->preview;
+        $agency = $this->agency;
+
+        if (! $figures?->flatRate || ! $agency) {
+            return [];
+        }
+
+        $documents = app(VatDocumentValues::class);
+        $checked = [];
+        $small = [];
+
+        foreach ($figures->includedLines() as $line) {
+            $key = VatDocumentValues::documentKey($line['source_type'] ?? null, $line['source_id'] ?? null);
+
+            // Each document once, however many VAT lines it has on the return.
+            if ($key === null || isset($checked[$key])
+                || $line['bucket'] !== SalesTaxBucket::Paid->value
+                || ($line['scheme'] ?? null) !== FlatRateTreatment::Outside->value
+                || ! in_array($line['source_type'], [Bill::class, Expense::class, Cheque::class], true)) {
+                continue;
+            }
+
+            $checked[$key] = true;
+            $gross = $documents->purchaseGrossCents($agency, $line['source_type'], $line['source_id']);
+
+            if ($gross !== null && $gross < FlatRateScheme::CAPITAL_GOODS_MINIMUM_CENTS) {
+                $small[] = ['label' => (string) $line['doc_label'], 'gross_cents' => $gross];
+            }
+        }
+
+        return $small;
     }
 
     /**
@@ -260,6 +331,52 @@ new #[Title('Tax return')] class extends Component {
             $this->excludedLineIds[] = $journalLineId;
         }
 
+        $this->resetAcceptance();
+    }
+
+    /**
+     * Move a line's document outside the Flat Rate Scheme, or back into it.
+     * Only a line the scheme lets the reviewer move is touched: one on the
+     * return, dated on a day on the scheme, and neither output VAT with no
+     * sales document behind it (always outside) nor the void of a transaction
+     * a filed return accounted for outside the scheme (outside with it).
+     */
+    public function toggleOutsideScheme(int $journalLineId): void
+    {
+        $lines = $this->preview?->returnLines() ?? collect();
+        $line = $lines->first(fn (array $row) => (int) $row['journal_line_id'] === $journalLineId);
+
+        if ($line === null) {
+            return;
+        }
+
+        $treatment = FlatRateTreatment::tryFrom((string) ($line['scheme'] ?? ''));
+
+        if ($treatment === null || ! $treatment->canBeChanged()) {
+            return;
+        }
+
+        $ticked = array_map('intval', $this->outsideSchemeLineIds);
+
+        if ($treatment === FlatRateTreatment::Outside) {
+            // A tick covers the whole document, so bringing it back in clears
+            // the tick from every line the document has on the return.
+            $document = VatDocumentValues::documentKey($line['source_type'] ?? null, $line['source_id'] ?? null);
+
+            $siblings = $lines
+                ->filter(fn (array $row) => (int) $row['journal_line_id'] === $journalLineId
+                    || ($document !== null && VatDocumentValues::documentKey($row['source_type'] ?? null, $row['source_id'] ?? null) === $document))
+                ->pluck('journal_line_id')
+                ->map('intval')
+                ->all();
+
+            $this->outsideSchemeLineIds = array_values(array_diff($ticked, $siblings));
+        } else {
+            $this->outsideSchemeLineIds = [...$ticked, $journalLineId];
+        }
+
+        // The preview was read above, before the tick changed.
+        unset($this->preview, $this->smallOutsidePurchases);
         $this->resetAcceptance();
     }
 
@@ -325,6 +442,17 @@ new #[Title('Tax return')] class extends Component {
         // changed period or agency never leaves orphaned IDs on the record.
         $visibleIds = $this->preview?->returnLines()->pluck('journal_line_id')->map('intval')->all() ?? [];
         $data['excluded_journal_line_ids'] = array_values(array_intersect($this->excludedLineIds, $visibleIds));
+
+        // The same for the outside-the-scheme ticks, and stricter: only a tick
+        // on a line the scheme treats as outside right now survives, so one
+        // left behind by another agency, another period or a day off the
+        // scheme can never come back to life.
+        $outsideIds = $this->preview?->returnLines()
+            ->filter(fn (array $line) => ($line['scheme'] ?? null) === FlatRateTreatment::Outside->value)
+            ->pluck('journal_line_id')
+            ->map('intval')
+            ->all() ?? [];
+        $data['outside_scheme_journal_line_ids'] = array_values(array_intersect(array_map('intval', $this->outsideSchemeLineIds), $outsideIds));
 
         $data['adjustments'] = array_map(fn (array $row) => [
             'kind' => $row['kind'],
@@ -395,18 +523,27 @@ new #[Title('Tax return')] class extends Component {
     </div>
 
     @php($figures = $this->preview)
+    {{-- Set only when HMRC's Flat Rate Scheme covers part of the period. --}}
+    @php($flatRate = $figures?->flatRate)
 
     <div class="mt-8">
         <flux:heading size="lg">{{ __('Preview') }}</flux:heading>
         <flux:subheading>{{ __('Live list of every journal line that will be snapshotted on filing. Uncheck a line to leave it out — handy for imported balances that don’t belong to this period.') }}</flux:subheading>
+        @if ($flatRate)
+            <flux:subheading data-test="outside-scheme-help">{{ __('Under the Flat Rate Scheme, tick “Outside the scheme” for a sale of capital goods whose VAT you reclaimed, or for a single purchase of capital goods costing :amount or more including VAT. Its VAT is then due or reclaimed in full.', ['amount' => $company->currencySymbol().number_format(FlatRateScheme::CAPITAL_GOODS_MINIMUM_CENTS / 100)]) }}</flux:subheading>
+            <flux:subheading data-test="outside-scheme-credits-help">{{ __('Tick a vendor credit or credit memo as well when the bill or invoice it corrects was outside the scheme. The void of a transaction that a filed return accounted for outside the scheme is outside it already.') }}</flux:subheading>
+        @endif
 
-        <x-tax-return.tiles :collected="$figures?->collectedCents ?? 0" :paid="$figures?->paidCents ?? 0" :other="$figures?->otherAdjustmentsCents ?? 0" :net="$figures?->netCents ?? 0" test-prefix="preview" />
+        <x-tax-return.tiles :collected="$figures?->collectedCents ?? 0" :paid="$figures?->paidCents ?? 0" :other="$figures?->otherAdjustmentsCents ?? 0" :flat-rate="$flatRate?->effectOnNetCents()" :net="$figures?->netCents ?? 0" test-prefix="preview" />
 
         <div class="mt-4 overflow-x-auto rounded-lg border border-border">
             <table class="w-full text-sm">
                 <thead class="bg-muted">
                     <tr>
                         <th class="px-4 py-2 text-left w-10">{{ __('Include') }}</th>
+                        @if ($flatRate)
+                            <th class="px-4 py-2 text-left w-10">{{ __('Outside the scheme') }}</th>
+                        @endif
                         <th class="px-4 py-2 text-left">{{ __('Date') }}</th>
                         <th class="px-4 py-2 text-left">{{ __('Entry #') }}</th>
                         <th class="px-4 py-2 text-left">{{ __('Document') }}</th>
@@ -425,6 +562,33 @@ new #[Title('Tax return')] class extends Component {
                                     data-test="include-line-{{ $line['journal_line_id'] }}"
                                 />
                             </td>
+                            @if ($flatRate)
+                                @php($treatment = FlatRateTreatment::tryFrom((string) ($line['scheme'] ?? '')))
+                                <td class="px-4 py-2">
+                                    @if ($treatment === null)
+                                        {{-- Dated on a day off the scheme: the normal rules apply to it anyway. --}}
+                                        <span class="text-muted-foreground" title="{{ __('Not on the scheme on this date.') }}">—</span>
+                                    @elseif (! $treatment->canBeChanged())
+                                        <flux:checkbox
+                                            checked
+                                            disabled
+                                            aria-label="{{ __('Outside the scheme') }}"
+                                            title="{{ $treatment->fixedReason() }}"
+                                            data-test="outside-scheme-fixed-{{ $line['journal_line_id'] }}"
+                                        />
+                                    @else
+                                        {{-- Keyed by its state: a tick covers the whole document, so the
+                                             server can change a box the reviewer did not click. --}}
+                                        <flux:checkbox
+                                            wire:key="outside-scheme-{{ $line['journal_line_id'] }}-{{ $treatment->value }}"
+                                            :checked="$treatment->isOutside()"
+                                            aria-label="{{ __('Outside the scheme') }}"
+                                            wire:click="toggleOutsideScheme({{ $line['journal_line_id'] }})"
+                                            data-test="outside-scheme-line-{{ $line['journal_line_id'] }}"
+                                        />
+                                    @endif
+                                </td>
+                            @endif
                             <td class="px-4 py-2 whitespace-nowrap">{{ $line['entry_date']->toDateString() }}</td>
                             <td class="px-4 py-2 font-mono">{{ $line['entry_no'] }}</td>
                             <td class="px-4 py-2">{{ $line['doc_label'] }}</td>
@@ -432,11 +596,38 @@ new #[Title('Tax return')] class extends Component {
                             <td class="px-4 py-2 text-right font-mono">{{ number_format($line['amount_cents'] / 100, 2) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="px-4 py-8 text-center text-muted-foreground">{{ __('No transactions in this period for this agency.') }}</td></tr>
+                        <tr><td colspan="{{ $flatRate ? 7 : 6 }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No transactions in this period for this agency.') }}</td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
+
+        @if ($flatRate)
+            @if ($this->smallOutsidePurchases !== [])
+                <div class="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950" data-test="small-outside-purchase-warning">
+                    <div class="font-medium">{{ __('Some purchases outside the scheme cost less than :amount including VAT.', ['amount' => $company->currencySymbol().number_format(FlatRateScheme::CAPITAL_GOODS_MINIMUM_CENTS / 100)]) }}</div>
+                    <div class="mt-1 text-muted-foreground">{{ __('Under the Flat Rate Scheme, input VAT can only be reclaimed on a single purchase of capital goods at or above that price. You can still file — check each one first.') }}</div>
+                    <ul class="mt-2 space-y-1">
+                        @foreach ($this->smallOutsidePurchases as $purchase)
+                            <li class="flex justify-between gap-4">
+                                <span>{{ $purchase['label'] }}</span>
+                                <span class="font-mono">{{ $company->currencySymbol() }}{{ number_format($purchase['gross_cents'] / 100, 2) }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+
+            <x-tax-return.flat-rate
+                class="mt-4 !mb-0"
+                :figures="$flatRate"
+                :symbol="$company->currencySymbol()"
+                :filed="false"
+                :payable-account="$this->agency?->payableAccount"
+                :income-account="$this->agency?->flatRateIncomeAccount"
+                :expense-account="$this->agency?->flatRateExpenseAccount"
+            />
+        @endif
     </div>
 
     <div class="mt-8">
@@ -520,7 +711,7 @@ new #[Title('Tax return')] class extends Component {
 
     <div class="mt-6 flex justify-end gap-2">
         <flux:button variant="filled" wire:click="saveDraft" data-test="save-draft-button">{{ __('Save draft') }}</flux:button>
-        <flux:button variant="primary" wire:click="fileReturn" :disabled="! $this->canFile" wire:confirm="{{ __('File this return? The snapshot is permanent, the period will be locked for this agency, and adjustments coded to other accounts will post to the ledger.') }}" data-test="file-return-button">{{ __('File return') }}</flux:button>
+        <flux:button variant="primary" wire:click="fileReturn" :disabled="! $this->canFile" wire:confirm="{{ $flatRate ? __('File this return? The snapshot is permanent, the period will be locked for this agency, and the Flat Rate Scheme entry and any adjustments coded to other accounts will post to the ledger.') : __('File this return? The snapshot is permanent, the period will be locked for this agency, and adjustments coded to other accounts will post to the ledger.') }}" data-test="file-return-button">{{ __('File return') }}</flux:button>
     </div>
     @endif
 </section>

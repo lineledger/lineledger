@@ -2,30 +2,10 @@
 
 namespace App\Services\Tax;
 
-use App\Enums\BillStatus;
-use App\Enums\ChequeStatus;
-use App\Enums\CreditMemoStatus;
-use App\Enums\ExpenseStatus;
-use App\Enums\InvoiceStatus;
-use App\Enums\SalesReceiptStatus;
-use App\Enums\VendorCreditStatus;
-use App\Models\Bill;
-use App\Models\Cheque;
-use App\Models\CreditMemo;
-use App\Models\Expense;
-use App\Models\Invoice;
-use App\Models\SalesReceipt;
 use App\Models\TaxAgency;
-use App\Models\TaxCode;
 use App\Models\TaxReturn;
-use App\Models\VendorCredit;
-use App\Scopes\CompanyScope;
-use App\Support\Currency;
-use BackedEnum;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
 
 /**
  * Works out the HMRC nine-box VAT return for a VAT agency and period.
@@ -54,33 +34,23 @@ use Illuminate\Database\Eloquent\Model;
  * Boxes 2, 8 and 9 cover Northern Ireland's trade in goods with the EU, which
  * the ledger does not distinguish; they are reported as zero.
  *
+ * Under HMRC's Flat Rate Scheme four boxes change (VAT Notice 700/12 §4.1:
+ * https://www.gov.uk/guidance/how-to-fill-in-and-submit-your-vat-return-vat-notice-70012).
+ * Box 1 is the flat rate VAT plus any VAT accounted for outside the scheme;
+ * Box 4 is only the input VAT reclaimed outside it (capital goods of £2,000 or
+ * more including VAT); Box 6 is the flat rate turnover including VAT, plus the
+ * ex-VAT value of sales outside the scheme; Box 7 is the ex-VAT value of the
+ * purchases claimed in Box 4. {@see FlatRateSchemeCalculator} works them out,
+ * and Box 5 still equals the tax return's net owing.
+ *
  * Pure read service: nothing here writes.
  */
 class VatReturnCalculator
 {
-    /**
-     * Documents that can be opening balances — carried in from before the
-     * books started, so never part of a period's sales or purchases.
-     */
-    private const HAS_OPENING_BALANCE_FLAG = [Invoice::class, CreditMemo::class, Bill::class, VendorCredit::class, Cheque::class];
-
-    /**
-     * Each document's voided status. A voided document with no reversing entry
-     * (voided outside the posting pipeline) is left off every return.
-     *
-     * @var array<class-string<Model>, BackedEnum>
-     */
-    private const VOID_STATUS = [
-        Invoice::class => InvoiceStatus::Void,
-        SalesReceipt::class => SalesReceiptStatus::Void,
-        CreditMemo::class => CreditMemoStatus::Void,
-        Bill::class => BillStatus::Void,
-        Expense::class => ExpenseStatus::Void,
-        Cheque::class => ChequeStatus::Void,
-        VendorCredit::class => VendorCreditStatus::Void,
-    ];
-
-    public function __construct(protected TaxReturnCalculator $returns) {}
+    public function __construct(
+        protected TaxReturnCalculator $returns,
+        protected VatDocumentValues $documents,
+    ) {}
 
     /**
      * The boxes for a tax return: frozen at filing when the return carries a
@@ -116,9 +86,21 @@ class VatReturnCalculator
 
     public function fromFigures(TaxReturnFigures $figures, TaxAgency $agency, CarbonInterface $start, CarbonInterface $end): VatReturnBoxes
     {
-        $excluded = $this->excludedDocuments($figures);
-
         $other = $figures->otherAdjustmentsCents;
+        $flatRate = $figures->flatRate;
+
+        if ($flatRate !== null) {
+            // The flat rate VAT replaces the VAT charged on sales in the
+            // scheme, and input VAT in the scheme is not reclaimed.
+            return VatReturnBoxes::make(
+                vatOnSales: $figures->collectedCents + max($other, 0) + $flatRate->incomeEffectCents(),
+                vatReclaimed: $figures->paidCents + max(-$other, 0) - $flatRate->expenseEffectCents(),
+                netSales: $flatRate->salesValueCents(),
+                netPurchases: $flatRate->purchasesValueCents(),
+            );
+        }
+
+        $excluded = $this->excludedDocuments($figures);
 
         return VatReturnBoxes::make(
             vatOnSales: $figures->collectedCents + max($other, 0),
@@ -129,192 +111,39 @@ class VatReturnCalculator
     }
 
     /**
-     * Ex-VAT value of the sales coded to the agency's tax codes: invoices and
-     * sales receipts, less credit memos. An invoice's document-level discount
-     * is shared across its lines by value, so only the coded lines' share
-     * comes off.
+     * Ex-VAT value of the sales coded to the agency's tax codes
+     * ({@see VatDocumentValues::netSalesCents()}).
      *
-     * @param  array<string, true>  $excluded  "Model\Class:id" keys left off the return
+     * @param  array<string, true|array{original?: true, reversal?: true}>  $excluded  "Model\Class:id" keys left off the return
      */
     public function netSalesCents(TaxAgency $agency, CarbonInterface $start, CarbonInterface $end, array $excluded = []): int
     {
-        $codeIds = $this->agencyTaxCodeIds($agency);
-
-        if ($codeIds === []) {
-            return 0;
-        }
-
-        return $this->sumDocuments(Invoice::class, 'invoice_date', $agency, $start, $end, $codeIds, $excluded, 1, 'line_subtotal_cents', discounted: true)
-            + $this->sumDocuments(SalesReceipt::class, 'receipt_date', $agency, $start, $end, $codeIds, $excluded, 1, 'line_subtotal_cents')
-            + $this->sumDocuments(CreditMemo::class, 'credit_memo_date', $agency, $start, $end, $codeIds, $excluded, -1, 'line_subtotal_cents');
+        return $this->documents->netSalesCents($agency, $start, $end, $excluded);
     }
 
     /**
-     * Ex-VAT value of the purchases coded to the agency's tax codes: bills,
-     * expenses and cheques, less vendor credits.
+     * Ex-VAT value of the purchases coded to the agency's tax codes
+     * ({@see VatDocumentValues::netPurchasesCents()}).
      *
-     * @param  array<string, true>  $excluded  "Model\Class:id" keys left off the return
+     * @param  array<string, true|array{original?: true, reversal?: true}>  $excluded  "Model\Class:id" keys left off the return
      */
     public function netPurchasesCents(TaxAgency $agency, CarbonInterface $start, CarbonInterface $end, array $excluded = []): int
     {
-        $codeIds = $this->agencyTaxCodeIds($agency);
-
-        if ($codeIds === []) {
-            return 0;
-        }
-
-        return $this->sumDocuments(Bill::class, 'bill_date', $agency, $start, $end, $codeIds, $excluded, 1, 'line_subtotal_cents')
-            + $this->sumDocuments(Expense::class, 'expense_date', $agency, $start, $end, $codeIds, $excluded, 1, 'amount_cents')
-            + $this->sumDocuments(Cheque::class, 'cheque_date', $agency, $start, $end, $codeIds, $excluded, 1, 'amount_cents')
-            + $this->sumDocuments(VendorCredit::class, 'vendor_credit_date', $agency, $start, $end, $codeIds, $excluded, -1, 'line_subtotal_cents');
-    }
-
-    /**
-     * @param  class-string<Model>  $model
-     * @param  list<int>  $codeIds
-     * @param  array<string, true>  $excluded
-     */
-    protected function sumDocuments(
-        string $model,
-        string $dateColumn,
-        TaxAgency $agency,
-        CarbonInterface $start,
-        CarbonInterface $end,
-        array $codeIds,
-        array $excluded,
-        int $sign,
-        string $netColumn,
-        bool $discounted = false,
-    ): int {
-        $instance = new $model;
-        $table = $instance->getTable();
-        $from = CarbonImmutable::parse($start)->toDateString();
-        $to = CarbonImmutable::parse($end)->toDateString();
-        $void = self::VOID_STATUS[$model]->value;
-
-        // The agency fixes the company, so drop only the tenant scope — soft
-        // deletes still apply.
-        $query = $model::query()
-            ->withoutGlobalScope(CompanyScope::class)
-            ->where($table.'.company_id', $agency->company_id)
-            ->whereNotNull($table.'.journal_entry_id')
-            ->where(fn (Builder $q) => $q
-                // Dated in the period (and not voided off the books entirely)…
-                ->where(fn (Builder $dated) => $dated
-                    ->whereDate($table.'.'.$dateColumn, '>=', $from)
-                    ->whereDate($table.'.'.$dateColumn, '<=', $to)
-                    ->where(fn (Builder $live) => $live
-                        ->where($table.'.status', '!=', $void)
-                        ->orWhereHas('journalEntry', fn (Builder $entry) => $entry->whereNotNull('reversed_by_entry_id'))))
-                // …or voided by a reversing entry dated in the period.
-                ->orWhere(fn (Builder $voided) => $voided
-                    ->where($table.'.status', $void)
-                    ->whereHas('journalEntry.reversedBy', fn (Builder $reversal) => $reversal
-                        ->whereDate('entry_date', '>=', $from)
-                        ->whereDate('entry_date', '<=', $to))))
-            ->whereHas('lines', fn ($lines) => $lines->where(
-                fn ($q) => $q->whereIn('tax_code_id', $codeIds)->orWhereIn('secondary_tax_code_id', $codeIds),
-            ))
-            ->with(['lines', 'journalEntry.reversedBy']);
-
-        if (in_array($model, self::HAS_OPENING_BALANCE_FLAG, true)) {
-            $query->where(fn ($q) => $q->whereNull($table.'.is_opening_balance')->orWhere($table.'.is_opening_balance', false));
-        }
-
-        $total = 0;
-
-        foreach ($query->get() as $document) {
-            if (isset($excluded[$model.':'.$document->getKey()])) {
-                continue;
-            }
-
-            $occurrences = $this->occurrencesInPeriod($document, $dateColumn, $from, $to);
-
-            if ($occurrences === 0) {
-                continue;
-            }
-
-            $coded = 0;
-            $all = 0;
-
-            foreach ($document->getRelation('lines') as $line) {
-                $net = (int) $line->{$netColumn};
-                $all += $net;
-
-                if (in_array((int) $line->tax_code_id, $codeIds, true) || in_array((int) $line->secondary_tax_code_id, $codeIds, true)) {
-                    $coded += $net;
-                }
-            }
-
-            $discount = $discounted ? (int) $document->getAttribute('document_discount_cents') : 0;
-
-            if ($discount > 0 && $all > 0) {
-                $coded -= intdiv($discount * $coded, $all);
-            }
-
-            $total += $occurrences * $sign * $this->toHome($document, $coded);
-        }
-
-        return $total;
-    }
-
-    /**
-     * How a document counts in the period, mirroring its journal entries: +1
-     * for the original dated in it, −1 for a reversing (void) entry dated in
-     * it — so a document posted and voided in the same period nets to 0.
-     */
-    protected function occurrencesInPeriod(Model $document, string $dateColumn, string $from, string $to): int
-    {
-        $inPeriod = fn (?string $date): bool => $date !== null && $date >= $from && $date <= $to;
-
-        $documentDate = $document->getAttribute($dateColumn);
-        $reversal = $document->getRelation('journalEntry')?->getRelation('reversedBy');
-        $reversalDate = $reversal?->getAttribute('entry_date');
-
-        return ($inPeriod($documentDate ? CarbonImmutable::parse($documentDate)->toDateString() : null) ? 1 : 0)
-            - ($inPeriod($reversalDate ? CarbonImmutable::parse($reversalDate)->toDateString() : null) ? 1 : 0);
-    }
-
-    protected function toHome(Model $document, int $cents): int
-    {
-        $rate = (string) ($document->fx_rate ?? '');
-
-        return $rate !== '' && $rate !== '1' && bccomp($rate, '1', 8) !== 0
-            ? Currency::toHomeCents($cents, $rate)
-            : $cents;
-    }
-
-    /**
-     * @return list<int>
-     */
-    protected function agencyTaxCodeIds(TaxAgency $agency): array
-    {
-        return TaxCode::query()
-            ->withoutGlobalScope(CompanyScope::class)
-            ->where('company_id', $agency->company_id)
-            ->where('agency_id', $agency->id)
-            ->pluck('id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
+        return $this->documents->netPurchasesCents($agency, $start, $end, $excluded);
     }
 
     /**
      * The source documents whose VAT lines were left off the return: their
      * values come off Boxes 6 and 7 too, so a document moved to the next
-     * period moves whole.
+     * period moves whole. A document voided in the period has two lines; each
+     * takes its own half of the value with it.
      *
-     * @return array<string, true>
+     * @return array<string, array{original?: true, reversal?: true}>
      */
     protected function excludedDocuments(TaxReturnFigures $figures): array
     {
-        $keys = [];
-
-        foreach ($figures->returnLines() as $line) {
-            if (($line['excluded'] ?? false) && $line['source_type'] !== null && $line['source_id'] !== null) {
-                $keys[$line['source_type'].':'.$line['source_id']] = true;
-            }
-        }
-
-        return $keys;
+        return VatDocumentValues::excludedOccurrences(
+            $figures->returnLines()->filter(fn (array $line) => $line['excluded'] ?? false),
+        );
     }
 }

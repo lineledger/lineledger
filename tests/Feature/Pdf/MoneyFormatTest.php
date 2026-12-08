@@ -126,7 +126,9 @@ it('prints report PDFs in the money format', function () {
     actAsCompanyOwner($company);
     $income = acctOfType($company, AccountType::Income);
     $bank = acctOfType($company, AccountType::Asset);
-    postEntry($company, now()->toDateString(), [
+    // The organization's own today: the report runs to it, and after midnight
+    // UTC that is still the day before the server's.
+    postEntry($company, $company->currentDateTime()->toDateString(), [
         ['account' => $bank, 'debit' => 123456],
         ['account' => $income, 'credit' => 123456],
     ]);

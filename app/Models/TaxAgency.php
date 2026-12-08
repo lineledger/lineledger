@@ -5,13 +5,18 @@ namespace App\Models;
 use App\Concerns\BelongsToCompany;
 use App\Enums\TaxReturnStatus;
 use App\Support\Locales;
+use App\Support\Tax\FlatRateScheme;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['company_id', 'name', 'registration_number', 'payable_account_id', 'is_active'])]
+#[Fillable([
+    'company_id', 'name', 'registration_number', 'payable_account_id',
+    'flat_rate_scheme', 'flat_rate_income_account_id', 'flat_rate_expense_account_id',
+    'is_active',
+])]
 class TaxAgency extends Model
 {
     use BelongsToCompany;
@@ -22,6 +27,37 @@ class TaxAgency extends Model
     public function payableAccount(): BelongsTo
     {
         return $this->belongsTo(Account::class, 'payable_account_id');
+    }
+
+    /**
+     * Where a filed return posts the flat rate VAT less the VAT charged on
+     * sales, when the agency is on HMRC's Flat Rate Scheme.
+     *
+     * @return BelongsTo<Account, $this>
+     */
+    public function flatRateIncomeAccount(): BelongsTo
+    {
+        return $this->belongsTo(Account::class, 'flat_rate_income_account_id');
+    }
+
+    /**
+     * Where a filed return posts the input VAT the Flat Rate Scheme does not
+     * let the business reclaim.
+     *
+     * @return BelongsTo<Account, $this>
+     */
+    public function flatRateExpenseAccount(): BelongsTo
+    {
+        return $this->belongsTo(Account::class, 'flat_rate_expense_account_id');
+    }
+
+    /**
+     * The agency's time on HMRC's Flat Rate Scheme — its rates and the day it
+     * left — or null when it is not on the scheme.
+     */
+    public function flatRateScheme(): ?FlatRateScheme
+    {
+        return FlatRateScheme::fromAgency($this);
     }
 
     /**
@@ -67,6 +103,7 @@ class TaxAgency extends Model
     protected function casts(): array
     {
         return [
+            'flat_rate_scheme' => 'array',
             'is_active' => 'boolean',
         ];
     }

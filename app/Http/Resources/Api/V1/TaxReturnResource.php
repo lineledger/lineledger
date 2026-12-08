@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Api\V1;
 
 use App\Models\TaxReturn;
+use App\Services\Tax\VatReturnBoxes;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -29,6 +30,13 @@ class TaxReturnResource extends JsonResource
             'net_cents' => (int) $this->net_cents,
             'adjustment_journal_entry_id' => $this->adjustment_journal_entry_id,
             'reconciliation' => $this->reconciliation,
+            // The journal lines ticked as outside HMRC's Flat Rate Scheme.
+            'outside_scheme_journal_line_ids' => array_values(array_map('intval', $this->outside_scheme_journal_line_ids ?? [])),
+            // Both frozen at filing, so null on a draft: the nine boxes of a
+            // UK VAT return, and the Flat Rate Scheme calculation behind them
+            // (null as well when the return was not under the scheme).
+            'vat_boxes' => $this->frozenVatBoxes(),
+            'flat_rate' => $this->frozenFlatRate()?->toArray(),
             'filing_reference' => $this->filing_reference,
             'notes' => $this->notes,
             'filed_at' => optional($this->filed_at)->toIso8601String(),
@@ -46,6 +54,9 @@ class TaxReturnResource extends JsonResource
                 'source_id' => $line->source_id,
                 'doc_label' => $line->doc_label,
                 'is_reversal' => (bool) $line->is_reversal,
+                // How the line was treated under HMRC's Flat Rate Scheme;
+                // null on a day off the scheme and on any other return.
+                'flat_rate_treatment' => $line->flatRateTreatment()?->value,
             ])->all()),
             'adjustments' => $this->whenLoaded('adjustments', fn () => $this->adjustments->map(fn ($adjustment) => [
                 'id' => $adjustment->id,
@@ -55,5 +66,21 @@ class TaxReturnResource extends JsonResource
                 'memo' => $adjustment->memo,
             ])->all()),
         ];
+    }
+
+    /**
+     * The nine HMRC boxes frozen when a UK return was filed, or null for a
+     * draft and for a return that never had them.
+     *
+     * @return array<string, int>|null
+     */
+    private function frozenVatBoxes(): ?array
+    {
+        // Read through the cast as mixed: most returns have no snapshot.
+        $snapshot = $this->resource->getAttribute('vat_boxes');
+
+        return is_array($snapshot) && $snapshot !== []
+            ? VatReturnBoxes::fromArray($snapshot)->toArray()
+            : null;
     }
 }

@@ -6,6 +6,7 @@ use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
 use App\Enums\TaxReturnStatus;
 use App\Exceptions\Posting\PostedDocumentDeletionException;
+use App\Services\Tax\FlatRateFigures;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -19,7 +20,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'period_start', 'period_end', 'status',
     'collected_cents', 'paid_cents', 'other_adjustments_cents', 'net_cents',
     'adjustment_journal_entry_id',
-    'filing_reference', 'notes', 'excluded_journal_line_ids', 'reconciliation', 'vat_boxes',
+    'filing_reference', 'notes', 'excluded_journal_line_ids', 'outside_scheme_journal_line_ids',
+    'reconciliation', 'vat_boxes', 'flat_rate',
     'filed_at', 'filed_by_user_id',
     'voided_at', 'voided_by_user_id', 'void_reason',
 ])]
@@ -117,6 +119,21 @@ class TaxReturn extends Model
     }
 
     /**
+     * The Flat Rate Scheme calculation frozen when the return was filed. Null
+     * for a draft — its figures are worked out live — and for a return that
+     * was not under the scheme.
+     */
+    public function frozenFlatRate(): ?FlatRateFigures
+    {
+        // Read through the cast as mixed: most returns have no snapshot.
+        $snapshot = $this->getAttribute('flat_rate');
+
+        return is_array($snapshot) && $snapshot !== []
+            ? FlatRateFigures::fromArray($snapshot)
+            : null;
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -130,8 +147,10 @@ class TaxReturn extends Model
             'other_adjustments_cents' => 'integer',
             'net_cents' => 'integer',
             'excluded_journal_line_ids' => 'array',
+            'outside_scheme_journal_line_ids' => 'array',
             'reconciliation' => 'array',
             'vat_boxes' => 'array',
+            'flat_rate' => 'array',
             'filed_at' => 'datetime',
             'voided_at' => 'datetime',
         ];

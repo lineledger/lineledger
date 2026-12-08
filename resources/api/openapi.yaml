@@ -714,7 +714,7 @@ paths:
     delete: { tags: [Tax], summary: "Delete a draft return for good: the audit log and the Voided/Deleted Transactions report keep a record, and its number is not handed out again. An optional reason is kept with the record. 409 for a filed return (void it) or a voided one (it is kept)", responses: { '204': {description: Deleted.}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
   /tax-returns/{taxReturn}/file:
     parameters: [{ $ref: '#/components/parameters/taxReturn' }]
-    post: { tags: [Tax], summary: "File a draft tax return (snapshots the contributing lines and posts the adjustments coded to other accounts; 422 when it doesn't agree with the tax payable account unless accepted_difference_cents names the difference)", requestBody: {$ref: '#/components/requestBodies/TaxReturnFile'}, responses: { '200': {$ref: '#/components/responses/TaxReturn'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
+    post: { tags: [Tax], summary: "File a draft tax return (snapshots the contributing lines and posts the adjustments coded to other accounts and, under the VAT Flat Rate Scheme, the scheme's effect; 422 when it doesn't agree with the tax payable account unless accepted_difference_cents names the difference)", requestBody: {$ref: '#/components/requestBodies/TaxReturnFile'}, responses: { '200': {$ref: '#/components/responses/TaxReturn'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
   /tax-returns/{taxReturn}/void:
     parameters: [{ $ref: '#/components/parameters/taxReturn' }]
     post: { tags: [Tax], summary: Void a filed tax return (reverses the journal entry its adjustments posted), requestBody: {$ref: '#/components/requestBodies/TaxReturnVoid'}, responses: { '200': {$ref: '#/components/responses/TaxReturn'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
@@ -1819,6 +1819,13 @@ components:
         name: { type: string }
         registration_number: { type: [string, "null"] }
         payable_account_id: { type: integer }
+        flat_rate_scheme:
+          description: "The agency's time on HMRC's VAT Flat Rate Scheme (UK VAT only); null when it is not on the scheme."
+          oneOf:
+            - { $ref: '#/components/schemas/FlatRateScheme' }
+            - { type: "null" }
+        flat_rate_income_account_id: { type: [integer, "null"], description: "Where a filed return posts the flat rate VAT less the VAT charged on sales. Always set while the agency is on the scheme; null if it never was, or once cleared." }
+        flat_rate_expense_account_id: { type: [integer, "null"], description: "Where a filed return posts the input VAT the scheme does not let the business reclaim. Always set while the agency is on the scheme; null if it never was, or once cleared." }
         is_active: { type: boolean }
         created_at: { type: [string, "null"], format: date-time }
     TaxAgencyInput:
@@ -1828,7 +1835,30 @@ components:
         name: { type: string, maxLength: 255 }
         registration_number: { type: [string, "null"], maxLength: 50 }
         payable_account_id: { type: integer, description: "The liability account tax collected for this agency accrues to." }
+        flat_rate_scheme:
+          description: "Puts the agency on HMRC's VAT Flat Rate Scheme, or (null) takes it off. Omit to leave what is saved as it is. Only an organization that files a UK VAT return may use it; any other answers 422."
+          oneOf:
+            - { $ref: '#/components/schemas/FlatRateScheme' }
+            - { type: "null" }
+        flat_rate_income_account_id: { type: [integer, "null"], description: "An account of this company that is not an AR/AP control account or the agency's payable account. Omit or send null with the scheme on and the agency keeps its current account, or a \"Flat Rate Scheme VAT Adjustment\" income account is found or created when it has none. Null with the scheme off clears it." }
+        flat_rate_expense_account_id: { type: [integer, "null"], description: "As flat_rate_income_account_id; the account found or created is an \"Irrecoverable VAT\" expense account." }
         is_active: { type: boolean }
+    FlatRateScheme:
+      type: object
+      description: "A VAT registration's time on HMRC's Flat Rate Scheme. The business is on the scheme from its first rate's date up to, but not including, left_on. A VAT period that holds a change of rate, or the day the business joined or left, is worked out in parts, one each side of the date."
+      required: [rates]
+      properties:
+        rates:
+          type: array
+          minItems: 1
+          description: "The flat rate from each date. Sent in any order, stored and returned oldest first; each date may appear once."
+          items:
+            type: object
+            required: [from, basis_points]
+            properties:
+              from: { type: string, format: date, description: "The first day this rate applies." }
+              basis_points: { type: integer, minimum: 1, maximum: 9999, description: "The flat rate in basis points (1650 = 16.5%)." }
+        left_on: { type: [string, "null"], format: date, description: "The first day back under the normal VAT rules; the scheme applies through the day before. After the last rate's date. Null while still on the scheme." }
     TaxReturn:
       type: object
       properties:
@@ -1838,10 +1868,10 @@ components:
         period_start: { type: string, format: date }
         period_end: { type: string, format: date }
         status: { type: string, enum: [draft, filed, void] }
-        collected_cents: { type: integer, description: "Tax collected, including collected adjustments. Provisional on a draft; frozen on filing." }
-        paid_cents: { type: integer, description: "Input tax credits, including ITC adjustments." }
+        collected_cents: { type: integer, description: "Tax collected, including collected adjustments. Provisional on a draft; frozen on filing. Under the VAT Flat Rate Scheme this stays the VAT charged in the ledger." }
+        paid_cents: { type: integer, description: "Input tax credits, including ITC adjustments. Under the VAT Flat Rate Scheme this stays the input VAT in the ledger, reclaimed or not." }
         other_adjustments_cents: { type: integer, description: "Sum of the Other adjustments, signed by their effect on the net owing (a commission is negative)." }
-        net_cents: { type: integer, description: "collected less paid plus other adjustments; positive means owing." }
+        net_cents: { type: integer, description: "collected less paid plus other adjustments; positive means owing. Under the VAT Flat Rate Scheme the scheme's effect is added too (flat_rate.effect_on_net_cents once filed), on a draft as well." }
         adjustment_journal_entry_id: { type: [integer, "null"], description: "The journal entry filing posted for adjustments coded to an account other than the tax payable account." }
         reconciliation:
           type: [object, "null"]
@@ -1862,9 +1892,24 @@ components:
             return_collected_cents: { type: integer }
             return_itc_cents: { type: integer }
             return_other_cents: { type: integer }
+            return_flat_rate_cents: { type: integer, description: "The VAT Flat Rate Scheme's effect on the net owing. Present only when the return was under the scheme; already part of to_post_cents and return_net_cents." }
             return_net_cents: { type: integer }
             difference_cents: { type: integer, description: "projected_cents less return_net_cents." }
             accepted_difference_cents: { type: integer }
+        outside_scheme_journal_line_ids:
+          type: array
+          description: "The journal lines accounted for outside the VAT Flat Rate Scheme. Empty unless set; ignored when the agency is not on the scheme. The void of a transaction that an earlier filed return accounted for outside the scheme is outside it without being listed."
+          items: { type: integer }
+        vat_boxes:
+          description: "The nine boxes of a UK VAT return, frozen on filing. Null on a draft and outside the UK."
+          oneOf:
+            - { $ref: '#/components/schemas/VatReturnBoxes' }
+            - { type: "null" }
+        flat_rate:
+          description: "The VAT Flat Rate Scheme calculation, frozen on filing. Null on a draft and on a return that was not under the scheme."
+          oneOf:
+            - { $ref: '#/components/schemas/FlatRateFigures' }
+            - { type: "null" }
         filing_reference: { type: [string, "null"] }
         notes: { type: [string, "null"] }
         filed_at: { type: [string, "null"], format: date-time }
@@ -1890,6 +1935,10 @@ components:
               source_id: { type: [integer, "null"] }
               doc_label: { type: [string, "null"] }
               is_reversal: { type: boolean }
+              flat_rate_treatment:
+                type: [string, "null"]
+                enum: [in_scheme, outside, outside_with_original, always_outside, null]
+                description: "How the line was treated under the VAT Flat Rate Scheme when the return was filed. in_scheme: the flat rate replaced its output VAT, or its input VAT was not reclaimed. outside: it was listed in outside_scheme_journal_line_ids, itself or through its document. outside_with_original: the void of a transaction that an earlier filed return accounted for outside the scheme. always_outside: output VAT with no sales document behind it. Null on a day off the scheme and on a return that was not under it."
     TaxReturnInput:
       type: object
       required: [tax_agency_id, period_start, period_end]
@@ -1903,6 +1952,10 @@ components:
         excluded_journal_line_ids:
           type: array
           description: "Journal lines to leave off the return. Omit to keep the saved list; an empty array clears it."
+          items: { type: integer }
+        outside_scheme_journal_line_ids:
+          type: array
+          description: "Journal lines on the agency's VAT payable account to account for outside the VAT Flat Rate Scheme: output VAT is then due in full (the sale of capital goods whose VAT was reclaimed) and input VAT is reclaimed (a single purchase of capital goods of £2,000 or more including VAT). One line takes its whole document outside. Omit to keep the saved list; an empty array clears it. Ignored when the agency is not on the scheme, and for ids that are not VAT lines of the period."
           items: { type: integer }
         adjustments:
           type: array
@@ -1924,6 +1977,52 @@ components:
         account_id: { type: integer, description: "The agency's tax payable account for an amount already in the ledger (no entry is posted); any other account posts against the tax payable account on filing, dated the period's last day. Not an AR/AP control account." }
         amount_cents: { type: integer, description: "Non-zero." }
         memo: { type: [string, "null"], maxLength: 255 }
+    VatReturnBoxes:
+      type: object
+      description: "The nine boxes of HMRC's VAT return, in pence. Boxes 6 to 9 are whole pounds (pence dropped), so always a multiple of 100. Box 5 always equals the return's net_cents."
+      properties:
+        box1: { type: integer, description: "VAT due on sales and other outputs. Under the Flat Rate Scheme: the flat rate VAT plus VAT accounted for outside the scheme." }
+        box2: { type: integer, description: "VAT due on acquisitions of goods from the EU (Northern Ireland). Always 0." }
+        box3: { type: integer, description: "Total VAT due (Box 1 + Box 2)." }
+        box4: { type: integer, description: "VAT reclaimed on purchases and other inputs. Under the Flat Rate Scheme: only the input VAT reclaimed outside the scheme." }
+        box5: { type: integer, description: "Net VAT (Box 3 − Box 4), signed: positive to pay HMRC, negative to reclaim." }
+        box6: { type: integer, description: "Total value of sales excluding VAT. Under the Flat Rate Scheme: the flat rate turnover including VAT, plus the ex-VAT value of sales outside the scheme." }
+        box7: { type: integer, description: "Total value of purchases excluding VAT. Under the Flat Rate Scheme: only the purchases accounted for outside the scheme." }
+        box8: { type: integer, description: "Total value of goods supplied to the EU (Northern Ireland). Always 0." }
+        box9: { type: integer, description: "Total value of goods acquired from the EU (Northern Ireland). Always 0." }
+    FlatRateFigures:
+      type: object
+      description: "A VAT return's Flat Rate Scheme calculation, in pence. The period is cut into segments (runs of days on the scheme at one rate, or off it) and each is worked out on its own; the totals are their sums. \"Outside\" figures are under the normal VAT rules: every line on a day off the scheme, and on a day on it the lines accounted for outside the scheme."
+      properties:
+        segments:
+          type: array
+          items:
+            type: object
+            properties:
+              from: { type: string, format: date }
+              to: { type: string, format: date }
+              basis_points: { type: [integer, "null"], description: "The flat rate (1650 = 16.5%), or null for days off the scheme." }
+              turnover_cents: { type: integer, description: "Flat rate turnover: the sales in the scheme, including VAT." }
+              flat_rate_vat_cents: { type: integer, description: "turnover_cents × the rate, rounded half-up to the penny." }
+              vat_charged_cents: { type: integer, description: "Output VAT on those sales, which the flat rate VAT replaces." }
+              input_vat_not_reclaimed_cents: { type: integer }
+              outside_vat_on_sales_cents: { type: integer }
+              outside_input_vat_cents: { type: integer }
+              outside_net_sales_cents: { type: integer }
+              outside_net_purchases_cents: { type: integer }
+        turnover_cents: { type: integer }
+        flat_rate_vat_cents: { type: integer }
+        vat_charged_cents: { type: integer }
+        input_vat_not_reclaimed_cents: { type: integer, description: "Input VAT on purchases in the scheme, which is not reclaimed." }
+        outside_vat_on_sales_cents: { type: integer, description: "Output VAT due in full, under the normal rules." }
+        outside_input_vat_cents: { type: integer, description: "Input VAT reclaimed, under the normal rules." }
+        outside_net_sales_cents: { type: integer, description: "Ex-VAT value of the sales under the normal rules." }
+        outside_net_purchases_cents: { type: integer, description: "Ex-VAT value of the purchases under the normal rules." }
+        income_effect_cents: { type: integer, description: "flat_rate_vat_cents less vat_charged_cents: what filing posted against the flat rate income account. Negative when the business keeps part of the VAT it charged." }
+        expense_effect_cents: { type: integer, description: "input_vat_not_reclaimed_cents: what filing posted against the flat rate expense account." }
+        effect_on_net_cents: { type: integer, description: "income_effect_cents plus expense_effect_cents: the change the scheme makes to net_cents." }
+        sales_value_cents: { type: integer, description: "Box 6 before the pence are dropped: turnover_cents plus outside_net_sales_cents." }
+        purchases_value_cents: { type: integer, description: "Box 7 before the pence are dropped: outside_net_purchases_cents." }
     TaxReturnFileInput:
       type: object
       properties:

@@ -134,6 +134,26 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Read balance_cents off an invoice and unapplied_cents off a receipt instead of doing the arithmetic yourself; the server\'s figures already account for credits and reconciled balances.') }}</li>
         </ul>
 
+        {{-- ──────────── UK VAT returns and the Flat Rate Scheme ──────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('UK VAT returns and the Flat Rate Scheme') }}</flux:heading>
+        <flux:text>
+            {{ __('A UK organization’s filed tax return carries vat_boxes: the nine boxes of the HMRC VAT return in pence, frozen when the return is filed and null on a draft. An organization on HMRC’s Flat Rate Scheme owes a flat percentage of its turnover including VAT rather than the VAT it charged less the VAT it reclaimed, and the API sets the scheme up and reports it:') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li><code>flat_rate_scheme</code> — {{ __('on a tax agency. Its rates list gives the flat rate from each date in basis points (1650 is 16.5%), and left_on is the first day back under the normal VAT rules. Send null to take the agency off the scheme, or leave the field out to keep what is saved. Only an organization that files a UK VAT return can use it; any other gets a 422.') }}</li>
+            <li><code>flat_rate_income_account_id</code> / <code>flat_rate_expense_account_id</code> — {{ __('the accounts a filed return posts the scheme’s effect to. Leave them out and a Flat Rate Scheme VAT Adjustment income account and an Irrecoverable VAT expense account are found or created for you.') }}</li>
+            <li><code>outside_scheme_journal_line_ids</code> — {{ __('on a tax return: the ids of the VAT account’s journal lines to account for outside the scheme, such as a single purchase of capital goods of £2,000 or more including VAT, or the sale of those goods. One line takes its whole document outside. It works like excluded_journal_line_ids: leave it out on an update to keep what is saved, or send an empty list to clear it.') }}</li>
+            <li><code>flat_rate</code> — {{ __('on a filed return: the scheme’s calculation, frozen at filing. It lists the turnover, flat rate VAT, VAT charged, and input VAT not reclaimed for each stretch of the period, then their totals. It is null on a draft and on a return that was not under the scheme.') }}</li>
+            <li><code>lines[].flat_rate_treatment</code> — {{ __('on a filed return: how each line was treated under the scheme. in_scheme, outside (listed, itself or through its document), outside_with_original (the void of a transaction that an earlier filed return accounted for outside the scheme, which is outside it without being listed), or always_outside (output VAT with no sales document behind it). It is null on a day off the scheme.') }}</li>
+            <li><code>net_cents</code> — {{ __('under the scheme it includes the scheme’s effect, on a draft too, while collected_cents and paid_cents stay the VAT in the ledger. The three no longer add up on their own; flat_rate.effect_on_net_cents is the difference once the return is filed.') }}</li>
+            <li><code>POST /tax-returns/{taxReturn}/file</code> — {{ __('also posts the scheme’s effect, in the same journal entry as the return’s adjustments, so the VAT payable account moves by what the return says is owed for the period. Voiding the return reverses it.') }}</li>
+        </ul>
+        <flux:text>
+            {{ __('See') }}
+            <a class="underline" href="{{ route('docs.united-kingdom') }}" wire:navigate>{{ __('United Kingdom & VAT') }}</a>
+            {{ __('for how the scheme works in the app.') }}
+        </flux:text>
+
         {{-- ─────────────── What's new in 1.2.0 for integrators ─────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What\'s new in 1.2.0 for integrators') }}</flux:heading>
         <flux:text>
@@ -265,7 +285,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
                 <tr>
                     <td>{{ __('Sales Tax Summary') }}<br><code>sales-tax-tool</code></td>
                     <td>{{ __('Tax collected, paid, and net owed per agency for a period.') }}</td>
-                    <td>{{ __('Lines up with the Sales tax report.') }}</td>
+                    <td>{{ __('Lines up with the Sales tax report.') }} {{ __('For a UK agency on the Flat Rate Scheme, net owed is the flat rate VAT a return for the period would show, with the workings listed beneath.') }}</td>
                 </tr>
                 <tr>
                     <td>{{ __('Form 1099 Vendor Totals (US)') }}<br><code>form1099-tool</code></td>
@@ -279,7 +299,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
                 </tr>
                 <tr>
                     <td>{{ __('Company profile') }}<br><code>company-profile-tool</code></td>
-                    <td>{{ __('Organization type, jurisdiction, home currency, fiscal year with the current year\'s start and end dates, tax numbers, CRA filing profile, and enabled feature modules.') }}</td>
+                    <td>{{ __('Organization type, jurisdiction, home currency, fiscal year with the current year\'s start and end dates, tax numbers, CRA filing profile, and enabled feature modules.') }} {{ __('A UK organization on the Flat Rate Scheme also shows the flat rate in force today.') }}</td>
                     <td>{{ __('Frames reporting periods correctly.') }}</td>
                 </tr>
                 <tr>
@@ -294,7 +314,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
                 </tr>
                 <tr>
                     <td>{{ __('Tax codes & agencies') }}<br><code>tax-codes-tool</code></td>
-                    <td>{{ __('Every tax agency and tax code with its rate, what it applies to, whether it is recoverable, its agency, and API id.') }}</td>
+                    <td>{{ __('Every tax agency and tax code with its rate, what it applies to, whether it is recoverable, its agency, and API id.') }} {{ __('An agency on the Flat Rate Scheme is marked with its flat rate.') }}</td>
                     <td>{{ __('Finds tax_code_id.') }}</td>
                 </tr>
                 <tr>

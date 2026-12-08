@@ -54,7 +54,9 @@ it('keeps the page on screen in the viewer language after a download', function 
     // the English page.
     $income = acctOfType($this->company, AccountType::Income);
     $bank = acctOfType($this->company, AccountType::Asset);
-    postEntry($this->company, now()->toDateString(), [
+    // The organization's own today: the report runs to it, and after midnight
+    // UTC that is still the day before the server's.
+    postEntry($this->company, $this->company->currentDateTime()->toDateString(), [
         ['account' => $bank, 'debit' => 10000],
         ['account' => $income, 'credit' => 10000],
     ]);
