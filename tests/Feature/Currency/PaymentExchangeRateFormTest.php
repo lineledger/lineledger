@@ -120,9 +120,9 @@ it('takes the bank\'s rate on Receive payment and shows the loss on the invoice 
         // Prefilled with the rate on file, and told where that rate came from.
         ->assertSet('fx_rate', '1.4')
         ->assertSet('fxRateFollowsFile', true)
-        ->assertSeeHtml('data-test="payment-fx-rate"')
+        ->assertSeeHtml('data-test="fx-rate"')
         ->assertSee('The rate on file for this date is 1.4, fetched automatically (dated 2026-04-01).')
-        ->assertDontSeeHtml('data-test="payment-fx-use-on-file"')
+        ->assertDontSeeHtml('data-test="fx-use-on-file"')
         ->set('amount', '1000.00')
         ->assertSee('1,000.00 USD is 1,400.00 CAD at this rate.')
         // The bank used 1.35.
@@ -130,7 +130,7 @@ it('takes the bank\'s rate on Receive payment and shows the loss on the invoice 
         ->assertSet('fxRateFollowsFile', false)
         ->assertSee('1 USD = 1.35 CAD')
         ->assertSee('1,000.00 USD is 1,350.00 CAD at this rate.')
-        ->assertSeeHtml('data-test="payment-fx-use-on-file"')
+        ->assertSeeHtml('data-test="fx-use-on-file"')
         ->set('deposit_to_account_id', $this->bank->id)
         ->call('save')
         ->assertHasNoErrors();
@@ -202,11 +202,11 @@ it('refreshes a prefilled receipt rate when the date changes and keeps a typed o
         ->set('receipt_date', '2026-04-01')
         ->assertSet('fx_rate', '1.35')
         ->assertSee('The rate on file for this date is 1.4, fetched automatically (dated 2026-04-01).')
-        ->assertSeeHtml('data-test="payment-fx-use-on-file"')
+        ->assertSeeHtml('data-test="fx-use-on-file"')
         ->call('useExchangeRateOnFile')
         ->assertSet('fx_rate', '1.4')
         ->assertSet('fxRateFollowsFile', true)
-        ->assertDontSeeHtml('data-test="payment-fx-use-on-file"')
+        ->assertDontSeeHtml('data-test="fx-use-on-file"')
         // Having taken the rate on file, the field follows the date again.
         ->set('receipt_date', '2026-04-10')
         ->assertSet('fx_rate', '1.42');
@@ -262,7 +262,7 @@ it('loads a posted receipt\'s own rate on edit, and reposts when it changes', fu
         ->assertSet('fx_rate', '1.35')
         ->assertSet('fxRateFollowsFile', false)
         ->assertSee('The rate on file for this date is 1.4, fetched automatically (dated 2026-04-01).')
-        ->assertSeeHtml('data-test="payment-fx-use-on-file"')
+        ->assertSeeHtml('data-test="fx-use-on-file"')
         // A new date does not quietly move a saved rate.
         ->set('receipt_date', '2026-04-10')
         ->assertSet('fx_rate', '1.35')
@@ -319,6 +319,29 @@ it('takes the rate on file on an edit only when asked to', function () {
     expect(Currency::normalizeRate($receipt->fx_rate))->toBe('1.4')
         ->and($receipt->home_amount_cents)->toBe(140_000)
         ->and(RealizedExchange::bookedCents($receipt->journalEntry->lines, $this->exchangeAccountId))->toBe(-5_000);
+});
+
+it('brings the new date\'s rate to a posted payment saved at the rate on file for its date', function () {
+    $invoice = paymentRateForeignInvoice($this->customer, 100_000, '1.45');
+    // Posted with no rate of its own: it locked the 1.40 on file.
+    $receipt = ($this->postedReceipt)($invoice);
+
+    expect(Currency::normalizeRate($receipt->fx_rate))->toBe('1.4');
+
+    ($this->receiptForm)($receipt)
+        ->assertSet('fx_rate', '1.4')
+        ->assertSet('fxRateFollowsFile', true)
+        ->set('receipt_date', '2026-04-10')
+        ->assertSet('fx_rate', '1.42')
+        // Still the user's to change.
+        ->set('fx_rate', '1.41')
+        ->set('receipt_date', '2026-04-01')
+        ->assertSet('fx_rate', '1.41')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect(Currency::normalizeRate($receipt->fresh()->fx_rate))->toBe('1.41')
+        ->and($receipt->fresh()->home_amount_cents)->toBe(141_000);
 });
 
 it('fills in the rate on file for a draft receipt that has no rate of its own yet', function () {
@@ -397,7 +420,7 @@ it('shows the rate field and its notes in French', function () {
         ->set('deposit_to_account_id', $this->bank->id)
         ->call('save')
         ->assertHasErrors(['fx_rate' => 'required'])
-        ->assertSee('Saisissez le taux de change de ce paiement.');
+        ->assertSee('Saisissez le taux de change.');
 });
 
 it('shows no rate field for a home-currency customer and saves as before', function () {
@@ -409,7 +432,7 @@ it('shows no rate field for a home-currency customer and saves as before', funct
         ->call('selectContact', $customer->id)
         ->assertSet('fx_rate', '')
         ->assertSet('fxRateOnFile', null)
-        ->assertDontSeeHtml('data-test="payment-exchange-rate"')
+        ->assertDontSeeHtml('data-test="fx-rate-field"')
         ->assertDontSee('Exchange rate')
         ->set('amount', '1000.00')
         // A browser that sets the hidden field anyway sends no rate.
@@ -466,7 +489,7 @@ it('drops a typed rate when the customer changes to another currency', function 
         // The home currency: no rate at all.
         ->call('selectContact', $local->id)
         ->assertSet('fx_rate', '')
-        ->assertDontSeeHtml('data-test="payment-exchange-rate"')
+        ->assertDontSeeHtml('data-test="fx-rate-field"')
         ->call('clearContact')
         ->assertSet('fx_rate', '');
 });
@@ -493,7 +516,7 @@ it('takes the bank\'s rate on Pay bills and shows the gain on the bill and the p
         ->set('contact_id', $this->vendor->id)
         ->assertSet('fx_rate', '1.4')
         ->assertSet('fxRateFollowsFile', true)
-        ->assertSeeHtml('data-test="payment-fx-rate"')
+        ->assertSeeHtml('data-test="fx-rate"')
         ->assertSee('The rate on file for this date is 1.4, fetched automatically (dated 2026-04-01).')
         ->set('applyTable.0.apply', '1000.00')
         ->assertSee('1,000.00 USD is 1,400.00 CAD at this rate.')
@@ -557,7 +580,7 @@ it('refreshes a prefilled bill payment rate when the date changes and keeps a ty
         ->set('fx_rate', '1.35')
         ->set('payment_date', '2026-04-01')
         ->assertSet('fx_rate', '1.35')
-        ->assertSeeHtml('data-test="payment-fx-use-on-file"')
+        ->assertSeeHtml('data-test="fx-use-on-file"')
         ->call('useExchangeRateOnFile')
         ->assertSet('fx_rate', '1.4')
         // Nothing on file: the field goes blank and a rate is required.
@@ -580,7 +603,7 @@ it('loads a posted bill payment\'s own rate on edit, and reposts when it changes
     ($this->paymentForm)($payment)
         ->assertSet('fx_rate', '1.35')
         ->assertSet('fxRateFollowsFile', false)
-        ->assertSeeHtml('data-test="payment-fx-use-on-file"')
+        ->assertSeeHtml('data-test="fx-use-on-file"')
         ->set('payment_date', '2026-04-10')
         ->assertSet('fx_rate', '1.35')
         // The bank statement says 1.50: a loss where there was a gain.
@@ -641,7 +664,7 @@ it('shows no rate field for a home-currency vendor and saves as before', functio
         ->set('payment_date', '2026-04-01')
         ->set('contact_id', $vendor->id)
         ->assertSet('fx_rate', '')
-        ->assertDontSeeHtml('data-test="payment-exchange-rate"')
+        ->assertDontSeeHtml('data-test="fx-rate-field"')
         ->assertDontSee('Exchange rate')
         ->set('applyTable.0.apply', '1000.00')
         // A browser that sets the hidden field anyway sends no rate.
@@ -682,7 +705,7 @@ it('clears the bill payment rate when the payee is cleared or the role changes',
         ->set('contactRole', 'employee')
         ->assertSet('contact_id', null)
         ->assertSet('fx_rate', '')
-        ->assertDontSeeHtml('data-test="payment-exchange-rate"');
+        ->assertDontSeeHtml('data-test="fx-rate-field"');
 });
 
 // ── Both forms: a date still being typed ─────────────────────────────────────
@@ -749,8 +772,8 @@ it('explains when a manual rate applies and removes one of the organization\'s o
 
     $page = Livewire::actingAs($this->owner)
         ->test('pages::settings.currencies', ['company' => $this->company])
-        ->assertSee('A manual rate applies from its date until you enter a newer one, and only to transactions posted after you save it.')
-        ->assertSee('To use your bank’s rate for one payment, enter it on the payment instead.');
+        ->assertSee('A manual rate applies from its date until you enter a newer one, and only to transactions entered after you save it.')
+        ->assertSee('To use another rate for one transaction, such as your bank’s, type it in that transaction’s Exchange rate box instead.');
 
     // Remove is offered on the manual row only, not on the two fetched ones.
     expect(substr_count($page->html(), 'data-test="remove-rate-button"'))->toBe(1);

@@ -7,6 +7,7 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CustomerReceipt;
+use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
 use App\Support\Accounting\PaymentExchangeRate;
@@ -58,6 +59,7 @@ final class SaveReceipt
     public function __construct(
         protected DocumentNumberGenerator $numbers,
         protected ReceiptPoster $poster,
+        protected FixedExchangeRate $fixedRates,
     ) {}
 
     /**
@@ -121,6 +123,7 @@ final class SaveReceipt
                 $data['fx_rate'] ?? null,
                 $existing?->getAttribute('fx_rate'),
                 $header['amount_cents'],
+                $this->fixedRates->reason($existing),
             );
 
             if ($receipt && $receipt->exists) {

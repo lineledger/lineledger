@@ -6,7 +6,7 @@ use App\Enums\BillStatus;
 use App\Enums\BillType;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\LockedRows;
-use App\Livewire\Concerns\EntersPaymentExchangeRate;
+use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -29,7 +29,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Pay bills')] class extends Component {
-    use EntersPaymentExchangeRate;
+    use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -68,14 +68,14 @@ new #[Title('Pay bills')] class extends Component {
         return $this->payment;
     }
 
-    protected function exchangeRatePayment(): ?Model
+    protected function exchangeRateDocument(): ?Model
     {
         return $this->payment;
     }
 
-    protected function exchangeRateContactId(): ?int
+    protected function exchangeRateCurrencyCode(): ?string
     {
-        return $this->contact_id;
+        return $this->currencyOfDocumentOrContact($this->contact_id);
     }
 
     protected function exchangeRateDate(): string
@@ -101,7 +101,7 @@ new #[Title('Pay bills')] class extends Component {
             $this->memo = $payment->memo ?? '';
 
             $this->refreshApplyTable();
-            $this->syncPaymentExchangeRate();
+            $this->syncExchangeRate();
 
             return;
         }
@@ -121,14 +121,14 @@ new #[Title('Pay bills')] class extends Component {
             }
         }
 
-        $this->syncPaymentExchangeRate();
+        $this->syncExchangeRate();
     }
 
     public function updatedContactRole(): void
     {
         $this->contact_id = null;
         $this->applyTable = [];
-        $this->syncPaymentExchangeRate();
+        $this->syncExchangeRate();
     }
 
     /**
@@ -137,13 +137,13 @@ new #[Title('Pay bills')] class extends Component {
      */
     public function updatedPaymentDate(): void
     {
-        $this->syncPaymentExchangeRate();
+        $this->syncExchangeRate();
     }
 
     public function updatedContactId(): void
     {
         $this->refreshApplyTable();
-        $this->syncPaymentExchangeRate();
+        $this->syncExchangeRate();
 
         // Default the memo to the supplier's account number so it prints on the
         // payment cheque (QuickBooks behaviour). The user can still overwrite it.
@@ -221,10 +221,10 @@ new #[Title('Pay bills')] class extends Component {
             'payment_method_id' => ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $companyId)],
             'reference' => [$this->isChequeMethod() ? 'required' : 'nullable', 'string', 'max:100'],
             'memo' => ['nullable', 'string'],
-            ...$this->paymentExchangeRateRules(),
+            ...$this->exchangeRateRules(),
         ], [
             'reference.required' => __('Cheque # is required when paying by cheque.'),
-            ...$this->paymentExchangeRateMessages(),
+            ...$this->exchangeRateMessages(),
         ]);
 
         $applications = [];
@@ -268,7 +268,7 @@ new #[Title('Pay bills')] class extends Component {
                     'reference' => $validated['reference'] ?: null,
                     'amount_cents' => $totalCents,
                     // The bank's rate, on a foreign-currency payment only.
-                    'fx_rate' => $this->paymentExchangeRateForSave(),
+                    'fx_rate' => $this->exchangeRateForSave(),
                     'memo' => $validated['memo'] ?: null,
                     'applications' => $applications,
                 ], $this->payment);
@@ -454,13 +454,15 @@ new #[Title('Pay bills')] class extends Component {
         </div>
 
         {{-- A payment in a foreign currency converts at its own rate: the bank's. --}}
-        @if ($this->paymentCurrency())
-            <x-payment-exchange-rate
-                :currency="$this->paymentCurrency()"
+        @if ($this->exchangeRateCurrency())
+            <x-exchange-rate-field
+                :currency="$this->exchangeRateCurrency()"
                 :home="$company->currency_code"
                 :rate="$fx_rate"
                 :amount-cents="$this->totalApplied()"
                 :on-file="$fxRateOnFile"
+                :fixed="$fxRateFixed"
+                :help="__('Type the rate your bank used. It is saved on this payment only and does not change the rates in Settings.')"
             />
         @endif
 

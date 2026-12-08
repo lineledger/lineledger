@@ -22,7 +22,7 @@ class ChequeController extends ApiController
 
     public function index(Request $request): AnonymousResourceCollection
     {
-        $query = Cheque::query()->with('lines');
+        $query = Cheque::query()->with(['lines', 'bankAccount']);
 
         $this->applyApiListFilters($query, $request, [
             'date_column' => 'cheque_date',

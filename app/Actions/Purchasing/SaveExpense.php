@@ -7,6 +7,8 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Contact;
 use App\Models\Expense;
 use App\Models\TaxCode;
+use App\Support\Accounting\AccountForeignCurrency;
+use App\Support\Accounting\DocumentExchangeRate;
 use App\Support\Tax\InclusiveTaxSplit;
 use Illuminate\Support\Facades\DB;
 
@@ -26,6 +28,9 @@ use Illuminate\Support\Facades\DB;
  *   payee_contact_id:   ?int
  *   payee_name:         ?string   (null → resolved from payee contact)
  *   memo:               ?string
+ *   fx_rate:            ?string   (paid from a foreign-currency account only: the expense's
+ *                                 own exchange rate, home units per 1 foreign unit; null →
+ *                                 keep the saved rate, or lock the rate on file when it posts)
  *   lines: array<int, array{
  *     account_id: int, description: ?string, amount_cents: int,
  *     tax_code_id: ?int, tax_override_cents: ?int,
@@ -67,7 +72,23 @@ final class SaveExpense
                 'memo' => $data['memo'] ?? null,
             ];
 
-            if ($expense && $expense->exists) {
+            // An expense converts at its own rate, in the currency of the account
+            // it is paid from. A rate sent with it replaces the saved one. One
+            // saved for another currency, before the expense moved to another
+            // account, means nothing now and goes, so the poster locks afresh.
+            $company = app('current_company');
+            $existing = $expense && $expense->exists ? $expense : null;
+            $currency = AccountForeignCurrency::of($company, $data['payment_account_id']);
+
+            $header += DocumentExchangeRate::columns(
+                $currency !== null,
+                $data['fx_rate'] ?? null,
+                $existing?->getAttribute('fx_rate'),
+                storedApplies: $existing !== null && AccountForeignCurrency::of($company, $existing->payment_account_id) === $currency,
+            );
+
+            if ($existing) {
+                $expense = $existing;
                 $expense->update($header);
             } else {
                 $expense = Expense::create($header + [

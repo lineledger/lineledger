@@ -415,6 +415,16 @@ new #[Title('Credit memo')] class extends Component {
         </table>
     </div>
 
+    @if ($creditMemo->isForeignCurrency())
+        <x-document-exchange-rate
+            class="mt-4"
+            :currency="mb_strtoupper((string) $creditMemo->currency_code)"
+            :home="$company->currency_code"
+            :rate="$creditMemo->fx_rate"
+            :amount-cents="(int) $creditMemo->total_cents"
+        />
+    @endif
+
     @php
         $taxRegistrations = $creditMemo->lines
             ->flatMap(fn ($line) => [optional($line->taxCode)->agency, optional($line->secondaryTaxCode)->agency])

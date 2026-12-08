@@ -6,6 +6,7 @@ use App\Enums\AccountSubtype;
 use App\Enums\ChequeStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
+use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Livewire\Concerns\ManagesLineContacts;
@@ -44,6 +45,7 @@ use App\Support\Access\RecordRedirect;
 
 new #[Title('Cheque')] class extends Component
 {
+    use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
     use ManagesLineContacts;
@@ -109,6 +111,33 @@ new #[Title('Cheque')] class extends Component
         return $this->cheque;
     }
 
+    protected function exchangeRateDocument(): ?Model
+    {
+        return $this->cheque;
+    }
+
+    /**
+     * A cheque is in its bank account's currency, whichever account is picked.
+     */
+    protected function exchangeRateCurrencyCode(): ?string
+    {
+        return $this->currencyOfAccount($this->bank_account_id);
+    }
+
+    protected function exchangeRateDate(): string
+    {
+        return $this->cheque_date;
+    }
+
+    /**
+     * The saved rate is for the bank account the cheque was saved with, which
+     * the form may since have moved it off.
+     */
+    protected function exchangeRateSavedCurrency(): ?string
+    {
+        return $this->cheque?->exists ? $this->currencyOfAccount($this->cheque->bank_account_id) : null;
+    }
+
     public function mount(Company $company, ?Cheque $cheque = null): void
     {
         $this->company = $company;
@@ -151,6 +180,8 @@ new #[Title('Cheque')] class extends Component
                 $this->prefillFrom($this->duplicateFromId);
             }
         }
+
+        $this->syncExchangeRate();
     }
 
     /**
@@ -268,6 +299,17 @@ new #[Title('Cheque')] class extends Component
         if (! $this->cheque?->exists) {
             $this->cheque_no = $this->nextChequeNumber();
         }
+
+        $this->syncExchangeRate();
+    }
+
+    /**
+     * A new date brings the rate on file for it, filled in unless a rate was
+     * typed (see EntersExchangeRate).
+     */
+    public function updatedChequeDate(): void
+    {
+        $this->syncExchangeRate();
     }
 
     /**
@@ -717,10 +759,12 @@ new #[Title('Cheque')] class extends Component
             'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
             'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
             ...AttachmentService::uploadRules(),
+            ...$this->exchangeRateRules(),
         ], [
             // The payee picker has no "use as typed" escape: a new cheque's
             // payee must be picked or quick-added as an Other name.
             'payee_name.required' => __('Choose a payee, or add the name as an Other name.'),
+            ...$this->exchangeRateMessages(),
         ]);
 
         if ($requireContacts) {
@@ -736,6 +780,7 @@ new #[Title('Cheque')] class extends Component
             'payee_name' => $validated['payee_name'],
             'payee_address' => $this->payeeAddressInput(),
             'memo' => $validated['memo'] ?: null,
+            'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn ($i, $line) => [
                 'account_id' => $line['account_id'],
                 // Only an AR/AP line keeps a contact — the account may have been
@@ -952,7 +997,7 @@ new #[Title('Cheque')] class extends Component
                 @endif
             </div>
 
-            <flux:input type="date" wire:model="cheque_date" :label="__('Date')" required />
+            <flux:input type="date" wire:model.live="cheque_date" :label="__('Date')" required />
 
             <div class="md:col-span-2">
                 <x-payee-combo
@@ -1173,6 +1218,18 @@ new #[Title('Cheque')] class extends Component
                 <div class="flex justify-between text-base"><span class="font-semibold">{{ __('Total') }}</span><span class="font-mono font-semibold">{{ number_format($this->totalCents() / 100, 2) }}</span></div>
             </div>
         </div>
+
+        @if ($this->exchangeRateCurrency() !== null)
+            <x-exchange-rate-field
+                :currency="$this->exchangeRateCurrency()"
+                :home="$company->currency_code"
+                :rate="$fx_rate"
+                :amount-cents="$this->totalCents()"
+                :on-file="$fxRateOnFile"
+                :fixed="$fxRateFixed"
+                :help="__('Filled in with the rate on file for the date. Type another rate to use it on this transaction only; the rates in Settings stay as they are.')"
+            />
+        @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
 

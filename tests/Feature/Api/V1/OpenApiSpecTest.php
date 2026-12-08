@@ -289,3 +289,24 @@ it('documents a payment\'s own exchange rate on receipts and bill payments', fun
             ->and($schemas["{$resource}Input"]['required'])->not->toContain('fx_rate');
     }
 });
+
+it('documents a document\'s own exchange rate on invoices, bills, credit memos, cheques and deposits', function (string $resource, string $homeField) {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+    $schemas = $spec['components']['schemas'];
+
+    expect($schemas[$resource]['properties'])->toHaveKeys(['currency_code', 'fx_rate', $homeField])
+        ->and($schemas[$resource]['properties']['fx_rate']['type'])->toBe(['string', 'null'])
+        ->and($schemas[$resource]['properties'][$homeField]['type'])->toBe(['integer', 'null']);
+
+    // Optional on the way in: a string or a number, never required.
+    expect($schemas["{$resource}Input"]['properties'])->toHaveKey('fx_rate')
+        ->and($schemas["{$resource}Input"]['properties']['fx_rate']['type'])->toBe(['string', 'number', 'null'])
+        ->and($schemas["{$resource}Input"]['properties']['fx_rate']['description'])->toContain('at most 8 decimal places')
+        ->and($schemas["{$resource}Input"]['required'] ?? [])->not->toContain('fx_rate');
+})->with([
+    'invoices' => ['Invoice', 'home_total_cents'],
+    'bills' => ['Bill', 'home_total_cents'],
+    'credit memos' => ['CreditMemo', 'home_total_cents'],
+    'cheques' => ['Cheque', 'home_amount_cents'],
+    'deposits' => ['Deposit', 'home_amount_cents'],
+]);

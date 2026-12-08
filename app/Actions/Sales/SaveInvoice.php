@@ -8,9 +8,11 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
+use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -35,6 +37,9 @@ use Illuminate\Support\Facades\DB;
  *   form_style_id:    ?int     (sales-form template used when rendering the PDF)
  *   memo:             ?string
  *   customer_message: ?string
+ *   fx_rate:          ?string  (foreign invoice only: its own exchange rate, home units
+ *                              per 1 foreign unit; null → keep the saved rate, or lock
+ *                              the rate on file when it first posts)
  *   lines: array<int, array{
  *     item_id: ?int, sales_order_line_id: ?int, account_id: int, description: ?string,
  *     service_date: ?string, quantity: string|int|float, unit_price_cents: int,
@@ -48,6 +53,7 @@ final class SaveInvoice
         protected DocumentNumberGenerator $numbers,
         protected TaxCalculator $taxCalculator,
         protected ReceiptPoster $receipts,
+        protected FixedExchangeRate $fixedRates,
     ) {}
 
     /**
@@ -85,7 +91,23 @@ final class SaveInvoice
                 $header['invoice_no'] = $data['invoice_no'];
             }
 
-            if ($invoice && $invoice->exists) {
+            // An invoice keeps the currency it was created in. A rate sent with
+            // it is this invoice's own; one already saved stays unless replaced,
+            // and can't be while payments clear the invoice at it.
+            $existing = $invoice && $invoice->exists ? $invoice : null;
+            $currencyCode = $existing
+                ? $existing->getAttribute('currency_code')
+                : $this->resolveCurrencyCode($company, $data);
+
+            $header += DocumentExchangeRate::columns(
+                ! $company->isHomeCurrency($currencyCode),
+                $data['fx_rate'] ?? null,
+                $existing?->getAttribute('fx_rate'),
+                fixedReason: $this->fixedRates->reason($existing),
+            );
+
+            if ($existing) {
+                $invoice = $existing;
                 $invoice->update($header);
             } else {
                 $invoice = Invoice::create($header + [
@@ -94,9 +116,10 @@ final class SaveInvoice
                     // Set only at creation so a later edit can't wipe the link.
                     'sales_order_id' => $data['sales_order_id'] ?? null,
                     'status' => InvoiceStatus::Draft,
-                    // A document transacts in the contact's currency (null = home).
-                    // Fixed at creation; the rate is locked later, at posting.
-                    'currency_code' => $this->resolveCurrencyCode($company, $data),
+                    // A document transacts in the contact's currency (null = home),
+                    // fixed at creation. Without a rate of its own, the rate on
+                    // file is locked when it first posts.
+                    'currency_code' => $currencyCode,
                 ]);
             }
 
