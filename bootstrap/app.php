@@ -27,6 +27,7 @@ use App\Http\Middleware\VerifyTurnstile;
 use App\Models\Company;
 use App\Services\Deletion\DeletionBlocker;
 use App\Support\Http\TrustedHosts;
+use App\Support\Invitations\InvitationEntry;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
@@ -169,6 +170,12 @@ return Application::configure(basePath: dirname(__DIR__))
                 $loginRoute = $request->is('my-pay/*') ? 'employee-portal.login' : 'portal.login';
 
                 return route($loginRoute, ['company' => $slug]);
+            }
+
+            // An invitation link followed while signed out: the form the invited
+            // person needs, telling them who invited them.
+            if ($request->routeIs('invitations.accept')) {
+                return InvitationEntry::guestUrl($request->route('invitation'));
             }
 
             return route('login');

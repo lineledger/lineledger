@@ -5,6 +5,14 @@
         <!-- Session Status -->
         <x-auth-session-status class="text-center" :status="session('status')" />
 
+        @php($invitation = \App\Support\Invitations\InvitationEntry::fromQuery())
+        @if ($invitation)
+            <flux:callout icon="envelope" data-test="invitation-callout">
+                <flux:callout.heading>{{ $invitation->headline() }}</flux:callout.heading>
+                <flux:callout.text>{{ __('Log in as :email to accept the invitation.', ['email' => $invitation->email]) }}</flux:callout.text>
+            </flux:callout>
+        @endif
+
         <x-passkey-verify />
 
         <form method="POST" action="{{ route('login.store') }}" class="flex flex-col gap-6">
@@ -14,7 +22,7 @@
             <flux:input
                 name="email"
                 :label="__('Email address')"
-                :value="old('email')"
+                :value="old('email', $invitation?->email)"
                 type="email"
                 required
                 autofocus
@@ -56,7 +64,7 @@
         @if (\App\Support\SiteSettings::registrationsEnabled())
             <div class="space-x-1 text-sm text-center rtl:space-x-reverse text-muted-foreground">
                 <span>{{ __('Don\'t have an account?') }}</span>
-                <flux:link :href="route('register')" wire:navigate>{{ __('Sign up') }}</flux:link>
+                <flux:link :href="route('register', array_filter(['invitation' => $invitation?->code]))" wire:navigate>{{ __('Sign up') }}</flux:link>
             </div>
         @endif
     </div>

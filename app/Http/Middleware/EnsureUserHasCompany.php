@@ -8,10 +8,11 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Redirect authenticated users who don't yet belong to any company to the
- * welcome onboarding page where they pick a jurisdiction and create their
- * first company. The welcome, restore, logout and auth routes are exempt so
- * the user can complete onboarding (including restoring from a backup, which
- * creates the company itself) or sign out.
+ * invitations waiting for them, or, with none, to the welcome onboarding page
+ * where they pick a jurisdiction and create their first company. The welcome,
+ * invitation, restore, logout and auth routes are exempt so the user can
+ * complete onboarding (including restoring from a backup, which creates the
+ * company itself) or sign out.
  */
 class EnsureUserHasCompany
 {
@@ -36,7 +37,7 @@ class EnsureUserHasCompany
             return $next($request);
         }
 
-        return redirect()->route('welcome.create-company');
+        return redirect()->route($user->companylessLandingRoute());
     }
 
     protected function isExempt(Request $request): bool
@@ -52,6 +53,9 @@ class EnsureUserHasCompany
             // company, so they reach it with none. The page authorizes by
             // matching the invitation email to the user, not by membership.
             'invitations.accept',
+            // The invitations waiting for a user with no company: this
+            // middleware sends them there.
+            'invitations.index',
             // A user with outstanding legal documents is held on the acceptance
             // screen by EnsureLegalAcceptance (which runs first); that screen
             // must stay reachable even before they have a company.
