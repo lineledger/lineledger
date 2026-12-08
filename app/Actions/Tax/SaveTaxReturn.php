@@ -30,10 +30,14 @@ use Illuminate\Validation\ValidationException;
  *   filing_reference: ?string
  *   notes:            ?string
  *   excluded_journal_line_ids: ?int[]  (journal lines to omit from the snapshot)
+ *   outside_scheme_journal_line_ids: ?int[]  (journal lines accounted for outside
+ *                                             HMRC's Flat Rate Scheme; ignored
+ *                                             unless the agency is on it)
  *   adjustments:      ?list<array{kind: string, account_id: int, amount_cents: int, memo?: ?string}>
  *
- * Omitting `excluded_journal_line_ids` or `adjustments` leaves the saved ones
- * as they are; passing an empty list clears them.
+ * Omitting `excluded_journal_line_ids`, `outside_scheme_journal_line_ids` or
+ * `adjustments` leaves the saved ones as they are; passing an empty list
+ * clears them.
  */
 final class SaveTaxReturn
 {
@@ -64,6 +68,10 @@ final class SaveTaxReturn
 
             if (array_key_exists('excluded_journal_line_ids', $data) || ! $taxReturn?->exists) {
                 $header['excluded_journal_line_ids'] = $this->normalizeExclusions($data['excluded_journal_line_ids'] ?? null);
+            }
+
+            if (array_key_exists('outside_scheme_journal_line_ids', $data) || ! $taxReturn?->exists) {
+                $header['outside_scheme_journal_line_ids'] = $this->normalizeExclusions($data['outside_scheme_journal_line_ids'] ?? null);
             }
 
             if ($taxReturn && $taxReturn->exists) {
@@ -98,7 +106,8 @@ final class SaveTaxReturn
     }
 
     /**
-     * Coerce the excluded-line input into a clean, de-duplicated list of ints.
+     * Coerce a journal-line list — the lines left off the return, or the ones
+     * outside the Flat Rate Scheme — into a clean, de-duplicated list of ints.
      * Null/empty collapses to an empty array so the column is never left stale.
      *
      * @param  mixed  $value

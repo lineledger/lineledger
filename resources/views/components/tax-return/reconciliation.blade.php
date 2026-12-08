@@ -3,7 +3,9 @@
      what the ledger will say is owed once filing has posted the adjustments.
      `reconciliation` is the array TaxReturnCalculator builds (also frozen on a
      filed return); every ledger figure is its effect on what is owed, so tax
-     collected is positive and ITCs and payments are negative. --}}
+     collected is positive and ITCs and payments are negative. A UK return
+     under HMRC's Flat Rate Scheme carries the scheme's effect as a row of its
+     own (`return_flat_rate_cents`), which filing posts with the adjustments. --}}
 @props([
     'reconciliation',
     'account' => null,
@@ -21,6 +23,8 @@
         ['label' => __('Tax collected'), 'cents' => $optional('return_collected_cents'), 'always' => true, 'test' => 'return-collected'],
         ['label' => $inputTaxPlural, 'cents' => $optional('return_itc_cents'), 'always' => true, 'test' => 'return-itc'],
         ['label' => __('Other adjustments'), 'cents' => $optional('return_other_cents'), 'always' => false, 'test' => 'return-other'],
+        // Only a return under the scheme has the key; it is shown even at zero.
+        ['label' => __('Flat Rate Scheme'), 'cents' => $optional('return_flat_rate_cents'), 'always' => array_key_exists('return_flat_rate_cents', $r), 'test' => 'return-flat-rate'],
     ], fn (array $row) => $row['always'] || $row['cents'] !== 0));
 
     $ledgerRows = array_values(array_filter([

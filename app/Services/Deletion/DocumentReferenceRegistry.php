@@ -171,6 +171,7 @@ final class DocumentReferenceRegistry
                 'bank_reconciliations.marked_line_ids' => self::RESET, // in progress; a completed one blocks through BankReconciliationLockGuard
                 'tax_return_lines.journal_line_id' => self::BLOCKS,
                 'tax_returns.excluded_journal_line_ids' => self::BLOCKS, // filed; a draft's list is reset
+                'tax_returns.outside_scheme_journal_line_ids' => self::BLOCKS, // filed; a draft's list is reset
             ],
         ];
     }

@@ -26,10 +26,18 @@ use Illuminate\Support\Facades\DB;
 final class DeletionCleanup
 {
     /**
-     * A filed tax return froze these lines into its snapshot (tax_return_lines)
-     * or chose to leave them out (excluded_journal_line_ids). Removing them
-     * would make the ledger disagree with what was reported, whatever tax code
-     * the line carries, so the return has to be voided first.
+     * The lists of journal line ids a tax return keeps in JSON: the lines the
+     * reviewer left off it, and the ones a UK return under HMRC's Flat Rate
+     * Scheme accounts for outside the scheme.
+     */
+    private const TAX_RETURN_LINE_LISTS = ['excluded_journal_line_ids', 'outside_scheme_journal_line_ids'];
+
+    /**
+     * A filed tax return froze these lines into its snapshot (tax_return_lines),
+     * chose to leave them out (excluded_journal_line_ids) or worked them out
+     * outside the Flat Rate Scheme (outside_scheme_journal_line_ids). Removing
+     * them would make the ledger disagree with what was reported, whatever tax
+     * code the line carries, so the return has to be voided first.
      *
      * @param  list<int>  $entryIds
      * @param  list<int>  $lineIds
@@ -52,9 +60,13 @@ final class DeletionCleanup
             ->map(fn ($id): int => (int) $id)
             ->all();
 
-        foreach (TaxReturn::withoutGlobalScopes()->where('company_id', $companyId)->where('status', TaxReturnStatus::Filed->value)->get(['id', 'excluded_journal_line_ids']) as $return) {
-            if (array_intersect(array_map('intval', $return->excluded_journal_line_ids ?? []), $lineIds) !== []) {
-                $returnIds[] = (int) $return->id;
+        foreach (TaxReturn::withoutGlobalScopes()->where('company_id', $companyId)->where('status', TaxReturnStatus::Filed->value)->get(['id', ...self::TAX_RETURN_LINE_LISTS]) as $return) {
+            foreach (self::TAX_RETURN_LINE_LISTS as $list) {
+                if (array_intersect($this->lineIds($return, $list), $lineIds) !== []) {
+                    $returnIds[] = (int) $return->id;
+
+                    break;
+                }
             }
         }
 
@@ -149,7 +161,8 @@ final class DeletionCleanup
     }
 
     /**
-     * Drop the lines from draft tax returns' exclusion lists.
+     * Drop the lines from draft tax returns' lists: the ones left off the
+     * return, and the ones ticked as outside the Flat Rate Scheme.
      *
      * @param  list<int>  $lineIds
      */
@@ -162,16 +175,36 @@ final class DeletionCleanup
         $returns = TaxReturn::withoutGlobalScopes()
             ->where('company_id', $companyId)
             ->where('status', TaxReturnStatus::Draft->value)
-            ->get(['id', 'excluded_journal_line_ids']);
+            ->get(['id', ...self::TAX_RETURN_LINE_LISTS]);
 
         foreach ($returns as $return) {
-            $excluded = array_map('intval', $return->excluded_journal_line_ids ?? []);
-            $kept = array_values(array_diff($excluded, $lineIds));
+            $changes = [];
 
-            if (count($kept) !== count($excluded)) {
-                DB::table('tax_returns')->where('id', $return->id)->update(['excluded_journal_line_ids' => json_encode($kept)]);
+            foreach (self::TAX_RETURN_LINE_LISTS as $list) {
+                $listed = $this->lineIds($return, $list);
+                $kept = array_values(array_diff($listed, $lineIds));
+
+                if (count($kept) !== count($listed)) {
+                    $changes[$list] = json_encode($kept);
+                }
+            }
+
+            if ($changes !== []) {
+                DB::table('tax_returns')->where('id', $return->id)->update($changes);
             }
         }
+    }
+
+    /**
+     * One of a tax return's lists of journal line ids, as integers.
+     *
+     * @return list<int>
+     */
+    private function lineIds(TaxReturn $return, string $list): array
+    {
+        $ids = $return->getAttribute($list);
+
+        return is_array($ids) ? array_values(array_map('intval', $ids)) : [];
     }
 
     /**

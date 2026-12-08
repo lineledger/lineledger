@@ -422,6 +422,9 @@ final class RowTransformer
         ],
         'tax_agencies' => [
             'payable_account_id' => 'accounts',
+            // UK VAT Flat Rate Scheme: where a filed return posts its two legs.
+            'flat_rate_income_account_id' => 'accounts',
+            'flat_rate_expense_account_id' => 'accounts',
         ],
         'tax_returns' => [
             'tax_agency_id' => 'tax_agencies',
@@ -792,6 +795,8 @@ final class RowTransformer
         ],
         'tax_returns' => [
             ['column' => 'excluded_journal_line_ids', 'path' => '*', 'table' => 'journal_lines'],
+            // The VAT lines a Flat Rate Scheme return accounts for outside the scheme.
+            ['column' => 'outside_scheme_journal_line_ids', 'path' => '*', 'table' => 'journal_lines'],
         ],
         'bank_reconciliations' => [
             ['column' => 'marked_line_ids', 'path' => '*', 'table' => 'journal_lines'],
@@ -844,7 +849,8 @@ final class RowTransformer
         'mcp_write_proposals' => ['payload' => 'snapshot'],
         'currency_revaluations' => ['rate_snapshot' => 'none'], // keyed by currency code
         'invoice_settings' => ['statement_columns' => 'none'],
-        'tax_returns' => ['reconciliation' => 'none', 'vat_boxes' => 'none'],
+        'tax_agencies' => ['flat_rate_scheme' => 'none'], // rates by date; the two accounts are columns
+        'tax_returns' => ['reconciliation' => 'none', 'vat_boxes' => 'none', 'flat_rate' => 'none'], // amounts, dates and rates
         'payroll_remittances' => ['breakdown' => 'none'],
         'payroll_slip_filings' => ['summary' => 'none'],
         'deadlines' => ['annual_dates' => 'none', 'notify_days_before' => 'none'],

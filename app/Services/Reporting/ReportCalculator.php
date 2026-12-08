@@ -1065,7 +1065,7 @@ class ReportCalculator
             $origin = $entry->reverses ?: $entry;
             $isReversal = $entry->reverses_entry_id !== null;
 
-            [$bucket, $signedAmount] = $this->classifySalesTaxLine($origin, $line, isset($remittances[(int) $origin->id]));
+            [$bucket, $signedAmount] = $this->classifySalesTaxLine($origin, $line, isset($remittances[(int) $origin->id]), $isReversal);
 
             if ($bucket === null) {
                 return null;
@@ -1168,9 +1168,10 @@ class ReportCalculator
     }
 
     /**
+     * @param  bool  $isReversal  the line belongs to the entry that voids $origin
      * @return array{0: ?SalesTaxBucket, 1: int}
      */
-    protected function classifySalesTaxLine(JournalEntry $origin, JournalLine $line, bool $isRemittance): array
+    protected function classifySalesTaxLine(JournalEntry $origin, JournalLine $line, bool $isRemittance, bool $isReversal = false): array
     {
         $credit = (int) $line->credit_cents;
         $debit = (int) $line->debit_cents;
@@ -1199,13 +1200,20 @@ class ReportCalculator
             return [SalesTaxBucket::Paid, $itcContribution];
         }
 
-        // Manual JE or unknown source: classify by polarity. Reversal of a manual JE
-        // still inherits the original's polarity since `$origin` is the original.
+        // Manual JE or unknown source: classify by polarity — a credit is tax
+        // collected, a debit an input tax credit. The reversal of one lands on
+        // the other side, so it takes the bucket of the line it reverses with
+        // the amount negative: voiding a manual credit lowers "collected"
+        // rather than posing as an input tax credit, and the two cancel out.
         if ($credit > 0 && $debit === 0) {
-            return [SalesTaxBucket::Collected, $credit];
+            return $isReversal
+                ? [SalesTaxBucket::Paid, -$credit]
+                : [SalesTaxBucket::Collected, $credit];
         }
         if ($debit > 0 && $credit === 0) {
-            return [SalesTaxBucket::Paid, $debit];
+            return $isReversal
+                ? [SalesTaxBucket::Collected, -$debit]
+                : [SalesTaxBucket::Paid, $debit];
         }
 
         return [null, 0];

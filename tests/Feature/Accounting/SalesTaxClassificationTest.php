@@ -199,3 +199,32 @@ it('includes lines dated on the first and last day of the period', function () {
 
     expect(stcBuckets())->toBe(['collected' => 3000]);
 });
+
+it('takes a voided manual entry back out of the bucket it went into', function () {
+    // Tax keyed straight onto the payable account: a credit is collected, a
+    // debit an input tax credit.
+    $credit = stcEntry(null, [[$this->expense, 5000, 0], [$this->payable, 0, 5000]], '2026-08-10');
+    $debit = stcEntry(null, [[$this->payable, 3000, 0], [$this->expense, 0, 3000]], '2026-08-12');
+
+    expect(stcBuckets())->toBe(['collected' => 5000, 'paid' => 3000]);
+
+    // Each reversal lands on the other side of the account, and still belongs
+    // to the bucket of the line it reverses.
+    app(JournalPoster::class)->void($credit, CarbonImmutable::parse('2026-08-20'));
+    app(JournalPoster::class)->void($debit, CarbonImmutable::parse('2026-08-21'));
+
+    $lines = app(ReportCalculator::class)
+        ->salesTaxLines($this->agency, CarbonImmutable::parse('2026-08-01'), CarbonImmutable::parse('2026-08-31'))
+        ->map(fn (array $line) => [$line['bucket'], $line['amount_cents'], $line['balance_effect_cents'], $line['is_reversal']])
+        ->all();
+
+    expect($lines)->toBe([
+        ['collected', 5000, 5000, false],
+        ['paid', 3000, -3000, false],
+        ['collected', -5000, -5000, true],
+        ['paid', -3000, 3000, true],
+    ])
+        ->and(stcBuckets())->toBe(['collected' => 0, 'paid' => 0])
+        ->and(app(ReportCalculator::class)->salesTaxForAgency($this->agency, CarbonImmutable::parse('2026-08-01'), CarbonImmutable::parse('2026-08-31')))
+        ->toBe(['collected' => 0, 'paid' => 0, 'net' => 0]);
+});

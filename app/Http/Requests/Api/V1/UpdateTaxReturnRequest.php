@@ -32,10 +32,16 @@ class UpdateTaxReturnRequest extends FormRequest
             'period_end' => ['required', 'date', 'after_or_equal:period_start'],
             'filing_reference' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:2000'],
-            // Both optional: omitted leaves the saved ones as they are, an
-            // empty list clears them.
+            // All three optional: omitted leaves the saved ones as they are,
+            // an empty list clears them.
             'excluded_journal_line_ids' => ['sometimes', 'array'],
             'excluded_journal_line_ids.*' => ['integer'],
+            // Lines accounted for outside HMRC's Flat Rate Scheme. Like the
+            // excluded lines, an id that is not a VAT line of the period is
+            // simply never matched; it is ignored unless the agency is on
+            // the scheme.
+            'outside_scheme_journal_line_ids' => ['sometimes', 'array'],
+            'outside_scheme_journal_line_ids.*' => ['integer'],
             'adjustments' => ['sometimes', 'array'],
             'adjustments.*.kind' => ['required', Rule::enum(TaxReturnAdjustmentKind::class)],
             'adjustments.*.account_id' => [

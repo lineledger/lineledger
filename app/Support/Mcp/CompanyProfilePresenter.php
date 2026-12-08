@@ -8,6 +8,7 @@ use App\Mcp\Tools\CompanyProfileTool;
 use App\Models\Company;
 use App\Services\Reporting\ReportCalculator;
 use App\Support\Tax\FilingProfile;
+use App\Support\Tax\FlatRateScheme;
 use Carbon\CarbonImmutable;
 
 /**
@@ -16,7 +17,9 @@ use Carbon\CarbonImmutable;
  * {@see CompanyProfileTool} so the two stay identical and the
  * formatting is tested once. Surfaces the fiscal-year start and the derived
  * current fiscal-year start/end dates, which an MCP client needs to frame
- * reporting windows correctly.
+ * reporting windows correctly. A UK organization on HMRC's Flat Rate Scheme
+ * also names the scheme and the flat rate in force today, since that changes
+ * how its VAT owed is worked out.
  */
 class CompanyProfilePresenter
 {
@@ -131,6 +134,7 @@ class CompanyProfilePresenter
 
             if ($company->supports(JurisdictionCapability::VatReturn)) {
                 $lines[] = '  VAT: quarterly nine-box VAT return (VAT Return report); filed outside LineLedger through Making Tax Digital software.';
+                $lines = array_merge($lines, $this->flatRateSchemeLines($company));
             }
 
             return $lines;
@@ -144,6 +148,37 @@ class CompanyProfilePresenter
         }
         if ($profile->mapsGifiCodes()) {
             $lines[] = '    GIFI line mapping applies (Schedule 100/125).';
+        }
+
+        return $lines;
+    }
+
+    /**
+     * HMRC's Flat Rate Scheme, for each VAT agency that is or has been on it:
+     * the flat rate in force today, and what the scheme changes about the VAT
+     * owed. Nothing for an organization that has never used the scheme.
+     *
+     * @return array<int, string>
+     */
+    private function flatRateSchemeLines(Company $company): array
+    {
+        $today = $company->currentDateTime();
+        $lines = [];
+
+        foreach ($company->taxAgencies()->orderBy('name')->orderBy('id')->get() as $agency) {
+            $scheme = $agency->flatRateScheme();
+
+            if ($scheme !== null) {
+                $lines[] = "  {$agency->name} — ".FlatRateSchemeNote::for($scheme, $today);
+            }
+        }
+
+        if ($lines !== []) {
+            // HMRC's threshold is in pounds whatever the home currency.
+            $minimum = '£'.number_format(intdiv(FlatRateScheme::CAPITAL_GOODS_MINIMUM_CENTS, 100));
+
+            $lines[] = '    Under the scheme the VAT owed is the flat rate × turnover including VAT, not the VAT charged less the VAT reclaimed;'
+                ." input VAT is not reclaimed, except on a single purchase of capital goods of {$minimum} or more including VAT.";
         }
 
         return $lines;

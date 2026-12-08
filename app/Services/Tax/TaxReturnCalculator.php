@@ -16,15 +16,24 @@ use Carbon\CarbonInterface;
  * page of a draft, the totals a draft saves and what filing freezes — so the
  * four can never disagree.
  *
+ * When the agency is on HMRC's Flat Rate Scheme for any day of the period, the
+ * scheme's calculation ({@see FlatRateSchemeCalculator}) rides along: its
+ * effect on the net owing is added to the net and to what filing posts, so the
+ * difference from the payable account is the same with or without the scheme.
+ * An agency that is not on the scheme gets exactly the figures it always has.
+ *
  * Pure read service: nothing here writes.
  */
 class TaxReturnCalculator
 {
-    public function __construct(protected ReportCalculator $reports) {}
+    public function __construct(
+        protected ReportCalculator $reports,
+        protected FlatRateSchemeCalculator $flatRateScheme,
+    ) {}
 
     /**
-     * Figures for a saved return, from its own agency, period, exclusions and
-     * adjustments.
+     * Figures for a saved return, from its own agency, period, exclusions,
+     * adjustments and outside-the-scheme ticks.
      */
     public function forReturn(TaxReturn $return): TaxReturnFigures
     {
@@ -41,14 +50,16 @@ class TaxReturnCalculator
                 'amount_cents' => (int) $adjustment->amount_cents,
                 'memo' => $adjustment->memo,
             ])->all(),
+            array_map('intval', $return->outside_scheme_journal_line_ids ?? []),
         );
     }
 
     /**
      * @param  int[]  $excludedLineIds  journal lines left off the return
      * @param  array<int, array{kind: TaxReturnAdjustmentKind|string, account_id: int, amount_cents: int, memo?: ?string}>  $adjustments
+     * @param  int[]  $outsideSchemeLineIds  journal lines accounted for outside the Flat Rate Scheme
      */
-    public function calculate(TaxAgency $agency, CarbonInterface $start, CarbonInterface $end, array $excludedLineIds = [], array $adjustments = []): TaxReturnFigures
+    public function calculate(TaxAgency $agency, CarbonInterface $start, CarbonInterface $end, array $excludedLineIds = [], array $adjustments = [], array $outsideSchemeLineIds = []): TaxReturnFigures
     {
         $payableAccountId = (int) $agency->payable_account_id;
 
@@ -88,7 +99,20 @@ class TaxReturnCalculator
         $collected = $sumAmount(SalesTaxBucket::Collected) + $sumAdjustments(TaxReturnAdjustmentKind::Collected);
         $paid = $sumAmount(SalesTaxBucket::Paid) + $sumAdjustments(TaxReturnAdjustmentKind::Paid);
         $other = $sumAdjustments(TaxReturnAdjustmentKind::Other);
-        $net = $collected - $paid + $other;
+
+        // Under the Flat Rate Scheme the flat rate VAT stands in for the VAT
+        // charged on sales, and input VAT is not reclaimed. Both reach the
+        // return as one effect on the net owing.
+        $scheme = $agency->flatRateScheme();
+        $flatRate = null;
+
+        if ($scheme !== null && $scheme->appliesWithin($start, $end)) {
+            $lines = $this->flatRateScheme->classify($agency, $scheme, $lines, $outsideSchemeLineIds);
+            $flatRate = $this->flatRateScheme->figures($agency, $scheme, $start, $end, $lines);
+        }
+
+        $flatRateEffect = $flatRate?->effectOnNetCents() ?? 0;
+        $net = $collected - $paid + $other + $flatRateEffect;
 
         $opening = $this->reports->salesTaxOpeningBalance($agency, $start);
         $closing = $this->reports->salesTaxClosingBalance($agency, $end);
@@ -105,7 +129,9 @@ class TaxReturnCalculator
         $unclassified = $closing - $opening
             - ($openingEntries + $payments + $priorAdjustments + $ledgerCollected + $ledgerItc + $excluded);
 
-        $toPost = array_sum(array_map(
+        // Filing posts the scheme's effect too — never to the payable account
+        // itself — so it moves the ledger and the return by the same amount.
+        $toPost = $flatRateEffect + array_sum(array_map(
             fn (array $adjustment) => $adjustment['posts'] ? $adjustment['effect_cents'] : 0,
             $normalized,
         ));
@@ -118,6 +144,7 @@ class TaxReturnCalculator
             paidCents: $paid,
             otherAdjustmentsCents: $other,
             netCents: $net,
+            flatRate: $flatRate,
             reconciliation: [
                 // Ledger side, each as its effect on what is owed.
                 'opening_cents' => $opening,
@@ -135,6 +162,8 @@ class TaxReturnCalculator
                 'return_collected_cents' => $collected,
                 'return_itc_cents' => -$paid,
                 'return_other_cents' => $other,
+                // Only a return under the scheme carries the scheme's row.
+                ...($flatRate !== null ? ['return_flat_rate_cents' => $flatRateEffect] : []),
                 'return_net_cents' => $net,
                 'difference_cents' => $projected - $net,
             ],

@@ -6,6 +6,8 @@ use App\Enums\JurisdictionCapability;
 use App\Models\Company;
 use App\Models\TaxAgency;
 use App\Services\Reporting\CsvExporter;
+use App\Services\Tax\TaxReturnCalculator;
+use App\Services\Tax\TaxReturnFigures;
 use App\Services\Tax\VatReturnBoxes;
 use App\Services\Tax\VatReturnCalculator;
 use Carbon\CarbonImmutable;
@@ -51,7 +53,10 @@ new #[Title('VAT Return')] class extends Component {
     #[Computed]
     public function agencies(): \Illuminate\Support\Collection
     {
-        return TaxAgency::query()->orderBy('name')->get();
+        return TaxAgency::query()
+            ->with('payableAccount', 'flatRateIncomeAccount', 'flatRateExpenseAccount')
+            ->orderBy('name')
+            ->get();
     }
 
     #[Computed]
@@ -60,8 +65,13 @@ new #[Title('VAT Return')] class extends Component {
         return $this->agencies->firstWhere('id', $this->agencyId);
     }
 
+    /**
+     * The period's figures with nothing left off, adjusted or ticked outside
+     * the Flat Rate Scheme — what a return would show before any review.
+     * Worked out once, for the boxes and the scheme's panel alike.
+     */
     #[Computed]
-    public function boxes(): ?VatReturnBoxes
+    public function figures(): ?TaxReturnFigures
     {
         $start = $this->parsedDate($this->startDate);
         $end = $this->parsedDate($this->endDate);
@@ -70,7 +80,21 @@ new #[Title('VAT Return')] class extends Component {
             return null;
         }
 
-        return app(VatReturnCalculator::class)->forPeriod($this->agency, $start, $end);
+        return app(TaxReturnCalculator::class)->calculate($this->agency, $start, $end);
+    }
+
+    #[Computed]
+    public function boxes(): ?VatReturnBoxes
+    {
+        $figures = $this->figures;
+        $start = $this->parsedDate($this->startDate);
+        $end = $this->parsedDate($this->endDate);
+
+        if (! $figures || ! $this->agency || ! $start || ! $end) {
+            return null;
+        }
+
+        return app(VatReturnCalculator::class)->fromFigures($figures, $this->agency, $start, $end);
     }
 
     /**
@@ -83,12 +107,12 @@ new #[Title('VAT Return')] class extends Component {
 
         $this->startDate = $quarter->toDateString();
         $this->endDate = $quarter->endOfQuarter()->toDateString();
-        unset($this->boxes);
+        unset($this->figures, $this->boxes);
     }
 
     public function updated(): void
     {
-        unset($this->boxes, $this->agency);
+        unset($this->figures, $this->boxes, $this->agency);
     }
 
     #[Requires(null, PermissionAction::Print)]
@@ -163,6 +187,8 @@ new #[Title('VAT Return')] class extends Component {
         </flux:callout>
     @else
         @php($boxes = $this->boxes)
+        {{-- Set only when HMRC's Flat Rate Scheme covers part of the period. --}}
+        @php($flatRate = $this->figures?->flatRate)
         <div class="overflow-x-auto rounded-lg border border-border">
             <table class="w-full text-sm">
                 <thead class="bg-muted">
@@ -186,6 +212,17 @@ new #[Title('VAT Return')] class extends Component {
             </table>
         </div>
 
+        @if ($flatRate)
+            <x-tax-return.flat-rate
+                class="mt-4 !mb-0"
+                :figures="$flatRate"
+                :symbol="$symbol"
+                :payable-account="$this->agency?->payableAccount"
+                :income-account="$this->agency?->flatRateIncomeAccount"
+                :expense-account="$this->agency?->flatRateExpenseAccount"
+            />
+        @endif
+
         <div class="mt-4 space-y-2 text-sm text-muted-foreground">
             <p data-test="vat-return-summary">
                 @if ($boxes->isRepayment())
@@ -194,9 +231,14 @@ new #[Title('VAT Return')] class extends Component {
                     {{ __('You owe :agency :amount for this period.', ['agency' => $this->agency?->name, 'amount' => $symbol.number_format($boxes->box5Absolute() / 100, 2)]) }}
                 @endif
             </p>
-            <p>{{ __('Boxes 6 and 7 count every sale and purchase coded to a VAT rate — standard, reduced, zero-rated or exempt — at its value before VAT, in whole pounds. Lines with no tax code are treated as outside the scope of VAT and left out.') }}</p>
+            @if ($flatRate)
+                <p data-test="vat-return-flat-rate-note">{{ __('For the days on the Flat Rate Scheme, Box 1 is the flat rate VAT on your turnover including VAT, plus any VAT due outside the scheme, and purchases only reach Boxes 4 and 7 when they are accounted for outside the scheme. Box 6 counts every sale coded to a VAT rate — standard, reduced, zero-rated or exempt — at its value including VAT, in whole pounds. Lines with no tax code are treated as outside the scope of VAT and left out.') }}</p>
+                <p data-test="vat-return-flat-rate-review">{{ __('Nothing is ticked as outside the scheme on this report. To account for capital goods outside it, start a tax return for the period and tick them there.') }}</p>
+            @else
+                <p>{{ __('Boxes 6 and 7 count every sale and purchase coded to a VAT rate — standard, reduced, zero-rated or exempt — at its value before VAT, in whole pounds. Lines with no tax code are treated as outside the scope of VAT and left out.') }}</p>
+            @endif
             <p>{{ __('Boxes 2, 8 and 9 only apply to Northern Ireland businesses trading goods with the EU and are shown as zero; adjust them when you file if they apply to you.') }}</p>
-            <p data-test="vat-return-mtd">{{ __('LineLedger does not submit VAT returns. Copy these figures into Making Tax Digital–compatible software to file, and check them against it — special schemes (flat rate, cash accounting, reverse charge) are not worked out here.') }}</p>
+            <p data-test="vat-return-mtd">{{ __('LineLedger does not submit VAT returns. Copy these figures into Making Tax Digital–compatible software to file, and check them against it. The Flat Rate Scheme is worked out once it is turned on for the tax agency; cash accounting and the reverse charge are not worked out here.') }}</p>
             <p>
                 {{ __('To review the transactions behind Boxes 1 and 4, leave some off, or record adjustments and file, start a tax return for the period.') }}
                 <flux:link :href="route('tax-returns.index', $company)" wire:navigate>{{ __('Tax returns') }}</flux:link>
