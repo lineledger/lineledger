@@ -32,7 +32,7 @@
             <div x-show="!showRecoveryInput">
                 <x-auth-header
                     :title="__('Authentication code')"
-                    :description="__('Enter the authentication code provided by your authenticator application.')"
+                    :description="__('Open your authenticator app (such as Google Authenticator, Microsoft Authenticator or your password manager) and enter the 6-digit code it shows for :app.', ['app' => config('app.name')])"
                 />
             </div>
 
@@ -58,6 +58,10 @@
                                 class="mx-auto"
                              />
                         </div>
+
+                        <flux:text class="text-sm" data-test="two-factor-code-hint">
+                            {{ __('This code is never sent by email or text message. If you can’t get to your authenticator app, use a recovery code instead.') }}
+                        </flux:text>
                     </div>
 
                     <div x-show="showRecoveryInput">
@@ -77,6 +81,10 @@
                                 {{ $message }}
                             </flux:text>
                         @enderror
+
+                        <flux:text class="text-sm" data-test="two-factor-recovery-hint">
+                            {{ __('Each recovery code works once. After you sign in, you can set up your authenticator app again under Settings → Security.') }}
+                        </flux:text>
                     </div>
 
                     <div class="flex justify-center">

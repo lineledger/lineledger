@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An invited person joins the organization instead of being asked to set one up.**
+  The invitation was remembered only by the browser session that followed the email
+  link, so signing up at the site directly, confirming the email address in another
+  browser, or a link that could no longer be used all ended on **Setup your
+  organization**. Someone signed in with no organization and an invitation waiting
+  for their confirmed address now lands on a **You've been invited** screen with a
+  **Join** button, and the wizard is one click away under **Set up a new organization
+  instead**. Following the link while signed out opens the sign-up form (or the log-in
+  form if the address already has an account, or sign-ups are closed) with the
+  invitation named and the address filled in. A link that can't be used says why
+  (expired, sent to another address, organization deleted) and what to do. Only an
+  address its owner has confirmed is matched to invitations, even with
+  `REQUIRE_EMAIL_VERIFICATION=false`; there, someone who never confirms joins with the
+  emailed link as before. No migration.
+- **The two-factor sign-in screen says where the code comes from.** It now names the
+  authenticator app, says the code is never sent by email or text message, and points
+  to recovery codes. People were waiting for a code that never arrives.
+
 ## [1.5.4] - 2026-12-07
 
 **Highlights.** Payments, invoices, bills and the other foreign-currency documents have
