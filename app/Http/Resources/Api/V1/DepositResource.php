@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Api\V1;
 
 use App\Models\Deposit;
+use App\Support\Currency;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -16,6 +17,8 @@ class DepositResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $currency = $this->foreignCurrency();
+
         return [
             'id' => $this->id,
             'deposit_no' => $this->deposit_no,
@@ -23,6 +26,10 @@ class DepositResource extends JsonResource
             'deposit_date' => optional($this->deposit_date)->toDateString(),
             'memo' => $this->memo,
             'amount_cents' => (int) $this->amount_cents,
+            // Set only when the bank account is in a foreign currency.
+            'currency_code' => $currency,
+            'fx_rate' => $currency !== null ? Currency::normalizeRate($this->getAttribute('fx_rate')) : null,
+            'home_amount_cents' => $currency !== null && $this->getAttribute('home_amount_cents') !== null ? (int) $this->getAttribute('home_amount_cents') : null,
             'status' => $this->status?->value,
             'posted_at' => optional($this->posted_at)->toIso8601String(),
             'journal_entry_id' => $this->journal_entry_id,
@@ -35,5 +42,20 @@ class DepositResource extends JsonResource
                 'amount_cents' => (int) $line->amount_cents,
             ])->all(),
         ];
+    }
+
+    /**
+     * The deposit's currency: its bank account's, when that is a foreign one.
+     */
+    private function foreignCurrency(): ?string
+    {
+        $code = $this->bankAccount?->currency_code;
+        $company = app()->bound('current_company') ? app('current_company') : $this->company;
+
+        if ($code === null || $company === null || $company->isHomeCurrency($code)) {
+            return null;
+        }
+
+        return mb_strtoupper((string) $code);
     }
 }

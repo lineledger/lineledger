@@ -360,6 +360,12 @@ new #[Title('Bill')] class extends Component {
                     <td colspan="7" class="px-4 py-2 text-right font-semibold">{{ __('Total') }}</td>
                     <td class="px-4 py-2 text-right font-mono font-semibold">{{ number_format($bill->total_cents / 100, 2) }}</td>
                 </tr>
+                @if ($bill->currency_code && ! $company->isHomeCurrency($bill->currency_code) && $bill->home_total_cents)
+                    <tr data-test="bill-home-equivalent">
+                        <td colspan="7" class="px-4 py-2 text-right text-xs text-muted-foreground">{{ __('Home equivalent (:code @ :rate)', ['code' => $company->currency_code, 'rate' => rtrim(rtrim((string) $bill->fx_rate, '0'), '.')]) }}</td>
+                        <td class="px-4 py-2 text-right font-mono text-xs text-muted-foreground">{{ number_format($bill->home_total_cents / 100, 2) }}</td>
+                    </tr>
+                @endif
                 <tr>
                     <td colspan="7" class="px-4 py-2 text-right font-medium">{{ __('Paid') }}</td>
                     <td class="px-4 py-2 text-right font-mono">{{ number_format($bill->amount_paid_cents / 100, 2) }}</td>

@@ -183,6 +183,17 @@ new #[Title('Vendor credit')] class extends Component {
         </div>
     </div>
 
+    {{-- A foreign credit converts at its own rate. --}}
+    @if ($vendorCredit->currency_code && ! $company->isHomeCurrency($vendorCredit->currency_code))
+        <x-document-exchange-rate
+            class="mb-4"
+            :currency="mb_strtoupper($vendorCredit->currency_code)"
+            :home="$company->currency_code"
+            :rate="$vendorCredit->fx_rate"
+            :amount-cents="$vendorCredit->total_cents"
+        />
+    @endif
+
     <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-sm">
             <thead class="bg-muted">

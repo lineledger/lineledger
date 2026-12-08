@@ -673,6 +673,19 @@ rate, and a posted payment is reposted at the new one. On a home-currency paymen
 `fx_rate` is a `422`. Receipts and bill payments report `currency_code`, `fx_rate`
 and `home_amount_cents` (the amount at that rate), all `null` in the home currency.
 
+**So does a foreign-currency document.** Invoices, bills and credit memos to a
+customer or vendor in a foreign currency, and cheques and deposits on a foreign bank
+account, take the same optional `fx_rate`, saved on that document alone. Without it
+the document takes the rate on file for its date the first time it posts, as before.
+Left out of an update, the saved rate is kept, even when the date changes; sent, it
+replaces the rate and a posted document is reposted at it. A cheque or deposit moved
+to a bank account in another currency drops the old rate. While posted payments are
+applied to an invoice or bill, they clear it at its rate, so a different `fx_rate` is
+a `422` (remove the invoice or bill from those payments first; the same rate again is
+accepted). On a home-currency document `fx_rate` is a `422`. These resources report
+`currency_code`, `fx_rate` and the home value: `home_total_cents` on invoices, bills
+and credit memos, `home_amount_cents` on cheques and deposits.
+
 ### 5.4 Reconcile what you've sent
 
 Because v1 has no idempotency keys, the safe retry pattern is search-then-create:

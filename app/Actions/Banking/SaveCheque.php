@@ -8,7 +8,9 @@ use App\Models\Cheque;
 use App\Models\Contact;
 use App\Models\TaxCode;
 use App\Services\Posting\CustomerRefundGuard;
+use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\ControlAccountRoles;
+use App\Support\Accounting\DocumentExchangeRate;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,6 +30,9 @@ use Illuminate\Support\Facades\DB;
  *   payee_name:       ?string  (null → resolved from payee contact)
  *   payee_address:    ?array{line1,line2,city,region,postal_code,country}
  *   memo:             ?string
+ *   fx_rate:          ?string  (bank account in a foreign currency only: the cheque's own
+ *                              exchange rate, home units per 1 foreign unit; null → keep the
+ *                              saved rate, or lock the rate on file when it first posts)
  *   lines: array<int, array{
  *     account_id: int, contact_id: ?int, description: ?string, amount_cents: int,
  *     tax_code_id: ?int, tax_override_cents: ?int, secondary_tax_code_id: ?int,
@@ -73,7 +78,23 @@ final class SaveCheque
                 'memo' => $data['memo'] ?? null,
             ];
 
-            if ($cheque && $cheque->exists) {
+            // A cheque converts at its own rate, in its bank account's currency.
+            // A rate sent with it replaces the saved one. One saved for another
+            // currency, before the cheque moved to another bank account, means
+            // nothing now and goes, so the poster locks the rate on file afresh.
+            $company = app('current_company');
+            $existing = $cheque && $cheque->exists ? $cheque : null;
+            $currency = AccountForeignCurrency::of($company, $data['bank_account_id']);
+
+            $header += DocumentExchangeRate::columns(
+                $currency !== null,
+                $data['fx_rate'] ?? null,
+                $existing?->getAttribute('fx_rate'),
+                storedApplies: $existing !== null && AccountForeignCurrency::of($company, $existing->bank_account_id) === $currency,
+            );
+
+            if ($existing) {
+                $cheque = $existing;
                 $cheque->update($header);
             } else {
                 $cheque = Cheque::create($header + [

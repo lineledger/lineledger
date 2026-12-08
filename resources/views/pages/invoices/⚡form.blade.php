@@ -9,6 +9,7 @@ use App\Enums\ItemType;
 use App\Enums\PermissionAction;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -43,6 +44,7 @@ use App\Support\Access\RecordRedirect;
 
 new #[Title('Invoice')] class extends Component
 {
+    use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -129,6 +131,21 @@ new #[Title('Invoice')] class extends Component
         return $this->invoice;
     }
 
+    protected function exchangeRateDocument(): ?Model
+    {
+        return $this->invoice;
+    }
+
+    protected function exchangeRateCurrencyCode(): ?string
+    {
+        return $this->currencyOfDocumentOrContact($this->contact_id);
+    }
+
+    protected function exchangeRateDate(): string
+    {
+        return $this->invoice_date;
+    }
+
     public function mount(Company $company, ?Invoice $invoice = null): void
     {
         $this->company = $company;
@@ -184,6 +201,8 @@ new #[Title('Invoice')] class extends Component
                 ->value('id');
             $this->lines = [$this->emptyLine()];
         }
+
+        $this->syncExchangeRate();
     }
 
     /**
@@ -453,6 +472,7 @@ new #[Title('Invoice')] class extends Component
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
 
         $this->applyContactDefaults();
+        $this->syncExchangeRate();
     }
 
     public function startNewContact(): void
@@ -462,6 +482,7 @@ new #[Title('Invoice')] class extends Component
         $this->contact_id = null;
         $this->contact_query = '';
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
+        $this->syncExchangeRate();
     }
 
     public function clearContact(): void
@@ -471,6 +492,7 @@ new #[Title('Invoice')] class extends Component
         $this->new_contact_name = '';
         $this->contact_query = '';
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
+        $this->syncExchangeRate();
     }
 
     protected function applyContactDefaults(): void
@@ -500,6 +522,20 @@ new #[Title('Invoice')] class extends Component
                 }
             }
         }
+    }
+
+    /**
+     * A new date brings the rate on file for it, filled in unless a rate was
+     * typed (see EntersExchangeRate).
+     */
+    public function updatedInvoiceDate(): void
+    {
+        $this->syncExchangeRate();
+    }
+
+    public function updatedContactId(): void
+    {
+        $this->syncExchangeRate();
     }
 
     public function updatedTermsId(?int $value): void
@@ -750,6 +786,7 @@ new #[Title('Invoice')] class extends Component
             $this->contact_creating = false;
             $this->new_contact_name = '';
             $this->applyContactDefaults();
+            $this->syncExchangeRate();
         }
 
         // Code any line that lacks an account to the company's default sales account
@@ -818,7 +855,8 @@ new #[Title('Invoice')] class extends Component
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
             'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
-        ]);
+            ...$this->exchangeRateRules(),
+        ], $this->exchangeRateMessages());
 
         $this->invoice = app(SaveInvoice::class)->handle([
             'contact_id' => $validated['contact_id'],
@@ -836,6 +874,7 @@ new #[Title('Invoice')] class extends Component
             'memo' => $validated['memo'] ?: null,
             'customer_message' => $validated['customer_message'] ?: null,
             'document_discount_pct' => ($validated['document_discount_pct'] ?? '') !== '' ? $validated['document_discount_pct'] : null,
+            'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn (array $line): array => [
                 'item_id' => $line['item_id'] ?? null,
                 'account_id' => $line['account_id'],
@@ -1523,6 +1562,18 @@ new #[Title('Invoice')] class extends Component
                 <div class="flex justify-between text-base"><span class="font-semibold">{{ __('Total') }}</span><span class="font-mono font-semibold">{{ number_format($this->totals['total'] / 100, 2) }}</span></div>
             </div>
         </div>
+
+        @if ($this->exchangeRateCurrency() !== null)
+            <x-exchange-rate-field
+                :currency="$this->exchangeRateCurrency()"
+                :home="$company->currency_code"
+                :rate="$fx_rate"
+                :amount-cents="$this->totals['total']"
+                :on-file="$fxRateOnFile"
+                :fixed="$fxRateFixed"
+                :help="__('Filled in with the rate on file for the date. Type another rate to use it on this transaction only; the rates in Settings stay as they are.')"
+            />
+        @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
 

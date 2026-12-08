@@ -329,8 +329,8 @@ new #[Title('Currencies')] class extends Component {
                     </form>
 
                     <flux:text class="mt-2 text-xs text-muted-foreground" data-test="manual-rate-help">
-                        {{ __('A manual rate applies from its date until you enter a newer one, and only to transactions posted after you save it.') }}
-                        {{ __('To use your bank’s rate for one payment, enter it on the payment instead.') }}
+                        {{ __('A manual rate applies from its date until you enter a newer one, and only to transactions entered after you save it.') }}
+                        {{ __('To use another rate for one transaction, such as your bank’s, type it in that transaction’s Exchange rate box instead.') }}
                     </flux:text>
 
                     @if ($this->recentRates->isNotEmpty())
