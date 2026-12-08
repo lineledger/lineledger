@@ -39,6 +39,9 @@ class StoreChequeRequest extends FormRequest
             'payee_contact_id' => ['nullable', 'integer', $inCompany('contacts')],
             'payee_name' => ['required_without:payee_contact_id', 'nullable', 'string', 'max:255'],
             'memo' => ['nullable', 'string'],
+            // The cheque's own exchange rate, when its bank account is in a
+            // foreign currency (see SaveCheque).
+            'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
 
             // Snapshotted onto the cheque; omit it and the payee contact's
             // billing address is used.

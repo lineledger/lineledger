@@ -41,6 +41,8 @@ class UpdateCreditMemoRequest extends FormRequest
             ],
             'credit_memo_date' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
+            // A foreign-currency credit memo's own exchange rate (see SaveCreditMemo).
+            'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
 
             'lines' => ['required', 'array', 'min:1', 'max:1000'],
             'lines.*.description' => ['nullable', 'string', 'max:1000'],

@@ -227,6 +227,18 @@ new #[Title('Cheque')] class extends Component {
         </div>
     </div>
 
+    {{-- A cheque on a foreign-currency account converts at its own rate. --}}
+    @php($fxCurrency = $cheque->bankAccount?->currency_code)
+    @if ($fxCurrency !== null && ! $company->isHomeCurrency($fxCurrency))
+        <x-document-exchange-rate
+            class="mb-4"
+            :currency="mb_strtoupper($fxCurrency)"
+            :home="$company->currency_code"
+            :rate="$cheque->fx_rate"
+            :amount-cents="$cheque->amount_cents"
+        />
+    @endif
+
     <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-sm">
             <thead class="bg-muted">

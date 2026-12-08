@@ -183,6 +183,40 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
             {{ __('The upgrade notes for each release spell out the exact rollback for that version, including anything that differs from the general recipe above. Read them before you start, not after.') }}
         </x-docs.callout>
 
+        {{-- ──────────────────────── MySQL version ─────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('MySQL version') }}</flux:heading>
+        <flux:text>
+            {{ __('The Docker stack runs MySQL 8.4, the long-term-support line LineLedger is tested on, and a docker compose pull brings its patch releases. MySQL 9.7, the newer long-term-support line, also works: set MYSQL_VERSION=9.7 in .env and both the mysql and backup containers use it. Releases up to 1.5.3 ignore the setting and always run 8.4.') }}
+        </flux:text>
+
+        <x-docs.callout type="warning" heading="{{ __('Moving to 9.7 is one-way') }}">
+            {{ __('MySQL 9.7 upgrades the database files the first time it starts, and MySQL 8.4 refuses to start on them afterwards. The only way back to 8.4 is restoring the backup you took before the move, which loses everything entered since. Once you have moved, never set MYSQL_VERSION back to 8.4, and don’t roll LineLedger back to 1.5.3 or earlier, whose compose files run 8.4.') }}
+        </x-docs.callout>
+
+        <p><strong>{{ __('To move a Docker installation to MySQL 9.7:') }}</strong></p>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('Run ./backup.sh and copy the files off the server. This backup is your only way back to 8.4.') }}</li>
+            <li>{{ __('Check that no database account signs in with mysql_native_password, which MySQL 9 removed. Every account the stack creates uses caching_sha2_password. If an account you added shows mysql_native_password, move it with ALTER USER … IDENTIFIED WITH caching_sha2_password before you go on.') }}</li>
+            <li>{{ __('In .env, set MYSQL_VERSION=9.7. Write 9.7, not lts or latest: those tags move to the next major version on an ordinary pull.') }}</li>
+            <li>{{ __('Pull the MySQL image and recreate the containers. MySQL upgrades the database files as it starts; wait until its log says ready for connections.') }}</li>
+            <li>{{ __('Prove the books with app:upgrade --verify.') }}</li>
+        </ol>
+        <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>./backup.sh
+docker compose exec mysql sh -c \
+  'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT user, host, plugin FROM mysql.user"'
+# in .env:  MYSQL_VERSION=9.7
+docker compose pull mysql &amp;&amp; docker compose up -d
+docker compose logs mysql         # wait for "ready for connections"
+docker compose exec app php artisan app:upgrade --verify</code></pre>
+
+        <x-docs.callout type="tip">
+            {{ __('Already changed the image line in docker-compose.yml by hand? Put the same version in .env as MYSQL_VERSION before you fetch a new compose file or upgrade. The new file reads the setting and would otherwise start MySQL 8.4, which can’t open your data.') }}
+        </x-docs.callout>
+
+        <flux:text>
+            {{ __('On Forge or your own server, upgrading MySQL is the server’s job, and the same two rules apply: check for mysql_native_password accounts first, and expect no way back to 8.4 except a restore.') }}
+        </flux:text>
+
         {{-- ─────────────────────── Keep nightly backups ──────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Keep nightly backups') }}</flux:heading>
         <flux:text>

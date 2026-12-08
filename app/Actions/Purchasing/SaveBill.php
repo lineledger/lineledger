@@ -9,8 +9,10 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
+use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -29,6 +31,9 @@ use Illuminate\Support\Facades\DB;
  *   due_date:         ?string  (null → derived from terms, else bill_date)
  *   terms_id:         ?int
  *   memo:             ?string
+ *   fx_rate:          ?string  (foreign bill only: its own exchange rate, home units
+ *                              per 1 foreign unit; null → keep the saved rate, or lock
+ *                              the rate on file when it first posts)
  *   lines: array<int, array{
  *     item_id: ?int, account_id: int, description: ?string,
  *     quantity: string|int|float, unit_price_cents: int,
@@ -44,6 +49,7 @@ final class SaveBill
     public function __construct(
         protected DocumentNumberGenerator $numbers,
         protected TaxCalculator $taxCalculator,
+        protected FixedExchangeRate $fixedRates,
     ) {}
 
     /**
@@ -76,7 +82,23 @@ final class SaveBill
                 $header['bill_no'] = $data['bill_no'];
             }
 
-            if ($bill && $bill->exists) {
+            // A bill keeps the currency it was created in. A rate sent with it
+            // is this bill's own; one already saved stays unless replaced, and
+            // can't be while payments clear the bill at it.
+            $existing = $bill && $bill->exists ? $bill : null;
+            $currencyCode = $existing
+                ? $existing->getAttribute('currency_code')
+                : $this->resolveCurrencyCode($company, $data);
+
+            $header += DocumentExchangeRate::columns(
+                ! $company->isHomeCurrency($currencyCode),
+                $data['fx_rate'] ?? null,
+                $existing?->getAttribute('fx_rate'),
+                fixedReason: $this->fixedRates->reason($existing),
+            );
+
+            if ($existing) {
+                $bill = $existing;
                 $bill->update($header);
             } else {
                 $prefix = $billType === BillType::Reimbursement ? 'REIM' : 'BILL';
@@ -89,7 +111,10 @@ final class SaveBill
                     // purchase order this bill receives against.
                     'purchase_order_id' => $data['purchase_order_id'] ?? null,
                     'status' => BillStatus::Draft,
-                    'currency_code' => $this->resolveCurrencyCode($company, $data),
+                    // A document transacts in the vendor's currency (null = home),
+                    // fixed at creation. Without a rate of its own, the rate on
+                    // file is locked when it first posts.
+                    'currency_code' => $currencyCode,
                 ]);
             }
 

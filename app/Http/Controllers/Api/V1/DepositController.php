@@ -22,7 +22,7 @@ class DepositController extends ApiController
 
     public function index(Request $request): AnonymousResourceCollection
     {
-        $query = Deposit::query()->with('lines');
+        $query = Deposit::query()->with(['lines', 'bankAccount']);
 
         $this->applyApiListFilters($query, $request, [
             'date_column' => 'deposit_date',

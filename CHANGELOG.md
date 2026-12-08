@@ -76,7 +76,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   none. Your manual rates now stay in that table however old they are, because an
   old one keeps applying until a newer one is entered. Under the form, a note says
   when a manual rate applies: from its date until you enter a newer one, and only to
-  transactions posted after you save it.
+  transactions entered after you save it.
+- **Invoices, bills and other documents take their own exchange rate too.** Invoices,
+  bills, credit memos, vendor credits, sales receipts, cheques, expenses and deposits
+  in a foreign currency have the same **Exchange rate** box as the payments, below
+  their lines, filled in with the rate on file for the document date. Type another
+  rate and the document posts at it; the rate is saved on that document only. A
+  filled-in rate follows the date, so moving an invoice to another date now brings
+  that date's rate with it. Before, a posted invoice kept the rate of the day it was
+  first posted whatever date it was moved to, and nothing on the form showed it. A
+  typed rate stays, with **Use the rate on file** beside it. On a posted document or
+  payment, a saved rate that is the rate on file for its date follows a new date the
+  same way; any other saved rate stays until someone changes it. The box is read-only,
+  with the reason, while posted payments are applied to an invoice or bill (they clear
+  it at its rate) or while a deposit holds a sales receipt or customer payment. Credit
+  memos, vendor credits, sales receipts, cheques, expenses and deposits now show their
+  exchange rate and home value on their page. Through the API, invoices, bills, credit
+  memos, cheques and deposits take an optional `fx_rate` with the same rules as
+  payments and report `currency_code`, `fx_rate` and their home value. A cheque,
+  expense or deposit moved to a bank account in another currency drops the old
+  account's rate. No migration.
 - **UK VAT Flat Rate Scheme** (#323). A UK organization on HMRC's Flat Rate Scheme
   can turn it on for its VAT agency under Settings → Lists → Tax codes, with its own
   flat rate from each date (16.5% is filled in to start with, and a second row covers
@@ -122,6 +141,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tax_returns.outside_scheme_journal_line_ids` and `tax_returns.flat_rate`, and a
   nullable `tax_return_lines.flat_rate_treatment`. No backfill and no `app:upgrade`
   step.
+- **Choose the MySQL version for Docker installs.** `MYSQL_VERSION` in `.env` sets the
+  image for the `mysql` and `backup` containers. It defaults to 8.4, so nothing changes
+  until you set it, and 8.4 stays the version LineLedger is tested on. 9.7 also works,
+  but the move is one-way: README → MySQL version has the steps, including the
+  `mysql_native_password` check, since MySQL 9 removed that sign-in method.
+  `docker-compose.yml` and `.env.example` changed. On a Droplet, `lineledger upgrade`
+  now refuses a release whose compose file would start MySQL 8.4 on a 9.7 database,
+  and copies an `image:` line edited by hand into `MYSQL_VERSION` before it replaces
+  the compose file.
 
 ### Fixed
 

@@ -3,6 +3,7 @@
 use App\Actions\Sales\SaveCreditMemo;
 use App\Enums\CreditMemoStatus;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -33,6 +34,7 @@ use App\Support\Access\RecordRedirect;
 
 new #[Title('Credit memo')] class extends Component
 {
+    use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -91,6 +93,21 @@ new #[Title('Credit memo')] class extends Component
         return $this->creditMemo;
     }
 
+    protected function exchangeRateDocument(): ?Model
+    {
+        return $this->creditMemo;
+    }
+
+    protected function exchangeRateCurrencyCode(): ?string
+    {
+        return $this->currencyOfDocumentOrContact($this->contact_id);
+    }
+
+    protected function exchangeRateDate(): string
+    {
+        return $this->credit_memo_date;
+    }
+
     public function mount(Company $company, ?CreditMemo $credit_memo = null): void
     {
         $this->company = $company;
@@ -133,6 +150,8 @@ new #[Title('Credit memo')] class extends Component
 
             $this->prefillFromInvoice($company);
         }
+
+        $this->syncExchangeRate();
     }
 
     protected function prefillFromInvoice(Company $company): void
@@ -274,6 +293,7 @@ new #[Title('Credit memo')] class extends Component
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
 
         $this->applyContactDefaults();
+        $this->syncExchangeRate();
     }
 
     public function startNewContact(): void
@@ -283,6 +303,7 @@ new #[Title('Credit memo')] class extends Component
         $this->contact_id = null;
         $this->contact_query = '';
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
+        $this->syncExchangeRate();
     }
 
     public function clearContact(): void
@@ -292,6 +313,21 @@ new #[Title('Credit memo')] class extends Component
         $this->new_contact_name = '';
         $this->contact_query = '';
         $this->resetErrorBag(['contact_id', 'new_contact_name']);
+        $this->syncExchangeRate();
+    }
+
+    /**
+     * A new date brings the rate on file for it, filled in unless a rate was
+     * typed (see EntersExchangeRate).
+     */
+    public function updatedCreditMemoDate(): void
+    {
+        $this->syncExchangeRate();
+    }
+
+    public function updatedContactId(): void
+    {
+        $this->syncExchangeRate();
     }
 
     protected function applyContactDefaults(): void
@@ -405,6 +441,7 @@ new #[Title('Credit memo')] class extends Component
             $this->contact_creating = false;
             $this->new_contact_name = '';
             $this->applyContactDefaults();
+            $this->syncExchangeRate();
         }
 
         $validated = $this->validate([
@@ -434,7 +471,8 @@ new #[Title('Credit memo')] class extends Component
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
             'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
-        ]);
+            ...$this->exchangeRateRules(),
+        ], $this->exchangeRateMessages());
 
         // CreditMemoPoster refuses a total of zero or less. Check it here, before
         // anything is saved, so the bookkeeper gets an error on the lines rather
@@ -453,6 +491,7 @@ new #[Title('Credit memo')] class extends Component
             'credit_memo_date' => $validated['credit_memo_date'],
             'memo' => $validated['memo'] ?: null,
             'customer_message' => $validated['customer_message'] ?: null,
+            'fx_rate' => $this->exchangeRateForSave(),
             'lines' => collect($validated['lines'])->map(fn ($line) => [
                 'item_id' => $line['item_id'] ?? null,
                 'account_id' => $line['account_id'],
@@ -961,6 +1000,18 @@ new #[Title('Credit memo')] class extends Component
                 <div class="flex justify-between text-base"><span class="font-semibold">{{ __('Total') }}</span><span class="font-mono font-semibold">{{ number_format($this->totals['total'] / 100, 2) }}</span></div>
             </div>
         </div>
+
+        @if ($this->exchangeRateCurrency() !== null)
+            <x-exchange-rate-field
+                :currency="$this->exchangeRateCurrency()"
+                :home="$company->currency_code"
+                :rate="$fx_rate"
+                :amount-cents="$this->totals['total']"
+                :on-file="$fxRateOnFile"
+                :fixed="$fxRateFixed"
+                :help="__('Filled in with the rate on file for the date. Type another rate to use it on this transaction only; the rates in Settings stay as they are.')"
+            />
+        @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
 

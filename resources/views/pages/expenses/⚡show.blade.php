@@ -180,6 +180,18 @@ new #[Title('Expense')] class extends Component {
         </div>
     </div>
 
+    {{-- A expense on a foreign-currency account converts at its own rate. --}}
+    @php($fxCurrency = $expense->paymentAccount?->currency_code)
+    @if ($fxCurrency !== null && ! $company->isHomeCurrency($fxCurrency))
+        <x-document-exchange-rate
+            class="mb-4"
+            :currency="mb_strtoupper($fxCurrency)"
+            :home="$company->currency_code"
+            :rate="$expense->fx_rate"
+            :amount-cents="$expense->amount_cents"
+        />
+    @endif
+
     <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-sm">
             <thead class="bg-muted">

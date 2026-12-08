@@ -220,6 +220,40 @@ cmd_upgrade() {
     for f in docker-compose.yml backup.sh restore.sh .env.example; do
         curl -fsSL "$base/$f" -o "$f.new" || die "couldn't download $f for $target"
     done
+    local mysql running
+    mysql=$(env_get MYSQL_VERSION)
+    # An install moved off 8.4 by editing the image line keeps its MySQL: the
+    # new compose file reads the version from .env instead. Only a plain
+    # mysql:<tag> image is carried over.
+    running=$(awk '/^  mysql:/ { m = 1 } m && /^    image:/ { print $2; exit }' docker-compose.yml)
+    running=${running//[\"\']/}
+    case $running in
+        mysql:*) running=${running#mysql:} ;;
+        *) running='' ;;
+    esac
+    if [ -z "$mysql" ] && [ -n "$running" ]; then
+        case $running in
+            8.4 | 8.4.* | *'$'*) ;;
+            *)
+                env_set MYSQL_VERSION "$running"
+                mysql=$running
+                say "docker-compose.yml runs MySQL $running; keeping it with MYSQL_VERSION=$running in .env."
+                ;;
+        esac
+    fi
+    # A release from before MYSQL_VERSION existed pins mysql:8.4 in its compose
+    # file and ignores the setting, and MySQL 8.4 can't open a data directory
+    # that a newer MySQL has upgraded: the database would never come back.
+    case $mysql in
+        '' | 8.4 | 8.4.*) ;;
+        *)
+            if ! grep -qF '${MYSQL_VERSION' docker-compose.yml.new; then
+                for f in docker-compose.yml backup.sh restore.sh .env.example; do rm -f "$f.new"; done
+                die "$target always runs MySQL 8.4 and ignores MYSQL_VERSION=$mysql in .env.
+MySQL 8.4 can't open a database that MySQL $mysql has upgraded, so staying on $current."
+            fi
+            ;;
+    esac
     for f in docker-compose.yml backup.sh restore.sh .env.example; do mv "$f.new" "$f"; done
     chmod +x backup.sh restore.sh
     if curl -fsSL "$base/digitalocean/droplet/lineledger" -o /tmp/lineledger.new; then

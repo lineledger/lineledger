@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Api\V1;
 
 use App\Models\CreditMemo;
+use App\Support\Currency;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,6 +27,9 @@ class CreditMemoResource extends JsonResource
             'subtotal_cents' => (int) $this->subtotal_cents,
             'tax_cents' => (int) $this->tax_cents,
             'total_cents' => (int) $this->total_cents,
+            'currency_code' => $this->currency_code,
+            'fx_rate' => Currency::normalizeRate($this->getAttribute('fx_rate')),
+            'home_total_cents' => $this->getAttribute('home_total_cents') !== null ? (int) $this->getAttribute('home_total_cents') : null,
             'memo' => $this->memo,
             'posted_at' => optional($this->posted_at)->toIso8601String(),
             'journal_entry_id' => $this->journal_entry_id,

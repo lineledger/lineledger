@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Api\V1;
 
 use App\Models\Invoice;
+use App\Support\Currency;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -35,6 +36,9 @@ class InvoiceResource extends JsonResource
             // receipts applied less any balance reconciled away by a journal
             // entry. Clients that computed total − amount_paid overstated it.
             'balance_cents' => $this->balanceCents(),
+            'currency_code' => $this->currency_code,
+            'fx_rate' => Currency::normalizeRate($this->getAttribute('fx_rate')),
+            'home_total_cents' => $this->home_total_cents !== null ? (int) $this->home_total_cents : null,
             'memo' => $this->memo,
             'customer_po' => $this->customer_po,
             'posted_at' => optional($this->posted_at)->toIso8601String(),
