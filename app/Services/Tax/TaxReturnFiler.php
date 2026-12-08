@@ -5,6 +5,7 @@ namespace App\Services\Tax;
 use App\Enums\AuditAction;
 use App\Enums\JurisdictionCapability;
 use App\Enums\TaxReturnStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\TaxReturnOutOfBalanceException;
 use App\Models\Company;
 use App\Models\TaxReturn;
@@ -30,6 +31,11 @@ use RuntimeException;
  * to an account other than the payable account post one journal entry dated
  * the period's last day ({@see TaxReturnAdjustmentPoster}); voiding the return
  * reverses it.
+ *
+ * A UK return under HMRC's Flat Rate Scheme posts the scheme's effect in that
+ * same entry and freezes the calculation on `flat_rate` — the record VAT
+ * Notice 733 §7.2 asks a business to keep
+ * (https://www.gov.uk/guidance/flat-rate-scheme-for-small-businesses-vat-notice-733--2).
  */
 class TaxReturnFiler
 {
@@ -67,6 +73,8 @@ class TaxReturnFiler
                 throw TaxReturnOutOfBalanceException::from($difference, $acceptedDifferenceCents);
             }
 
+            $this->guardFlatRateAccounts($figures, (int) $return->taxAgency->payable_account_id);
+
             $entry = $this->adjustmentPoster->post($return, $figures);
 
             $return->lines()->delete();
@@ -87,6 +95,9 @@ class TaxReturnFiler
                     'source_id' => $row['source_id'],
                     'doc_label' => $row['doc_label'],
                     'is_reversal' => $row['is_reversal'],
+                    // Set only under the Flat Rate Scheme: how the line was
+                    // treated, which the void of its transaction follows.
+                    'flat_rate_treatment' => $row['scheme'] ?? null,
                     'line_order' => $order++,
                 ]);
             }
@@ -114,6 +125,7 @@ class TaxReturnFiler
                 'adjustment_journal_entry_id' => $entry?->id,
                 'reconciliation' => $reconciliation,
                 'vat_boxes' => $vatBoxes,
+                'flat_rate' => $figures->flatRate?->toArray(),
                 'filed_at' => now(),
                 'filed_by_user_id' => Auth::id(),
             ])->save();
@@ -144,6 +156,9 @@ class TaxReturnFiler
                         'posted' => $adjustment['posts'],
                     ], $figures->adjustments),
                     'reconciliation' => $reconciliation,
+                    // Only a return under the Flat Rate Scheme records it, so
+                    // every other filing's audit row reads as it always has.
+                    ...($figures->flatRate !== null ? ['flat_rate' => $figures->flatRate->toArray()] : []),
                     'adjustment_journal_entry_id' => $entry?->id,
                     'journal' => $entry ? AccountingAuditRecorder::snapshotJournalEntry($entry) : null,
                     'filing_reference' => $return->filing_reference,
@@ -189,6 +204,30 @@ class TaxReturnFiler
                 ],
             );
         }));
+    }
+
+    /**
+     * A return under the Flat Rate Scheme posts to the scheme's two accounts,
+     * so it cannot be filed until the agency names both — and neither can be
+     * the payable account itself: that leg would debit and credit the one
+     * account, and the ledger would not end the period at the net owing the
+     * return reports. SaveTaxAgency refuses such a setup; this is the backstop.
+     */
+    protected function guardFlatRateAccounts(TaxReturnFigures $figures, int $payableAccountId): void
+    {
+        $flatRate = $figures->flatRate;
+
+        if ($flatRate === null) {
+            return;
+        }
+
+        if ($flatRate->incomeAccountId === null || $flatRate->expenseAccountId === null) {
+            throw new PostingValidationException(__('This return is under the Flat Rate Scheme, but the tax agency has no flat rate income account or Irrecoverable VAT account. Choose both in the agency’s settings, then file again.'));
+        }
+
+        if (in_array($payableAccountId, [$flatRate->incomeAccountId, $flatRate->expenseAccountId], true)) {
+            throw new PostingValidationException(__('This return is under the Flat Rate Scheme, but the tax agency’s payable account is also one of its Flat Rate Scheme accounts. Choose a different account in the agency’s settings, then file again.'));
+        }
     }
 
     protected function guardAgainstOverlap(TaxReturn $return): void

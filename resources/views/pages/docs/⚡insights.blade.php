@@ -77,7 +77,7 @@ new #[Title('Documentation — Insights')] class extends Component {}; ?>
                 <ul class="list-disc ps-6 space-y-1">
                     <li>{{ __('Invoices overdue — at least one open invoice past its due date and at least $100 overdue in total; the body says how old the oldest is. View AR aging.') }}</li>
                     <li>{{ __('Bank lines waiting to be matched — ten or more imported statement lines still Unmatched or Suggested. Open reconcile.') }}</li>
-                    <li>{{ __('Sales tax to set aside — tax collected has exceeded input credits by more than $500 since your last filed return. View sales tax report.') }}</li>
+                    <li>{{ __('Sales tax to set aside — tax collected has exceeded input credits by more than $500 since your last filed return. View sales tax report.') }} {{ __('For a UK agency on the Flat Rate Scheme, it measures the VAT owed under the scheme instead.') }}</li>
                     <li>{{ __('Recurring templates paused — a recurring invoice, bill, or journal entry stopped generating on schedule. Review recurring.') }}</li>
                     <li>{{ __('Draft invoices not sent — two or more invoices still in Draft whose invoice date is more than 14 days ago; a single old draft never raises it. Open invoices.') }}</li>
                 </ul>

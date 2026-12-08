@@ -5,6 +5,8 @@ use App\Livewire\Concerns\DeletesListRecords;
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\MasterData\SaveTaxCode;
 use App\Enums\AccountSubtype;
+use App\Enums\AccountType;
+use App\Enums\JurisdictionCapability;
 use App\Enums\TaxAppliesTo;
 use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
@@ -12,9 +14,11 @@ use App\Models\Account;
 use App\Models\Company;
 use App\Models\TaxAgency;
 use App\Models\TaxCode;
+use App\Support\Tax\FlatRateScheme;
 use App\Support\Tax\TaxAuthorityCatalog;
 use Flux\Flux;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -66,6 +70,26 @@ new #[Title('Tax codes')] class extends Component {
 
     // Suggested name for the auto-created payable account, set from the catalog.
     public string $a_account_name = '';
+
+    // HMRC's Flat Rate Scheme, for an organization that files a UK VAT return
+    // (VAT Notice 733: https://www.gov.uk/guidance/flat-rate-scheme-for-small-businesses-vat-notice-733--2).
+    // The rules for what may be saved live in SaveTaxAgency.
+    public bool $a_flat_rate_on = false;
+
+    /**
+     * The flat rate from each date, as typed: the rate is a percentage
+     * ("16.5"), stored as basis points.
+     *
+     * @var array<int, array{from: string, percent: string}>
+     */
+    public array $a_flat_rates = [];
+
+    // The first day back under the normal VAT rules; blank while on the scheme.
+    public string $a_flat_rate_left_on = '';
+
+    public ?int $a_flat_rate_income_account_id = null;
+
+    public ?int $a_flat_rate_expense_account_id = null;
 
     public function openCreate(): void
     {
@@ -159,6 +183,16 @@ new #[Title('Tax codes')] class extends Component {
         $this->a_catalog_key = '';
         $this->a_account_name = '';
 
+        $scheme = $a->flatRateScheme();
+        $this->a_flat_rate_on = $scheme !== null;
+        $this->a_flat_rates = array_map(fn (array $rate) => [
+            'from' => $rate['from'],
+            'percent' => FlatRateScheme::percent($rate['basis_points']),
+        ], $scheme?->rates ?? []);
+        $this->a_flat_rate_left_on = (string) ($scheme?->leftOn ?? '');
+        $this->a_flat_rate_income_account_id = $a->flat_rate_income_account_id ? (int) $a->flat_rate_income_account_id : null;
+        $this->a_flat_rate_expense_account_id = $a->flat_rate_expense_account_id ? (int) $a->flat_rate_expense_account_id : null;
+
         Flux::modal('tax-agency-form')->show();
     }
 
@@ -188,6 +222,35 @@ new #[Title('Tax codes')] class extends Component {
         $this->a_account_name = $entry['account_name'] ?? '';
     }
 
+    /**
+     * Turning the scheme on starts it with one rate row at 16.5%, the limited
+     * cost business rate; the business replaces it with its own.
+     */
+    public function updatedAFlatRateOn(): void
+    {
+        if ($this->a_flat_rate_on && $this->a_flat_rates === []) {
+            $this->a_flat_rates = [[
+                'from' => '',
+                'percent' => FlatRateScheme::percent(FlatRateScheme::DEFAULT_BASIS_POINTS),
+            ]];
+        }
+    }
+
+    /**
+     * Another row for a change of flat rate — the end of the first-year
+     * reduction, or a rate HMRC has changed.
+     */
+    public function addFlatRate(): void
+    {
+        $this->a_flat_rates[] = ['from' => '', 'percent' => ''];
+    }
+
+    public function removeFlatRate(int $i): void
+    {
+        unset($this->a_flat_rates[$i]);
+        $this->a_flat_rates = array_values($this->a_flat_rates);
+    }
+
     #[RequiresSave('editingAgencyId')]
     public function saveAgency(): void
     {
@@ -204,18 +267,34 @@ new #[Title('Tax codes')] class extends Component {
             'a_payable_account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'a_account_name' => ['nullable', 'string', 'max:255'],
             'a_catalog_key' => ['nullable', 'string', 'max:50'],
+            // Optional too: a blank one keeps the agency's account or creates the standard one.
+            'a_flat_rate_income_account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
+            'a_flat_rate_expense_account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
         ]);
 
         $editing = $this->editingAgencyId ? TaxAgency::findOrFail($this->editingAgencyId) : null;
         abort_if($editing !== null && $editing->company_id !== $this->company->id, 403);
 
-        app(SaveTaxAgency::class)->handle([
+        $data = [
             'name' => $validated['a_name'],
             'registration_number' => $validated['a_registration_number'],
             'payable_account_id' => $validated['a_payable_account_id'] ?: null,
             'payable_account_name' => $validated['a_account_name'] ?: null,
             'is_active' => true,
-        ], $editing);
+        ];
+
+        // Only an organization that files a UK VAT return is offered the
+        // scheme; for any other the keys stay out and nothing changes.
+        if ($this->offersFlatRateScheme) {
+            $data += $this->flatRateSchemeData();
+        }
+
+        try {
+            app(SaveTaxAgency::class)->handle($data, $editing);
+        } catch (ValidationException $e) {
+            // The action names the API's fields; show each under the form's.
+            throw ValidationException::withMessages($this->agencyFormErrors($e->errors()));
+        }
 
         if ($editing !== null) {
             $this->completeEditLockSave();
@@ -256,6 +335,157 @@ new #[Title('Tax codes')] class extends Component {
         ));
     }
 
+    /**
+     * The saved agency the dialog is editing, from the page's own (scoped)
+     * list — what a blank account choice falls back to.
+     */
+    #[Computed]
+    public function editingAgency(): ?TaxAgency
+    {
+        return $this->editingAgencyId ? $this->agencies->firstWhere('id', $this->editingAgencyId) : null;
+    }
+
+    /**
+     * Whether the agency dialog offers HMRC's Flat Rate Scheme: only for an
+     * organization that files a UK VAT return.
+     */
+    #[Computed]
+    public function offersFlatRateScheme(): bool
+    {
+        return $this->company->supports(JurisdictionCapability::VatReturn);
+    }
+
+    /**
+     * Where filing can post the flat rate VAT less the VAT charged on sales.
+     */
+    #[Computed]
+    public function flatRateIncomeAccountOptions()
+    {
+        return $this->flatRateAccountOptions(AccountType::Income, $this->a_flat_rate_income_account_id);
+    }
+
+    /**
+     * Where filing can post the input VAT the scheme does not let the
+     * business reclaim.
+     */
+    #[Computed]
+    public function flatRateExpenseAccountOptions()
+    {
+        return $this->flatRateAccountOptions(AccountType::Expense, $this->a_flat_rate_expense_account_id);
+    }
+
+    /**
+     * Active accounts of one type, plus the one already chosen so a
+     * since-deactivated or differently typed account is never dropped.
+     */
+    private function flatRateAccountOptions(AccountType $type, ?int $current)
+    {
+        return Account::query()
+            ->where(function ($q) use ($type, $current) {
+                $q->where(fn ($inner) => $inner->where('type', $type->value)->where('is_active', true));
+
+                if ($current) {
+                    $q->orWhere('id', $current);
+                }
+            })
+            ->orderBy('code')
+            ->get(['id', 'code', 'name']);
+    }
+
+    /**
+     * The Flat Rate Scheme keys for SaveTaxAgency, from the dialog. Off sends
+     * the scheme and both accounts as blank, so nothing is left pointing at
+     * an account the agency no longer posts to.
+     *
+     * @return array<string, mixed>
+     */
+    private function flatRateSchemeData(): array
+    {
+        if (! $this->a_flat_rate_on) {
+            return [
+                'flat_rate_scheme' => null,
+                'flat_rate_income_account_id' => null,
+                'flat_rate_expense_account_id' => null,
+            ];
+        }
+
+        $rates = [];
+        $errors = [];
+
+        foreach (array_values($this->a_flat_rates) as $i => $row) {
+            $basisPoints = $this->flatRateBasisPoints((string) ($row['percent'] ?? ''));
+
+            if ($basisPoints === null) {
+                $errors["a_flat_rates.{$i}.percent"] = __('Enter the flat rate as a percentage with up to two decimals, such as 16.5.');
+            }
+
+            $rates[] = [
+                'from' => trim((string) ($row['from'] ?? '')),
+                'basis_points' => $basisPoints ?? 0,
+            ];
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return [
+            'flat_rate_scheme' => [
+                'rates' => $rates,
+                'left_on' => trim($this->a_flat_rate_left_on) !== '' ? trim($this->a_flat_rate_left_on) : null,
+            ],
+            'flat_rate_income_account_id' => $this->a_flat_rate_income_account_id ?: null,
+            'flat_rate_expense_account_id' => $this->a_flat_rate_expense_account_id ?: null,
+        ];
+    }
+
+    /**
+     * A typed percentage as whole basis points — "16.5" is 1650 — worked out
+     * on the digits, never through a float. Null when it is not a number with
+     * at most two decimals; a comma for the decimal point and a trailing %
+     * are both taken as meant.
+     */
+    private function flatRateBasisPoints(string $percent): ?int
+    {
+        $percent = str_replace(',', '.', trim(rtrim(trim($percent), '%')));
+
+        if (preg_match('/^(\d{1,3})(?:\.(\d{1,2}))?$/', $percent, $parts) !== 1) {
+            return null;
+        }
+
+        return (int) $parts[1] * 100 + (int) str_pad($parts[2] ?? '', 2, '0');
+    }
+
+    /**
+     * SaveTaxAgency's error keys, renamed to the dialog's fields.
+     *
+     * @param  array<string, mixed>  $errors
+     * @return array<string, mixed>
+     */
+    private function agencyFormErrors(array $errors): array
+    {
+        $fields = [
+            'payable_account_id' => 'a_payable_account_id',
+            'flat_rate_scheme' => 'a_flat_rate_on',
+            'flat_rate_scheme.rates' => 'a_flat_rates',
+            'flat_rate_scheme.left_on' => 'a_flat_rate_left_on',
+            'flat_rate_income_account_id' => 'a_flat_rate_income_account_id',
+            'flat_rate_expense_account_id' => 'a_flat_rate_expense_account_id',
+        ];
+
+        $mapped = [];
+
+        foreach ($errors as $key => $messages) {
+            if (preg_match('/^flat_rate_scheme\.rates\.(\d+)\.(from|basis_points)$/', (string) $key, $parts) === 1) {
+                $key = "a_flat_rates.{$parts[1]}.".($parts[2] === 'from' ? 'from' : 'percent');
+            }
+
+            $mapped[$fields[$key] ?? $key] = $messages;
+        }
+
+        return $mapped;
+    }
+
     #[Computed]
     public function payableAccountOptions()
     {
@@ -283,7 +513,10 @@ new #[Title('Tax codes')] class extends Component {
 
     private function resetAgencyForm(): void
     {
-        $this->reset(['editingAgencyId', 'a_name', 'a_registration_number', 'a_payable_account_id', 'a_catalog_key', 'a_account_name']);
+        $this->reset([
+            'editingAgencyId', 'a_name', 'a_registration_number', 'a_payable_account_id', 'a_catalog_key', 'a_account_name',
+            'a_flat_rate_on', 'a_flat_rates', 'a_flat_rate_left_on', 'a_flat_rate_income_account_id', 'a_flat_rate_expense_account_id',
+        ]);
     }
 }; ?>
 
@@ -349,8 +582,17 @@ new #[Title('Tax codes')] class extends Component {
                         </thead>
                         <tbody class="divide-y divide-border">
                             @foreach ($this->agencies as $a)
+                                @php
+                                    // The flat rate in force today, when the agency is on HMRC's Flat Rate Scheme.
+                                    $flatRateToday = $a->flatRateScheme()?->rateOn($company->currentDateTime()->toDateString());
+                                @endphp
                                 <tr data-test="agency-row">
-                                    <td class="px-4 py-2">{{ $a->name }}</td>
+                                    <td class="px-4 py-2">
+                                        {{ $a->name }}
+                                        @if ($flatRateToday !== null)
+                                            <flux:badge size="sm" color="blue" class="ml-1" data-test="agency-flat-rate-badge">{{ __('Flat Rate Scheme :rate%', ['rate' => FlatRateScheme::percent($flatRateToday)]) }}</flux:badge>
+                                        @endif
+                                    </td>
                                     <td class="px-4 py-2 font-mono text-muted-foreground">{{ $a->registration_number ?: '—' }}</td>
                                     <td class="px-4 py-2 text-muted-foreground">{{ optional($a->payableAccount)->code }} — {{ optional($a->payableAccount)->name }}</td>
                                     <td class="px-4 py-2 text-right">
@@ -463,6 +705,81 @@ new #[Title('Tax codes')] class extends Component {
                 <flux:text class="-mt-4 text-sm text-muted-foreground" data-test="agency-account-hint">
                     {{ __('A Tax Payable account will be created automatically to hold tax collected for this authority.') }}
                 </flux:text>
+            @endif
+
+            @if ($this->offersFlatRateScheme)
+                <div class="space-y-4 rounded-lg border border-border p-4" data-test="agency-flat-rate">
+                    <flux:switch
+                        wire:model.live="a_flat_rate_on"
+                        :label="__('Flat Rate Scheme')"
+                        :description="__('Turn on if this VAT registration is on HMRC’s Flat Rate Scheme. The VAT return then works out what you owe as a flat percentage of your turnover including VAT, and input VAT is not reclaimed.')"
+                        data-test="agency-flat-rate-switch"
+                    />
+
+                    @if ($a_flat_rate_on)
+                        <div>
+                            <div class="mb-1 grid grid-cols-[1fr_7rem_2rem] gap-2 text-sm font-medium">
+                                <span>{{ __('From') }}</span>
+                                <span>{{ __('Flat rate (%)') }}</span>
+                                <span></span>
+                            </div>
+                            @foreach ($a_flat_rates as $i => $rate)
+                                <div class="mb-2 grid grid-cols-[1fr_7rem_2rem] items-start gap-2" wire:key="agency-flat-rate-{{ $i }}">
+                                    <div>
+                                        <flux:input type="date" wire:model="a_flat_rates.{{ $i }}.from" :aria-label="__('From')" data-test="agency-flat-rate-from-{{ $i }}" />
+                                        <flux:error name="a_flat_rates.{{ $i }}.from" />
+                                    </div>
+                                    <div>
+                                        <flux:input wire:model="a_flat_rates.{{ $i }}.percent" inputmode="decimal" :aria-label="__('Flat rate (%)')" data-test="agency-flat-rate-percent-{{ $i }}" />
+                                        <flux:error name="a_flat_rates.{{ $i }}.percent" />
+                                    </div>
+                                    <div>
+                                        @if (count($a_flat_rates) > 1)
+                                            <flux:button variant="ghost" size="sm" icon="trash" wire:click="removeFlatRate({{ $i }})" :aria-label="__('Remove flat rate')" data-test="agency-flat-rate-remove-{{ $i }}" />
+                                        @endif
+                                    </div>
+                                </div>
+                            @endforeach
+                            <flux:error name="a_flat_rates" />
+                            <flux:button variant="ghost" size="xs" icon="plus" wire:click="addFlatRate" data-test="agency-flat-rate-add">{{ __('Add a rate change') }}</flux:button>
+                            <flux:text class="mt-2 text-xs text-muted-foreground">
+                                {{ __('Enter your flat rate from the day you joined the scheme. Add a row when the rate changes, for example when the first-year reduction of one percentage point ends.') }}
+                            </flux:text>
+                        </div>
+
+                        <flux:input
+                            type="date"
+                            wire:model="a_flat_rate_left_on"
+                            :label="__('Left the scheme on (optional)')"
+                            :description="__('The first day back under the normal VAT rules. Leave blank while you are on the scheme.')"
+                            data-test="agency-flat-rate-left-on"
+                        />
+
+                        <flux:select
+                            wire:model="a_flat_rate_income_account_id"
+                            :label="__('Flat rate income account')"
+                            :description="__('Filing a return posts the difference between the flat rate VAT and the VAT you charged on sales here.')"
+                            data-test="agency-flat-rate-income-account"
+                        >
+                            <flux:select.option value="">{{ $this->editingAgency?->flat_rate_income_account_id ? __('— Keep current account —') : __('Create a new account automatically') }}</flux:select.option>
+                            @foreach ($this->flatRateIncomeAccountOptions as $opt)
+                                <flux:select.option :value="$opt->id">{{ $opt->code }} — {{ $opt->displayName() }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+
+                        <flux:select
+                            wire:model="a_flat_rate_expense_account_id"
+                            :label="__('Irrecoverable VAT account')"
+                            :description="__('Filing a return posts the input VAT the scheme does not let you reclaim here.')"
+                            data-test="agency-flat-rate-expense-account"
+                        >
+                            <flux:select.option value="">{{ $this->editingAgency?->flat_rate_expense_account_id ? __('— Keep current account —') : __('Create a new account automatically') }}</flux:select.option>
+                            @foreach ($this->flatRateExpenseAccountOptions as $opt)
+                                <flux:select.option :value="$opt->id">{{ $opt->code }} — {{ $opt->displayName() }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                    @endif
+                </div>
             @endif
 
             <div class="flex justify-end gap-2">

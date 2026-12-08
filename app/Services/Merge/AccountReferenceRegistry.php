@@ -56,6 +56,9 @@ final class AccountReferenceRegistry
             ['table' => 'company_currencies', 'column' => 'ap_account_id'],
             ['table' => 'company_currencies', 'column' => 'gain_loss_account_id'],
             ['table' => 'tax_agencies', 'column' => 'payable_account_id'],
+            // UK VAT Flat Rate Scheme: where a filed return posts its two legs.
+            ['table' => 'tax_agencies', 'column' => 'flat_rate_income_account_id'],
+            ['table' => 'tax_agencies', 'column' => 'flat_rate_expense_account_id'],
             // FK-less integer defaults on contacts.
             ['table' => 'contacts', 'column' => 'default_income_account_id'],
             ['table' => 'contacts', 'column' => 'default_expense_account_id'],

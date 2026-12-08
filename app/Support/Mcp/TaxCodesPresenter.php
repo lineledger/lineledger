@@ -13,7 +13,9 @@ use App\Models\TaxCode;
  * Renders a company's tax agencies and tax codes as plain text for the MCP
  * server. Shared by {@see TaxCodesResource} and its companion
  * {@see TaxCodesTool}. Both levels carry a numeric API id — agencies the
- * `agency_id`, codes the `tax_code_id` (see {@see ApiIdNote}).
+ * `agency_id`, codes the `tax_code_id` (see {@see ApiIdNote}). A UK VAT agency
+ * on HMRC's Flat Rate Scheme also says so, with the flat rate in force today
+ * (see {@see FlatRateSchemeNote}).
  */
 class TaxCodesPresenter
 {
@@ -37,10 +39,19 @@ class TaxCodesPresenter
             '',
         ];
 
+        $today = $company->currentDateTime();
+
         foreach ($agencies as $agency) {
             $registration = filled($agency->registration_number) ? " (reg. {$agency->registration_number})" : '';
             $status = $agency->is_active ? '' : ' [inactive]';
             $lines[] = "{$agency->name}{$registration}{$status} (API id {$agency->id})";
+
+            // An agency on HMRC's Flat Rate Scheme owes a flat percentage of
+            // turnover, whatever rate its codes charge on a document.
+            if (($scheme = $agency->flatRateScheme()) !== null) {
+                $lines[] = '  '.FlatRateSchemeNote::for($scheme, $today)
+                    .' The codes below still set the VAT charged on each document.';
+            }
 
             if ($agency->taxCodes->isEmpty()) {
                 $lines[] = '  (no tax codes)';

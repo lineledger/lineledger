@@ -4,6 +4,7 @@ namespace App\Services\Posting;
 
 use App\Models\JournalEntry;
 use App\Models\TaxReturn;
+use App\Services\Tax\FlatRateFigures;
 use App\Services\Tax\TaxReturnFigures;
 use App\Services\Tax\TaxReturnFiler;
 use Carbon\CarbonImmutable;
@@ -22,6 +23,17 @@ use RuntimeException;
  * Adjustments coded to the payable account itself post nothing — the amount is
  * already in the ledger. Called from inside {@see TaxReturnFiler},
  * whose transaction and audit record cover the entry.
+ *
+ * A UK return under HMRC's Flat Rate Scheme adds up to two more pairs to the
+ * same entry, by the same rule ({@see FlatRateFigures::postings()}):
+ *   flat rate VAT less the VAT charged on sales, against the scheme's income
+ *     account — usually lowering what is owed:  DR  VAT Payable  CR  income
+ *   input VAT not reclaimed, against the Irrecoverable VAT expense account:
+ *                                               DR  expense      CR  VAT Payable
+ * So turnover in the accounts is gross less flat rate VAT and irrecoverable
+ * input VAT is an expense (VAT Notice 733 §7.8:
+ * https://www.gov.uk/guidance/flat-rate-scheme-for-small-businesses-vat-notice-733--2;
+ * BIM31585: https://www.gov.uk/hmrc-internal-manuals/business-income-manual/bim31585).
  */
 class TaxReturnAdjustmentPoster
 {
@@ -31,11 +43,34 @@ class TaxReturnAdjustmentPoster
     ) {}
 
     /**
-     * Post the return's ledger adjustments. Returns null when none post.
+     * Post the return's ledger adjustments and, under the Flat Rate Scheme,
+     * the scheme's two legs. Returns null when nothing posts.
      */
     public function post(TaxReturn $return, TaxReturnFigures $figures): ?JournalEntry
     {
-        $postings = array_filter($figures->postingAdjustments(), fn (array $adjustment) => $adjustment['effect_cents'] !== 0);
+        $postings = [];
+
+        foreach ($figures->postingAdjustments() as $adjustment) {
+            $postings[] = [
+                'account_id' => $adjustment['account_id'],
+                'effect_cents' => $adjustment['effect_cents'],
+                'memo' => $adjustment['memo'] ?: "Tax return {$return->tax_return_no} — {$adjustment['kind']->label()} adjustment",
+            ];
+        }
+
+        foreach ($figures->flatRatePostings() as $posting) {
+            if (! $posting['account_id']) {
+                throw new RuntimeException('Tax agency has no Flat Rate Scheme account configured.');
+            }
+
+            $postings[] = [
+                'account_id' => $posting['account_id'],
+                'effect_cents' => $posting['effect_cents'],
+                'memo' => "Tax return {$return->tax_return_no} — {$posting['memo']}",
+            ];
+        }
+
+        $postings = array_values(array_filter($postings, fn (array $posting) => $posting['effect_cents'] !== 0));
 
         if ($postings === []) {
             return null;
@@ -58,15 +93,15 @@ class TaxReturnAdjustmentPoster
 
         $order = 0;
 
-        foreach ($postings as $adjustment) {
-            $effect = $adjustment['effect_cents'];
+        foreach ($postings as $posting) {
+            $effect = $posting['effect_cents'];
             $cents = abs($effect);
-            $memo = $adjustment['memo'] ?: "Tax return {$return->tax_return_no} — {$adjustment['kind']->label()} adjustment";
+            $memo = $posting['memo'];
 
             // Raising the net owing credits the payable account; lowering it
             // (a commission the agency lets you keep) debits it.
             $entry->lines()->create([
-                'account_id' => $effect > 0 ? $adjustment['account_id'] : $payableAccountId,
+                'account_id' => $effect > 0 ? $posting['account_id'] : $payableAccountId,
                 'debit_cents' => $cents,
                 'credit_cents' => 0,
                 'memo' => $memo,
@@ -74,7 +109,7 @@ class TaxReturnAdjustmentPoster
             ]);
 
             $entry->lines()->create([
-                'account_id' => $effect > 0 ? $payableAccountId : $adjustment['account_id'],
+                'account_id' => $effect > 0 ? $payableAccountId : $posting['account_id'],
                 'debit_cents' => 0,
                 'credit_cents' => $cents,
                 'memo' => $memo,
