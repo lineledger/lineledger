@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-07
+
+**Highlights.** Payments, invoices, bills and the other foreign-currency documents have
+an **Exchange rate** box, so each one can post at the rate your bank or supplier used,
+and payments show the exchange gain or loss they posted. UK organizations on HMRC's VAT
+Flat Rate Scheme get flat-rate VAT returns, an organization can turn AI features off, a
+draft tax return can be deleted and a draft donation receipt voided, Docker installs can
+choose MySQL 9.7, and the passkey libraries move past new security advisories. Two
+migrations, no backfills and no new app settings. See `UPGRADING.md`.
+
 ### Added
 
 - **An organization can turn AI off.** The organization edit page has an **Allow AI
@@ -177,7 +187,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   your bank's rate on a payment, correcting it on a posted one, and where the
   exchange difference shows; the page also says when a manual rate applies and how
   to remove one, and no longer says a payment always locks the rate in force on its
-  date.
+  date. Another section, **Change the rate on a document**, covers the box on invoices,
+  bills and the other documents, and when it is read-only.
+- **Where the exchange rate box is.** Customers, Vendors and Banking now say that a
+  foreign-currency invoice, bill, cheque or deposit has an **Exchange rate** box below
+  its lines, and link to Multi-currency. The Settings → Currencies screenshot there is
+  retaken to show the **Remove** button on a manual rate and the note on when a manual
+  rate applies.
 
 ### Changed
 
@@ -2673,7 +2689,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.3...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.4...HEAD
+[1.5.4]: https://github.com/lineledger/lineledger/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/lineledger/lineledger/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/lineledger/lineledger/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/lineledger/lineledger/compare/v1.5.0...v1.5.1

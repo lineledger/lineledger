@@ -126,6 +126,11 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             caption="{{ __('The amount-field calculator. Type an expression, review the tape, press Enter to commit.') }}"
         />
 
+        <x-docs.callout type="note" heading="{{ __('In another currency') }}">
+            {{ __('When the customer or vendor is in a foreign currency, the form adds an Exchange rate box below the lines, filled in with the rate on file for the date. Type another rate, such as the one on the supplier’s invoice, to use it on this document only. See') }}
+            <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}
+        </x-docs.callout>
+
         <flux:text>
             {{ __('A draft stays out of your books, and you can open it and change it as often as you like. A draft you no longer need can be deleted from the Actions menu. Posting locks the amounts into your books and assigns the invoice its place on your reports and the customer’s statement.') }}
         </flux:text>
