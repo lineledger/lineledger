@@ -43,6 +43,14 @@ newest first.
   `APP_KEY` decrypts every stored secret and session; `PASSKEYS_USER_HANDLE_SECRET`
   anchors every registered passkey. Both stay exactly as they were, and both are in
   every backup you take.
+- **MySQL stays on 8.4 unless you move it.** Docker installs run MySQL 8.4, the line
+  LineLedger is tested on. `MYSQL_VERSION=9.7` in `.env` moves to 9.7 (releases up to
+  1.5.3 ignore it), and the move is one-way: MySQL 8.4 won't start on files 9.7 has
+  upgraded. Back up first, check that no account signs in with
+  `mysql_native_password` (MySQL 9 removed it), and once on 9.7 never set 8.4 again
+  or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
+  `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
+  the steps.
 
 ## 1.5.2 → 1.5.3
 

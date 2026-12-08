@@ -769,8 +769,8 @@ page current — nothing runs it for you (see [Operating & maintenance](#operati
 
 The easiest way to run LineLedger yourself. One prebuilt image
 (`ghcr.io/lineledger/lineledger`) runs the web app, the queue worker, and the
-scheduler as three containers alongside MySQL 8.4 — Docker and Docker Compose are
-the only requirements. Release tags are built for **linux/amd64 and linux/arm64**;
+scheduler as three containers alongside MySQL 8.4 (see [MySQL version](#mysql-version)
+before you change it) — Docker and Docker Compose are the only requirements. Release tags are built for **linux/amd64 and linux/arm64**;
 the `edge` build from `main` is amd64-only.
 
 ### Quick start
@@ -948,6 +948,53 @@ it says what to do coming from the stable release before it, and whether you can
 go back without restoring a backup. Leaving next is `lineledger channel stable`
 (or a stable pin): the install stays where it is until stable catches up, and
 `lineledger upgrade` never moves it backwards unless you name the release.
+
+### MySQL version
+
+The stack runs **MySQL 8.4**, the long-term-support line LineLedger is developed and
+tested on, and `docker compose pull` brings its patch releases. Stay on it unless you
+have a reason to move. **MySQL 9.7**, the newer long-term-support line, also works:
+set `MYSQL_VERSION=9.7` in `.env` and both the `mysql` and `backup` containers use
+it. Releases up to 1.5.3 ignore the setting and always run 8.4.
+
+**Moving to 9.7 is one-way.** MySQL 9.7 upgrades the database files the first time it
+starts, and MySQL 8.4 refuses to start on them afterwards ("Cannot downgrade … Downgrade
+is only permitted between patch releases"). The only way back to 8.4 is restoring the
+backup from step 1, which loses everything entered since. So once you have moved, never
+set `MYSQL_VERSION` back to 8.4, and don't roll LineLedger back to 1.5.3 or earlier,
+whose compose files run 8.4. On a Droplet, `lineledger upgrade` refuses such a release
+rather than break the database.
+
+```bash
+./backup.sh                                # 1. your only way back to 8.4: copy it off the server
+docker compose exec mysql sh -c \
+  'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT user, host, plugin FROM mysql.user"'   # 2.
+# 3. in .env:  MYSQL_VERSION=9.7
+docker compose pull mysql && docker compose up -d   # 4. 9.7 upgrades the files as it starts
+docker compose logs mysql                  #    wait for "ready for connections"
+docker compose exec app php artisan app:upgrade --verify   # 5. prove the books
+```
+
+- **Step 2 is the password check.** MySQL 9 removed the `mysql_native_password`
+  sign-in method, so an account that still uses it can't connect after the move. Every
+  account the stack creates (`lineledger`, `root` and MySQL's own) uses
+  `caching_sha2_password`. If a row says `mysql_native_password`, it is an account
+  you added (a reporting tool, a backup user): switch it before step 3 with
+  `ALTER USER 'name'@'host' IDENTIFIED WITH caching_sha2_password BY 'its password';`.
+  MySQL 8.4 already turns that method off unless it was turned back on, so such an
+  account most likely can't sign in today either.
+- **Write `9.7`, not `lts` or `latest`.** Those tags move to the next major version on
+  an ordinary `docker compose pull`: the same one-way step, taken without a backup.
+- **Already changed the `image:` line in `docker-compose.yml` by hand?** Put the same
+  version in `.env` as `MYSQL_VERSION` before you fetch a new compose file or run
+  `lineledger upgrade`. The new file reads the setting and would otherwise start 8.4,
+  which can't open your data. On a Droplet already running a release after 1.5.3,
+  `lineledger upgrade` copies a hand-edited version into `.env` for you; the upgrade
+  from 1.5.3 itself runs 1.5.3's command, which doesn't, so set it yourself first.
+- **On a Droplet**, run the steps from `/opt/lineledger` (`lineledger backup` is step 1).
+  **On Forge or your own server**, upgrading MySQL is the server's job, and the same
+  two rules apply: check for `mysql_native_password` accounts first, and expect no way
+  back to 8.4 except a restore.
 
 ### Backups
 
