@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\FlatRateTreatment;
 use App\Enums\JurisdictionCapability;
 use App\Enums\PermissionAction;
 use App\Enums\TaxReturnPaymentStatus;
@@ -13,6 +14,7 @@ use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\Invoice;
 use App\Models\TaxReturn;
+use App\Services\Tax\FlatRateFigures;
 use App\Services\Tax\TaxReturnCalculator;
 use App\Services\Tax\TaxReturnFigures;
 use App\Services\Tax\TaxReturnFiler;
@@ -36,7 +38,10 @@ new #[Title('Tax return')] class extends Component {
     public string $voidReason = '';
 
     /** What the page shows of a return, loaded on mount and after every change. */
-    private const RELATIONS = ['lines', 'taxAgency.payableAccount', 'filedBy', 'voidedBy', 'payments', 'adjustments.account', 'adjustmentJournalEntry'];
+    private const RELATIONS = [
+        'lines', 'taxAgency.payableAccount', 'taxAgency.flatRateIncomeAccount', 'taxAgency.flatRateExpenseAccount',
+        'filedBy', 'voidedBy', 'payments', 'adjustments.account', 'adjustmentJournalEntry',
+    ];
 
     protected function editLockRecord(): ?Model
     {
@@ -85,8 +90,22 @@ new #[Title('Tax return')] class extends Component {
     }
 
     /**
+     * The Flat Rate Scheme calculation of a UK return under the scheme — live
+     * for a draft, as frozen at filing otherwise. Null for any other return.
+     */
+    #[Computed]
+    public function flatRate(): ?FlatRateFigures
+    {
+        return $this->draftFigures
+            ? $this->draftFigures->flatRate
+            : $this->taxReturn->frozenFlatRate();
+    }
+
+    /**
      * The lines on the return: a draft's live ones, or a filed return's
-     * snapshot, in one shape.
+     * snapshot, in one shape. `scheme` is how the Flat Rate Scheme treats the
+     * line: a draft's comes from the live calculation, a filed return's is
+     * the treatment frozen on the line when it was filed.
      *
      * @return \Illuminate\Support\Collection<int, array<string, mixed>>
      */
@@ -97,6 +116,7 @@ new #[Title('Tax return')] class extends Component {
         }
 
         return $this->taxReturn->lines->map(fn ($line) => [
+            'scheme' => $line->flatRateTreatment()?->value,
             'entry_date' => $line->entry_date,
             'entry_no' => $line->entry_no,
             'entry_id' => $line->journal_entry_id,
@@ -128,7 +148,7 @@ new #[Title('Tax return')] class extends Component {
 
         Flux::toast(variant: 'success', text: __('Tax return filed.'));
         $this->taxReturn = $filed->load(self::RELATIONS);
-        unset($this->draftFigures, $this->vatBoxes);
+        unset($this->draftFigures, $this->vatBoxes, $this->flatRate);
     }
 
     #[Requires(null, PermissionAction::Delete)]
@@ -211,7 +231,7 @@ new #[Title('Tax return')] class extends Component {
         <div class="flex flex-wrap items-center gap-2">
             @if ($taxReturn->status === TaxReturnStatus::Draft)
                 @callable($this, 'file')
-                <flux:button variant="primary" class="!hidden lg:!inline-flex" wire:click="file" wire:confirm="{{ __('File this return? The snapshot is permanent and the period will be locked for this agency.') }}" data-test="file-return-button">{{ __('File return') }}</flux:button>
+                <flux:button variant="primary" class="!hidden lg:!inline-flex" wire:click="file" wire:confirm="{{ $this->flatRate ? __('File this return? The snapshot is permanent, the period will be locked for this agency, and the Flat Rate Scheme entry will post to the ledger.') : __('File this return? The snapshot is permanent and the period will be locked for this agency.') }}" data-test="file-return-button">{{ __('File return') }}</flux:button>
                 @endcallable
             @elseif ($taxReturn->status === TaxReturnStatus::Filed && ! $hasOpenPayment)
                 @reaches('tax-returns.payments.create')
@@ -226,7 +246,7 @@ new #[Title('Tax return')] class extends Component {
                 <flux:menu>
                     @if ($taxReturn->status === TaxReturnStatus::Draft)
                         @callable($this, 'file')
-                        <flux:menu.item class="lg:hidden" icon="document-check" wire:click="file" wire:confirm="{{ __('File this return? The snapshot is permanent and the period will be locked for this agency.') }}" data-test="file-return-menu-item">{{ __('File return') }}</flux:menu.item>
+                        <flux:menu.item class="lg:hidden" icon="document-check" wire:click="file" wire:confirm="{{ $this->flatRate ? __('File this return? The snapshot is permanent, the period will be locked for this agency, and the Flat Rate Scheme entry will post to the ledger.') : __('File this return? The snapshot is permanent and the period will be locked for this agency.') }}" data-test="file-return-menu-item">{{ __('File return') }}</flux:menu.item>
                         @endcallable
                         @reaches('tax-returns.edit')
                         <flux:menu.item icon="pencil" :href="route('tax-returns.edit', ['company' => $company->slug, 'tax_return' => $taxReturn->id])" wire:navigate data-test="edit-tax-return-button">{{ __('Edit') }}</flux:menu.item>
@@ -268,6 +288,7 @@ new #[Title('Tax return')] class extends Component {
         :collected="$draft?->collectedCents ?? $taxReturn->collected_cents"
         :paid="$draft?->paidCents ?? $taxReturn->paid_cents"
         :other="$draft?->otherAdjustmentsCents ?? $taxReturn->other_adjustments_cents"
+        :flat-rate="$this->flatRate?->effectOnNetCents()"
         :net="$draft?->netCents ?? $taxReturn->net_cents"
         test-prefix="tax-return"
     />
@@ -277,6 +298,21 @@ new #[Title('Tax return')] class extends Component {
             :boxes="$this->vatBoxes"
             :symbol="$company->currencySymbol()"
             :filed="$taxReturn->status !== TaxReturnStatus::Draft"
+        />
+    @endif
+
+    @if ($this->flatRate)
+        {{-- A draft names the accounts filing will post to. A filed return's
+             record holds none, so it links the entry that was posted instead. --}}
+        <x-tax-return.flat-rate
+            :figures="$this->flatRate"
+            :symbol="$company->currencySymbol()"
+            :filed="$draft === null"
+            :payable-account="$taxReturn->taxAgency->payableAccount"
+            :income-account="$draft ? $taxReturn->taxAgency->flatRateIncomeAccount : null"
+            :expense-account="$draft ? $taxReturn->taxAgency->flatRateExpenseAccount : null"
+            :entry="$draft ? null : $taxReturn->adjustmentJournalEntry"
+            :entry-url="$taxReturn->adjustment_journal_entry_id ? route('journal.show', ['company' => $company->slug, 'entry' => $taxReturn->adjustment_journal_entry_id]) : null"
         />
     @endif
 
@@ -315,7 +351,12 @@ new #[Title('Tax return')] class extends Component {
                             @endif
                         </td>
                         <td class="px-4 py-2">{{ $line['doc_label'] }}</td>
-                        <td class="px-4 py-2"><x-tax-return.bucket-badge :bucket="$line['bucket']" /></td>
+                        <td class="px-4 py-2">
+                            <x-tax-return.bucket-badge :bucket="$line['bucket']" />
+                            @if (FlatRateTreatment::tryFrom((string) ($line['scheme'] ?? ''))?->isOutside())
+                                <flux:badge color="zinc" class="ml-1" data-test="outside-scheme-badge">{{ __('Outside the scheme') }}</flux:badge>
+                            @endif
+                        </td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($line['amount_cents'] / 100, 2) }}</td>
                     </tr>
                 @empty

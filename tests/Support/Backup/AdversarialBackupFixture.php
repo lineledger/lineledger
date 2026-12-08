@@ -2,11 +2,15 @@
 
 namespace Tests\Support\Backup;
 
+use App\Actions\Accounting\SaveAccount;
 use App\Actions\Inventory\SaveStockAdjustment;
+use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\Sales\SaveInvoice;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CostingMethod;
+use App\Enums\FlatRateTreatment;
+use App\Enums\SalesTaxBucket;
 use App\Enums\StatementLineMatchStatus;
 use App\Enums\TaxReturnStatus;
 use App\Models\Account;
@@ -29,12 +33,17 @@ use App\Models\JournalLine;
 use App\Models\MemorizedReport;
 use App\Models\TaxAgency;
 use App\Models\TaxReturn;
+use App\Models\TaxReturnLine;
 use App\Models\User;
 use App\Services\Deletion\TransactionDeleter;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\StockAdjustmentPoster;
+use App\Services\Tax\FlatRateFigures;
+use App\Services\Tax\FlatRateSchemeCalculator;
 use App\Support\Banking\LastBankAccount;
 use App\Support\Storage\StorageDisks;
+use App\Support\Tax\FlatRateScheme;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -50,6 +59,9 @@ use Illuminate\Support\Facades\Storage;
  *  - ids held inside JSON (FIFO layers an issue consumed, a reconciliation's
  *    marked lines, a tax return's excluded lines, remembered accounts, a saved
  *    report's filters);
+ *  - a tax agency on the UK VAT Flat Rate Scheme (its rates, the two accounts
+ *    a filed return posts to) and a filed return under it (the lines accounted
+ *    for outside the scheme, ids inside JSON, beside the frozen calculation);
  *  - audit rows about records deleted since (a reposted invoice's old lines);
  *  - a deleted transaction: its tombstone and the audit row naming it, whose
  *    journal entry and invoice are gone;
@@ -79,6 +91,7 @@ final class AdversarialBackupFixture
             self::reparenting($company, $ctx);
             self::files($company, $owner, $ctx);
             self::jsonIds($company, $owner, $ctx);
+            self::flatRateScheme($company, $owner, $ctx);
             self::bankFeedAndBudgets($company, $owner, $ctx);
             self::softDeletesAndHiddenColumns($company, $ctx);
         } finally {
@@ -337,6 +350,115 @@ final class AdversarialBackupFixture
             'user_id' => $owner->id,
             'settings' => ['accountId' => $ctx['expense']->id, 'contactId' => $ctx['customer']->id, 'perPage' => 50],
         ]);
+    }
+
+    /**
+     * A tax agency on HMRC's Flat Rate Scheme, and a return filed under it.
+     *
+     * The period is cut three ways, so the frozen calculation holds each kind
+     * of segment: the days before joining (no rate), the first-year rate, and
+     * the full rate. The return keeps the lines accounted for outside the
+     * scheme as journal line ids, a different pair from the ones TR-BACKUP-1
+     * leaves out, so each list has to come back on its own lines.
+     *
+     * The scheme is written straight onto the agency: it is a UK VAT setting
+     * SaveTaxAgency refuses for this Canadian organization, and a restore
+     * copies the rows whatever the jurisdiction.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function flatRateScheme(Company $company, User $owner, array $ctx): void
+    {
+        $start = CarbonImmutable::now()->startOfQuarter()->subQuarter();
+        $end = $start->endOfQuarter();
+
+        $scheme = new FlatRateScheme([
+            ['from' => $start->addMonth()->toDateString(), 'basis_points' => FlatRateScheme::DEFAULT_BASIS_POINTS - FlatRateScheme::FIRST_YEAR_DISCOUNT_BASIS_POINTS],
+            ['from' => $start->addMonths(2)->toDateString(), 'basis_points' => FlatRateScheme::DEFAULT_BASIS_POINTS],
+        ]);
+
+        $account = fn (string $code, string $name, AccountSubtype $subtype): Account => app(SaveAccount::class)->handle([
+            'code' => $code,
+            'name' => $name,
+            'subtype' => $subtype->value,
+            'is_active' => true,
+        ]);
+
+        $agency = app(SaveTaxAgency::class)->handle(['name' => 'Backup Flat Rate Agency']);
+        $agency->forceFill([
+            'flat_rate_scheme' => $scheme->toArray(),
+            'flat_rate_income_account_id' => $account('4998', SaveTaxAgency::FLAT_RATE_INCOME_ACCOUNT_NAME, AccountSubtype::Income)->id,
+            'flat_rate_expense_account_id' => $account('6998', SaveTaxAgency::FLAT_RATE_EXPENSE_ACCOUNT_NAME, AccountSubtype::Expense)->id,
+        ])->save();
+
+        // Per segment: normal rules, then £6,000 of sales including VAT at each rate.
+        $amounts = [
+            ['outside_vat_on_sales_cents' => 50_000, 'outside_net_sales_cents' => 250_000, 'outside_input_vat_cents' => 10_000, 'outside_net_purchases_cents' => 50_000],
+            ['turnover_cents' => 600_000, 'vat_charged_cents' => 100_000, 'input_vat_not_reclaimed_cents' => 4_000],
+            // A £5,000 + VAT capital purchase, reclaimed outside the scheme.
+            ['turnover_cents' => 600_000, 'vat_charged_cents' => 100_000, 'outside_input_vat_cents' => 100_000, 'outside_net_purchases_cents' => 500_000],
+        ];
+
+        $segments = [];
+
+        foreach ($scheme->segmentsFor($start, $end) as $i => $segment) {
+            $segments[] = $segment + $amounts[$i] + [
+                'flat_rate_vat_cents' => $segment['basis_points'] === null
+                    ? 0
+                    : FlatRateSchemeCalculator::flatRateVat($amounts[$i]['turnover_cents'], $segment['basis_points']),
+            ];
+        }
+
+        $figures = FlatRateFigures::fromArray(['segments' => $segments]);
+        $collected = $figures->vatChargedCents() + $figures->outsideVatOnSalesCents();
+        $paid = $figures->inputVatNotReclaimedCents() + $figures->outsideInputVatCents();
+
+        $revenueLineIds = JournalLine::query()
+            ->whereHas('journalEntry', fn ($q) => $q->where('company_id', $company->id))
+            ->where('account_id', $ctx['revenue']->id)
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        $outsideLineIds = array_slice($revenueLineIds, 2, 2);
+
+        $return = TaxReturn::query()->forceCreate([
+            'company_id' => $company->id,
+            'tax_agency_id' => $agency->id,
+            'tax_return_no' => 'TR-BACKUP-2',
+            'period_start' => $start->toDateString(),
+            'period_end' => $end->toDateString(),
+            'status' => TaxReturnStatus::Filed,
+            'collected_cents' => $collected,
+            'paid_cents' => $paid,
+            'net_cents' => $collected - $paid + $figures->effectOnNetCents(),
+            'outside_scheme_journal_line_ids' => $outsideLineIds,
+            'flat_rate' => $figures->toArray(),
+            'filed_at' => now(),
+            'filed_by_user_id' => $owner->id,
+        ]);
+
+        // The snapshot of those two lines, each with the treatment the scheme
+        // gave it frozen on the line: one ticked, one following its original.
+        $treatments = [FlatRateTreatment::Outside, FlatRateTreatment::OutsideWithOriginal];
+
+        foreach (JournalLine::query()->whereIn('id', $outsideLineIds)->with('journalEntry')->orderBy('id')->get() as $order => $line) {
+            TaxReturnLine::query()->forceCreate([
+                'tax_return_id' => $return->id,
+                'journal_line_id' => $line->id,
+                'journal_entry_id' => $line->journal_entry_id,
+                'bucket' => SalesTaxBucket::Collected->value,
+                'amount_cents' => (int) $line->credit_cents - (int) $line->debit_cents,
+                'entry_no' => $line->journalEntry->entry_no,
+                'entry_date' => $line->journalEntry->entry_date->toDateString(),
+                'source_type' => $line->journalEntry->source_type,
+                'source_id' => $line->journalEntry->source_id,
+                'doc_label' => 'Backup flat rate line '.($order + 1),
+                'is_reversal' => $order === 1,
+                'flat_rate_treatment' => $treatments[$order]->value,
+                'line_order' => $order,
+            ]);
+        }
     }
 
     /**

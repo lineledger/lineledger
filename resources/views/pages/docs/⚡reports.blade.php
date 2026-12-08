@@ -357,6 +357,10 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
+            {{ __('When the VAT agency is on HMRC’s Flat Rate Scheme, the VAT Return works the boxes out under the scheme — Box 1 from a flat percentage of your turnover including VAT, and Box 6 including VAT — and shows the calculation in a panel beneath them. The Sales Tax report keeps showing the VAT recorded in your books, with a note pointing to the VAT Return for the figure to pay.') }}
+        </flux:text>
+
+        <flux:text>
             {{ __('How each box is worked out is set out on') }}
             <a class="underline" href="{{ route('docs.united-kingdom') }}" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __('.') }}
         </flux:text>

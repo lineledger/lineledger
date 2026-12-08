@@ -77,6 +77,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   old one keeps applying until a newer one is entered. Under the form, a note says
   when a manual rate applies: from its date until you enter a newer one, and only to
   transactions posted after you save it.
+- **UK VAT Flat Rate Scheme** (#323). A UK organization on HMRC's Flat Rate Scheme
+  can turn it on for its VAT agency under Settings → Lists → Tax codes, with its own
+  flat rate from each date (16.5% is filled in to start with, and a second row covers
+  the first-year reduction or any later change) and the day it left the scheme. The
+  VAT Return report and tax returns then follow HMRC's VAT Notice 733: Box 1 is the
+  flat rate VAT on turnover including VAT, Box 6 is that turnover, and purchases reach
+  Boxes 4 and 7 only when they are accounted for outside the scheme. On an invoice for
+  £10,000 plus £2,000 VAT, a 16.5% flat rate makes the VAT owed £1,980, not £2,000. A
+  period that holds a rate change, or the day the business joined or left, is worked
+  out in parts.
+  - On a tax return each line has an **Outside the scheme** checkbox, for a single
+    purchase of capital goods of £2,000 or more including VAT (its VAT is reclaimed)
+    and for the sale of those goods (its VAT is due in full). VAT keyed to the VAT
+    account in a manual journal entry is always due in full. Voiding a transaction
+    that an earlier, filed return accounted for outside the scheme is outside it too,
+    so the VAT reclaimed is repaid and the VAT paid in full comes back in full; tick a
+    vendor credit or credit memo yourself when the bill or invoice it corrects was
+    outside the scheme.
+  - Filing posts the scheme's effect in the same journal entry as the return's
+    adjustments, dated the last day of the period: the flat rate VAT less the VAT
+    charged goes to a **Flat Rate Scheme VAT Adjustment** income account and the
+    input VAT not reclaimed to an **Irrecoverable VAT** expense account, both created
+    for you. VAT Payable then ends the period at the return's net owing. The
+    calculation is frozen on the return with the nine boxes, and voiding the return
+    reverses the entry.
+  - The API sets the scheme up on a tax agency (`flat_rate_scheme` and the two
+    account ids), takes `outside_scheme_journal_line_ids` on a tax return, and returns
+    `vat_boxes`, `flat_rate` and each line's `flat_rate_treatment` on a filed one. The
+    MCP company profile, tax codes listing and sales tax tool, and the "Sales tax to
+    set aside" insight, follow the scheme too. The Sales Tax report still shows the
+    VAT in the ledger, with a note pointing to the VAT Return.
+
+  An agency that is not on the scheme is unchanged, apart from the two tax return
+  fixes listed under Fixed. Eligibility, the limited cost business test, the
+  cash-based and retailer's turnover methods and Making Tax Digital submission are
+  not covered, and a void dated across a change of rate or the day the business
+  joined or left is corrected with an adjustment; see United Kingdom & VAT in the
+  in-app docs. Migrations:
+  `add_flat_rate_scheme_to_tax_agencies_table` adds a nullable
+  `tax_agencies.flat_rate_scheme` and the nullable account columns
+  `flat_rate_income_account_id` and `flat_rate_expense_account_id`;
+  `add_flat_rate_to_tax_returns_table` adds a nullable
+  `tax_returns.outside_scheme_journal_line_ids` and `tax_returns.flat_rate`, and a
+  nullable `tax_return_lines.flat_rate_treatment`. No backfill and no `app:upgrade`
+  step.
 
 ### Fixed
 
@@ -85,6 +130,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the amount of a posted foreign payment left the old home value behind. The Form
   1099 totals read that column for bill payments. It is now brought back to the
   amount at the payment's rate every time the payment is saved or posted.
+- **A voided manual journal entry cancels out on a tax return.** Tax keyed straight
+  to an agency's payable account in a journal entry counts as collected (a credit) or
+  as an input tax credit (a debit). Voiding the entry wrote the opposite line, and
+  that line was counted by the side it landed on, so a voided credit left both
+  Collected and the input tax credits too high by the same amount. The net owing was
+  right, but the two figures (Boxes 1 and 4 on a UK VAT return) were not. The void
+  now comes off the figure the entry went into, on tax returns, the Sales Tax report
+  and the VAT Return report. Filed returns keep the figures they were filed with.
+- **Boxes 6 and 7 follow the line that stays on a UK VAT return.** When an invoice or
+  bill was voided in the period it was posted in and only one of its two lines was
+  left off the return, its value before VAT was dropped from Box 6 or 7 altogether
+  while its VAT stayed in Box 1 or 4. Each line now takes its own half of the value.
 
 ### Documentation
 

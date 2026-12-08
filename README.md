@@ -203,8 +203,9 @@ database restored without it can't read them. Upgrading later? Read
 - **Tax** — sales-tax codes; sales-tax returns that take adjustments (a commission, a
   fee, a balance carried forward) and reconcile to the tax payable account before they
   file; a **VAT Return** *(UK)* that works out HMRC's nine boxes from the books (copy
-  them into Making Tax Digital software to submit); and GIFI Schedule 100/125
-  statements *(Canada)*.
+  them into Making Tax Digital software to submit), under the normal rules or HMRC's
+  **Flat Rate Scheme** with your own flat rate, where filing posts the scheme's effect
+  to the ledger; and GIFI Schedule 100/125 statements *(Canada)*.
 - **Documents** — a per-organization document repository (folders + private-by-default
   sharing) plus a unified transaction-attachment index.
 - **Document inbox** — drop receipts and bills in by drag-and-drop or by forwarding

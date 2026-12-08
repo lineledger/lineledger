@@ -11,6 +11,7 @@ use App\Services\Insights\Contracts\InsightDetector;
 use App\Services\Insights\Detectors\Concerns\FormatsInsightFacts;
 use App\Services\Insights\InsightCandidate;
 use App\Services\Reporting\ReportCalculator;
+use App\Services\Tax\TaxReturnCalculator;
 use Carbon\CarbonImmutable;
 
 /**
@@ -19,6 +20,12 @@ use Carbon\CarbonImmutable;
  * credits from the day after the last FILED return (or fiscal-year start when
  * none) and surfaces the largest positive balance once it tops $500, so the
  * owner sets it aside before filing time.
+ *
+ * A UK agency on HMRC's Flat Rate Scheme owes a flat percentage of its
+ * VAT-inclusive turnover and reclaims no input VAT, so collected less input
+ * credits is the wrong figure for it. Its balance is the net owing a tax
+ * return for the same days would show ({@see TaxReturnCalculator}); every
+ * other agency is netted from the ledger as before.
  */
 final class SalesTaxSetAsideDetector implements InsightDetector
 {
@@ -28,7 +35,10 @@ final class SalesTaxSetAsideDetector implements InsightDetector
 
     private const BOOST_ABOVE_CENTS = 500_000;
 
-    public function __construct(private readonly ReportCalculator $reports) {}
+    public function __construct(
+        private readonly ReportCalculator $reports,
+        private readonly TaxReturnCalculator $returns,
+    ) {}
 
     public function key(): string
     {
@@ -59,14 +69,21 @@ final class SalesTaxSetAsideDetector implements InsightDetector
                 continue;
             }
 
-            $net = $this->reports->salesTaxForAgency($agency, $since, $today->startOfDay())['net'];
+            $until = $today->startOfDay();
+            $onScheme = $agency->flatRateScheme()?->appliesWithin($since, $until) ?? false;
+
+            // Both read the agency's own payable account and documents, so
+            // neither needs the current_company binding.
+            $net = $onScheme
+                ? $this->returns->calculate($agency, $since, $until)->netCents
+                : $this->reports->salesTaxForAgency($agency, $since, $until)['net'];
 
             if ($net <= 0) {
                 continue;
             }
 
             if ($best === null || $net > $best['net']) {
-                $best = ['agency' => $agency, 'net' => $net, 'since' => $since];
+                $best = ['agency' => $agency, 'net' => $net, 'since' => $since, 'flat_rate' => $onScheme];
             }
         }
 
@@ -87,12 +104,20 @@ final class SalesTaxSetAsideDetector implements InsightDetector
                 'agency_name' => $best['agency']->name,
                 'since_date' => $best['since']->toDateString(),
                 'since_date_display' => $sinceDisplay,
+                // Only a Flat Rate Scheme agency carries the flag, so every
+                // other insight's facts read as they always have.
+                ...($best['flat_rate'] ? ['flat_rate_scheme' => true] : []),
             ],
             headline: __("You're holding :net in sales tax", ['net' => $netDisplay]),
-            body: __('Since :since, tax collected has exceeded input credits by :net. Setting it aside now makes filing painless.', [
-                'since' => $sinceDisplay,
-                'net' => $netDisplay,
-            ]),
+            body: $best['flat_rate']
+                ? __('Since :since, the VAT you owe under the Flat Rate Scheme has reached :net. Setting it aside now makes filing painless.', [
+                    'since' => $sinceDisplay,
+                    'net' => $netDisplay,
+                ])
+                : __('Since :since, tax collected has exceeded input credits by :net. Setting it aside now makes filing painless.', [
+                    'since' => $sinceDisplay,
+                    'net' => $netDisplay,
+                ]),
         )];
     }
 

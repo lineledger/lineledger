@@ -131,6 +131,11 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
             <li>{{ __('Select Save.') }}</li>
         </ol>
 
+        <flux:text>
+            {{ __('For a UK organization the agency dialog also has a Flat Rate Scheme switch, with your flat rate from each date and the two accounts that filing posts to. See') }}
+            <a class="underline" href="{{ route('docs.united-kingdom') }}#flat-rate-scheme" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __('.') }}
+        </flux:text>
+
         <x-docs.figure
             src="{{ asset('docs/screenshots/lists/tax-codes.png') }}"
             alt="{{ __('The Tax codes list with GST, HST, zero-rated, and exempt codes and their rates, with the Tax agencies table below showing the Canada Revenue Agency') }}"

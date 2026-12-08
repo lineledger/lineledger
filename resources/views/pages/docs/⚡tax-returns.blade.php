@@ -73,6 +73,8 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('What filing does') }}">
             {{ __('A draft’s figures recalculate from your journal entries every time you open it, and filing recalculates once more before it captures the contributing lines and the reconciliation as a permanent, audit-ready snapshot. Filing touches your ledger only through adjustments coded to an account other than the agency’s payable account: those post one journal entry, dated the last day of the period. From then on the period is locked for that agency: posting, editing, or back-dating a transaction that uses that agency’s tax codes inside the filed period is refused, so the snapshot stays a faithful record of what you reported.') }}
+            {{ __('A UK return under HMRC’s Flat Rate Scheme also posts the scheme’s effect in that entry — see') }}
+            <a class="underline" href="{{ route('docs.united-kingdom') }}#flat-rate-scheme" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __('.') }}
         </x-docs.callout>
 
         {{-- ────────────────── Adjustments and the reconciliation ────────────── --}}
@@ -124,7 +126,9 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('UK VAT returns') }}">
-            {{ __('A UK organization’s return page also shows the nine boxes of the HMRC VAT return, worked out live on a draft and frozen when you file, and its tiles read Paid (Input VAT) rather than Paid (ITCs). See') }}
+            {{ __('A UK organization’s return page also shows the nine boxes of the HMRC VAT return, worked out live on a draft and frozen when you file, and its tiles read Paid (Input VAT) rather than Paid (ITCs).') }}
+            {{ __('When the VAT agency is on HMRC’s Flat Rate Scheme, the return works out what you owe as a flat percentage of your turnover including VAT: it adds a Flat Rate Scheme tile and panel, each line gets an Outside the scheme checkbox for capital goods, and filing posts the scheme’s effect to the ledger.') }}
+            {{ __('See') }}
             <a class="underline" href="{{ route('docs.united-kingdom') }}" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __('.') }}
         </x-docs.callout>
 

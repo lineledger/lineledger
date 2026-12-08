@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Companies\PurgeCompany;
+use App\Enums\FlatRateTreatment;
 use App\Models\Account;
 use App\Models\AccountingAuditLog;
 use App\Models\Attachment;
@@ -20,6 +21,7 @@ use App\Models\JournalLine;
 use App\Models\MemorizedReport;
 use App\Models\StockAdjustment;
 use App\Models\StockLayer;
+use App\Models\TaxAgency;
 use App\Models\TaxReturn;
 use App\Models\UserPreference;
 use App\Services\Posting\InvoicePoster;
@@ -182,6 +184,26 @@ it('remaps the ids held inside JSON columns', function () {
     expect(Account::query()->find($settings['accountId'])?->code)->not->toBeNull()
         ->and(Contact::query()->find($settings['contactId']))->not->toBeNull()
         ->and($settings['perPage'])->toBe(50);
+});
+
+it('restores a Flat Rate Scheme agency and its filed return onto the copy’s own rows', function () {
+    $copyLineIds = JournalLine::query()->whereHas('journalEntry')->pluck('id')->all();
+
+    $agency = TaxAgency::query()->where('name', 'Backup Flat Rate Agency')->firstOrFail();
+    $return = TaxReturn::query()->where('tax_return_no', 'TR-BACKUP-2')->firstOrFail();
+
+    // The scheme and the frozen calculation carry no ids and come back as they were…
+    expect($agency->flatRateScheme()?->rates)->toHaveCount(2)
+        ->and($return->frozenFlatRate()?->segments)->toHaveCount(3)
+        // …the two accounts and the ticks point at the copy's own rows…
+        ->and($agency->flatRateIncomeAccount?->code)->toBe('4998')
+        ->and($agency->flatRateExpenseAccount?->code)->toBe('6998')
+        ->and($return->outside_scheme_journal_line_ids)->toHaveCount(2)
+        ->and(array_diff($return->outside_scheme_journal_line_ids, $copyLineIds))->toBe([])
+        // …and each snapshot line keeps the treatment frozen on it.
+        ->and($return->lines->pluck('journal_line_id')->all())->toBe($return->outside_scheme_journal_line_ids)
+        ->and($return->lines->pluck('flat_rate_treatment')->all())
+        ->toBe([FlatRateTreatment::Outside, FlatRateTreatment::OutsideWithOriginal]);
 });
 
 it('restores budgets and the bank feed', function () {

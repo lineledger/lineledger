@@ -74,6 +74,25 @@ new #[Title('Sales Tax')] class extends Component {
             ->all();
     }
 
+    /**
+     * Agencies on HMRC's Flat Rate Scheme for any day of the period. What they
+     * are owed is a flat percentage of turnover, not the collected-less-paid
+     * net this report shows, so the page points to the VAT Return instead.
+     *
+     * @return list<array{id: int, name: string}>
+     */
+    #[Computed]
+    public function flatRateAgencies(): array
+    {
+        return TaxAgency::query()
+            ->orderBy('name')
+            ->get()
+            ->filter(fn (TaxAgency $agency) => $agency->flatRateScheme()?->appliesWithin($this->startDate, $this->endDate) ?? false)
+            ->map(fn (TaxAgency $agency) => ['id' => (int) $agency->id, 'name' => $agency->label()])
+            ->values()
+            ->all();
+    }
+
     public function totals(): array
     {
         $totals = ['collected' => 0, 'paid' => 0, 'net' => 0];
@@ -280,6 +299,18 @@ new #[Title('Sales Tax')] class extends Component {
             </flux:dropdown>
         </div>
     </div>
+
+    @if ($this->flatRateAgencies !== [])
+        <flux:callout icon="information-circle" variant="secondary" class="mb-4" data-test="sales-tax-flat-rate">
+            <flux:callout.heading>{{ __('Flat Rate Scheme') }}</flux:callout.heading>
+            <flux:callout.text>
+                {{ __('This period is under the Flat Rate Scheme for :agencies. What you owe is a flat percentage of your turnover including VAT, so the net owing below is not the amount to pay — this report shows the VAT recorded in your books.', ['agencies' => implode(', ', array_column($this->flatRateAgencies, 'name'))]) }}
+                @reaches('reports.vat-return')
+                <flux:link :href="route('reports.vat-return', ['company' => $company, 'agency' => $this->flatRateAgencies[0]['id'], 'start' => $startDate, 'end' => $endDate])" wire:navigate data-test="sales-tax-flat-rate-link">{{ __('See the VAT Return for the figure to pay.') }}</flux:link>
+                @endreaches
+            </flux:callout.text>
+        </flux:callout>
+    @endif
 
     <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-sm">
