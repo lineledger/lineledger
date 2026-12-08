@@ -9007,6 +9007,7 @@
   "Total value of goods supplied to the EU, excluding VAT (Northern Ireland)": "Valeur totale des biens livrés dans l’UE, hors TVA (Irlande du Nord)",
   "Total value of purchases and all other inputs, excluding VAT": "Valeur totale des achats et de tous les autres intrants, hors TVA",
   "Total value of sales and all other outputs, excluding VAT": "Valeur totale des ventes et de toutes les autres opérations taxables, hors TVA",
+  "Total value of sales and all other outputs, including VAT on Flat Rate Scheme sales": "Valeur totale des ventes et de toutes les autres opérations taxables, TVA comprise pour les ventes relevant du Flat Rate Scheme",
   "Totals": "Totaux",
   "Track a confirmed order, then bill it by generating invoices over time.": "Suivez une commande confirmée, puis facturez-la en générant des factures au fil du temps.",
   "Track capital assets and depreciation.": "Suivez les immobilisations et l’amortissement.",

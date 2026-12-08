@@ -921,6 +921,50 @@ it('leaves the VAT Return report as it was for an agency that is not on the sche
         ->and(frsUiText($html, 'vat-box-6-amount'))->toBe('£10,000');
 });
 
+it('describes Box 6 as including VAT only when the return is under the scheme', function () {
+    // HMRC's own wording, and what the box holds under the scheme (VAT Notice
+    // 700/12 §4.1): the sales in the scheme count including VAT.
+    $excluding = 'Total value of sales and all other outputs, excluding VAT';
+    $including = 'Total value of sales and all other outputs, including VAT on Flat Rate Scheme sales';
+
+    frsUiInvoice('2026-02-10', 1000000);
+
+    $return = app(SaveTaxReturn::class)->handle([
+        'tax_agency_id' => $this->agency->id,
+        'period_start' => $this->start->toDateString(),
+        'period_end' => $this->end->toDateString(),
+    ]);
+
+    $report = fn () => Livewire::actingAs($this->owner)
+        ->test('pages::reports.vat-return', ['company' => $this->company])
+        ->set('startDate', '2026-01-01')
+        ->set('endDate', '2026-03-31');
+    $csv = fn (): string => base64_decode($report()->call('exportCsv')->effects['download']['content']);
+    $show = fn () => Livewire::actingAs($this->owner)
+        ->test('pages::tax-returns.show', ['company' => $this->company, 'tax_return' => $return->fresh()]);
+
+    // Not on the scheme: every box reads as it always has.
+    $report()->assertSee($excluding)->assertDontSee($including);
+    $show()->assertSee($excluding)->assertDontSee($including);
+    expect($csv())->toContain($excluding)->not->toContain($including);
+
+    frsUiJoinScheme();
+
+    // On the scheme: the report, its CSV and the draft return all say so.
+    $report()->assertSee($including)->assertDontSee($excluding);
+    $show()->assertSee($including)->assertDontSee($excluding);
+    expect($csv())->toContain($including)->not->toContain($excluding);
+
+    // Purchases are still counted before VAT, so Box 7 keeps its wording.
+    $report()->assertSee('Total value of purchases and all other inputs, excluding VAT');
+
+    // A filed return reads its frozen record, whatever the agency does next.
+    app(TaxReturnFiler::class)->file($return->fresh());
+    app(SaveTaxAgency::class)->handle(['name' => $this->agency->name, 'flat_rate_scheme' => null], $this->agency->fresh());
+
+    $show()->assertSee('As filed.')->assertSee($including)->assertDontSee($excluding);
+});
+
 it('points the Sales Tax report at the VAT Return for an agency on the scheme', function () {
     frsUiInvoice('2026-02-10', 1000000);
 
