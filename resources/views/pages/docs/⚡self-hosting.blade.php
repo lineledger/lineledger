@@ -109,18 +109,18 @@ cp .env ~/lineledger-env-$(date +%Y%m%d) &amp;&amp; chmod 600 ~/lineledger-env-$
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Read the release’s notes (see Where to read what changed below) and fetch the release’s docker-compose.yml, backup.sh, and restore.sh if the notes say they changed.') }}</li>
             <li>{{ __('Run ./backup.sh and confirm the three files landed.') }}</li>
-            <li>{{ __('In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.5.3. The line ships commented out, so uncomment it the first time.') }}</li>
+            <li>{{ __('In .env, pin the release: set LINELEDGER_VERSION to the exact version, for example LINELEDGER_VERSION=1.5.4. The line ships commented out, so uncomment it the first time.') }}</li>
             <li>{{ __('Pull the new image and recreate the containers. The app container runs app:upgrade on boot, and the queue and scheduler containers wait until the app is healthy, so the workers never run new code against the old database.') }}</li>
             <li>{{ __('Confirm and prove the books.') }}</li>
         </ol>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>./backup.sh
-# in .env:  LINELEDGER_VERSION=1.5.3
+# in .env:  LINELEDGER_VERSION=1.5.4
 docker compose pull &amp;&amp; docker compose up -d
 docker compose logs -f app        # wait for "LineLedger ready (role: app)"
 docker compose exec app php artisan app:upgrade --verify</code></pre>
 
         <flux:text>
-            {{ __('Pinning matters. The image tag 1.5.3 is one exact release; 1.5 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run.') }}
+            {{ __('Pinning matters. The image tag 1.5.4 is one exact release; 1.5 follows the newest patch on that line; latest follows the newest final release; next follows the newest release of any kind, release candidates included; and edge follows the main branch between releases. With an exact pin, an upgrade happens when you change that line — not whenever a docker compose pull happens to run.') }}
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Run the upgrade step yourself') }}">
@@ -142,8 +142,8 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
             {{ __('app:upgrade ends with a summary table, one row per step — Migrations, each backfill, and Integrity check when you asked for it — with an outcome such as “Up to date.”, “Done; see the per-company lines above.”, or “Passed.”. It exits non-zero if any step fails, so you can put it at the end of a deploy script as a gate. A failed integrity check right after an upgrade is the moment to restore the backup you just took, not to keep going.') }}
         </x-docs.callout>
 
-        <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.5.3') }}">
-            {{ __('Take the backup first — it is the only way back. 1.5.3 adds one migration, a Money format column on each organization, left empty so each document follows its own language until an Owner picks a format, and no new backfills: app:upgrade runs it and the same six data steps as 1.5.1. Without anyone touching a setting, French documents now print amounts as 1 234,56 $ instead of 1,234.56, and French text uses the official abbreviations (RPC, AE, ARC and the rest). Coming from 1.5.1, 1.5.2’s migration runs too: it adds the Paper size, which moves PDFs of organizations in Canada and the United States to Letter, and report PDFs then print in each organization’s document language. UPGRADING.md lists the behaviour changes that are on by default.') }}
+        <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.5.4') }}">
+            {{ __('Take the backup first — it is the only way back. 1.5.4 adds two migrations, nullable columns for the UK VAT Flat Rate Scheme that stay empty until an organization turns the scheme on, and no new backfills: app:upgrade runs them and the same six data steps as 1.5.1. Foreign-currency documents and payments keep the rates saved on them, and draft tax returns the API hid in earlier releases are deleted for good, each leaving a record. The Docker compose file now reads MYSQL_VERSION, 8.4 unless set; your 1.5.3 compose file keeps working. Going back to 1.5.3 needs the backup if the install moved to MySQL 9.7, a draft tax return was deleted, or someone used the Allow AI features switch. UPGRADING.md has the details.') }}
         </x-docs.callout>
 
         <flux:text>

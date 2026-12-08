@@ -289,6 +289,11 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             <li>{{ __('The bank account you pick is remembered — the next cheque, deposit, register or reconciliation you open starts on that same account.') }}</li>
         </ol>
 
+        <x-docs.callout type="note" heading="{{ __('In another currency') }}">
+            {{ __('A cheque drawn on a bank account in a foreign currency has an Exchange rate box below the lines, filled in with the rate on file for the date. Type another rate, such as the one on your bank statement, to use it on this cheque only. See') }}
+            <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}
+        </x-docs.callout>
+
         <x-docs.figure
             src="{{ asset('docs/screenshots/banking/cheque-create.png') }}"
             alt="{{ __('The Write cheque form with Bank account, Cheque #, Date, the Pay to the order of payee picker, the payee’s address folded to a one-line summary with a Show button, a Memo, and expense lines with Account, Description, Amount, and Tax cells') }}"
@@ -388,6 +393,11 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             <li>{{ __('A card refund to a customer shows in the receipts list as a negative amount and nets out of the deposit. When refunds outweigh the receipts — or a refund settles on a day with no card sales — the deposit total is negative: it posts as money out of the bank and lists with the payments when you reconcile, matching the card processor’s debit.') }}</li>
             <li>{{ __('Check the Deposit total, then select Save & post — or Save draft to post it later.') }}</li>
         </ol>
+
+        <x-docs.callout type="note" heading="{{ __('In another currency') }}">
+            {{ __('A deposit to a bank account in a foreign currency has an Exchange rate box below the lines, filled in with the rate on file for the date. Type another rate, such as the one on your bank statement, to use it on this deposit only. See') }}
+            <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}
+        </x-docs.callout>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/banking/deposit-create.png') }}"

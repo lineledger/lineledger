@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.3` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.4` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -32,7 +32,7 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.3 add none). Each
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.4 add none). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
@@ -51,6 +51,115 @@ newest first.
   or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
+
+## 1.5.3 → 1.5.4
+
+Released 2026-12-07. Payments, invoices, bills and the other foreign-currency
+documents have an **Exchange rate** box, so each one can post at the rate your bank or
+supplier used. UK organizations can file VAT returns under HMRC's Flat Rate Scheme,
+an organization can turn AI features off, a draft tax return can be deleted and a
+draft donation receipt voided, Docker installs can choose MySQL 9.7, and the passkey
+libraries move past new security advisories. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` and Laravel 13 are the same as in 1.5.3; the Symfony components move to
+8.2 with the other dependency updates listed in `CHANGELOG.md`. `backup.sh` and
+`restore.sh` are unchanged. `docker-compose.yml` and `.env.example` read a new,
+optional `MYSQL_VERSION`, 8.4 unless set. **Two migrations, no new backfills, and no
+new app settings.**
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.4` in the filenames.
+
+### What happens
+
+- **The migrations** add nullable columns for the Flat Rate Scheme:
+  `tax_agencies.flat_rate_scheme` and its two account columns,
+  `tax_returns.outside_scheme_journal_line_ids` and `tax_returns.flat_rate`, and
+  `tax_return_lines.flat_rate_treatment`. They stay empty until a UK organization
+  turns the scheme on for its VAT agency, so nothing is backfilled.
+- **Documents and payments keep the rates they were saved with.** The new Exchange
+  rate box shows each foreign document's saved rate. One thing changes when you edit
+  one: moving a foreign document or payment to another date now brings that date's
+  rate with it, if its saved rate is the rate on file for its old date. Before, a
+  posted invoice kept the rate of the day it first posted whatever date it was moved
+  to. A rate someone typed stays.
+- **Draft tax returns the API hid are finished.** `DELETE /tax-returns/{id}` used to
+  hide a draft (a soft delete). `app:upgrade`'s existing `deletions:purge-soft-deleted`
+  step now deletes any such draft for good, each leaving a "Draft (earlier release)"
+  record on the Voided/Deleted Transactions report, and the API deletes drafts that
+  way from now on.
+- **Tax figures on unfiled returns can move.** A voided manual journal entry that
+  keyed tax to an agency's payable account now cancels out of Collected and the input
+  tax credits, and a UK VAT return's Boxes 6 and 7 follow the line that stays on the
+  return. The net owing doesn't change, and filed returns keep the figures they were
+  filed with. Check a draft return again before you file it.
+- **AI stays on.** The new **Allow AI features** switch on the organization edit page
+  starts on, so AI features work as before until someone turns it off.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.4 (or stay on 1.5, which moves to 1.5.4 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.5.3 `docker-compose.yml` keeps running MySQL 8.4 and works with 1.5.4. Fetch
+the 1.5.4 file only if you want to choose a MySQL version, and read README → MySQL
+version before you set `MYSQL_VERSION=9.7`: that move is one-way. If you changed the
+`image:` line by hand, put the same version in `.env` as `MYSQL_VERSION` before you
+replace the file, or the new one starts 8.4.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/lineledger/lineledger/v1.5.4/docker/docker-compose.yml
+```
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.4 (its `docker-compose.yml`
+included) and runs `app:upgrade --verify`. If you changed the MySQL `image:` line in
+`docker-compose.yml` by hand, set `MYSQL_VERSION` to that version in `.env` first: the
+upgrade from 1.5.3 runs 1.5.3's `lineledger` command, which doesn't carry it over.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.4 and the pre-deploy job runs `app:upgrade`. `MYSQL_VERSION` doesn't apply to its
+managed database.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+`MYSQL_VERSION` is for Docker installs; on your own server, MySQL is the server's job.
+
+### Check it worked
+
+The footer of every page shows `v1.5.4`, and the organization edit page shows **Allow
+AI features**. In an organization with a foreign currency turned on, a new invoice to
+a customer in that currency shows an **Exchange rate** box below its lines.
+
+### Rolling back
+
+The schema changes are added nullable columns, which 1.5.3 ignores, so you can deploy
+1.5.3 again (`LINELEDGER_VERSION=1.5.3`, or `v1.5.3`) without a restore, unless one of
+these applies. Then restore the backup instead:
+
+- **Docker on MySQL 9.7.** 1.5.3's compose file runs MySQL 8.4, which can't open a
+  database that 9.7 has upgraded.
+- **A deleted tax return.** If anyone deleted a draft tax return on 1.5.4, or
+  `app:upgrade` finished one the API had hidden, 1.5.3 can't read that deletion
+  record, and its Voided/Deleted Transactions report fails for any period that
+  includes it.
+- **The AI switch was used.** Turning **Allow AI features** off or on records a
+  security event that 1.5.3 doesn't know, and the Security tab of its Audit Logs
+  report fails for any period that includes it.
+
+Documents and payments keep the rates saved on them. An organization on the Flat Rate
+Scheme sees standard VAT figures on new returns and on the VAT Return report until you
+return to 1.5.4; the returns it filed keep their boxes and their flat-rate entry.
 
 ## 1.5.2 → 1.5.3
 
