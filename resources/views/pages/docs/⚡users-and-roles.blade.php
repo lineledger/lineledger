@@ -141,6 +141,9 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         <flux:text>
             {{ __('The invitation lasts three days. Until it is accepted it waits under Pending invitations with the roles it will grant — Demo Company Inc. has one for sam@example.com, with the Banking role. Select Cancel on its row to withdraw it.') }}
         </flux:text>
+        <flux:text>
+            {{ __('The invitation emails them an Accept invitation link. Following it, someone new is asked to create an account and someone who has one to log in, with the invited address already filled in; once they are signed in with that address, they are in your organization. They never have to set up an organization of their own: someone who signs up without the link and confirms their email address finds the invitation waiting, with a Join button. An invitation only works for the address it was sent to, so if they would rather use another address, cancel it and invite that one.') }}
+        </flux:text>
 
         <flux:heading size="lg" class="mt-8">{{ __('Changing someone’s roles') }}</flux:heading>
         <p><strong>{{ __('To change the roles a user holds:') }}</strong></p>

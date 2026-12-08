@@ -83,6 +83,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::livewire('companies/restore', 'pages::companies.restore')->name('companies.restore');
 
+    // Where an invited person who belongs to no organization yet lands, so they
+    // join it instead of being asked to set one up (EnsureUserHasCompany).
+    Route::livewire('invitations', 'pages::companies.pending-invitations')->name('invitations.index');
+
     Route::livewire('invitations/{invitation}/accept', 'pages::companies.accept-invitation')->name('invitations.accept');
 });
 

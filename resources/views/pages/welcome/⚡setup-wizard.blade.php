@@ -173,6 +173,12 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
     #[Locked]
     public string $visitorCountry = '';
 
+    // Reached as someone's first organization (welcome.create-company) rather
+    // than an added one (companies.setup): the header then points an invited
+    // person to their invitation email.
+    #[Locked]
+    public bool $firstOrganization = false;
+
     public function mount(): void
     {
         // Only the first-company welcome path bounces existing users to the picker.
@@ -182,6 +188,19 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
 
             return;
         }
+
+        // Someone invited to an organization joins it rather than setting one up;
+        // "Set up a new organization instead" on that screen comes back with ?new=1.
+        // This catches a stored intended URL of /welcome (signed up directly, then
+        // confirmed their email), which skips RedirectsToCurrentCompany.
+        if (request()->routeIs('welcome.create-company') && ! request()->boolean('new')
+            && Auth::user()->pendingInvitations()->isNotEmpty()) {
+            $this->redirectRoute('invitations.index', navigate: false);
+
+            return;
+        }
+
+        $this->firstOrganization = request()->routeIs('welcome.create-company');
 
         // A fresh page load carries no in-memory answers, so the only valid entry
         // point is the first step — override any ?step=N left in the URL (refresh,
@@ -1071,6 +1090,9 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
         <div class="mb-6">
             <flux:heading size="xl" level="1">{{ __('Setup your organization') }}</flux:heading>
             <flux:text>{{ __('A few quick questions tailor your chart of accounts, tax codes, and terminology. You can change everything later.') }}</flux:text>
+            @if ($firstOrganization)
+                <flux:text class="mt-2 text-sm" data-test="wizard-invitation-hint">{{ __('Joining an organization that invited you? Open the Accept invitation link in the email they sent you instead. You don’t need to set up your own.') }}</flux:text>
+            @endif
         </div>
 
         <div

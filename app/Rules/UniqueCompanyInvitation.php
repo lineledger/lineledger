@@ -32,13 +32,10 @@ class UniqueCompanyInvitation implements ValidationRule
             return;
         }
 
-        $hasPendingInvitation = CompanyInvitation::where('company_id', $this->company->id)
-            ->whereRaw('LOWER(email) = ?', [$email])
-            ->whereNull('accepted_at')
-            ->where(function ($query) {
-                $query->whereNull('expires_at')
-                    ->orWhere('expires_at', '>', now());
-            })
+        $hasPendingInvitation = CompanyInvitation::query()
+            ->where('company_id', $this->company->id)
+            ->forEmail((string) $value)
+            ->pending()
             ->exists();
 
         if ($hasPendingInvitation) {

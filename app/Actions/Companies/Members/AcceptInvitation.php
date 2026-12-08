@@ -100,6 +100,8 @@ class AcceptInvitation
         $problem = match (true) {
             $invitation->isAccepted() => __('This invitation has already been accepted.'),
             $invitation->isExpired() => __('This invitation has expired.'),
+            // Deleting an organization keeps its invitation rows.
+            ! $invitation->company()->exists() => __('The organization that sent this invitation no longer exists.'),
             Str::lower($invitation->email) !== Str::lower($user->email) => __('This invitation was sent to a different email address.'),
             // The code alone is not proof: it must be the invited person's own,
             // confirmed, address. Where verification is optional, the code they

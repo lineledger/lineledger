@@ -2,6 +2,7 @@
 
 namespace App\Http\Responses\Concerns;
 
+use App\Models\User;
 use Illuminate\Support\Facades\URL;
 
 trait RedirectsToCurrentCompany
@@ -11,7 +12,9 @@ trait RedirectsToCurrentCompany
         $company = $this->currentCompany($request);
 
         if (! $company) {
-            return route('welcome.create-company', absolute: false);
+            $user = $request->user();
+
+            return route($user instanceof User ? $user->companylessLandingRoute() : 'welcome.create-company', absolute: false);
         }
 
         URL::defaults(['company' => $company->slug]);
