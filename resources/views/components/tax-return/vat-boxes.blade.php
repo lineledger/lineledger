@@ -1,6 +1,8 @@
 {{-- The HMRC nine-box view of a UK tax return — the figures to copy onto
-     HMRC's VAT return. Boxes 1–5 carry pence; Boxes 6–9 are whole pounds. --}}
-@props(['boxes', 'symbol' => '£', 'filed' => false])
+     HMRC's VAT return. Boxes 1–5 carry pence; Boxes 6–9 are whole pounds.
+     `flatRateScheme` is true for a return under the Flat Rate Scheme, where
+     Box 6 counts the sales in the scheme including VAT. --}}
+@props(['boxes', 'symbol' => '£', 'filed' => false, 'flatRateScheme' => false])
 
 <div {{ $attributes->class('mb-6 rounded-lg border border-border') }} data-test="vat-boxes">
     <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
@@ -10,7 +12,7 @@
         </flux:text>
     </div>
     <dl class="grid grid-cols-1 divide-y divide-border text-sm sm:grid-cols-[auto_1fr_auto] sm:divide-y-0">
-        @foreach ($boxes->rows() as $row)
+        @foreach ($boxes->rows($flatRateScheme) as $row)
             <div @class([
                 'contents',
             ])>

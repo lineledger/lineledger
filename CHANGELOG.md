@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The two-factor sign-in screen says where the code comes from.** It now names the
   authenticator app, says the code is never sent by email or text message, and points
   to recovery codes. People were waiting for a code that never arrives.
+- **Box 6 no longer says "excluding VAT" on a Flat Rate Scheme return** (#323). Under
+  the scheme Box 6 holds the flat rate turnover including VAT, but its description
+  still read "Total value of sales and all other outputs, excluding VAT". On a return
+  under the scheme it now reads "including VAT on Flat Rate Scheme sales", on the VAT
+  Return report, its CSV export and the tax return page. The figure itself was already
+  right and is unchanged, and a return that is not under the scheme keeps HMRC's
+  wording. No migration.
 
 ## [1.5.4] - 2026-12-07
 
