@@ -124,7 +124,7 @@ new #[Title('VAT Return')] class extends Component {
             return null;
         }
 
-        $rows = collect($boxes->rows())->map(fn (array $row) => [
+        $rows = collect($boxes->rows($this->figures?->flatRate !== null))->map(fn (array $row) => [
             'Box '.$row['box'],
             $row['label'],
             $row['whole_pounds'] ? (string) intdiv($row['cents'], 100) : CsvExporter::cents($row['cents']),
@@ -199,7 +199,7 @@ new #[Title('VAT Return')] class extends Component {
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-border">
-                    @foreach ($boxes->rows() as $row)
+                    @foreach ($boxes->rows($flatRate !== null) as $row)
                         <tr @class(['bg-muted/40 font-semibold' => in_array($row['box'], [3, 5], true)]) data-test="vat-box-{{ $row['box'] }}">
                             <td class="px-4 py-2 font-mono">{{ $row['box'] }}</td>
                             <td class="px-4 py-2">{{ $row['label'] }}</td>

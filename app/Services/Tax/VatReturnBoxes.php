@@ -21,6 +21,11 @@ namespace App\Services\Tax;
  *
  * Box 5 is kept signed (positive: pay HMRC; negative: HMRC repays you); the
  * form itself shows its absolute value, which {@see box5Absolute()} gives.
+ *
+ * Under HMRC's Flat Rate Scheme Box 6 is the flat rate turnover including VAT,
+ * plus the value before VAT of any sales outside the scheme (VAT Notice 700/12
+ * §4.1: https://www.gov.uk/guidance/how-to-fill-in-and-submit-your-vat-return-vat-notice-70012),
+ * so {@see rows()} describes it that way for a return under the scheme.
  */
 final readonly class VatReturnBoxes
 {
@@ -84,9 +89,10 @@ final readonly class VatReturnBoxes
     }
 
     /**
+     * @param  bool  $flatRateScheme  the return is under the Flat Rate Scheme for part of its period, so Box 6 counts those sales including VAT
      * @return array<int, array{box: int, label: string, cents: int, whole_pounds: bool}>
      */
-    public function rows(): array
+    public function rows(bool $flatRateScheme = false): array
     {
         return [
             ['box' => 1, 'label' => __('VAT due on sales and other outputs'), 'cents' => $this->box1, 'whole_pounds' => false],
@@ -94,7 +100,7 @@ final readonly class VatReturnBoxes
             ['box' => 3, 'label' => __('Total VAT due (Box 1 + Box 2)'), 'cents' => $this->box3, 'whole_pounds' => false],
             ['box' => 4, 'label' => __('VAT reclaimed on purchases and other inputs'), 'cents' => $this->box4, 'whole_pounds' => false],
             ['box' => 5, 'label' => $this->isRepayment() ? __('Net VAT to be reclaimed from HMRC (Box 4 − Box 3)') : __('Net VAT to pay to HMRC (Box 3 − Box 4)'), 'cents' => $this->box5Absolute(), 'whole_pounds' => false],
-            ['box' => 6, 'label' => __('Total value of sales and all other outputs, excluding VAT'), 'cents' => $this->box6, 'whole_pounds' => true],
+            ['box' => 6, 'label' => $flatRateScheme ? __('Total value of sales and all other outputs, including VAT on Flat Rate Scheme sales') : __('Total value of sales and all other outputs, excluding VAT'), 'cents' => $this->box6, 'whole_pounds' => true],
             ['box' => 7, 'label' => __('Total value of purchases and all other inputs, excluding VAT'), 'cents' => $this->box7, 'whole_pounds' => true],
             ['box' => 8, 'label' => __('Total value of goods supplied to the EU, excluding VAT (Northern Ireland)'), 'cents' => $this->box8, 'whole_pounds' => true],
             ['box' => 9, 'label' => __('Total value of goods acquired from the EU, excluding VAT (Northern Ireland)'), 'cents' => $this->box9, 'whole_pounds' => true],
