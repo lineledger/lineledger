@@ -298,6 +298,7 @@ new #[Title('Tax return')] class extends Component {
             :boxes="$this->vatBoxes"
             :symbol="$company->currencySymbol()"
             :filed="$taxReturn->status !== TaxReturnStatus::Draft"
+            :flat-rate-scheme="$this->flatRate !== null"
         />
     @endif
 
