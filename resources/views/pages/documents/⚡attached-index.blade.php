@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\InboxItemStatus;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Asset;
@@ -9,6 +10,7 @@ use App\Models\Company;
 use App\Models\CreditMemo;
 use App\Models\DeadlineOccurrence;
 use App\Models\DocumentFolder;
+use App\Models\InboxItem;
 use App\Models\Invoice;
 use App\Models\TaxReturn;
 use App\Models\VendorCredit;
@@ -97,8 +99,41 @@ new #[Title('Attachment index')] class extends Component {
             Asset::class => ['type' => __('Fixed asset'), 'label' => $model?->name ?? "#{$id}", 'url' => route('assets.show', ['company' => $slug, 'asset' => $id])],
             TaxReturn::class => ['type' => __('Tax return'), 'label' => "#{$id}", 'url' => route('tax-returns.show', ['company' => $slug, 'tax_return' => $id])],
             DeadlineOccurrence::class => ['type' => __('Deadline'), 'label' => $model?->deadline?->title ?? "#{$id}", 'url' => route('deadlines.index', ['company' => $slug, 'view' => 'list', 'occurrence' => $id])],
+            InboxItem::class => $this->inboxSource($attachment, $model),
             default => ['type' => class_basename((string) $attachment->attachable_type), 'label' => $model?->display_name ?? "#{$id}", 'url' => null],
         };
+    }
+
+    /**
+     * An inbox file links back to its item: one awaiting review to its review
+     * page, a dismissed one to the Inbox's Dismissed list (where it can be
+     * restored or deleted with its file), any other to the Inbox.
+     *
+     * @return array{type: string, label: string, url: ?string}
+     */
+    private function inboxSource(Attachment $attachment, mixed $item): array
+    {
+        $slug = $this->company->slug;
+
+        if (! $item instanceof InboxItem) {
+            return ['type' => __('Inbox'), 'label' => "#{$attachment->attachable_id}", 'url' => null];
+        }
+
+        $label = $item->original_filename ?? "#{$item->id}";
+
+        if ($item->status === InboxItemStatus::Dismissed) {
+            return [
+                'type' => __('Inbox'),
+                'label' => __(':name (dismissed)', ['name' => $label]),
+                'url' => route('inbox.index', ['company' => $slug, 'view' => 'dismissed']),
+            ];
+        }
+
+        $url = $item->status === InboxItemStatus::NeedsReview
+            ? route('inbox.show', ['company' => $slug, 'item' => $item->id])
+            : route('inbox.index', ['company' => $slug]);
+
+        return ['type' => __('Inbox'), 'label' => $label, 'url' => $url];
     }
 }; ?>
 
