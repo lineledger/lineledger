@@ -3,6 +3,7 @@
 namespace App\Exceptions\Posting;
 
 use App\Contracts\ClientSafeException;
+use App\Support\Api\ProblemType;
 use Carbon\CarbonInterface;
 use RuntimeException;
 
@@ -19,5 +20,10 @@ class TaxPeriodFiledException extends RuntimeException implements ClientSafeExce
     public function clientSafeMessage(): string
     {
         return 'A filed tax return covers this date; void the return before posting.';
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::TaxPeriodFiled;
     }
 }

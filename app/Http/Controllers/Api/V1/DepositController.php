@@ -11,6 +11,7 @@ use App\Http\Requests\Api\V1\UpdateDepositRequest;
 use App\Http\Resources\Api\V1\DepositResource;
 use App\Models\Deposit;
 use App\Services\Posting\DepositPoster;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -87,7 +88,7 @@ class DepositController extends ApiController
         }
 
         if ($deposit->journal_entry_id !== null) {
-            $this->conflict('Deposit is already posted; edit it with PATCH to change it.');
+            $this->conflict('Deposit is already posted; edit it with PATCH to change it.', ProblemType::AlreadyPosted);
         }
 
         $deposit = $this->posting(function () use ($deposit): Deposit {

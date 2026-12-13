@@ -85,7 +85,7 @@ class BillPoster
             $bill->recalculateTotals();
 
             if ($bill->lines->isEmpty() || $bill->total_cents <= 0) {
-                throw new PostingValidationException('Bill has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal('Bill has no lines or zero total; cannot post.');
             }
 
             $entry = JournalEntry::create([

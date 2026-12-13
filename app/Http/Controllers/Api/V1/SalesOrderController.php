@@ -14,6 +14,7 @@ use App\Http\Resources\Api\V1\InvoiceResource;
 use App\Http\Resources\Api\V1\SalesOrderResource;
 use App\Models\Invoice;
 use App\Models\SalesOrder;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -102,7 +103,7 @@ class SalesOrderController extends ApiController
     public function destroy(Request $request, SalesOrder $salesOrder): JsonResponse
     {
         if (in_array($salesOrder->effectiveStatus(), [SalesOrderStatus::Partial, SalesOrderStatus::Closed], true)) {
-            $this->conflict('A sales order with invoices cannot be deleted; cancel it instead.');
+            $this->conflict('A sales order with invoices cannot be deleted; cancel it instead.', ProblemType::DeletionBlocked);
         }
 
         return $this->deletePermanently($request, $salesOrder);

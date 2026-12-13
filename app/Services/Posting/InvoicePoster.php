@@ -9,6 +9,7 @@ use App\Enums\ReceiptStatus;
 use App\Exceptions\Inventory\InsufficientStockException;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\Company;
@@ -78,7 +79,7 @@ class InvoicePoster
             $invoice->recalculateTotals();
 
             if ($invoice->lines->isEmpty() || $invoice->total_cents <= 0) {
-                throw new RuntimeException('Invoice has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal('Invoice has no lines or zero total; cannot post.');
             }
 
             $this->preflightStockCheck($invoice);
@@ -187,7 +188,7 @@ class InvoicePoster
             $invoice->recalculateTotals();
 
             if ($invoice->lines->isEmpty() || $invoice->total_cents <= 0) {
-                throw new RuntimeException('Invoice has no lines or zero total; cannot repost.');
+                throw PostingValidationException::zeroTotal('Invoice has no lines or zero total; cannot repost.');
             }
 
             $this->receipts->ensureTotalCoversApplications($invoice);

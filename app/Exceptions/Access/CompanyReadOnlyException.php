@@ -4,6 +4,7 @@ namespace App\Exceptions\Access;
 
 use App\Contracts\ClientSafeException;
 use App\Contracts\CompanyAccess;
+use App\Support\Api\ProblemType;
 use RuntimeException;
 
 /**
@@ -21,5 +22,10 @@ class CompanyReadOnlyException extends RuntimeException implements ClientSafeExc
     public function clientSafeMessage(): string
     {
         return $this->getMessage();
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::OrganizationReadOnly;
     }
 }

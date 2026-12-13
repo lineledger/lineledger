@@ -76,7 +76,7 @@ class CreditMemoPoster
             $memo->recalculateTotals();
 
             if ($memo->lines->isEmpty() || $memo->total_cents <= 0) {
-                throw new RuntimeException('Credit memo has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal('Credit memo has no lines or zero total; cannot post.');
             }
 
             $entry = JournalEntry::create([
@@ -165,7 +165,7 @@ class CreditMemoPoster
             $memo->recalculateTotals();
 
             if ($memo->lines->isEmpty() || $memo->total_cents <= 0) {
-                throw new RuntimeException('Credit memo has no lines or zero total; cannot repost.');
+                throw PostingValidationException::zeroTotal('Credit memo has no lines or zero total; cannot repost.');
             }
 
             $this->ensureTotalCoversRefunds($memo);

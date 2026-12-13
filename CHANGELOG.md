@@ -21,6 +21,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `meta` fields, the `blockers` on a refused delete, and an item's nullable
   `income_account_id`. API behaviour is unchanged. No migration.
 
+- **REST API errors are RFC 9457 problem details.** Every `/api/v1` error now
+  carries `type`, `title`, `status` and `detail` next to the `message` it always
+  had (the same text as `detail`), so an integration can branch on the kind of
+  error instead of its wording. `type` is a URI ending in a stable slug
+  (`period-locked`, `already-voided`, `insufficient-scope`, `record-being-edited`,
+  …), and each one opens a public page under `/docs/api/problems/` explaining it.
+  `errors` (validation) and `blockers` (a refused delete) stay as they were. A
+  client that sends `Accept: application/problem+json` gets that content type;
+  everyone else still gets `application/json`. Every API response also carries
+  the IETF `RateLimit-Policy` and `RateLimit` fields next to `X-RateLimit-*`.
+  No status code changes, with two clarifications: a system account's type
+  change (or one with transactions) is now a validation error on `subtype`, and a
+  zero-total invoice, credit memo or cheque that reaches the poster is reported as
+  `zero-total` instead of the generic "could not be posted". No migration.
+
 - **Connecting an AI assistant is easier to find.** The MCP documentation moves off
   the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
   with your own organizations' server URLs, ready to copy, and steps for adding

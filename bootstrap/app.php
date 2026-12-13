@@ -1,9 +1,11 @@
 <?php
 
 use App\Contracts\ClientSafeException;
+use App\Exceptions\Api\ProblemException;
 use App\Exceptions\Deletion\DeletionBlockedException;
 use App\Exceptions\EditLocks\RecordEditLockedException;
 use App\Exceptions\Posting\AlreadyPostedException;
+use App\Http\Middleware\AddRateLimitHeaders;
 use App\Http\Middleware\AuthenticateApiKey;
 use App\Http\Middleware\BindMcpCompany;
 use App\Http\Middleware\CheckSiteMaintenance;
@@ -26,6 +28,8 @@ use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\VerifyTurnstile;
 use App\Models\Company;
 use App\Services\Deletion\DeletionBlocker;
+use App\Support\Api\ProblemResponse;
+use App\Support\Api\ProblemType;
 use App\Support\Http\TrustedHosts;
 use App\Support\Invitations\InvitationEntry;
 use Illuminate\Auth\AuthenticationException;
@@ -35,6 +39,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -99,6 +104,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'auth.api_key' => AuthenticateApiKey::class,
             'api.ability' => EnsureApiAbility::class,
             'api.permission' => EnsureApiPermission::class,
+            'api.ratelimit_headers' => AddRateLimitHeaders::class,
             'portal.company' => ResolvePortalCompany::class,
             'portal.audience' => EnsurePortalAudience::class,
             'mcp.company' => BindMcpCompany::class,
@@ -112,6 +118,13 @@ return Application::configure(basePath: dirname(__DIR__))
         // binding, so the company is bound and the global CompanyScope applies
         // when {model} parameters are resolved — otherwise a key could resolve
         // another tenant's records by id.
+        // The RateLimit fields read what the throttle reports, so they must wrap
+        // it: the priority sort would otherwise hoist ThrottleRequests outside
+        // them, and a 429 (thrown by the throttle) would never carry them.
+        $middleware->prependToPriorityList(
+            ThrottleRequests::class,
+            AddRateLimitHeaders::class,
+        );
         $middleware->prependToPriorityList(
             SubstituteBindings::class,
             AuthenticateApiKey::class,
@@ -187,9 +200,24 @@ return Application::configure(basePath: dirname(__DIR__))
         // balances, SKUs, lock/period dates), so only messages explicitly marked
         // safe (ClientSafeException) or author-written (validation, HttpException)
         // reach a client. Everything else is logged and returned generically.
+        //
+        // Every api/* error is an RFC 9457 problem object built by ProblemResponse
+        // ({type, title, status, detail} plus v1's `message`, equal to detail),
+        // so a client branches on `type`, not on English text.
         $exceptions->render(function (AuthenticationException $e, Request $request) {
-            if ($request->is('api/*') || $request->expectsJson()) {
+            if ($request->is('api/*')) {
+                return ProblemResponse::make(ProblemType::Unauthenticated, $e->getMessage() ?: 'Unauthenticated', request: $request);
+            }
+
+            if ($request->expectsJson()) {
                 return response()->json(['message' => $e->getMessage() ?: 'Unauthenticated'], 401);
+            }
+        });
+
+        // Field errors: Laravel's {message, errors} plus the problem members.
+        $exceptions->render(function (ValidationException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return ProblemResponse::make(ProblemType::ValidationFailed, $e->getMessage(), ['errors' => $e->errors()], status: $e->status, request: $request);
             }
         });
 
@@ -198,14 +226,22 @@ return Application::configure(basePath: dirname(__DIR__))
         // so render the wrapper — otherwise the rewrap leaks the FQCN to clients.
         $exceptions->render(function (NotFoundHttpException $e, Request $request) {
             if ($request->is('api/*')) {
-                return response()->json(['message' => 'Resource not found.'], 404);
+                return ProblemResponse::make(ProblemType::NotFound, 'Resource not found.', request: $request);
+            }
+        });
+
+        // A refusal the API raised itself with a known type (ApiController::conflict,
+        // posting()'s generic posting-failed, …).
+        $exceptions->render(function (ProblemException $e, Request $request) {
+            if ($request->is('api/*')) {
+                return ProblemResponse::make($e->problemType, $e->getMessage(), $e->extensions, $e->getHeaders(), $e->getStatusCode(), $request);
             }
         });
 
         // AlreadyPosted is the only client-safe posting exception that maps to 409.
         $exceptions->render(function (AlreadyPostedException $e, Request $request) {
             if ($request->is('api/*')) {
-                return response()->json(['message' => $e->clientSafeMessage()], 409);
+                return ProblemResponse::make($e->problemType(), $e->clientSafeMessage(), status: 409, request: $request);
             }
         });
 
@@ -213,9 +249,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // left on their lease as Retry-After. The message never names them.
         $exceptions->render(function (RecordEditLockedException $e, Request $request) {
             if ($request->is('api/*')) {
-                return response()->json(['message' => $e->clientSafeMessage()], 423, [
+                return ProblemResponse::make($e->problemType(), $e->clientSafeMessage(), headers: [
                     'Retry-After' => (string) $e->retryAfterSeconds,
-                ]);
+                ], status: 423, request: $request);
             }
         });
 
@@ -223,52 +259,48 @@ return Application::configure(basePath: dirname(__DIR__))
         // reason and, where there is one, the record to deal with first.
         $exceptions->render(function (DeletionBlockedException $e, Request $request) {
             if ($request->is('api/*')) {
-                return response()->json([
-                    'message' => $e->clientSafeMessage(),
+                return ProblemResponse::make($e->problemType(), $e->clientSafeMessage(), [
                     'blockers' => array_map(fn (DeletionBlocker $b): array => ['message' => $b->message], $e->blockers),
-                ], 409);
+                ], status: 409, request: $request);
             }
         });
 
         // Every other ClientSafeException (unbalanced, locked period/reconciliation,
-        // filed tax period, insufficient stock, …) maps to 422 with its safe message.
+        // filed tax period, insufficient stock, …) maps to 422 with its safe message
+        // and its own problem type.
         $exceptions->render(function (ClientSafeException $e, Request $request) {
             if ($request->is('api/*')) {
-                return response()->json(['message' => $e->clientSafeMessage()], 422);
+                return ProblemResponse::make($e->problemType(), $e->clientSafeMessage(), status: 422, request: $request);
             }
         });
 
-        // All other HttpExceptions on the JSON API: normalize to a bare {message}
-        // envelope so the response shape is identical in debug and production
-        // (Laravel's default renderer adds exception/file/line/trace when debug is on).
-        // ValidationException stays special-cased below so its {message, errors} shape
-        // is preserved.
+        // All other HttpExceptions on the JSON API (405, 429, …): the same problem
+        // shape whatever APP_DEBUG says (Laravel's default renderer adds
+        // exception/file/line/trace when debug is on), typed by status, with the
+        // exception's own headers (Retry-After and X-RateLimit-* on a 429).
         $exceptions->render(function (HttpExceptionInterface $e, Request $request) {
-            if (! $request->is('api/*') || $e instanceof ValidationException) {
+            if (! $request->is('api/*')) {
                 return null;
             }
 
-            return response()->json(
-                ['message' => $e->getMessage() !== '' ? $e->getMessage() : 'Request failed.'],
-                $e->getStatusCode(),
+            return ProblemResponse::make(
+                ProblemType::forStatus($e->getStatusCode()),
+                $e->getMessage() !== '' ? $e->getMessage() : 'Request failed.',
+                headers: $e->getHeaders(),
+                status: $e->getStatusCode(),
+                request: $request,
             );
         });
 
-        // Catch-all for the JSON API. Validation errors carry author-written,
-        // internals-free messages — fall through to Laravel's default JSON
-        // rendering. Anything else is unexpected: log the detail and return a
-        // generic message so no internal state leaks.
+        // Catch-all for the JSON API. Anything else is unexpected: log the detail
+        // and return a generic message so no internal state leaks.
         $exceptions->render(function (Throwable $e, Request $request) {
             if (! $request->is('api/*')) {
                 return null;
             }
 
-            if ($e instanceof ValidationException || $e instanceof HttpExceptionInterface) {
-                return null;
-            }
-
             report($e);
 
-            return response()->json(['message' => 'This request could not be completed.'], 500);
+            return ProblemResponse::make(ProblemType::InternalError, 'This request could not be completed.', request: $request);
         });
     })->create();

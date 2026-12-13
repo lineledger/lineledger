@@ -23,9 +23,19 @@ info:
     $10.50). Dates are `YYYY-MM-DD`; timestamps are ISO-8601. Quantities are
     decimal strings.
 
+    **Errors** — every error is an RFC 9457 problem object: `type` (a URI whose
+    last segment names the problem, such as `period-locked`; it resolves to a page
+    explaining it), `title`, `status`, `detail`, and `message` (the same text as
+    `detail`, kept for clients written before 1.6), plus `errors` on a validation
+    failure and `blockers` on a refused delete. Branch on `type`, never on the
+    English text. Each error response lists the types it can carry in
+    `x-problem-types`. Send `Accept: application/problem+json` to get that
+    content type; otherwise errors are `application/json` with the same body.
+
     **Rate limits** — 120 requests/minute per IP and 60 requests/minute per key,
     whichever is hit first. Exceeding either returns **429** with the standard
-    `Retry-After` and `X-RateLimit-*` headers. The throttle runs before key
+    `Retry-After` and `X-RateLimit-*` headers. Every response also carries the
+    IETF `RateLimit-Policy` and `RateLimit` fields. The throttle runs before key
     authentication, so malformed keys are limited too.
 
     **Pagination, filtering & sorting** — list endpoints return `data`, `meta`
@@ -2257,19 +2267,36 @@ components:
 
   schemas:
     # ---- Envelopes & errors ---------------------------------------------
-    Error:
+    Problem:
       type: object
+      description: "An RFC 9457 problem object: every /api/v1 error has this shape. Branch on `type` (its last path segment is the slug, documented at the URI), never on the English `detail`. `message` repeats `detail` for clients written before 1.6. The response is application/problem+json when the request's Accept includes it, otherwise application/json with the same body."
       properties:
-        message: { type: string }
-      required: [message]
-    ValidationError:
-      type: object
-      properties:
-        message: { type: string }
+        type: { type: string, format: uri, description: Identifies the kind of problem; resolves to a page explaining it. }
+        title: { type: string, description: 'A short summary of the problem type, the same for every occurrence.' }
+        status: { type: integer, description: The HTTP status code of this response. }
+        detail: { type: string, description: 'What went wrong this time, in English. Safe to show a person; never parse it.' }
+        message: { type: string, description: Same as detail (kept from v1 before 1.6). }
         errors:
           type: object
+          description: 'validation-failed only: each invalid field, keyed by its path (lines.0.account_id), with its messages.'
           additionalProperties: { type: array, items: { type: string } }
-      required: [message]
+        blockers:
+          type: array
+          description: 'deletion-blocked from a document delete only: each thing that still depends on the record, to deal with first.'
+          items:
+            type: object
+            properties:
+              message: { type: string }
+            required: [message]
+      required: [type, title, status, detail, message]
+    Error:
+      description: Alias of Problem, kept so generated clients keep the type name.
+      allOf:
+        - { $ref: '#/components/schemas/Problem' }
+    ValidationError:
+      description: Alias of Problem, kept so generated clients keep the type name.
+      allOf:
+        - { $ref: '#/components/schemas/Problem' }
     PaginationMeta:
       type: object
       properties:
@@ -3558,18 +3585,9 @@ components:
         is_card: { type: boolean, description: "Marks the method as a card (credit, debit or prepaid) or a payment app such as PayPal. The card company or app reports these payments on Form 1099-K, so the US 1099 Summary leaves them out." }
         is_active: { type: boolean }
     ConflictError:
-      type: object
-      properties:
-        message: { type: string }
-        blockers:
-          type: array
-          description: 'On a refused delete: each thing that still depends on the record, to deal with first.'
-          items:
-            type: object
-            properties:
-              message: { type: string }
-            required: [message]
-      required: [message]
+      description: Alias of Problem, kept so generated clients keep the type name.
+      allOf:
+        - { $ref: '#/components/schemas/Problem' }
 
   requestBodies:
     Contact: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ContactInput' }, examples: { default: { $ref: '#/components/examples/ContactRequest' } } } } }
@@ -3605,22 +3623,42 @@ components:
     UnauthorizedError:
       summary: Missing or invalid API key
       value:
+        type: https://ledger.example.com/docs/api/problems/unauthenticated
+        title: Unauthenticated
+        status: 401
+        detail: Invalid API key
         message: Invalid API key
     ForbiddenError:
       summary: The API key lacks the scope, or the person who created it lacks the permission in the organization
       value:
+        type: https://ledger.example.com/docs/api/problems/insufficient-scope
+        title: Insufficient scope
+        status: 403
+        detail: This API key is not permitted to perform the "invoices:write" action.
         message: This API key is not permitted to perform the "invoices:write" action.
     NotFoundError:
       summary: Resource not found in this company
       value:
+        type: https://ledger.example.com/docs/api/problems/not-found
+        title: Not found
+        status: 404
+        detail: Resource not found.
         message: Resource not found.
     ConflictError:
       summary: The operation conflicts with the document's lifecycle state
       value:
+        type: https://ledger.example.com/docs/api/problems/already-voided
+        title: Already voided
+        status: 409
+        detail: Invoice is already voided.
         message: Invoice is already voided.
     ValidationError:
       summary: Validation failed, period locked, or entry unbalanced
       value:
+        type: https://ledger.example.com/docs/api/problems/validation-failed
+        title: Validation failed
+        status: 422
+        detail: The invoice date field is required. (and 1 more error)
         message: The invoice date field is required. (and 1 more error)
         errors:
           invoice_date:
@@ -3630,10 +3668,18 @@ components:
     LockedError:
       summary: Someone is editing this record in the LineLedger web app, so the write was refused and nothing was changed
       value:
+        type: https://ledger.example.com/docs/api/problems/record-being-edited
+        title: Record being edited
+        status: 423
+        detail: This invoice is being edited by someone else in LineLedger. Try again shortly.
         message: This invoice is being edited by someone else in LineLedger. Try again shortly.
     InternalError:
       summary: An unexpected server error
       value:
+        type: https://ledger.example.com/docs/api/problems/internal-error
+        title: Internal error
+        status: 500
+        detail: This request could not be completed.
         message: This request could not be completed.
     ContactResponse:
       summary: A contact
@@ -5380,6 +5426,10 @@ components:
     TooManyRequestsError:
       summary: 'Rate limited: more than 60 requests a minute for this key, or 120 from this address'
       value:
+        type: https://ledger.example.com/docs/api/problems/rate-limited
+        title: Rate limited
+        status: 429
+        detail: Too Many Attempts.
         message: Too Many Attempts.
     ContactRequest:
       summary: A new customer
@@ -5667,22 +5717,47 @@ components:
         is_card: false
         is_active: true
 
+    ConflictDeletionBlockedError:
+      summary: A delete refused because a payment is applied
+      value:
+        type: https://ledger.example.com/docs/api/problems/deletion-blocked
+        title: Deletion blocked
+        status: 409
+        detail: Invoice INV-000003 can't be deleted.
+        message: Invoice INV-000003 can't be deleted.
+        blockers:
+          - message: Payment RCPT-000001 is applied to it. Delete or unapply the payment first.
   responses:
     Unauthorized:
       description: Missing or invalid API key.
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { default: { $ref: '#/components/examples/UnauthorizedError' } } } }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/UnauthorizedError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/UnauthorizedError' } } }
+      x-problem-types: [unauthenticated]
     Forbidden:
       description: The API key lacks the scope, or the person who created it lacks the permission in the organization.
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { default: { $ref: '#/components/examples/ForbiddenError' } } } }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ForbiddenError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ForbiddenError' } } }
+      x-problem-types: [insufficient-scope, insufficient-permission, organization-read-only]
     NotFound:
       description: Resource not found in this company.
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { default: { $ref: '#/components/examples/NotFoundError' } } } }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/NotFoundError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/NotFoundError' } } }
+      x-problem-types: [not-found]
     Conflict:
       description: The operation conflicts with the document's lifecycle state.
-      content: { application/json: { schema: { $ref: '#/components/schemas/ConflictError' }, examples: { default: { $ref: '#/components/examples/ConflictError' } } } }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConflictError' }, deletionBlocked: { $ref: '#/components/examples/ConflictDeletionBlockedError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConflictError' }, deletionBlocked: { $ref: '#/components/examples/ConflictDeletionBlockedError' } } }
+      x-problem-types: [already-posted, already-voided, invalid-state, deletion-blocked]
     ValidationError:
       description: Validation failed, period locked, or entry unbalanced.
-      content: { application/json: { schema: { $ref: '#/components/schemas/ValidationError' }, examples: { default: { $ref: '#/components/examples/ValidationError' } } } }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ValidationError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ValidationError' } } }
+      x-problem-types: [validation-failed, period-locked, tax-period-filed, unbalanced-entry, zero-total, posting-rejected, posting-failed, insufficient-stock, reconciliation-out-of-balance, reconciled-line, tax-return-out-of-balance, linked-journal-entry, posted-document-not-deletable, organization-read-only, two-factor-required]
     Locked:
       description: >
         Someone is editing this record in the LineLedger web app, so the write was
@@ -5694,12 +5769,16 @@ components:
           schema: { type: integer, minimum: 1 }
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/Error' }
-          example: { message: 'This invoice is being edited by someone else in LineLedger. Try again shortly.' }
+          schema: { $ref: '#/components/schemas/Problem' }
           examples: { default: { $ref: '#/components/examples/LockedError' } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/LockedError' } } }
+      x-problem-types: [record-being-edited]
     InternalError:
       description: An unexpected server error. Details are not exposed; the request can be retried later.
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { default: { $ref: '#/components/examples/InternalError' } } } }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/InternalError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/InternalError' } } }
+      x-problem-types: [internal-error]
 
     Contact: { description: "A contact.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Contact' } } }, examples: { default: { $ref: '#/components/examples/ContactResponse' } } } } }
     ContactCollection: { description: "A paginated list of contacts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Contact' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ContactCollectionResponse' } } } } }
@@ -5753,7 +5832,12 @@ components:
         Retry-After: { description: Seconds until a request will be accepted again., schema: { type: integer } }
         X-RateLimit-Limit: { description: Requests allowed in the window., schema: { type: integer } }
         X-RateLimit-Remaining: { description: Requests left in the window., schema: { type: integer } }
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, examples: { default: { $ref: '#/components/examples/TooManyRequestsError' } } } }
+        RateLimit-Policy: { description: 'The limits that apply, in IETF syntax: `"key";q=60;w=60, "ip";q=120;w=60`.', schema: { type: string } }
+        RateLimit: { description: 'Requests left for this key and seconds until the window resets: `"key";r=0;t=42`.', schema: { type: string } }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/TooManyRequestsError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/TooManyRequestsError' } } }
+      x-problem-types: [rate-limited]
 
   # Reusable operation fragments referenced via $ref from the paths above and
   # inlined by OpenApiController; sibling keys (tags, summary) override the

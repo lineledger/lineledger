@@ -40,6 +40,20 @@ status code. The spec got stricter and more complete:
   The new `TooManyRequests` response documents `Retry-After` and `X-RateLimit-*`.
 - **Examples** on every request body, response and error, taken from a sample
   Canadian company's real output.
+- **Errors are RFC 9457 problem objects.** Every error now also carries `type`,
+  `title`, `status` and `detail` next to the `message` it always had (`detail` and
+  `message` are the same text). `type` is a URI ending in a stable slug
+  (`period-locked`, `already-voided`, `record-being-edited`, …) that resolves to a
+  page explaining it, so you can branch on the kind of error instead of its
+  wording. Ask for `application/problem+json` in `Accept` to get that content
+  type. See [§6](#6-error-reference).
+- **RateLimit fields.** Every response carries `RateLimit-Policy` and `RateLimit`
+  (the IETF httpapi syntax) alongside `X-RateLimit-*`.
+- **Three refusals got clearer.** An account's type change refused because it's a
+  system account or has transactions is now a validation error on `subtype`
+  (still `422`, same message, now with `errors`). A zero-total invoice, credit
+  memo or cheque reaching the poster is a client-safe `zero-total` problem rather
+  than the generic "This document could not be posted." text.
 - **Spec corrections.** The list `meta` now documents everything it always
   returned (`from`, `to`, `path` and the pager `links`); a `409` refusing a delete
   documents its `blockers`; and an item's `income_account_id` is documented as
@@ -144,10 +158,16 @@ Authorization: Bearer ll_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 `X-Api-Key: <token>` is accepted as a fallback if you can't set a bearer
 header.
 
-**Auth failures** return `401`:
+**Auth failures** return `401` with an `unauthenticated` problem ([§6](#6-error-reference)):
 
 ```json
-{ "message": "Invalid API key" }
+{
+  "type": "https://ledger.example.com/docs/api/problems/unauthenticated",
+  "title": "Unauthenticated",
+  "status": 401,
+  "detail": "Invalid API key",
+  "message": "Invalid API key"
+}
 ```
 
 Reasons: missing header, unknown token, revoked key.
@@ -176,11 +196,21 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
   satisfies `invoices:write`, `customers:read`, and so on.
 
 Every read endpoint requires `{resource}:read`; every write and every action
-endpoint requires `{resource}:write`. A key without the scope gets `403`:
+endpoint requires `{resource}:write`. A key without the scope gets a `403`
+`insufficient-scope` problem:
 
 ```json
-{ "message": "This API key is not permitted to perform the \"invoices:write\" action." }
+{
+  "type": "https://ledger.example.com/docs/api/problems/insufficient-scope",
+  "title": "Insufficient scope",
+  "status": 403,
+  "detail": "This API key is not permitted to perform the \"invoices:write\" action.",
+  "message": "This API key is not permitted to perform the \"invoices:write\" action."
+}
 ```
+
+A key never does more than the person who created it may do in the organization:
+when their role doesn't allow it, the `403` is `insufficient-permission` instead.
 
 ### 1.2 Rate limits
 
@@ -194,6 +224,17 @@ Two limits apply, whichever is hit first:
 Exceeding either returns `429` with `Retry-After` and `X-RateLimit-*` headers. The
 throttle runs *before* key authentication, so requests with bad keys are limited too
 — which is the point: it caps brute-forcing the key lookup.
+
+Every response also carries the IETF httpapi fields, so a client can pace itself
+before it hits the limit:
+
+```http
+RateLimit-Policy: "key";q=60;w=60, "ip";q=120;w=60
+RateLimit: "key";r=57
+```
+
+`r` is what's left of this key's minute. On a `429`, `RateLimit` adds `t`, the
+seconds until the window resets (the same as `Retry-After`).
 
 ---
 
@@ -743,23 +784,76 @@ that `422` tells you the first attempt went through.
 
 ## 6. Error reference
 
-| Status | Meaning |
-|---|---|
-| `401` | Missing, unknown, or revoked API key. |
-| `403` | The key is valid but lacks the required scope. |
-| `404` | No such record **in this company** (also returned for a wrong-role contact). |
-| `409` | The operation conflicts with the document's state — already voided, an edit to a posted document that can't repost, a journal entry another document owns, or a delete something still depends on (the body lists `blockers`). |
-| `422` | Validation failed, or the post was rejected (locked period, unbalanced, zero total, filed tax period). |
-| `423` | Someone is editing the record in the web app right now. Wait `Retry-After` seconds and try again. |
-| `429` | Rate limit exceeded. |
-| `500` | Unexpected server error. The message is deliberately generic. |
-
-### Validation (`422`)
-
-Laravel's standard shape:
+Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem object:
 
 ```json
 {
+  "type": "https://ledger.example.com/docs/api/problems/period-locked",
+  "title": "Period locked",
+  "status": 422,
+  "detail": "The accounting period for this date is locked; posting is blocked.",
+  "message": "The accounting period for this date is locked; posting is blocked."
+}
+```
+
+- **`type`** says what kind of problem it is. Its last path segment is a stable slug,
+  and the URI opens a page explaining the problem and what to do. **Branch on
+  `type`**, never on the wording of `detail`, which can change.
+- **`title`** is a fixed summary of the type; **`detail`** says what happened this
+  time and is safe to show a person.
+- **`message`** is the same text as `detail`. It is what v1 errors always carried,
+  so clients written before 1.6 keep working.
+- **Extensions:** `errors` on a validation failure, `blockers` on a refused delete.
+- **Content type:** `application/problem+json` when your `Accept` header includes it,
+  otherwise `application/json`. The body is the same either way.
+
+The spec lists the types each error response can carry in `x-problem-types`.
+
+| Status | `type` slug | Meaning |
+|---|---|---|
+| `400` | `bad-request` | The request couldn't be understood (a body that isn't JSON). |
+| `401` | `unauthenticated` | Missing, unknown, revoked or expired API key. |
+| `403` | `insufficient-scope` | The key is valid but lacks the required scope. |
+| `403` | `insufficient-permission` | The key's creator may not do this in the organization. |
+| `403` | `organization-read-only` | The organization is read-only; its keys can only read. |
+| `404` | `not-found` | No such record **in this company** (also returned for a wrong-role contact). |
+| `405` | `method-not-allowed` | The path doesn't take this method. |
+| `409` | `already-posted` | The document is already posted. |
+| `409` | `already-voided` | The document is already voided. |
+| `409` | `invalid-state` | The document's state doesn't allow this (voiding a draft, editing a filed return, an edit to a posted document that can't repost, …). |
+| `409` | `deletion-blocked` | Something still depends on the record; the body may list `blockers`. |
+| `422` | `validation-failed` | Fields missing or invalid; see `errors`. |
+| `422` | `period-locked` | The date is on or before the organization's closing date. |
+| `422` | `tax-period-filed` | A filed tax return covers the date. |
+| `422` | `unbalanced-entry` | Debits and credits differ. |
+| `422` | `zero-total` | No lines, or a total of zero. |
+| `422` | `posting-rejected` | Another posting rule, named in `detail`. |
+| `422` | `posting-failed` | Posting failed for an internal reason; `detail` is generic. |
+| `422` | `insufficient-stock` | Not enough of a tracked item on hand. |
+| `422` | `reconciliation-out-of-balance` | The marked items don't match the statement. |
+| `422` | `reconciled-line` | The transaction has a reconciled bank line. |
+| `422` | `tax-return-out-of-balance` | The return doesn't agree with the tax payable account. |
+| `422` | `linked-journal-entry` | The entry belongs to a document; change it there. |
+| `422` | `posted-document-not-deletable` | A posted document can't be deleted this way. |
+| `422` | `organization-read-only` | A write reached the books of a read-only organization. |
+| `422` | `two-factor-required` | The feature needs two-factor authentication. |
+| `423` | `record-being-edited` | Someone is editing the record in the web app. Wait `Retry-After` seconds. |
+| `429` | `rate-limited` | Rate limit exceeded. Wait `Retry-After` seconds. |
+| `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
+
+Another status not listed here (a `413` from a proxy-sized body, say) comes as
+`http-error`.
+
+### Validation (`422`)
+
+Laravel's `message` and `errors`, inside the problem:
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/validation-failed",
+  "title": "Validation failed",
+  "status": 422,
+  "detail": "The display name field is required.",
   "message": "The display name field is required.",
   "errors": {
     "display_name": ["The display name field is required."]
@@ -792,30 +886,41 @@ Common causes:
 - Credit memo lines that net to zero or less (`lines`: `"The credit memo total must
   be greater than zero."`), or a credit memo line with a quantity of zero
   (`lines.N.quantity`).
+- A change of an account's `subtype` on a system account, or on an account that
+  already has transactions (`subtype`).
 
 ### Posting (`422`, no `errors` key)
 
 ```json
-{ "message": "Entry date 2026-04-15 is on or before the company lock date 2026-04-30; posting is blocked." }
+{
+  "type": "https://ledger.example.com/docs/api/problems/period-locked",
+  "title": "Period locked",
+  "status": 422,
+  "detail": "The accounting period for this date is locked; posting is blocked.",
+  "message": "The accounting period for this date is locked; posting is blocked."
+}
 ```
 
-Triggers:
-
-- Document date on or before the company's lock date.
-- A tax return covering this date for a referenced tax code has already been filed.
-- The document total is 0 (every line is `quantity * unit_price = 0`).
-- The entry doesn't balance (journal entries).
+The `type` tells you which rule refused the post: `period-locked`, `tax-period-filed`,
+`zero-total`, `unbalanced-entry`, `insufficient-stock`, `reconciled-line`, or
+`posting-rejected` for the rest (`detail` names it).
 
 > **Error messages are deliberately conservative.** Only messages explicitly marked
 > client-safe reach you. An internal failure — a missing control account, a
-> misconfigured item — is logged server-side and returned as a generic
-> `"This document could not be posted."` rather than leaking account names,
-> balances, or ids.
+> misconfigured item — is logged server-side and returned as a `posting-failed`
+> problem with the generic detail `"This document could not be posted."` rather
+> than leaking account names, balances, or ids.
 
 ### Not found (`404`)
 
 ```json
-{ "message": "Resource not found." }
+{
+  "type": "https://ledger.example.com/docs/api/problems/not-found",
+  "title": "Not found",
+  "status": 404,
+  "detail": "Resource not found.",
+  "message": "Resource not found."
+}
 ```
 
 The model class is never named, by design.
@@ -830,7 +935,13 @@ HTTP/1.1 423 Locked
 Retry-After: 87
 Content-Type: application/json
 
-{"message": "This invoice is being edited by someone else in LineLedger. Try again shortly."}
+{
+  "type": "https://ledger.example.com/docs/api/problems/record-being-edited",
+  "title": "Record being edited",
+  "status": 423,
+  "detail": "This invoice is being edited by someone else in LineLedger. Try again shortly.",
+  "message": "This invoice is being edited by someone else in LineLedger. Try again shortly."
+}
 ```
 
 - **`Retry-After`** is the number of seconds left on the web user's current lease

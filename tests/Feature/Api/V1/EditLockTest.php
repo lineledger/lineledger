@@ -11,6 +11,7 @@ use App\Models\Contact;
 use App\Models\StockAdjustment;
 use App\Models\TaxReturnPayment;
 use App\Services\EditLocks\EditLockManager;
+use App\Support\Api\ProblemType;
 use App\Support\EditLocks\EditLockables;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
@@ -36,9 +37,8 @@ afterEach(function () {
 it('answers 423 with Retry-After to writes on an invoice someone is editing, and never names them', function () {
     $this->locks->acquire($this->invoice, $this->jane);
 
-    $patch = $this->patchJson("/api/v1/invoices/{$this->invoice->id}", ['memo' => 'From the API'], $this->headers)
-        ->assertStatus(423)
-        ->assertExactJson(['message' => 'This invoice is being edited by someone else in LineLedger. Try again shortly.']);
+    $patch = $this->patchJson("/api/v1/invoices/{$this->invoice->id}", ['memo' => 'From the API'], $this->headers);
+    assertApiProblem($patch, ProblemType::RecordBeingEdited, 423, 'This invoice is being edited by someone else in LineLedger. Try again shortly.');
 
     expect((int) $patch->headers->get('Retry-After'))->toBeGreaterThanOrEqual(1)->toBeLessThanOrEqual(config('edit_locks.ttl_seconds'))
         ->and($patch->getContent())->not->toContain($this->jane->name);

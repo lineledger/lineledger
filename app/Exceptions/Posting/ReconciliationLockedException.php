@@ -3,6 +3,7 @@
 namespace App\Exceptions\Posting;
 
 use App\Contracts\ClientSafeException;
+use App\Support\Api\ProblemType;
 use Carbon\CarbonInterface;
 use RuntimeException;
 
@@ -18,5 +19,10 @@ class ReconciliationLockedException extends RuntimeException implements ClientSa
     public function clientSafeMessage(): string
     {
         return 'This transaction includes a reconciled bank line. Undo that reconciliation to change or void it, or post a separate adjusting entry.';
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::ReconciledLine;
     }
 }

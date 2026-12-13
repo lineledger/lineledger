@@ -11,6 +11,7 @@ use App\Http\Requests\Api\V1\UpdateChequeRequest;
 use App\Http\Resources\Api\V1\ChequeResource;
 use App\Models\Cheque;
 use App\Services\Posting\ChequePoster;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -87,7 +88,7 @@ class ChequeController extends ApiController
         }
 
         if ($cheque->journal_entry_id !== null) {
-            $this->conflict('Cheque is already posted; edit it with PATCH to change it.');
+            $this->conflict('Cheque is already posted; edit it with PATCH to change it.', ProblemType::AlreadyPosted);
         }
 
         $cheque = $this->posting(function () use ($cheque): Cheque {

@@ -3,6 +3,7 @@
 namespace App\Exceptions\Posting;
 
 use App\Contracts\ClientSafeException;
+use App\Support\Api\ProblemType;
 use Illuminate\Database\Eloquent\Model;
 use RuntimeException;
 
@@ -18,5 +19,10 @@ class PostedDocumentDeletionException extends RuntimeException implements Client
     public function clientSafeMessage(): string
     {
         return 'This document is posted to the ledger and cannot be deleted; void it instead so the audit trail stays intact.';
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::PostedDocumentNotDeletable;
     }
 }
