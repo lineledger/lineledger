@@ -50,6 +50,9 @@ enum ApiResource: string
     case PaymentTerms = 'payment-terms';
     case PaymentMethods = 'payment-methods';
 
+    // Reports (read only)
+    case Reports = 'reports';
+
     /**
      * The coarse domain (an ApiAbility prefix, e.g. "sales") this resource
      * belongs to. A domain grant is a superset of every resource scope under it.
@@ -60,7 +63,7 @@ enum ApiResource: string
             self::Customers, self::SalesOrders, self::Invoices, self::Receipts, self::CreditMemos => 'sales',
             self::Vendors, self::Employees, self::Bills, self::BillPayments => 'purchases',
             self::Cheques, self::Deposits, self::Transfers, self::BankReconciliations => 'banking',
-            self::Accounts, self::JournalEntries, self::Assets, self::AssetCategories => 'accounting',
+            self::Accounts, self::JournalEntries, self::Assets, self::AssetCategories, self::Reports => 'accounting',
             self::Items, self::StockAdjustments => 'inventory',
             self::TaxCodes, self::TaxAgencies, self::TaxReturns, self::TaxReturnPayments => 'tax',
             self::PaymentTerms, self::PaymentMethods => 'settings',
@@ -76,6 +79,14 @@ enum ApiResource: string
     }
 
     /**
+     * Whether the resource can only be read (reports): it has no write scope.
+     */
+    public function isReadOnly(): bool
+    {
+        return $this === self::Reports;
+    }
+
+    /**
      * Every resource-level scope string (`{resource}:read` and `:write`),
      * useful for validating the abilities a key may be granted.
      *
@@ -87,7 +98,10 @@ enum ApiResource: string
 
         foreach (self::cases() as $resource) {
             $scopes[] = "{$resource->value}:read";
-            $scopes[] = "{$resource->value}:write";
+
+            if (! $resource->isReadOnly()) {
+                $scopes[] = "{$resource->value}:write";
+            }
         }
 
         return $scopes;

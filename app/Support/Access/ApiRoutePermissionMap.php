@@ -55,6 +55,27 @@ final class ApiRoutePermissionMap
      *
      * @return list<list<Requirement>>|null
      */
+    /**
+     * GET /reports/{name} → what the key's creator needs: the activity the web
+     * report and the MCP tool ask for. The general ledger shows running
+     * balances, so it also needs View balance on accounts.
+     *
+     * @return list<list<Requirement>>|null
+     */
+    private static function report(string $name): ?array
+    {
+        $view = fn (Activity $activity, PermissionAction $action = PermissionAction::View): array => [new Requirement($activity, $action)];
+
+        return match ($name) {
+            'trial-balance', 'profit-and-loss', 'balance-sheet', 'cash-flow' => [$view(Activity::ReportsFinancial)],
+            'general-ledger' => [$view(Activity::ReportsFinancial), $view(Activity::Accounts, PermissionAction::ViewBalance)],
+            'ar-aging' => [$view(Activity::ReportsSales)],
+            'ap-aging' => [$view(Activity::ReportsPurchases)],
+            'sales-tax' => [$view(Activity::TaxReturns)],
+            default => null,
+        };
+    }
+
     public static function for(?string $routeName): ?array
     {
         if ($routeName === null || ! str_starts_with($routeName, 'api.v1.')) {
@@ -68,6 +89,16 @@ final class ApiRoutePermissionMap
         }
 
         $parts = explode('.', substr($routeName, strlen('api.v1.')));
+
+        // Reports: the same activities the web reports and MCP tools ask for.
+        if (count($parts) === 2 && $parts[0] === 'reports') {
+            return self::report($parts[1]);
+        }
+
+        // Invoice lines are part of the invoices a member may view.
+        if ($routeName === 'api.v1.invoice-lines.index') {
+            return [[new Requirement(Activity::Invoices, PermissionAction::View)]];
+        }
 
         if (count($parts) !== 2 || ! isset(self::RESOURCES[$parts[0]])) {
             return null;

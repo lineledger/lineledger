@@ -1,0 +1,16 @@
+Balance sheet as of 2026-12-13:
+
+Total Assets: CA$2,353.05
+
+Total Liabilities: CA$2,428.42
+
+Equity:
+  Equity accounts: CA$5,450.00
+  Retained earnings (prior years): CA$0.00
+  Net income (current year): -CA$5,525.37
+  Total Equity: -CA$75.37
+
+Liabilities + Equity: CA$2,353.05
+
+Accounting equation: Assets = Liabilities + Equity
+CA$2,353.05 = CA$2,428.42 + -CA$75.37

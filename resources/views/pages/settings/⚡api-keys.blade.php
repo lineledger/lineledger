@@ -597,11 +597,13 @@ new class extends Component {
                                                         value="{{ $resource->value }}:read"
                                                         :label="__('read')"
                                                     />
-                                                    <flux:checkbox
-                                                        wire:model="abilities"
-                                                        value="{{ $resource->value }}:write"
-                                                        :label="__('write')"
-                                                    />
+                                                    @unless ($resource->isReadOnly())
+                                                        <flux:checkbox
+                                                            wire:model="abilities"
+                                                            value="{{ $resource->value }}:write"
+                                                            :label="__('write')"
+                                                        />
+                                                    @endunless
                                                 </div>
                                             @endforeach
                                         </div>

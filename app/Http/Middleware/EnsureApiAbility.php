@@ -23,10 +23,14 @@ class EnsureApiAbility
     {
         $key = app()->bound('current_api_key') ? app('current_api_key') : null;
 
-        if (! $key instanceof CompanyApiKey || ! $key->hasAbility($ability)) {
+        // `a|b` accepts either ability: a report takes reports:read or the
+        // ability of the MCP tool that answers the same question.
+        $anyOf = explode('|', $ability);
+
+        if (! $key instanceof CompanyApiKey || ! array_any($anyOf, fn (string $one): bool => $key->hasAbility($one))) {
             return ProblemResponse::make(
                 ProblemType::InsufficientScope,
-                "This API key is not permitted to perform the \"{$ability}\" action.",
+                'This API key is not permitted to perform the "'.implode('" or "', $anyOf).'" action.',
                 request: $request,
             );
         }

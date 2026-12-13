@@ -2,14 +2,11 @@
 
 namespace App\Mcp\Tools;
 
-use App\Enums\AccountType;
 use App\Enums\Activity;
 use App\Mcp\Concerns\AnswersBusinessQuestions;
 use App\Models\Account;
-use App\Services\Reporting\ReportCalculator;
-use Carbon\CarbonInterface;
+use App\Services\Reporting\Reports\ProfitAndLossReport;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Illuminate\Support\Collection;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -32,15 +29,14 @@ class ProfitAndLossTool extends Tool
             return $denied;
         }
 
-        $calculator = app(ReportCalculator::class);
         $period = $this->resolvePeriod($request);
+        $report = app(ProfitAndLossReport::class)->build($this->company(), $period['start'], $period['end']);
 
-        $incomeLines = $this->activityByAccount(AccountType::Income, $period['start'], $period['end'], $calculator);
-        $expenseLines = $this->activityByAccount(AccountType::Expense, $period['start'], $period['end'], $calculator);
-
-        $totalIncome = (int) $incomeLines->sum('amount');
-        $totalExpense = (int) $expenseLines->sum('amount');
-        $net = $totalIncome - $totalExpense;
+        $incomeLines = $report['income'];
+        $expenseLines = $report['expenses'];
+        $totalIncome = $report['total_income_cents'];
+        $totalExpense = $report['total_expense_cents'];
+        $net = $report['net_income_cents'];
 
         $out = ["Profit & loss for {$this->company()->name} ({$period['label']}):", ''];
 
@@ -60,37 +56,16 @@ class ProfitAndLossTool extends Tool
     }
 
     /**
-     * Per-account activity for the period, skipping accounts with no movement.
-     *
-     * @return Collection<int, array{name: string, amount: int}>
-     */
-    private function activityByAccount(AccountType $type, CarbonInterface $start, CarbonInterface $end, ReportCalculator $calculator): Collection
-    {
-        return Account::query()
-            ->where('type', $type)
-            ->orderBy('code')
-            ->get()
-            ->map(fn (Account $account): array => [
-                'name' => $account->name,
-                'amount' => $calculator->periodChange($account, $start, $end),
-            ])
-            ->reject(fn (array $line): bool => $line['amount'] === 0)
-            ->values();
-    }
-
-    /**
-     * @param  Collection<int, array{name: string, amount: int}>  $lines
+     * @param  list<array{account: Account, amount_cents: int}>  $lines
      * @return array<int, string>
      */
-    private function renderLines(Collection $lines): array
+    private function renderLines(array $lines): array
     {
-        if ($lines->isEmpty()) {
+        if ($lines === []) {
             return ['  (no activity)'];
         }
 
-        return $lines
-            ->map(fn (array $line): string => "  {$line['name']}: {$this->money($line['amount'])}")
-            ->all();
+        return array_map(fn (array $line): string => "  {$line['account']->name}: {$this->money($line['amount_cents'])}", $lines);
     }
 
     /**

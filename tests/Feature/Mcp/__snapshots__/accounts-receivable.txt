@@ -1,0 +1,4 @@
+Customers who owe Demo Company Inc. money (total CA$1,038.00):
+
+• Northwind Traders: CA$660.00
+• Riverside Cafe: CA$378.00

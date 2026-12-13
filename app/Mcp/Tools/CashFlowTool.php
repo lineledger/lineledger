@@ -4,7 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Enums\Activity;
 use App\Mcp\Concerns\AnswersBusinessQuestions;
-use App\Services\Reporting\ReportCalculator;
+use App\Services\Reporting\Reports\CashFlowReport;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -30,62 +30,39 @@ class CashFlowTool extends Tool
 
         $period = $this->resolvePeriod($request);
 
-        $cashFlow = app(ReportCalculator::class)->cashFlow(
-            $this->company(),
-            $period['start'],
-            $period['end'],
-        );
+        $cashFlow = app(CashFlowReport::class)->build($this->company(), $period['start'], $period['end']);
 
         $lines = [];
         $lines[] = "Statement of Cash Flows for {$this->company()->name} ({$period['label']})";
         $lines[] = '';
 
         $lines[] = 'Operating activities:';
-        $lines[] = "  Net income: {$this->money($cashFlow['net_income'])}";
-        foreach ($this->blockRows($cashFlow['operating']) as $row) {
-            $lines[] = "  {$row['name']}: {$this->money($row['current'])}";
+        $lines[] = "  Net income: {$this->money($cashFlow['net_income_cents'])}";
+        foreach ($cashFlow['operating'] as $row) {
+            $lines[] = "  {$row['name']}: {$this->money($row['amount_cents'])}";
         }
-        $lines[] = "  Net cash from operating activities: {$this->money($cashFlow['total_operating'])}";
+        $lines[] = "  Net cash from operating activities: {$this->money($cashFlow['total_operating_cents'])}";
         $lines[] = '';
 
         $lines[] = 'Investing activities:';
-        foreach ($this->blockRows($cashFlow['investing']) as $row) {
-            $lines[] = "  {$row['name']}: {$this->money($row['current'])}";
+        foreach ($cashFlow['investing'] as $row) {
+            $lines[] = "  {$row['name']}: {$this->money($row['amount_cents'])}";
         }
-        $lines[] = "  Net cash from investing activities: {$this->money($cashFlow['total_investing'])}";
+        $lines[] = "  Net cash from investing activities: {$this->money($cashFlow['total_investing_cents'])}";
         $lines[] = '';
 
         $lines[] = 'Financing activities:';
-        foreach ($this->blockRows($cashFlow['financing']) as $row) {
-            $lines[] = "  {$row['name']}: {$this->money($row['current'])}";
+        foreach ($cashFlow['financing'] as $row) {
+            $lines[] = "  {$row['name']}: {$this->money($row['amount_cents'])}";
         }
-        $lines[] = "  Net cash from financing activities: {$this->money($cashFlow['total_financing'])}";
+        $lines[] = "  Net cash from financing activities: {$this->money($cashFlow['total_financing_cents'])}";
         $lines[] = '';
 
-        $lines[] = "Net change in cash: {$this->money($cashFlow['net_change'])}";
-        $lines[] = "Cash at beginning of period: {$this->money($cashFlow['cash_beginning'])}";
-        $lines[] = "Cash at end of period: {$this->money($cashFlow['cash_ending'])}";
+        $lines[] = "Net change in cash: {$this->money($cashFlow['net_change_cents'])}";
+        $lines[] = "Cash at beginning of period: {$this->money($cashFlow['cash_beginning_cents'])}";
+        $lines[] = "Cash at end of period: {$this->money($cashFlow['cash_ending_cents'])}";
 
         return Response::text(implode("\n", $lines));
-    }
-
-    /**
-     * Flatten the line rows out of a section's partition blocks.
-     *
-     * @param  array<int, array{type: string, rows?: array<int, array{name: string, current: int}>}>  $section
-     * @return array<int, array{name: string, current: int}>
-     */
-    protected function blockRows(array $section): array
-    {
-        $rows = [];
-
-        foreach ($section as $block) {
-            foreach ($block['rows'] ?? [] as $row) {
-                $rows[] = $row;
-            }
-        }
-
-        return $rows;
     }
 
     /**

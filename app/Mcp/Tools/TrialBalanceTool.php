@@ -3,10 +3,8 @@
 namespace App\Mcp\Tools;
 
 use App\Enums\Activity;
-use App\Enums\NormalBalance;
 use App\Mcp\Concerns\AnswersBusinessQuestions;
-use App\Models\Account;
-use App\Services\Reporting\ReportCalculator;
+use App\Services\Reporting\Reports\TrialBalanceReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -32,34 +30,17 @@ class TrialBalanceTool extends Tool
         }
 
         $asOf = $this->resolveAsOf($request);
-        $calculator = app(ReportCalculator::class);
-
-        $rows = $calculator->trialBalance($this->company(), $asOf);
-
-        $totalDebits = 0;
-        $totalCredits = 0;
+        $report = app(TrialBalanceReport::class)->build($this->company(), $asOf);
+        $totalDebits = $report['total_debit_cents'];
+        $totalCredits = $report['total_credit_cents'];
 
         $lines = [];
 
-        foreach ($rows as $row) {
-            /** @var Account $account */
-            $account = $row['account'];
-            $balance = (int) $row['balance'];
+        foreach ($report['rows'] as $row) {
+            $debit = $row['in_debit_column'] ? $this->money($row['debit_cents']) : '';
+            $credit = $row['in_debit_column'] ? '' : $this->money($row['credit_cents']);
 
-            $isDebitColumn = $this->landsInDebitColumn($account->normal_balance, $balance);
-            $amount = abs($balance);
-
-            if ($isDebitColumn) {
-                $totalDebits += $amount;
-                $debit = $this->money($amount);
-                $credit = '';
-            } else {
-                $totalCredits += $amount;
-                $debit = '';
-                $credit = $this->money($amount);
-            }
-
-            $label = trim("{$account->code} {$account->name}");
+            $label = trim("{$row['account']->code} {$row['account']->name}");
             $lines[] = "• {$label} — Debit: ".($debit !== '' ? $debit : '—').', Credit: '.($credit !== '' ? $credit : '—');
         }
 
@@ -82,18 +63,6 @@ class TrialBalanceTool extends Tool
             : 'Warning: total debits do not equal total credits.';
 
         return Response::text(implode("\n", $out));
-    }
-
-    /**
-     * Decide whether a natural-balance signed value belongs in the debit column.
-     * A positive balance sits on the account's normal side; a negative (contra)
-     * balance flips to the opposite column.
-     */
-    private function landsInDebitColumn(NormalBalance $normalBalance, int $balance): bool
-    {
-        $normalIsDebit = $normalBalance === NormalBalance::Debit;
-
-        return $balance >= 0 ? $normalIsDebit : ! $normalIsDebit;
     }
 
     /**

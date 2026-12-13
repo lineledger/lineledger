@@ -106,6 +106,8 @@ tags:
 
   - name: Sync
     description: 'Keeping a copy in step: `updated_since` on every list, and the deletions feed.'
+  - name: Reports
+    description: 'Reports computed from the posted general ledger, in integer cents of the home currency. Each takes `reports:read` or the domain scope of the matching MCP tool.'
 paths:
   # ---- Sales -------------------------------------------------------------
   /customers:
@@ -2555,6 +2557,169 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
 
+
+  # ---- Reports -------------------------------------------------------------
+  /reports/trial-balance:
+    get:
+      operationId: getTrialBalance
+      tags: [Reports]
+      summary: Trial balance
+      description: "Every account with a non-zero balance as of `as_of`, in its debit or credit column, with the two totals (equal in a balanced ledger). The same figures as the MCP trial-balance tool. Scope: `reports:read` or `accounting:read`. Permission: View on financial reports."
+      parameters:
+        - { $ref: '#/components/parameters/reportAsOf' }
+      responses:
+        '200': { $ref: '#/components/responses/TrialBalanceReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /reports/profit-and-loss:
+    get:
+      operationId: getProfitAndLoss
+      tags: [Reports]
+      summary: Profit and loss
+      description: "Income and expenses for the period by account (accounts with no activity left out), and net income. The same figures as the MCP profit-and-loss tool. Scope: `reports:read` or `accounting:read`. Permission: View on financial reports."
+      parameters:
+        - { $ref: '#/components/parameters/reportStart' }
+        - { $ref: '#/components/parameters/reportEnd' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfitAndLossReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /reports/balance-sheet:
+    get:
+      operationId: getBalanceSheet
+      tags: [Reports]
+      summary: Balance sheet totals
+      description: "Assets, liabilities and equity as of `as_of`, equity split into the equity accounts, prior years' retained earnings and this fiscal year's net income. The same figures as the MCP balance-sheet tool. Scope: `reports:read` or `accounting:read`. Permission: View on financial reports."
+      parameters:
+        - { $ref: '#/components/parameters/reportAsOf' }
+      responses:
+        '200': { $ref: '#/components/responses/BalanceSheetReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /reports/cash-flow:
+    get:
+      operationId: getCashFlow
+      tags: [Reports]
+      summary: Statement of cash flows
+      description: "Net income adjusted to cash, with operating, investing and financing rows, and cash at the start and end of the period. The same figures as the MCP cash-flow tool. Scope: `reports:read` or `accounting:read`. Permission: View on financial reports."
+      parameters:
+        - { $ref: '#/components/parameters/reportStart' }
+        - { $ref: '#/components/parameters/reportEnd' }
+      responses:
+        '200': { $ref: '#/components/responses/CashFlowReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /reports/general-ledger:
+    get:
+      operationId: getGeneralLedger
+      tags: [Reports]
+      summary: General ledger for one account
+      description: "One account's posted lines for the period, oldest first, with the opening and closing balance and a running balance that stays right across pages (`page`, `per_page` up to 500, default 100). A payroll line reads `Payroll` instead of its memo unless the key's creator may open pay runs. Scope: `reports:read` or `accounting:read`. Permission: View on financial reports and View balance on accounts."
+      parameters:
+        - { name: account_id, in: query, required: true, schema: { type: integer }, description: "The account's id." }
+        - { $ref: '#/components/parameters/reportStart' }
+        - { $ref: '#/components/parameters/reportEnd' }
+        - { $ref: '#/components/parameters/page' }
+        - { name: per_page, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200': { $ref: '#/components/responses/GeneralLedgerReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /reports/ar-aging:
+    get:
+      operationId: getArAging
+      tags: [Reports]
+      summary: Accounts receivable aging
+      description: "What each customer owes as of `as_of`, by days past due, the same buckets as the web A/R aging report. A row with a null `contact_id` holds amounts no customer carries. Scope: `reports:read` or `sales:read`. Permission: View on sales reports."
+      parameters:
+        - { $ref: '#/components/parameters/reportAsOf' }
+        - { $ref: '#/components/parameters/owingOnly' }
+      responses:
+        '200': { $ref: '#/components/responses/AgingReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /reports/ap-aging:
+    get:
+      operationId: getApAging
+      tags: [Reports]
+      summary: Accounts payable aging
+      description: "What is owed to each vendor as of `as_of`, by days past due, the same buckets as the web A/P aging report. A row with a null `contact_id` holds amounts no vendor carries. Scope: `reports:read` or `purchases:read`. Permission: View on purchases reports."
+      parameters:
+        - { $ref: '#/components/parameters/reportAsOf' }
+        - { $ref: '#/components/parameters/owingOnly' }
+      responses:
+        '200': { $ref: '#/components/responses/AgingReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /reports/sales-tax:
+    get:
+      operationId: getSalesTax
+      tags: [Reports]
+      summary: Sales tax by agency
+      description: "Tax collected, paid and owed per agency for the period. An agency on the UK VAT Flat Rate Scheme reports the tax return's figures, and `flat_rate_effect_cents` is what makes its net differ from collected less paid. The same figures as the MCP sales-tax tool. Scope: `reports:read` or `tax:read`. Permission: View on tax returns."
+      parameters:
+        - { $ref: '#/components/parameters/reportStart' }
+        - { $ref: '#/components/parameters/reportEnd' }
+      responses:
+        '200': { $ref: '#/components/responses/SalesTaxReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /invoice-lines:
+    get:
+      operationId: searchInvoiceLines
+      tags: [Sales]
+      summary: Search invoice lines
+      description: "Lines across invoices, newest invoice first, with per-currency totals of every line matched (not just the page). customer, item (name or SKU), description and account (code or name) match case-insensitive substrings; start/end filter invoice_date. Without status, posted, partial and paid invoices are searched; `all` is every status but void. The same search as the MCP invoice-lines tool. Scope: `invoices:read`. Permission: View on invoices."
+      parameters:
+        - { name: customer, in: query, required: false, schema: { type: string } }
+        - { name: item, in: query, required: false, schema: { type: string } }
+        - { name: description, in: query, required: false, schema: { type: string } }
+        - { name: account, in: query, required: false, schema: { type: string } }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [draft, posted, partial, paid, void, all] } }
+        - { name: start, in: query, required: false, schema: { type: string, format: date }, description: "Invoices dated on or after this day." }
+        - { name: end, in: query, required: false, schema: { type: string, format: date }, description: "Invoices dated on or before this day." }
+        - { $ref: '#/components/parameters/page' }
+        - { name: per_page, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200': { $ref: '#/components/responses/InvoiceLineCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2669,6 +2834,10 @@ components:
       description: Only deletions at or after this moment (ISO 8601; UTC unless it has an offset). Omit to list every deletion still recorded.
       schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$' }
       example: '2026-05-20T15:04:05Z'
+    reportAsOf: { name: as_of, in: query, required: false, schema: { type: string, format: date }, description: "The report date (YYYY-MM-DD). Defaults to today in the organization's time zone." }
+    reportStart: { name: start, in: query, required: false, schema: { type: string, format: date }, description: "First day of the period (YYYY-MM-DD). Defaults to the start of the fiscal year that contains `end`." }
+    reportEnd: { name: end, in: query, required: false, schema: { type: string, format: date }, description: "Last day of the period, inclusive (YYYY-MM-DD). Defaults to today in the organization's time zone." }
+    owingOnly: { name: owing_only, in: query, required: false, schema: { type: boolean, default: false }, description: "Leave out contacts whose total is zero or in their favour." }
   headers:
     IdempotentReplayed:
       description: '`true` when this is the stored response to an earlier request with the same Idempotency-Key, replayed rather than run again.'
@@ -4084,6 +4253,181 @@ components:
         document_number: { type: [string, 'null'], description: 'Its document number (invoice_no, entry_no, …); null for list records.' }
         deleted_at: { type: string, format: date-time, description: When it was deleted (UTC). }
       required: [resource, id, document_number, deleted_at]
+    ReportMeta:
+      type: object
+      description: What the report covers. A dated report has `as_of`; a period report has `start` and `end`; the general ledger adds its paging.
+      properties:
+        company: { type: object, properties: { name: { type: string } }, required: [name] }
+        currency: { type: string, description: "The home currency every figure is in." }
+        as_of: { type: string, format: date }
+        start: { type: string, format: date }
+        end: { type: string, format: date }
+        current_page: { type: integer }
+        last_page: { type: integer }
+        per_page: { type: integer }
+        total: { type: integer, description: "Lines in the period." }
+        next_page_url: { type: [string, 'null'] }
+        generated_at: { type: string, format: date-time }
+      required: [company, currency, generated_at]
+    ReportAccount:
+      type: object
+      properties:
+        id: { type: integer }
+        code: { type: [string, 'null'] }
+        name: { type: string }
+      required: [id, code, name]
+    TrialBalanceReport:
+      type: object
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              account: { $ref: '#/components/schemas/ReportAccount' }
+              debit_cents: { type: integer }
+              credit_cents: { type: integer }
+            required: [account, debit_cents, credit_cents]
+        total_debit_cents: { type: integer }
+        total_credit_cents: { type: integer }
+      required: [rows, total_debit_cents, total_credit_cents]
+    ReportAccountAmount:
+      type: object
+      properties:
+        account: { $ref: '#/components/schemas/ReportAccount' }
+        amount_cents: { type: integer }
+      required: [account, amount_cents]
+    ProfitAndLossReport:
+      type: object
+      properties:
+        income: { type: array, items: { $ref: '#/components/schemas/ReportAccountAmount' } }
+        expenses: { type: array, items: { $ref: '#/components/schemas/ReportAccountAmount' } }
+        total_income_cents: { type: integer }
+        total_expense_cents: { type: integer }
+        net_income_cents: { type: integer, description: "Income less expenses; negative is a loss." }
+      required: [income, expenses, total_income_cents, total_expense_cents, net_income_cents]
+    BalanceSheetReport:
+      type: object
+      properties:
+        assets_cents: { type: integer }
+        liabilities_cents: { type: integer }
+        equity_accounts_cents: { type: integer, description: "Balances of the equity accounts." }
+        prior_retained_earnings_cents: { type: integer, description: "Net income of earlier fiscal years not yet closed to an equity account." }
+        net_income_cents: { type: integer, description: "This fiscal year's net income to `as_of`." }
+        total_equity_cents: { type: integer }
+        liabilities_and_equity_cents: { type: integer, description: "Equals assets_cents in a balanced ledger." }
+      required: [assets_cents, liabilities_cents, equity_accounts_cents, prior_retained_earnings_cents, net_income_cents, total_equity_cents, liabilities_and_equity_cents]
+    CashFlowRow:
+      type: object
+      properties:
+        name: { type: string }
+        amount_cents: { type: integer }
+      required: [name, amount_cents]
+    CashFlowReport:
+      type: object
+      properties:
+        net_income_cents: { type: integer }
+        operating: { type: array, items: { $ref: '#/components/schemas/CashFlowRow' } }
+        total_operating_cents: { type: integer }
+        investing: { type: array, items: { $ref: '#/components/schemas/CashFlowRow' } }
+        total_investing_cents: { type: integer }
+        financing: { type: array, items: { $ref: '#/components/schemas/CashFlowRow' } }
+        total_financing_cents: { type: integer }
+        net_change_cents: { type: integer }
+        cash_beginning_cents: { type: integer }
+        cash_ending_cents: { type: integer }
+      required: [net_income_cents, operating, total_operating_cents, investing, total_investing_cents, financing, total_financing_cents, net_change_cents, cash_beginning_cents, cash_ending_cents]
+    AgingBuckets:
+      type: object
+      properties:
+        current_cents: { type: integer }
+        days_1_30_cents: { type: integer }
+        days_31_60_cents: { type: integer }
+        days_61_90_cents: { type: integer }
+        days_over_90_cents: { type: integer }
+        total_cents: { type: integer }
+      required: [current_cents, days_1_30_cents, days_31_60_cents, days_61_90_cents, days_over_90_cents, total_cents]
+    AgingReport:
+      type: object
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              contact_id: { type: [integer, 'null'] }
+              name: { type: string }
+              current_cents: { type: integer }
+              days_1_30_cents: { type: integer }
+              days_31_60_cents: { type: integer }
+              days_61_90_cents: { type: integer }
+              days_over_90_cents: { type: integer }
+              total_cents: { type: integer }
+            required: [contact_id, name, current_cents, days_1_30_cents, days_31_60_cents, days_61_90_cents, days_over_90_cents, total_cents]
+        totals: { $ref: '#/components/schemas/AgingBuckets' }
+      required: [rows, totals]
+    SalesTaxReport:
+      type: object
+      properties:
+        agencies:
+          type: array
+          items:
+            type: object
+            properties:
+              agency: { type: object, properties: { id: { type: integer }, name: { type: string } }, required: [id, name] }
+              collected_cents: { type: integer }
+              paid_cents: { type: integer }
+              net_cents: { type: integer }
+              flat_rate_effect_cents: { type: [integer, 'null'], description: "On the VAT Flat Rate Scheme, what it adds to or takes from collected less paid; null otherwise." }
+            required: [agency, collected_cents, paid_cents, net_cents, flat_rate_effect_cents]
+        total_collected_cents: { type: integer }
+        total_paid_cents: { type: integer }
+        flat_rate_effect_cents: { type: [integer, 'null'] }
+        total_net_cents: { type: integer }
+      required: [agencies, total_collected_cents, total_paid_cents, flat_rate_effect_cents, total_net_cents]
+    GeneralLedgerReport:
+      type: object
+      properties:
+        account: { $ref: '#/components/schemas/ReportAccount' }
+        opening_balance_cents: { type: integer, description: "The balance before `start`, on the account's normal side." }
+        page_opening_balance_cents: { type: integer, description: "The balance before this page's first line." }
+        closing_balance_cents: { type: integer, description: "The balance at the end of `end`." }
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string, format: date }
+              entry_no: { type: string }
+              memo: { type: [string, 'null'] }
+              split: { type: string, description: 'The other account, or "—Split—" when there are several.' }
+              debit_cents: { type: integer }
+              credit_cents: { type: integer }
+              balance_cents: { type: integer, description: "The running balance after this line." }
+            required: [date, entry_no, memo, split, debit_cents, credit_cents, balance_cents]
+      required: [account, opening_balance_cents, page_opening_balance_cents, closing_balance_cents, lines]
+    InvoiceLineMatch:
+      type: object
+      properties:
+        invoice:
+          type: object
+          properties:
+            id: { type: integer }
+            invoice_no: { type: string }
+            invoice_date: { type: [string, 'null'], format: date }
+            status: { type: string }
+            currency_code: { type: string }
+            contact: { type: object, properties: { id: { type: integer }, display_name: { type: [string, 'null'] } }, required: [id, display_name] }
+          required: [id, invoice_no, invoice_date, status, currency_code, contact]
+        line_order: { type: integer }
+        description: { type: string }
+        quantity: { type: string, description: "A decimal string without trailing zeros." }
+        unit_price_cents: { type: integer, description: "In the invoice's currency." }
+        line_subtotal_cents: { type: integer, description: "Before tax, in the invoice's currency." }
+        account_id: { type: integer }
+        item_id: { type: [integer, 'null'] }
+        tax_codes: { type: array, items: { type: string } }
+      required: [invoice, line_order, description, quantity, unit_price_cents, line_subtotal_cents, account_id, item_id, tax_codes]
   requestBodies:
     Contact: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ContactInput' }, examples: { default: { $ref: '#/components/examples/ContactRequest' } } } } }
     SalesOrder: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesOrderInput' }, examples: { default: { $ref: '#/components/examples/SalesOrderRequest' } } } } }
@@ -6372,6 +6716,115 @@ components:
           last: null
           prev: null
           next: null
+    TrialBalanceReportResponse:
+      summary: A month-end trial balance
+      value:
+        data:
+          rows:
+            - { account: { id: 1, code: '1000', name: Chequing }, debit_cents: 1250000, credit_cents: 0 }
+            - { account: { id: 3, code: '1100', name: Accounts Receivable }, debit_cents: 91200, credit_cents: 0 }
+            - { account: { id: 11, code: '2200', name: GST/HST Payable }, debit_cents: 0, credit_cents: 5100 }
+            - { account: { id: 30, code: '3000', name: Owner's Equity }, debit_cents: 0, credit_cents: 500000 }
+            - { account: { id: 34, code: '4000', name: Sales }, debit_cents: 0, credit_cents: 836100 }
+          total_debit_cents: 1341200
+          total_credit_cents: 1341200
+        meta: { company: { name: Maple Leaf Consulting Inc. }, currency: CAD, as_of: '2026-05-31', generated_at: '2026-06-01T14:05:00+00:00' }
+    ProfitAndLossReportResponse:
+      summary: The first quarter
+      value:
+        data:
+          income:
+            - { account: { id: 34, code: '4000', name: Sales }, amount_cents: 836100 }
+          expenses:
+            - { account: { id: 38, code: '6000', name: Advertising }, amount_cents: 67000 }
+            - { account: { id: 49, code: '6200', name: Wages & Salaries Expense }, amount_cents: 550000 }
+          total_income_cents: 836100
+          total_expense_cents: 617000
+          net_income_cents: 219100
+        meta: { company: { name: Maple Leaf Consulting Inc. }, currency: CAD, start: '2026-01-01', end: '2026-03-31', generated_at: '2026-04-02T10:00:00+00:00' }
+    BalanceSheetReportResponse:
+      summary: Balance sheet totals
+      value:
+        data:
+          assets_cents: 1341200
+          liabilities_cents: 5100
+          equity_accounts_cents: 500000
+          prior_retained_earnings_cents: 617000
+          net_income_cents: 219100
+          total_equity_cents: 1336100
+          liabilities_and_equity_cents: 1341200
+        meta: { company: { name: Maple Leaf Consulting Inc. }, currency: CAD, as_of: '2026-05-31', generated_at: '2026-06-01T14:05:00+00:00' }
+    CashFlowReportResponse:
+      summary: A year's cash flows
+      value:
+        data:
+          net_income_cents: 219100
+          operating:
+            - { name: Accounts Receivable, amount_cents: -91200 }
+            - { name: GST/HST Payable, amount_cents: 5100 }
+          total_operating_cents: 133000
+          investing: []
+          total_investing_cents: 0
+          financing:
+            - { name: Owner's Equity, amount_cents: 500000 }
+          total_financing_cents: 500000
+          net_change_cents: 633000
+          cash_beginning_cents: 617000
+          cash_ending_cents: 1250000
+        meta: { company: { name: Maple Leaf Consulting Inc. }, currency: CAD, start: '2026-01-01', end: '2026-12-31', generated_at: '2027-01-04T09:00:00+00:00' }
+    AgingReportResponse:
+      summary: Receivables by days past due
+      value:
+        data:
+          rows:
+            - { contact_id: 1, name: Northwind Traders, current_cents: 0, days_1_30_cents: 66000, days_31_60_cents: 0, days_61_90_cents: 0, days_over_90_cents: 0, total_cents: 66000 }
+            - { contact_id: 2, name: Acme Studios, current_cents: 25200, days_1_30_cents: 0, days_31_60_cents: 0, days_61_90_cents: 0, days_over_90_cents: 0, total_cents: 25200 }
+          totals: { current_cents: 25200, days_1_30_cents: 66000, days_31_60_cents: 0, days_61_90_cents: 0, days_over_90_cents: 0, total_cents: 91200 }
+        meta: { company: { name: Maple Leaf Consulting Inc. }, currency: CAD, as_of: '2026-05-31', generated_at: '2026-06-01T14:05:00+00:00' }
+    SalesTaxReportResponse:
+      summary: GST/HST for the year
+      value:
+        data:
+          agencies:
+            - { agency: { id: 1, name: Canada Revenue Agency }, collected_cents: 7200, paid_cents: 2100, net_cents: 5100, flat_rate_effect_cents: null }
+          total_collected_cents: 7200
+          total_paid_cents: 2100
+          flat_rate_effect_cents: null
+          total_net_cents: 5100
+        meta: { company: { name: Maple Leaf Consulting Inc. }, currency: CAD, start: '2026-01-01', end: '2026-12-31', generated_at: '2027-01-04T09:00:00+00:00' }
+    GeneralLedgerReportResponse:
+      summary: The first page of the chequing account
+      value:
+        data:
+          account: { id: 1, code: '1000', name: Chequing }
+          opening_balance_cents: 617000
+          page_opening_balance_cents: 617000
+          closing_balance_cents: 1250000
+          lines:
+            - { date: '2026-01-15', entry_no: JE-000009, memo: Owner capital contribution, split: Owner's Equity, debit_cents: 500000, credit_cents: 0, balance_cents: 1117000 }
+            - { date: '2026-01-23', entry_no: JE-000011, memo: 'Receipt RCT-000004: Northwind Traders', split: Accounts Receivable, debit_cents: 133000, credit_cents: 0, balance_cents: 1250000 }
+        meta: { company: { name: Maple Leaf Consulting Inc. }, currency: CAD, start: '2026-01-01', end: '2026-12-31', current_page: 1, last_page: 1, per_page: 100, total: 2, next_page_url: null, generated_at: '2027-01-04T09:00:00+00:00' }
+    InvoiceLineCollectionResponse:
+      summary: Consulting billed to Northwind
+      value:
+        data:
+          - invoice: { id: 123, invoice_no: INV-000123, invoice_date: '2026-05-28', status: partial, currency_code: CAD, contact: { id: 1, display_name: Northwind Traders } }
+            line_order: 0
+            description: Professional consulting services
+            quantity: '10'
+            unit_price_cents: 12000
+            line_subtotal_cents: 120000
+            account_id: 34
+            item_id: 1
+            tax_codes: [GST]
+        meta:
+          totals:
+            - { currency: CAD, line_count: 1, invoice_count: 1, quantity: '10', amount_cents: 120000 }
+          current_page: 1
+          per_page: 50
+          total: 1
+          last_page: 1
+
   responses:
     Unauthorized:
       description: Missing or invalid API key.
@@ -6502,6 +6955,114 @@ components:
               meta: { $ref: '#/components/schemas/CursorMeta' }
               links: { $ref: '#/components/schemas/PaginationLinks' }
           examples: { default: { $ref: '#/components/examples/DeletionCollectionResponse' } }
+
+
+    TrialBalanceReport:
+      description: The report.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/TrialBalanceReport' }
+              meta: { $ref: '#/components/schemas/ReportMeta' }
+            required: [data, meta]
+          examples: { default: { $ref: '#/components/examples/TrialBalanceReportResponse' } }
+    ProfitAndLossReport:
+      description: The report.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/ProfitAndLossReport' }
+              meta: { $ref: '#/components/schemas/ReportMeta' }
+            required: [data, meta]
+          examples: { default: { $ref: '#/components/examples/ProfitAndLossReportResponse' } }
+    BalanceSheetReport:
+      description: The report.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/BalanceSheetReport' }
+              meta: { $ref: '#/components/schemas/ReportMeta' }
+            required: [data, meta]
+          examples: { default: { $ref: '#/components/examples/BalanceSheetReportResponse' } }
+    CashFlowReport:
+      description: The report.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/CashFlowReport' }
+              meta: { $ref: '#/components/schemas/ReportMeta' }
+            required: [data, meta]
+          examples: { default: { $ref: '#/components/examples/CashFlowReportResponse' } }
+    AgingReport:
+      description: The report.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/AgingReport' }
+              meta: { $ref: '#/components/schemas/ReportMeta' }
+            required: [data, meta]
+          examples: { default: { $ref: '#/components/examples/AgingReportResponse' } }
+    SalesTaxReport:
+      description: The report.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/SalesTaxReport' }
+              meta: { $ref: '#/components/schemas/ReportMeta' }
+            required: [data, meta]
+          examples: { default: { $ref: '#/components/examples/SalesTaxReportResponse' } }
+    GeneralLedgerReport:
+      description: The report.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/GeneralLedgerReport' }
+              meta: { $ref: '#/components/schemas/ReportMeta' }
+            required: [data, meta]
+          examples: { default: { $ref: '#/components/examples/GeneralLedgerReportResponse' } }
+    InvoiceLineCollection:
+      description: Matching lines, newest invoice first, and the totals of every match.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { type: array, items: { $ref: '#/components/schemas/InvoiceLineMatch' } }
+              meta:
+                type: object
+                properties:
+                  totals:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        currency: { type: string }
+                        line_count: { type: integer }
+                        invoice_count: { type: integer }
+                        quantity: { type: string }
+                        amount_cents: { type: integer, description: "Before tax, in that currency." }
+                      required: [currency, line_count, invoice_count, quantity, amount_cents]
+                  current_page: { type: integer }
+                  per_page: { type: integer }
+                  total: { type: integer }
+                  last_page: { type: integer }
+                required: [totals, current_page, per_page, total, last_page]
+            required: [data, meta]
+          examples: { default: { $ref: '#/components/examples/InvoiceLineCollectionResponse' } }
 
   # Reusable operation fragments referenced via $ref from the paths above and
   # inlined by OpenApiController; sibling keys (tags, summary) override the

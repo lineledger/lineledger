@@ -1,0 +1,5 @@
+Invoice lines matching dated 2026-01-01 to 2026-12-31, status posted/partial/paid:
+CAD: 2 lines on 2 invoices, quantity 13, amount CA$1,560.00 (before tax)
+
+- INV-000003 (API id ·) | 2026-11-28 | Northwind Traders | Professional consulting services | 10 × CA$120.00 = CA$1,200.00 | GST (G) | item: Consulting (hourly)
+- INV-000002 (API id ·) | 2026-11-23 | Riverside Cafe | Professional consulting services | 3 × CA$120.00 = CA$360.00 | GST (G) | item: Consulting (hourly)

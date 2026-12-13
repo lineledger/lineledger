@@ -13,12 +13,14 @@ use App\Http\Controllers\Api\V1\DeletionController;
 use App\Http\Controllers\Api\V1\DepositController;
 use App\Http\Controllers\Api\V1\EmployeeController;
 use App\Http\Controllers\Api\V1\InvoiceController;
+use App\Http\Controllers\Api\V1\InvoiceLineController;
 use App\Http\Controllers\Api\V1\ItemController;
 use App\Http\Controllers\Api\V1\JournalEntryController;
 use App\Http\Controllers\Api\V1\OpenApiController;
 use App\Http\Controllers\Api\V1\PaymentMethodController;
 use App\Http\Controllers\Api\V1\PaymentTermController;
 use App\Http\Controllers\Api\V1\ReceiptController;
+use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SalesOrderController;
 use App\Http\Controllers\Api\V1\StockAdjustmentController;
 use App\Http\Controllers\Api\V1\TaxAgencyController;
@@ -106,6 +108,27 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('assets', 'asset', AssetController::class, 'accounting');
         $resource('asset-categories', 'assetCategory', AssetCategoryController::class, 'accounting');
         $resource('stock-adjustments', 'stockAdjustment', StockAdjustmentController::class, 'inventory', ['post', 'void']);
+
+        // ---- Reports (read only) ----
+        // Each takes reports:read or the ability of the MCP tool that answers the
+        // same question; the activity each needs is in ApiRoutePermissionMap::REPORTS.
+        Route::prefix('reports')->name('reports.')->group(function () {
+            $report = fn (string $uri, string $method, string $toolAbility) => Route::get($uri, [ReportController::class, $method])
+                ->name($uri)
+                ->middleware("api.ability:reports:read|{$toolAbility}");
+
+            $report('trial-balance', 'trialBalance', 'accounting:read');
+            $report('profit-and-loss', 'profitAndLoss', 'accounting:read');
+            $report('balance-sheet', 'balanceSheet', 'accounting:read');
+            $report('cash-flow', 'cashFlow', 'accounting:read');
+            $report('general-ledger', 'generalLedger', 'accounting:read');
+            $report('ar-aging', 'arAging', 'sales:read');
+            $report('ap-aging', 'apAging', 'purchases:read');
+            $report('sales-tax', 'salesTax', 'tax:read');
+        });
+
+        // Lines across invoices, searched like the MCP invoice-lines tool.
+        Route::get('invoice-lines', [InvoiceLineController::class, 'index'])->name('invoice-lines.index')->middleware('api.ability:invoices:read');
 
         // ---- Sync ----
         // Deleted records, for clients syncing with updated_since. Open to any

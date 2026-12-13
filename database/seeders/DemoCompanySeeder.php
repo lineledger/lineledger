@@ -172,6 +172,9 @@ class DemoCompanySeeder extends Seeder
             ->where('company_id', $company->id)
             ->whereIn('applies_to', [TaxAppliesTo::SaleOnly, TaxAppliesTo::Both])
             ->where('is_active', true)
+            // The first seeded sales code (GST). Without an order MySQL may
+            // return another one (EX), so the demo differed from SQLite's.
+            ->orderBy('id')
             ->first();
         $taxId = $salesTax?->id;
 

@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools;
 
-use App\Enums\AccountType;
 use App\Enums\Activity;
 use App\Mcp\Concerns\AnswersBusinessQuestions;
-use App\Services\Reporting\ReportCalculator;
+use App\Services\Reporting\Reports\BalanceSheetReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -37,17 +36,14 @@ class BalanceSheetTool extends Tool
             ? CarbonImmutable::parse($asOfInput)->startOfDay()
             : $this->company()->currentDateTime()->startOfDay();
 
-        $company = $this->company();
-        $calc = app(ReportCalculator::class);
-
-        $assets = $calc->totalForTypeAsOf($company, AccountType::Asset, $asOf);
-        $liabilities = $calc->totalForTypeAsOf($company, AccountType::Liability, $asOf);
-        $equityPosted = $calc->totalForTypeAsOf($company, AccountType::Equity, $asOf);
-        $priorRetainedEarnings = $calc->priorRetainedEarnings($company, $asOf);
-        $netIncome = $calc->netIncomeYtd($company, $asOf);
-
-        $totalEquity = $equityPosted + $priorRetainedEarnings + $netIncome;
-        $liabilitiesPlusEquity = $liabilities + $totalEquity;
+        $report = app(BalanceSheetReport::class)->build($this->company(), $asOf);
+        $assets = $report['assets_cents'];
+        $liabilities = $report['liabilities_cents'];
+        $equityPosted = $report['equity_accounts_cents'];
+        $priorRetainedEarnings = $report['prior_retained_earnings_cents'];
+        $netIncome = $report['net_income_cents'];
+        $totalEquity = $report['total_equity_cents'];
+        $liabilitiesPlusEquity = $report['liabilities_and_equity_cents'];
 
         $asOfLabel = $asOf->toDateString();
 
