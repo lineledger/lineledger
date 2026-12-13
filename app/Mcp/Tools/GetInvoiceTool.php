@@ -13,6 +13,7 @@ use App\Support\Mcp\ContactCardPresenter;
 use App\Support\Mcp\DocumentLinePresenter;
 use App\Support\Mcp\DocumentTaxSummary;
 use App\Support\Mcp\StatementSections;
+use App\Support\Sales\DocumentLineSequence;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
@@ -120,6 +121,7 @@ class GetInvoiceTool extends Tool
 
         $currency = $invoice->currency_code ?: $this->company()->currency_code;
         $lines = new DocumentLinePresenter($currency);
+        $amounts = DocumentLineSequence::amounts($invoice->lines->values());
 
         $payments = $this->postedApplications($invoice)
             ->map(fn (ReceiptApplication $a): array => [
@@ -151,7 +153,7 @@ class GetInvoiceTool extends Tool
                 'home_total' => $foreign ? $this->decimalHome((int) $invoice->home_total_cents) : null,
             ],
             'customer' => $invoice->contact !== null ? ContactCardPresenter::toArray($invoice->contact) : null,
-            'lines' => $invoice->lines->values()->map(fn (InvoiceLine $line, int $i): array => $lines->toArray($line, $i + 1))->all(),
+            'lines' => $invoice->lines->values()->map(fn (InvoiceLine $line, int $i): array => $lines->toArray($line, $i + 1, $amounts[$i]))->all(),
             'tax' => array_map(fn (array $t): array => [
                 'code' => $t['code'],
                 'rate' => $t['rate'],
@@ -212,8 +214,9 @@ class GetInvoiceTool extends Tool
 
         $out[] = '';
         $out[] = 'Lines:';
+        $amounts = DocumentLineSequence::amounts($invoice->lines->values());
         foreach ($invoice->lines->values() as $i => $line) {
-            $out[] = $presenter->toText($line, $i + 1);
+            $out[] = $presenter->toText($line, $i + 1, $amounts[$i]);
         }
 
         if ($detail['tax'] !== []) {

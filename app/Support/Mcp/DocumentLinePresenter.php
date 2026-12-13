@@ -2,6 +2,7 @@
 
 namespace App\Support\Mcp;
 
+use App\Enums\DocumentLineType;
 use App\Models\BillLine;
 use App\Models\InvoiceLine;
 use App\Models\TaxCode;
@@ -36,12 +37,17 @@ final class DocumentLinePresenter
      *   account: ?string, account_id: ?int, section: string, class: ?string, location: ?string,
      * }
      */
-    public function toArray(InvoiceLine|BillLine $line, int $number): array
+    public function toArray(InvoiceLine|BillLine $line, int $number, ?int $amountCents = null): array
     {
         $discount = (int) $line->line_discount_cents;
+        $type = DocumentLineType::fromLine($line->getAttribute('line_type'));
 
         return [
             'line' => $number,
+            // QuickBooks-style line kind: a subtotal's amount sums the lines above
+            // it, a discount's is negative, a payment's is money already received.
+            'line_type' => $type->value,
+            'rate_pct' => $type === DocumentLineType::Discount && $line->getAttribute('rate_pct') !== null ? self::trimDecimal($line->getAttribute('rate_pct')) : null,
             'description' => $this->description($line),
             'item' => $line->item?->name,
             'item_id' => $line->item_id,
@@ -49,7 +55,7 @@ final class DocumentLinePresenter
             'quantity' => self::trimDecimal($line->quantity),
             'unit_price' => $this->decimal((int) $line->unit_price_cents),
             'discount' => $discount !== 0 ? $this->decimal($discount) : null,
-            'amount' => $this->decimal((int) $line->line_subtotal_cents),
+            'amount' => $this->decimal($amountCents ?? (int) $line->line_subtotal_cents),
             'tax_codes' => $this->taxCodes($line),
             'tax_flags' => TaxFlags::for($line->taxCode, $line->secondaryTaxCode),
             'tax' => $this->decimal($this->taxCents($line)),
@@ -65,9 +71,26 @@ final class DocumentLinePresenter
     /**
      * "3. Urn (Oak) — 1 × $350.00 = $350.00 | GST, PST-BC (GP) | item: Urn - Oak (API id 12) | account: 4530 Urns | services"
      */
-    public function toText(InvoiceLine|BillLine $line, int $number): string
+    public function toText(InvoiceLine|BillLine $line, int $number, ?int $amountCents = null): string
     {
-        $row = $this->toArray($line, $number);
+        $row = $this->toArray($line, $number, $amountCents);
+        $type = DocumentLineType::fromLine($row['line_type']);
+
+        if ($type === DocumentLineType::Subtotal) {
+            return sprintf('%d. Subtotal of the lines above — %s', $number, $this->format($amountCents ?? 0));
+        }
+
+        if ($type === DocumentLineType::Payment) {
+            return sprintf('%d. Payment received at the time of sale: %s — %s | account: %s', $number, $row['description'], $this->format(abs((int) $line->unit_price_cents)), $row['account'] ?? '—');
+        }
+
+        if ($type === DocumentLineType::Discount && $row['rate_pct'] !== null) {
+            return implode(' | ', [
+                sprintf('%d. Discount %s — %s%% of the line above = %s', $number, $row['description'], $row['rate_pct'], $this->format((int) $line->line_subtotal_cents)),
+                ($row['tax_codes'] === [] ? 'no tax' : implode(', ', $row['tax_codes'])).' ('.$row['tax_flags'].')',
+                'account: '.($row['account'] ?? '—'),
+            ]);
+        }
 
         $parts = [sprintf(
             '%d. %s — %s × %s = %s',
