@@ -436,6 +436,11 @@ class InvoicePoster
         $grouped = [];
 
         foreach ($invoice->lines as $line) {
+            // Subtotal and Payment lines carry no income of their own.
+            if (! $line->line_type->postsIncome()) {
+                continue;
+            }
+
             $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,

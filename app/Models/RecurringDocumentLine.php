@@ -3,18 +3,22 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Enums\DocumentLineType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'recurring_document_id', 'company_id', 'item_id', 'account_id', 'description', 'service_date',
+    'line_type', 'rate_pct', 'recurring_document_id', 'company_id', 'item_id', 'account_id', 'description', 'service_date',
     'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct', 'tax_code_id', 'secondary_tax_code_id', 'line_order',
     'class_id', 'location_id', 'fund_id',
 ])]
 class RecurringDocumentLine extends Model
 {
     use BelongsToCompany;
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['line_type' => 'standard'];
 
     /**
      * @return BelongsTo<RecurringDocument, $this>
@@ -80,6 +84,8 @@ class RecurringDocumentLine extends Model
         return [
             'service_date' => 'date:Y-m-d',
             'quantity' => 'decimal:4',
+            'line_type' => DocumentLineType::class,
+            'rate_pct' => 'decimal:4',
             'unit_price_cents' => 'integer',
             'line_discount_cents' => 'integer',
             'line_discount_pct' => 'decimal:4',

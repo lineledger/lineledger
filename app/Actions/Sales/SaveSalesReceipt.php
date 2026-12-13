@@ -2,15 +2,14 @@
 
 namespace App\Actions\Sales;
 
+use App\Enums\SalesDocumentKind;
 use App\Enums\SalesReceiptStatus;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\SalesReceipt;
-use App\Models\TaxCode;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\SalesReceiptPoster;
-use App\Services\Posting\TaxCalculator;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -42,8 +41,8 @@ use Illuminate\Support\Facades\DB;
 final class SaveSalesReceipt
 {
     public function __construct(
+        protected SalesLineBuilder $lineBuilder,
         protected DocumentNumberGenerator $numbers,
-        protected TaxCalculator $taxCalculator,
         protected FixedExchangeRate $fixedRates,
     ) {}
 
@@ -103,48 +102,8 @@ final class SaveSalesReceipt
 
             $receipt->lines()->delete();
 
-            foreach (array_values($data['lines']) as $index => $line) {
-                $taxCode = isset($line['tax_code_id'])
-                    ? TaxCode::withoutGlobalScopes()->where('company_id', $company->id)->find($line['tax_code_id'])
-                    : null;
-
-                $secondaryTaxCode = isset($line['secondary_tax_code_id'])
-                    ? TaxCode::withoutGlobalScopes()->where('company_id', $company->id)->find($line['secondary_tax_code_id'])
-                    : null;
-
-                $totals = $this->taxCalculator->line(
-                    (string) $line['quantity'],
-                    (int) $line['unit_price_cents'],
-                    $taxCode,
-                    (int) ($line['line_discount_cents'] ?? 0),
-                    $line['line_discount_pct'] ?? null,
-                    0,
-                    null,
-                    $secondaryTaxCode,
-                );
-
-                $receipt->lines()->create([
-                    'description' => $line['description'] ?? null,
-                    'service_date' => ! empty($line['service_date'])
-                        ? CarbonImmutable::parse($line['service_date'])->toDateString()
-                        : null,
-                    'quantity' => $line['quantity'],
-                    'unit_price_cents' => (int) $line['unit_price_cents'],
-                    'line_discount_cents' => $totals['discount_cents'],
-                    'line_discount_pct' => $line['line_discount_pct'] ?? null,
-                    'account_id' => $line['account_id'],
-                    'item_id' => $line['item_id'] ?? null,
-                    'tax_code_id' => $taxCode?->id,
-                    'secondary_tax_code_id' => $secondaryTaxCode?->id,
-                    'line_subtotal_cents' => $totals['subtotal_cents'],
-                    'line_tax_cents' => $totals['tax_cents'],
-                    'secondary_tax_cents' => $totals['secondary_tax_cents'],
-                    'line_total_cents' => $totals['total_cents'],
-                    'line_order' => $index,
-                    'class_id' => $line['class_id'] ?? null,
-                    'location_id' => $line['location_id'] ?? null,
-                    'fund_id' => $line['fund_id'] ?? null,
-                ]);
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id']) as $row) {
+                $receipt->lines()->create($row);
             }
 
             $receipt->refresh();

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Actions\Sales\FulfillSalesOrder;
 use App\Concerns\RefusesRouteBinding;
+use App\Enums\DocumentLineType;
 use App\Enums\InvoiceStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'sales_order_id', 'item_id', 'account_id', 'description', 'service_date',
+    'line_type', 'rate_pct', 'sales_order_id', 'item_id', 'account_id', 'description', 'service_date',
     'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct', 'tax_code_id', 'secondary_tax_code_id', 'secondary_tax_cents',
     'line_subtotal_cents', 'line_tax_cents', 'line_total_cents', 'line_order',
     'class_id', 'location_id', 'fund_id',
@@ -19,6 +20,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class SalesOrderLine extends Model
 {
     use RefusesRouteBinding;
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['line_type' => 'standard'];
 
     /**
      * @return BelongsTo<SalesOrder, $this>
@@ -127,6 +131,8 @@ class SalesOrderLine extends Model
         return [
             'service_date' => 'date:Y-m-d',
             'quantity' => 'decimal:4',
+            'line_type' => DocumentLineType::class,
+            'rate_pct' => 'decimal:4',
             'unit_price_cents' => 'integer',
             'line_discount_cents' => 'integer',
             'line_discount_pct' => 'decimal:4',
