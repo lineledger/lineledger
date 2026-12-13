@@ -10,8 +10,10 @@ use App\Models\AssetCategory;
 use App\Models\Company;
 use App\Rules\MoneyString;
 use App\Services\Assets\AssetSourcePrefiller;
+use App\Services\Assets\DepreciationGenerator;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Money;
+use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
@@ -222,6 +224,61 @@ new #[Title('Asset')] class extends Component {
         $this->redirectRoute('assets.show', ['company' => $this->company->slug, 'asset' => $this->asset->id], navigate: true);
     }
 
+    /**
+     * The catch-up months automatic depreciation would draft for the asset as
+     * the form stands — non-null only when a backdated in-service date means
+     * past months would be drafted, so the form can warn before they are.
+     *
+     * @return array{count: int, from: string}|null
+     */
+    #[Computed]
+    public function catchUpDepreciation(): ?array
+    {
+        if (! $this->auto_depreciate || $this->in_service_date === '') {
+            return null;
+        }
+
+        try {
+            $inService = CarbonImmutable::parse($this->in_service_date);
+            $cost = Money::fromString($this->cost)->cents;
+            $salvage = Money::fromString($this->salvage_value)->cents;
+            $disposedAt = $this->disposed_at !== '' && in_array($this->status, ['disposed', 'sold', 'lost'], true)
+                ? CarbonImmutable::parse($this->disposed_at)->toDateString()
+                : null;
+        } catch (\Throwable) {
+            return null;
+        }
+
+        // A clone keeps a saved asset's id, so months it already has entries
+        // for are left out; nothing here is saved.
+        $draft = $this->asset ? clone $this->asset : new Asset;
+        $draft->forceFill([
+            'in_service_date' => $inService->toDateString(),
+            'useful_life_months' => $this->useful_life_months,
+            'cost_cents' => $cost,
+            'salvage_value_cents' => $salvage,
+            'auto_depreciate' => true,
+            'accumulated_depreciation_account_id' => $this->accumulated_depreciation_account_id,
+            'depreciation_expense_account_id' => $this->depreciation_expense_account_id,
+            'disposed_at' => $disposedAt,
+        ]);
+
+        $months = app(DepreciationGenerator::class)->pendingMonths(
+            $draft,
+            $this->company,
+            $this->company->currentDateTime(),
+        );
+
+        if ($months === []) {
+            return null;
+        }
+
+        return [
+            'count' => count($months),
+            'from' => $months[0]['period']->locale(app()->getLocale())->translatedFormat('F Y'),
+        ];
+    }
+
     #[Computed]
     public function categoryOptions()
     {
@@ -340,13 +397,26 @@ new #[Title('Asset')] class extends Component {
                     && $depreciation_expense_account_id;
             @endphp
             <div class="mt-4 space-y-2">
-                <flux:switch wire:model="auto_depreciate" :label="__('Auto-generate monthly depreciation')" :disabled="! $autoDepreciationReady" data-test="asset-auto-depreciate-switch" />
+                <flux:switch wire:model.live="auto_depreciate" :label="__('Auto-generate monthly depreciation')" :disabled="! $autoDepreciationReady" data-test="asset-auto-depreciate-switch" />
                 <flux:text class="text-sm text-muted-foreground">
                     {{ __('Monthly straight-line draft journal entries are generated after each month ends — full-month convention, starting the month the asset is placed in service.') }}
                     @unless ($autoDepreciationReady)
                         {{ __('To enable, set an in-service date, a useful life, and both depreciation accounts.') }}
                     @endunless
                 </flux:text>
+                @if ($catchUp = $this->catchUpDepreciation)
+                    <flux:callout icon="exclamation-triangle" color="amber" data-test="asset-catch-up-warning">
+                        <flux:callout.text>
+                            {{ $catchUp['count'] === 1
+                                ? __('Once saved, LineLedger will draft a depreciation entry for :month, a month that has already ended.', ['month' => $catchUp['from']])
+                                : __('Once saved, LineLedger will draft :count monthly depreciation entries for months that have already ended, starting with :month.', ['count' => $catchUp['count'], 'month' => $catchUp['from']]) }}
+                            {{ __('If that depreciation is already in your books, for example in balances carried over from another system, it would be recorded twice. Set a closing date first (months ending on or before it are skipped), or bring the asset in from Opening balances with its accumulated depreciation to date.') }}
+                            @reaches('opening-balances.index')
+                                <a href="{{ route('opening-balances.index', ['company' => $company->slug]) }}" wire:navigate class="underline">{{ __('Open Opening balances') }}</a>
+                            @endreaches
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
             </div>
         </div>
 

@@ -79,54 +79,20 @@ class DepreciationGenerator
         $due = [];
 
         foreach ($assets as $asset) {
-            /** @var Collection<string, bool> $coveredPeriods */
-            $coveredPeriods = $covered->get($asset->id, collect());
-            $disposalMonth = $asset->disposed_at !== null
-                ? CarbonImmutable::parse($asset->disposed_at->toDateString())->startOfMonth()
-                : null;
-            $uncovered = 0;
+            $months = $this->dueMonths($asset, $company, $today, $covered->get($asset->id, collect()));
 
-            foreach (DepreciationSchedule::for($asset) as $row) {
-                /** @var CarbonImmutable $period */
-                $period = $row['period'];
+            if (count($months) > self::MAX_CATCHUP) {
+                Log::warning('Asset depreciation hit catch-up cap.', [
+                    'asset_id' => $asset->id,
+                    'company_id' => $company->id,
+                ]);
+                $months = array_slice($months, 0, self::MAX_CATCHUP);
+            }
 
-                // Only months that have fully ended (company-timezone) are due;
-                // schedule rows are ascending so the rest are unfinished too.
-                if ($period->endOfMonth()->startOfDay()->greaterThanOrEqualTo($today)) {
-                    break;
-                }
-
-                // No depreciation in or after the disposal month.
-                if ($disposalMonth !== null && $period->greaterThanOrEqualTo($disposalMonth)) {
-                    break;
-                }
-
-                if ($coveredPeriods->has($period->format('Y-m-d'))) {
-                    continue;
-                }
-
-                // Locked months are permanently skipped — record them manually.
-                if ($company->isLockedFor($period->endOfMonth()->startOfDay())) {
-                    continue;
-                }
-
-                // A zero month (base rounds to 0¢) has nothing to post; leave it
-                // uncovered so the schedule still totals via the final month.
-                if ((int) $row['amount_cents'] === 0) {
-                    continue;
-                }
-
-                if (++$uncovered > self::MAX_CATCHUP) {
-                    Log::warning('Asset depreciation hit catch-up cap.', [
-                        'asset_id' => $asset->id,
-                        'company_id' => $company->id,
-                    ]);
-                    break;
-                }
-
-                $due[$period->format('Y-m-d')][] = [
+            foreach ($months as $month) {
+                $due[$month['period']->format('Y-m-d')][] = [
                     'asset' => $asset,
-                    'amount_cents' => (int) $row['amount_cents'],
+                    'amount_cents' => $month['amount_cents'],
                 ];
             }
         }
@@ -140,6 +106,84 @@ class DepreciationGenerator
         }
 
         return $created;
+    }
+
+    /**
+     * The months automatic depreciation would still draft for one asset, as of
+     * $today: what the asset form warns about before a backdated in-service
+     * date floods the journal. The asset may be unsaved (the form's draft); a
+     * saved one skips the months it already has entries for. Not capped: the
+     * generator drafts at most MAX_CATCHUP of them per run, and the next runs
+     * draft the rest.
+     *
+     * @return list<array{period: CarbonImmutable, amount_cents: int}>
+     */
+    public function pendingMonths(Asset $asset, Company $company, CarbonImmutable $today): array
+    {
+        if (! $asset->isAutoDepreciable()) {
+            return [];
+        }
+
+        $covered = $asset->exists
+            ? AssetDepreciationEntry::query()
+                ->withoutGlobalScopes()
+                ->where('company_id', $company->id)
+                ->where('asset_id', $asset->id)
+                ->get(['period'])
+                ->mapWithKeys(fn (AssetDepreciationEntry $row): array => [$row->period->format('Y-m-d') => true])
+            : collect();
+
+        return $this->dueMonths($asset, $company, $today->startOfDay(), $covered);
+    }
+
+    /**
+     * Every uncovered, ended, unlocked month of the asset's schedule before its
+     * disposal month, oldest first.
+     *
+     * @param  Collection<string, bool>  $coveredPeriods  keyed by first-of-month Y-m-d
+     * @return list<array{period: CarbonImmutable, amount_cents: int}>
+     */
+    protected function dueMonths(Asset $asset, Company $company, CarbonImmutable $today, Collection $coveredPeriods): array
+    {
+        $disposalMonth = $asset->disposed_at !== null
+            ? CarbonImmutable::parse($asset->disposed_at->toDateString())->startOfMonth()
+            : null;
+        $months = [];
+
+        foreach (DepreciationSchedule::for($asset) as $row) {
+            /** @var CarbonImmutable $period */
+            $period = $row['period'];
+
+            // Only months that have fully ended (company-timezone) are due;
+            // schedule rows are ascending so the rest are unfinished too.
+            if ($period->endOfMonth()->startOfDay()->greaterThanOrEqualTo($today)) {
+                break;
+            }
+
+            // No depreciation in or after the disposal month.
+            if ($disposalMonth !== null && $period->greaterThanOrEqualTo($disposalMonth)) {
+                break;
+            }
+
+            if ($coveredPeriods->has($period->format('Y-m-d'))) {
+                continue;
+            }
+
+            // Locked months are permanently skipped — record them manually.
+            if ($company->isLockedFor($period->endOfMonth()->startOfDay())) {
+                continue;
+            }
+
+            // A zero month (base rounds to 0¢) has nothing to post; leave it
+            // uncovered so the schedule still totals via the final month.
+            if ((int) $row['amount_cents'] === 0) {
+                continue;
+            }
+
+            $months[] = ['period' => $period, 'amount_cents' => (int) $row['amount_cents']];
+        }
+
+        return $months;
     }
 
     /**
