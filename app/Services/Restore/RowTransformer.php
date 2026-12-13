@@ -401,6 +401,8 @@ final class RowTransformer
             'expense_account_id' => 'accounts',
             'inventory_asset_account_id' => 'accounts',
             'cogs_account_id' => 'accounts',
+            'deposit_account_id' => 'accounts',
+            'payment_method_id' => 'payment_methods',
             'default_tax_code_id' => 'tax_codes',
             'default_secondary_tax_code_id' => 'tax_codes',
         ],

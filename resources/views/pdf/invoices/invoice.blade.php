@@ -179,13 +179,14 @@
             </tr>
         </thead>
         <tbody>
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines); @endphp
             @foreach ($invoice->lines as $line)
                 {{-- The amount guard keeps any line that carries a value visible, so the
                      printed rows still visibly sum to the stored invoice totals. --}}
                 @if ($settings->hide_zero_qty_lines && (float) $line->quantity == 0.0 && (int) $line->line_subtotal_cents === 0)
                     @continue
                 @endif
-                <tr>
+                <tr @if (\App\Support\Sales\LineDisplay::isSubtotal($line)) style="font-weight: bold;" @endif>
                     @if ($settings->show_item_column)
                         <td>{{ optional($line->item)->name }}</td>
                     @endif
@@ -196,20 +197,20 @@
                         @endif
                     </td>
                     @if ($settings->show_qty_column)
-                        <td class="num">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
+                        <td class="num">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => \App\Support\DocumentNumbers::quantity($q)) }}</td>
                     @endif
                     @if ($settings->show_tax_column)
                         <td>{{ optional($line->taxCode)->label() }}</td>
                     @endif
                     @if ($settings->show_unit_column)
                         <td class="num">
-                            {{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}
+                            {{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => \App\Support\DocumentNumbers::number($c / 100, 2)) }}
                             @if ($line->line_discount_cents)
                                 <div class="muted" style="font-size: 9px;">{{ __('less :amt disc', ['amt' => \App\Support\DocumentNumbers::number($line->line_discount_cents / 100, 2)]) }}</div>
                             @endif
                         </td>
                     @endif
-                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_subtotal_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($lineAmounts[$loop->index] / 100, 2) }}</td>
                 </tr>
             @endforeach
         </tbody>

@@ -66,6 +66,7 @@ final class AccountReferenceRegistry
             ['table' => 'items', 'column' => 'expense_account_id'],
             ['table' => 'items', 'column' => 'inventory_asset_account_id'],
             ['table' => 'items', 'column' => 'cogs_account_id'],
+            ['table' => 'items', 'column' => 'deposit_account_id'],
             ['table' => 'membership_levels', 'column' => 'revenue_account_id'],
 
             // Sales documents.

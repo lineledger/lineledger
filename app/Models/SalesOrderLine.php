@@ -104,6 +104,12 @@ class SalesOrderLine extends Model
      */
     public function qtyBackordered(): float
     {
+        // Subtotal and Discount lines are never backordered: they follow the
+        // lines around them onto each fulfilment invoice (see FulfillSalesOrder).
+        if ($this->line_type?->isSpecial()) {
+            return 0.0;
+        }
+
         return max(0.0, $this->qtyOrdered() - $this->qtyInvoiced());
     }
 

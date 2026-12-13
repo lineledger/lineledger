@@ -7,7 +7,7 @@
     Subtotal's sum of the lines above it (bold), a Discount's or Payment's
     negative amount. See ComputesSalesLines.
 --}}
-@php($lineType = $line['line_type'] ?? 'standard')
+@php $lineType = $line['line_type'] ?? 'standard'; @endphp
 @if ($lineType === 'standard')
     <span>{{ number_format(($line['total'] ?? 0) / 100, 2) }}</span>
 @else

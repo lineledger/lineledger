@@ -124,17 +124,20 @@ final class DocumentLineSequence
      * The Amount column of already-saved lines, in order: a Subtotal's running sum,
      * a Payment's amount received (negative), every other line's pre-tax amount.
      *
+     * With $withTax, each line's amount includes its tax (line_total_cents), for
+     * documents that print lines with tax, and a Subtotal adds those up.
+     *
      * @param  iterable<int, object|array<string, mixed>>  $lines  line models or arrays, in line order
      * @return list<int>
      */
-    public static function amounts(iterable $lines): array
+    public static function amounts(iterable $lines, bool $withTax = false): array
     {
         $amounts = [];
         $sinceSubtotal = 0;
 
         foreach ($lines as $line) {
             $type = DocumentLineType::fromLine(self::read($line, 'line_type'));
-            $subtotal = (int) self::read($line, 'line_subtotal_cents');
+            $subtotal = (int) self::read($line, $withTax ? 'line_total_cents' : 'line_subtotal_cents');
 
             switch ($type) {
                 case DocumentLineType::Subtotal:

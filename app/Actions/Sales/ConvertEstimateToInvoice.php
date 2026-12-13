@@ -44,6 +44,7 @@ final class ConvertEstimateToInvoice
                     'service_date' => $line->service_date,
                     'quantity' => $line->quantity,
                     'unit_price_cents' => (int) $line->unit_price_cents,
+                    'rate_pct' => $line->rate_pct,
                     'line_discount_cents' => (int) $line->line_discount_cents,
                     'line_discount_pct' => $line->line_discount_pct,
                     'tax_code_id' => $line->tax_code_id,
