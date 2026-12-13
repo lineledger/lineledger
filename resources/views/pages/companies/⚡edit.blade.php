@@ -942,6 +942,37 @@ new class extends Component
                                 />
                             </div>
 
+                            {{-- The addresses to paste into an assistant's custom connector (ConnectorUrls; /docs/mcp walks through it). --}}
+                            <div class="space-y-3 rounded-lg border border-border p-4" data-test="company-mcp-connect-section">
+                                <div>
+                                    <flux:heading size="sm">{{ __('Connect an AI assistant') }}</flux:heading>
+                                    <flux:subheading>{{ __('Copy the server URL into your assistant\'s custom connector — in Claude, Explore → Plugins → Add → Add custom connector — and sign in with your LineLedger account when it asks.') }}</flux:subheading>
+                                </div>
+                                @if ($aiOff)
+                                    <flux:text class="text-sm text-muted-foreground" data-test="company-mcp-connect-ai-off">{{ __('AI assistants cannot connect while AI features are off for this organization. Turn on Allow AI features to see the server URL.') }}</flux:text>
+                                @else
+                                    <flux:input
+                                        readonly
+                                        copyable
+                                        :label="__('Server URL (questions about your books, read-only)')"
+                                        :value="\App\Support\Mcp\ConnectorUrls::questions($companyModel)"
+                                        data-test="company-mcp-questions-url"
+                                    />
+                                    @if ((bool) config('mcp.write_enabled', false) && $agenticWrites)
+                                        <flux:input
+                                            readonly
+                                            copyable
+                                            :label="__('Server URL (drafts documents you confirm)')"
+                                            :value="\App\Support\Mcp\ConnectorUrls::actions($companyModel)"
+                                            data-test="company-mcp-actions-url"
+                                        />
+                                    @endif
+                                @endif
+                                <flux:text class="text-sm">
+                                    <a class="underline" href="{{ route('docs.mcp') }}" wire:navigate>{{ __('Step-by-step setup for Claude and other assistants') }}</a>
+                                </flux:text>
+                            </div>
+
                             @if (config('insights.ai.enabled') && config('services.anthropic.key'))
                                 <div class="space-y-3 rounded-lg border border-border p-4">
                                     <div>
