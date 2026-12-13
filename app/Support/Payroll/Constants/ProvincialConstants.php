@@ -21,7 +21,11 @@ namespace App\Support\Payroll\Constants;
  * Brackets: [up_to_cents (null = top), rate] or, from 2027, [up_to_cents, rate,
  * k_cents] with the published constant KP (see FederalConstants). Optional
  * per-province keys:
- *   'surtax'         => [[threshold_tax_cents, marginal_rate], ...] (Ontario)
+ *   'surtax'         => [[threshold_tax_cents, rate], ...] (Ontario factor V1).
+ *                       The tiers ADD: each rate applies to the basic provincial
+ *                       tax above its own threshold, so Ontario's [20%, 36%] is
+ *                       20% over the first threshold plus a further 36% over the
+ *                       second (T4127: V1 = 0.20 × (T4 − t1) + 0.36 × (T4 − t2)).
  *   'health_premium' => [[upper_income_cents, base_cents, rate, cap_cents], ...] (Ontario)
  *   'tax_reduction'  => ['base_cents', 'threshold_cents', 'rate', 'ceiling_cents']
  *                       — the low-income "tax reduction" (factor S), BC (and, when
@@ -568,11 +572,12 @@ final class ProvincialConstants
                 ],
                 'lowest_rate' => '0.0505',
                 'bpa_cents' => 1274700, // $12,747
-                // Ontario surtax (factor V1): marginal +20% over $5,710 basic tax,
-                // +16% more over $7,307 (36% total above $7,307).
+                // Ontario surtax (factor V1), T4127: 20% of basic provincial tax
+                // over $5,710, plus 36% of basic provincial tax over $7,307
+                // (the tiers add, so 56% of tax above $7,307).
                 'surtax' => [
                     [571000, '0.20'],
-                    [730700, '0.16'],
+                    [730700, '0.36'],
                 ],
                 // Ontario Health Premium (factor V2): [income_upper, base, rate, cap].
                 'health_premium' => [
@@ -596,7 +601,7 @@ final class ProvincialConstants
                 'bpa_cents' => 1274700,
                 'surtax' => [
                     [571000, '0.20'],
-                    [730700, '0.16'],
+                    [730700, '0.36'],
                 ],
                 'health_premium' => [
                     [2000000, 0, '0', 0],
@@ -618,8 +623,8 @@ final class ProvincialConstants
                 'lowest_rate' => '0.0505',
                 'bpa_cents' => 1298900, // $12,989
                 'surtax' => [
-                    [581800, '0.20'], // +20% over $5,818
-                    [744600, '0.16'], // +16% more over $7,446
+                    [581800, '0.20'], // 20% of basic provincial tax over $5,818
+                    [744600, '0.36'], // plus 36% of basic provincial tax over $7,446
                 ],
                 'health_premium' => [
                     [2000000, 0, '0', 0],
@@ -642,7 +647,7 @@ final class ProvincialConstants
                 'bpa_cents' => 1298900,
                 'surtax' => [
                     [581800, '0.20'],
-                    [744600, '0.16'],
+                    [744600, '0.36'],
                 ],
                 'health_premium' => [
                     [2000000, 0, '0', 0],
