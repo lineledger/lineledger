@@ -41,6 +41,8 @@ enum ProblemType: string
     case InvalidState = 'invalid-state';
     case DeletionBlocked = 'deletion-blocked';
     case RecordBeingEdited = 'record-being-edited';
+    case IdempotencyKeyReused = 'idempotency-key-reused';
+    case IdempotencyRequestInProgress = 'idempotency-request-in-progress';
     case RateLimited = 'rate-limited';
     case InternalError = 'internal-error';
     case HttpError = 'http-error';
@@ -53,7 +55,7 @@ enum ProblemType: string
             self::InsufficientScope, self::InsufficientPermission, self::OrganizationReadOnly => 403,
             self::NotFound => 404,
             self::MethodNotAllowed => 405,
-            self::AlreadyPosted, self::AlreadyVoided, self::InvalidState, self::DeletionBlocked => 409,
+            self::AlreadyPosted, self::AlreadyVoided, self::InvalidState, self::DeletionBlocked, self::IdempotencyRequestInProgress => 409,
             self::RecordBeingEdited => 423,
             self::RateLimited => 429,
             self::InternalError => 500,
@@ -95,6 +97,8 @@ enum ProblemType: string
             self::InvalidState => __('Invalid state'),
             self::DeletionBlocked => __('Deletion blocked'),
             self::RecordBeingEdited => __('Record being edited'),
+            self::IdempotencyKeyReused => __('Idempotency key reused'),
+            self::IdempotencyRequestInProgress => __('Request in progress'),
             self::RateLimited => __('Rate limited'),
             self::InternalError => __('Internal error'),
             self::HttpError => __('Request failed'),
@@ -133,6 +137,8 @@ enum ProblemType: string
             self::InvalidState => __('The document\'s current state doesn\'t allow this action (a draft has nothing to void, a filed return can\'t be edited, …). The detail says why. Read the document again before deciding what to do.'),
             self::DeletionBlocked => __('Something still depends on the record, so it can\'t be deleted. The blockers member, when present, lists each thing to deal with first; otherwise make the record inactive instead.'),
             self::RecordBeingEdited => __('Someone has this record open for editing in LineLedger, so the write was refused and nothing was changed. Wait Retry-After seconds and retry.'),
+            self::IdempotencyKeyReused => __('The Idempotency-Key was already sent with a different request (another path, query or body) in the last 24 hours. Nothing was run. Send a new key for a new request; reuse a key only to retry the exact same request.'),
+            self::IdempotencyRequestInProgress => __('A request with this Idempotency-Key is still running, or ran into a failure after its write was saved. Nothing was run again. Wait Retry-After seconds and retry with the same key; if it keeps answering this, read the record to see whether the write happened before sending it with a new key.'),
             self::RateLimited => __('Too many requests: more than 60 a minute for this key, or 120 from this address. Wait Retry-After seconds before sending more.'),
             self::InternalError => __('Something unexpected went wrong on the server. Details aren\'t exposed; retry later, and if it persists, tell the organization\'s administrator.'),
             self::HttpError => __('The request failed; the status code and detail say how.'),

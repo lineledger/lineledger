@@ -32,6 +32,11 @@ info:
     `x-problem-types`. Send `Accept: application/problem+json` to get that
     content type; otherwise errors are `application/json` with the same body.
 
+    **Retries** — every POST accepts an `Idempotency-Key` header (1–255 visible
+    ASCII characters; a UUID is ideal). Retrying with the same key and the same
+    request returns the stored response, marked `Idempotent-Replayed: true`,
+    instead of creating or posting twice. Keys are kept 24 hours per API key.
+
     **Rate limits** — 120 requests/minute per IP and 60 requests/minute per key,
     whichever is hit first. Exceeding either returns **429** with the standard
     `Retry-After` and `X-RateLimit-*` headers. Every response also carries the
@@ -128,11 +133,14 @@ paths:
       operationId: createSalesOrder
       tags: [Sales]
       summary: Create a sales order
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/SalesOrder' }
       responses:
         '201': { $ref: '#/components/responses/SalesOrder' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -185,6 +193,8 @@ paths:
       tags: [Sales]
       summary: Invoice requested quantities (partial fulfillment)
       description: "Creates a draft invoice for the requested quantities and returns it."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/SalesOrderFulfillment' }
       responses:
         '201': { $ref: '#/components/responses/Invoice' }
@@ -202,6 +212,8 @@ paths:
       operationId: cancelSalesOrder
       tags: [Sales]
       summary: Cancel a sales order
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/SalesOrder' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -238,11 +250,14 @@ paths:
       operationId: createInvoice
       tags: [Sales]
       summary: Create (and post) an invoice
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Invoice' }
       responses:
         '201': { $ref: '#/components/responses/Invoice' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -296,6 +311,8 @@ paths:
       operationId: postInvoice
       tags: [Sales]
       summary: Post a draft / repost an invoice
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Invoice' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -312,6 +329,8 @@ paths:
       operationId: voidInvoice
       tags: [Sales]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Invoice' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -329,6 +348,8 @@ paths:
       tags: [Sales]
       summary: Refund a customer's overpayment from an invoice
       description: 'Records and posts a refund (money out) of a payment''s unapplied credit — e.g. a customer who paid twice — as a negative customer receipt (DR Accounts Receivable, CR the deposit account), with no credit memo. refunded_receipt_id is the payment holding the credit; it must be a posted, home-currency payment by the invoice''s customer, and the amount cannot exceed its unapplied credit. The invoice itself is unchanged; it lists the refund. Only a posted, partly paid or paid invoice can issue a refund. 423 while the invoice or the payment is being edited in the web app. Returns the receipt.'
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/InvoiceRefund' }
       responses:
         '201': { $ref: '#/components/responses/Receipt' }
@@ -366,11 +387,14 @@ paths:
       operationId: createReceipt
       tags: [Sales]
       summary: Create (and post) a receipt
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Receipt' }
       responses:
         '201': { $ref: '#/components/responses/Receipt' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -425,6 +449,8 @@ paths:
       operationId: postReceipt
       tags: [Sales]
       summary: Post a draft receipt
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Receipt' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -441,6 +467,8 @@ paths:
       operationId: voidReceipt
       tags: [Sales]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Receipt' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -477,11 +505,14 @@ paths:
       operationId: createCreditMemo
       tags: [Sales]
       summary: Create (and post) a credit memo
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemo' }
       responses:
         '201': { $ref: '#/components/responses/CreditMemo' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -535,6 +566,8 @@ paths:
       operationId: postCreditMemo
       tags: [Sales]
       summary: Post a draft credit memo
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/CreditMemo' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -551,6 +584,8 @@ paths:
       operationId: voidCreditMemo
       tags: [Sales]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/CreditMemo' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -568,6 +603,8 @@ paths:
       tags: [Sales]
       summary: Refund a posted credit memo
       description: 'Records and posts a refund (money out) against a posted credit memo as a negative customer receipt (DR Accounts Receivable, CR the deposit account). The amount cannot exceed the memo''s remaining refundable balance; only a posted credit memo can be refunded. Returns the receipt.'
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemoRefund' }
       responses:
         '201': { $ref: '#/components/responses/Receipt' }
@@ -625,11 +662,14 @@ paths:
       operationId: createBill
       tags: [Purchasing]
       summary: Create (and post) a bill
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Bill' }
       responses:
         '201': { $ref: '#/components/responses/Bill' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -683,6 +723,8 @@ paths:
       operationId: postBill
       tags: [Purchasing]
       summary: Post a draft bill
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Bill' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -699,6 +741,8 @@ paths:
       operationId: voidBill
       tags: [Purchasing]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Bill' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -735,11 +779,14 @@ paths:
       operationId: createBillPayment
       tags: [Purchasing]
       summary: Create (and post) a bill payment
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/BillPayment' }
       responses:
         '201': { $ref: '#/components/responses/BillPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -794,6 +841,8 @@ paths:
       operationId: postBillPayment
       tags: [Purchasing]
       summary: Post a draft bill payment
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/BillPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -810,6 +859,8 @@ paths:
       operationId: voidBillPayment
       tags: [Purchasing]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/BillPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -847,11 +898,14 @@ paths:
       operationId: createCheque
       tags: [Banking]
       summary: Create (and post) a cheque
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Cheque' }
       responses:
         '201': { $ref: '#/components/responses/Cheque' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -910,6 +964,8 @@ paths:
       operationId: postCheque
       tags: [Banking]
       summary: Post a draft cheque (409 if already posted — edit it with PATCH instead)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Cheque' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -926,6 +982,8 @@ paths:
       operationId: voidCheque
       tags: [Banking]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Cheque' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -962,11 +1020,14 @@ paths:
       operationId: createDeposit
       tags: [Banking]
       summary: Create (and post) a deposit
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Deposit' }
       responses:
         '201': { $ref: '#/components/responses/Deposit' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1020,6 +1081,8 @@ paths:
       operationId: postDeposit
       tags: [Banking]
       summary: Post a draft deposit
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Deposit' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1036,6 +1099,8 @@ paths:
       operationId: voidDeposit
       tags: [Banking]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Deposit' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1072,11 +1137,14 @@ paths:
       operationId: createTransfer
       tags: [Banking]
       summary: Create (and post) a transfer between two bank or credit-card accounts
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Transfer' }
       responses:
         '201': { $ref: '#/components/responses/Transfer' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1130,6 +1198,8 @@ paths:
       operationId: postTransfer
       tags: [Banking]
       summary: Post a draft transfer (409 if already posted or voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Transfer' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1146,6 +1216,8 @@ paths:
       operationId: voidTransfer
       tags: [Banking]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/Transfer' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1183,11 +1255,14 @@ paths:
       tags: [Banking]
       summary: Begin a reconciliation
       description: "Opens an in-progress session for the account, optionally posting a service-charge and/or interest-earned journal entry."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/BankReconciliationBegin' }
       responses:
         '201': { $ref: '#/components/responses/BankReconciliation' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1239,6 +1314,8 @@ paths:
       tags: [Banking]
       summary: Finalize a reconciliation
       description: "Validates that the marked lines balance to the statement, clears them and marks the session completed. Only an in-progress reconciliation can be completed (409)."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/BankReconciliation' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1272,11 +1349,14 @@ paths:
       operationId: createAccount
       tags: [Accounting]
       summary: Create an account
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Account' }
       responses:
         '201': { $ref: '#/components/responses/Account' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1346,11 +1426,14 @@ paths:
       operationId: createJournalEntry
       tags: [Accounting]
       summary: Create (and post) a journal entry
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/JournalEntry' }
       responses:
         '201': { $ref: '#/components/responses/JournalEntry' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1404,6 +1487,8 @@ paths:
       operationId: postJournalEntry
       tags: [Accounting]
       summary: Post a draft journal entry
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/JournalEntry' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1420,6 +1505,8 @@ paths:
       operationId: voidJournalEntry
       tags: [Accounting]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/JournalEntry' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1456,11 +1543,14 @@ paths:
       operationId: createAsset
       tags: [Accounting]
       summary: Create an asset
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Asset' }
       responses:
         '201': { $ref: '#/components/responses/Asset' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1515,11 +1605,14 @@ paths:
       operationId: createAssetCategory
       tags: [Accounting]
       summary: Create an asset category
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/AssetCategory' }
       responses:
         '201': { $ref: '#/components/responses/AssetCategory' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1575,11 +1668,14 @@ paths:
       operationId: createItem
       tags: [Inventory]
       summary: Create an item
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Item' }
       responses:
         '201': { $ref: '#/components/responses/Item' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1636,11 +1732,14 @@ paths:
       operationId: createStockAdjustment
       tags: [Inventory]
       summary: Create (and post) a stock adjustment
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/StockAdjustment' }
       responses:
         '201': { $ref: '#/components/responses/StockAdjustment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1692,6 +1791,8 @@ paths:
       operationId: postStockAdjustment
       tags: [Inventory]
       summary: Post a draft stock adjustment
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/StockAdjustment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1707,6 +1808,8 @@ paths:
       operationId: voidStockAdjustment
       tags: [Inventory]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/StockAdjustment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1740,11 +1843,14 @@ paths:
       operationId: createTaxCode
       tags: [Tax]
       summary: Create a tax code
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/TaxCode' }
       responses:
         '201': { $ref: '#/components/responses/TaxCode' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1799,11 +1905,14 @@ paths:
       operationId: createTaxAgency
       tags: [Tax]
       summary: Create a tax agency
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/TaxAgency' }
       responses:
         '201': { $ref: '#/components/responses/TaxAgency' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1874,11 +1983,14 @@ paths:
       operationId: createTaxReturn
       tags: [Tax]
       summary: Create a draft tax return
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/TaxReturn' }
       responses:
         '201': { $ref: '#/components/responses/TaxReturn' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1930,6 +2042,8 @@ paths:
       operationId: fileTaxReturn
       tags: [Tax]
       summary: "File a draft tax return (snapshots the contributing lines and posts the adjustments coded to other accounts and, under the VAT Flat Rate Scheme, the scheme's effect; 422 when it doesn't agree with the tax payable account unless accepted_difference_cents names the difference)"
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/TaxReturnFile' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturn' }
@@ -1947,6 +2061,8 @@ paths:
       operationId: voidTaxReturn
       tags: [Tax]
       summary: Void a filed tax return (reverses the journal entry its adjustments posted)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/TaxReturnVoid' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturn' }
@@ -1984,11 +2100,14 @@ paths:
       operationId: createTaxReturnPayment
       tags: [Tax]
       summary: Create (and post) a tax return payment
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/TaxReturnPayment' }
       responses:
         '201': { $ref: '#/components/responses/TaxReturnPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2040,6 +2159,8 @@ paths:
       operationId: postTaxReturnPayment
       tags: [Tax]
       summary: Post a draft tax return payment
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturnPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -2055,6 +2176,8 @@ paths:
       operationId: voidTaxReturnPayment
       tags: [Tax]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturnPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -2088,11 +2211,14 @@ paths:
       operationId: createPaymentTerm
       tags: [Settings]
       summary: Create a payment term
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/PaymentTerm' }
       responses:
         '201': { $ref: '#/components/responses/PaymentTerm' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2147,11 +2273,14 @@ paths:
       operationId: createPaymentMethod
       tags: [Settings]
       summary: Create a payment method
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/PaymentMethod' }
       responses:
         '201': { $ref: '#/components/responses/PaymentMethod' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2264,6 +2393,17 @@ components:
     statusAssets: { name: status, in: query, schema: { type: string, enum: [in-service, disposed, sold, lost] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortAssetCategories: { name: sort, in: query, schema: { type: string, enum: [name, created_at, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortStockAdjustments: { name: sort, in: query, schema: { type: string, enum: [adjustment_date, adjustment_no, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: 'Makes the POST safe to retry. Send a unique value (a UUID) per logical request; a retry with the same key and the same request gets the stored response back, with `Idempotent-Replayed: true`, instead of running again. Keys are kept 24 hours per API key. The same key with a different request is a 422 `idempotency-key-reused`; while the first request is still running, a 409 `idempotency-request-in-progress` with `Retry-After`. Responses 412, 423, 429 and 5xx are not stored, so a retry runs again.'
+      schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[\x21-\x7E]+$' }
+      example: 5f0c2a8e-8a4b-4c39-9a57-1d3d2e7b9c10
+  headers:
+    IdempotentReplayed:
+      description: '`true` when this is the stored response to an earlier request with the same Idempotency-Key, replayed rather than run again.'
+      schema: { type: string, enum: ['true'] }
 
   schemas:
     # ---- Envelopes & errors ---------------------------------------------
@@ -5751,13 +5891,13 @@ components:
       content:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConflictError' }, deletionBlocked: { $ref: '#/components/examples/ConflictDeletionBlockedError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConflictError' }, deletionBlocked: { $ref: '#/components/examples/ConflictDeletionBlockedError' } } }
-      x-problem-types: [already-posted, already-voided, invalid-state, deletion-blocked]
+      x-problem-types: [already-posted, already-voided, invalid-state, deletion-blocked, idempotency-request-in-progress]
     ValidationError:
       description: Validation failed, period locked, or entry unbalanced.
       content:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ValidationError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ValidationError' } } }
-      x-problem-types: [validation-failed, period-locked, tax-period-filed, unbalanced-entry, zero-total, posting-rejected, posting-failed, insufficient-stock, reconciliation-out-of-balance, reconciled-line, tax-return-out-of-balance, linked-journal-entry, posted-document-not-deletable, organization-read-only, two-factor-required]
+      x-problem-types: [validation-failed, period-locked, tax-period-filed, unbalanced-entry, zero-total, posting-rejected, posting-failed, insufficient-stock, reconciliation-out-of-balance, reconciled-line, tax-return-out-of-balance, linked-journal-entry, posted-document-not-deletable, organization-read-only, two-factor-required, idempotency-key-reused]
     Locked:
       description: >
         Someone is editing this record in the LineLedger web app, so the write was
@@ -5780,51 +5920,51 @@ components:
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/InternalError' } } }
       x-problem-types: [internal-error]
 
-    Contact: { description: "A contact.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Contact' } } }, examples: { default: { $ref: '#/components/examples/ContactResponse' } } } } }
+    Contact: { description: "A contact.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Contact' } } }, examples: { default: { $ref: '#/components/examples/ContactResponse' } } } } }
     ContactCollection: { description: "A paginated list of contacts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Contact' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ContactCollectionResponse' } } } } }
-    SalesOrder: { description: "A sales order.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesOrder' } } }, examples: { default: { $ref: '#/components/examples/SalesOrderResponse' } } } } }
+    SalesOrder: { description: "A sales order.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesOrder' } } }, examples: { default: { $ref: '#/components/examples/SalesOrderResponse' } } } } }
     SalesOrderCollection: { description: "A paginated list of sales orders.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/SalesOrder' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/SalesOrderCollectionResponse' } } } } }
-    Invoice: { description: "An invoice.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Invoice' } } }, examples: { default: { $ref: '#/components/examples/InvoiceResponse' } } } } }
+    Invoice: { description: "An invoice.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Invoice' } } }, examples: { default: { $ref: '#/components/examples/InvoiceResponse' } } } } }
     InvoiceCollection: { description: "A paginated list of invoices.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Invoice' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/InvoiceCollectionResponse' } } } } }
-    Receipt: { description: "A customer receipt.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } }, examples: { default: { $ref: '#/components/examples/ReceiptResponse' } } } } }
+    Receipt: { description: "A customer receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } }, examples: { default: { $ref: '#/components/examples/ReceiptResponse' } } } } }
     ReceiptCollection: { description: "A paginated list of receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Receipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ReceiptCollectionResponse' } } } } }
-    CreditMemo: { description: "A credit memo.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/CreditMemo' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoResponse' } } } } }
+    CreditMemo: { description: "A credit memo.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/CreditMemo' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoResponse' } } } } }
     CreditMemoCollection: { description: "A paginated list of credit memos.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/CreditMemo' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoCollectionResponse' } } } } }
-    Bill: { description: "A bill.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Bill' } } }, examples: { default: { $ref: '#/components/examples/BillResponse' } } } } }
+    Bill: { description: "A bill.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Bill' } } }, examples: { default: { $ref: '#/components/examples/BillResponse' } } } } }
     BillCollection: { description: "A paginated list of bills.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Bill' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/BillCollectionResponse' } } } } }
-    BillPayment: { description: "A bill payment.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/BillPayment' } } }, examples: { default: { $ref: '#/components/examples/BillPaymentResponse' } } } } }
+    BillPayment: { description: "A bill payment.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/BillPayment' } } }, examples: { default: { $ref: '#/components/examples/BillPaymentResponse' } } } } }
     BillPaymentCollection: { description: "A paginated list of bill payments.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/BillPayment' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/BillPaymentCollectionResponse' } } } } }
-    Cheque: { description: "A cheque.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Cheque' } } }, examples: { default: { $ref: '#/components/examples/ChequeResponse' } } } } }
+    Cheque: { description: "A cheque.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Cheque' } } }, examples: { default: { $ref: '#/components/examples/ChequeResponse' } } } } }
     ChequeCollection: { description: "A paginated list of cheques.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Cheque' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ChequeCollectionResponse' } } } } }
-    Deposit: { description: "A deposit.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Deposit' } } }, examples: { default: { $ref: '#/components/examples/DepositResponse' } } } } }
+    Deposit: { description: "A deposit.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Deposit' } } }, examples: { default: { $ref: '#/components/examples/DepositResponse' } } } } }
     DepositCollection: { description: "A paginated list of deposits.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Deposit' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/DepositCollectionResponse' } } } } }
-    Transfer: { description: "A transfer.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Transfer' } } }, examples: { default: { $ref: '#/components/examples/TransferResponse' } } } } }
+    Transfer: { description: "A transfer.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Transfer' } } }, examples: { default: { $ref: '#/components/examples/TransferResponse' } } } } }
     TransferCollection: { description: "A paginated list of transfers.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Transfer' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TransferCollectionResponse' } } } } }
-    BankReconciliation: { description: "A bank reconciliation.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/BankReconciliation' } } }, examples: { default: { $ref: '#/components/examples/BankReconciliationResponse' } } } } }
+    BankReconciliation: { description: "A bank reconciliation.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/BankReconciliation' } } }, examples: { default: { $ref: '#/components/examples/BankReconciliationResponse' } } } } }
     BankReconciliationCollection: { description: "A paginated list of bank reconciliations.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/BankReconciliation' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/BankReconciliationCollectionResponse' } } } } }
-    Account: { description: "An account.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Account' } } }, examples: { default: { $ref: '#/components/examples/AccountResponse' } } } } }
+    Account: { description: "An account.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Account' } } }, examples: { default: { $ref: '#/components/examples/AccountResponse' } } } } }
     AccountCollection: { description: "A paginated list of accounts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Account' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/AccountCollectionResponse' } } } } }
-    JournalEntry: { description: "A journal entry.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/JournalEntry' } } }, examples: { default: { $ref: '#/components/examples/JournalEntryResponse' } } } } }
+    JournalEntry: { description: "A journal entry.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/JournalEntry' } } }, examples: { default: { $ref: '#/components/examples/JournalEntryResponse' } } } } }
     JournalEntryCollection: { description: "A paginated list of journal entries.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/JournalEntry' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/JournalEntryCollectionResponse' } } } } }
-    Asset: { description: "A fixed asset.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Asset' } } }, examples: { default: { $ref: '#/components/examples/AssetResponse' } } } } }
+    Asset: { description: "A fixed asset.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Asset' } } }, examples: { default: { $ref: '#/components/examples/AssetResponse' } } } } }
     AssetCollection: { description: "A paginated list of fixed assets.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Asset' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/AssetCollectionResponse' } } } } }
-    AssetCategory: { description: "An asset category.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/AssetCategory' } } }, examples: { default: { $ref: '#/components/examples/AssetCategoryResponse' } } } } }
+    AssetCategory: { description: "An asset category.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/AssetCategory' } } }, examples: { default: { $ref: '#/components/examples/AssetCategoryResponse' } } } } }
     AssetCategoryCollection: { description: "A paginated list of asset categories.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/AssetCategory' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/AssetCategoryCollectionResponse' } } } } }
-    Item: { description: "An item.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Item' } } }, examples: { default: { $ref: '#/components/examples/ItemResponse' } } } } }
+    Item: { description: "An item.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Item' } } }, examples: { default: { $ref: '#/components/examples/ItemResponse' } } } } }
     ItemCollection: { description: "A paginated list of items.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Item' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ItemCollectionResponse' } } } } }
-    StockAdjustment: { description: "A stock adjustment.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/StockAdjustment' } } }, examples: { default: { $ref: '#/components/examples/StockAdjustmentResponse' } } } } }
+    StockAdjustment: { description: "A stock adjustment.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/StockAdjustment' } } }, examples: { default: { $ref: '#/components/examples/StockAdjustmentResponse' } } } } }
     StockAdjustmentCollection: { description: "A paginated list of stock adjustments.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/StockAdjustment' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/StockAdjustmentCollectionResponse' } } } } }
-    TaxCode: { description: "A tax code.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxCode' } } }, examples: { default: { $ref: '#/components/examples/TaxCodeResponse' } } } } }
+    TaxCode: { description: "A tax code.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxCode' } } }, examples: { default: { $ref: '#/components/examples/TaxCodeResponse' } } } } }
     TaxCodeCollection: { description: "A paginated list of tax codes.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/TaxCode' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TaxCodeCollectionResponse' } } } } }
-    TaxAgency: { description: "A tax agency.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxAgency' } } }, examples: { default: { $ref: '#/components/examples/TaxAgencyResponse' } } } } }
+    TaxAgency: { description: "A tax agency.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxAgency' } } }, examples: { default: { $ref: '#/components/examples/TaxAgencyResponse' } } } } }
     TaxAgencyCollection: { description: "A paginated list of tax agencies.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/TaxAgency' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TaxAgencyCollectionResponse' } } } } }
-    TaxReturn: { description: "A tax return.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxReturn' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnResponse' } } } } }
+    TaxReturn: { description: "A tax return.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxReturn' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnResponse' } } } } }
     TaxReturnCollection: { description: "A paginated list of tax returns.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/TaxReturn' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnCollectionResponse' } } } } }
-    TaxReturnPayment: { description: "A tax return payment.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxReturnPayment' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnPaymentResponse' } } } } }
+    TaxReturnPayment: { description: "A tax return payment.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxReturnPayment' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnPaymentResponse' } } } } }
     TaxReturnPaymentCollection: { description: "A paginated list of tax return payments.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/TaxReturnPayment' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnPaymentCollectionResponse' } } } } }
-    PaymentTerm: { description: "A payment term.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentTerm' } } }, examples: { default: { $ref: '#/components/examples/PaymentTermResponse' } } } } }
+    PaymentTerm: { description: "A payment term.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentTerm' } } }, examples: { default: { $ref: '#/components/examples/PaymentTermResponse' } } } } }
     PaymentTermCollection: { description: "A paginated list of payment terms.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentTerm' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentTermCollectionResponse' } } } } }
-    PaymentMethod: { description: "A payment method.", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentMethod' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodResponse' } } } } }
+    PaymentMethod: { description: "A payment method.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentMethod' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodResponse' } } } } }
     PaymentMethodCollection: { description: "A paginated list of payment methods.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentMethod' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodCollectionResponse' } } } } }
     TooManyRequests:
       description: 'Rate limited: more than 60 requests a minute for this key, or 120 from this address. Wait Retry-After seconds.'
@@ -5860,11 +6000,14 @@ components:
         '500': { $ref: '#/components/responses/InternalError' }
     contactStore:
       summary: Create a contact
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/Contact' }
       responses:
         '201': { $ref: '#/components/responses/Contact' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }

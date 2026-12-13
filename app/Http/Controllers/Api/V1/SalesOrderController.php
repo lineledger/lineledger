@@ -91,7 +91,7 @@ class SalesOrderController extends ApiController
             $this->conflict('A fully invoiced sales order cannot be cancelled.');
         }
 
-        $salesOrder->update(['status' => SalesOrderStatus::Cancelled]);
+        $this->posting(fn () => $salesOrder->update(['status' => SalesOrderStatus::Cancelled]));
 
         return new SalesOrderResource($salesOrder->load(self::WITH));
     }

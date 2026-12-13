@@ -49,6 +49,10 @@ status code. The spec got stricter and more complete:
   type. See [§6](#6-error-reference).
 - **RateLimit fields.** Every response carries `RateLimit-Policy` and `RateLimit`
   (the IETF httpapi syntax) alongside `X-RateLimit-*`.
+- **Retries are safe: `Idempotency-Key` on every POST.** Send a unique key with a
+  create or an action, and a retry returns the stored response (marked
+  `Idempotent-Replayed: true`) instead of creating or posting twice. See
+  [§5.4](#54-retries-and-idempotency).
 - **Three refusals got clearer.** An account's type change refused because it's a
   system account or has transactions is now a validation error on `subtype`
   (still `422`, same message, now with `errors`). A zero-total invoice, credit
@@ -330,7 +334,7 @@ transfers, assets, stock adjustments, tax returns and tax-return payments keep t
 number they were created with. Because a number you supply is unique, it also works
 as a retry guard: create with your own number, and a retried request that would
 duplicate it gets a `422` instead of a second document (see
-[§5.4](#54-reconcile-what-youve-sent)).
+[§5.4](#54-retries-and-idempotency)).
 
 ### 2.3 Journal lines on foreign-currency accounts
 
@@ -764,18 +768,58 @@ accepted). On a home-currency document `fx_rate` is a `422`. These resources rep
 `currency_code`, `fx_rate` and the home value: `home_total_cents` on invoices, bills
 and credit memos, `home_amount_cents` on cheques and deposits.
 
-### 5.4 Reconcile what you've sent
+### 5.4 Retries and idempotency
 
-Because v1 has no idempotency keys, the safe retry pattern is search-then-create:
+A network error after you send a `POST` leaves you not knowing whether it ran.
+Send an **`Idempotency-Key`** header with every create and every action
+(`post`, `void`, `refund`, `fulfill`, `cancel`, `file`, `complete`), and retrying
+becomes safe:
+
+```bash
+KEY_ID=$(uuidgen)   # one per logical request; reuse it only to retry this request
+
+curl -s -X POST "https://your-host/api/v1/invoices" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Idempotency-Key: $KEY_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"contact_id": 12, "invoice_date": "2026-05-20", "lines": [{"quantity": "1", "unit_price_cents": 5000, "account_id": 34}]}'
+```
+
+- **A retry with the same key and the same request** (method, path, query and
+  body; the order of object keys doesn't matter) gets the stored response back:
+  same status, same body, plus `Idempotent-Replayed: true`. Nothing runs again.
+  That holds for a final refusal too — a `422` for a closed period is replayed even
+  if the period has since been reopened. Send a new key to try again.
+- **The same key with a different request** is a `422` `idempotency-key-reused`
+  problem, and nothing runs.
+- **While the first request is still running**, a retry gets a `409`
+  `idempotency-request-in-progress` with `Retry-After: 1`. Wait and retry with the
+  same key.
+- **Not stored, so a retry runs again:** `412`, `423`, `429` and every `5xx`. Their
+  write either never happened or was rolled back.
+- **Keys last 24 hours** and belong to the API key that sent them: two API keys
+  can use the same value without meeting.
+- **Format:** 1 to 255 visible ASCII characters (`!` through `~`, no spaces). A UUID
+  is ideal. Anything else is a `422` `validation-failed` on `Idempotency-Key`.
+- **Only `POST` takes it.** `PATCH`, `PUT` and `DELETE` ignore the header; send the
+  full payload again (an update with the same payload is harmless), and see
+  [§4](#4-document-lifecycle) for deletes.
+
+**If the server fails after your write was saved** (the process dies between
+saving the document and storing its response), LineLedger knows the write
+committed and never runs the request again: the key keeps answering `409`
+until it expires. Read the record — search by your reference or document number,
+below — to see what was saved before sending it again under a new key.
+
+**Without a key**, a retry may create a duplicate. The fallbacks still work:
+put your own reference in `memo` and search for it before retrying,
 
 ```bash
 curl -s "https://your-host/api/v1/invoices?search=YOUR-REF-123" \
   -H "Authorization: Bearer $KEY" | jq '.meta.total'
 ```
 
-Put your own reference in `memo` on create, then search it before retrying.
-
-Or supply the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
+or supply the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
 [§2.2](#22-document-numbers)). Numbers are unique per organization, so a retry
 that would create the document a second time fails with `422` on that field, and
 that `422` tells you the first attempt went through.
@@ -837,6 +881,8 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `422` | `posted-document-not-deletable` | A posted document can't be deleted this way. |
 | `422` | `organization-read-only` | A write reached the books of a read-only organization. |
 | `422` | `two-factor-required` | The feature needs two-factor authentication. |
+| `409` | `idempotency-request-in-progress` | A request with this `Idempotency-Key` is still running. Wait `Retry-After` seconds. |
+| `422` | `idempotency-key-reused` | The `Idempotency-Key` was already used for a different request. |
 | `423` | `record-being-edited` | Someone is editing the record in the web app. Wait `Retry-After` seconds. |
 | `429` | `rate-limited` | Rate limit exceeded. Wait `Retry-After` seconds. |
 | `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
@@ -981,10 +1027,6 @@ come back later, or surface it to an operator.
 Intentional omissions — call them out if a coder asks.
 
 - **No bulk endpoints.** One document per request.
-- **No idempotency keys.** Retrying after a network error may create duplicates —
-  see [§5.4](#54-reconcile-what-youve-sent) for the search-then-create pattern, or
-  supply your own document number, which is unique per organization and turns the
-  duplicate into a `422`.
 - **No webhooks.** Payment state changes won't push to you; poll the relevant
   index endpoint with a `from` filter.
 - **No cross-company access.** One key, one company, always. To integrate with

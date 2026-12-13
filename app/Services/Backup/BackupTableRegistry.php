@@ -493,6 +493,10 @@ final class BackupTableRegistry
             // Edit-lock leases (who is editing which record right now). Short-lived
             // coordination state keyed by record ids that change on restore.
             ['table' => 'edit_locks', 'reason' => 'ephemeral edit-lock leases'],
+
+            // Idempotency-Key claims and the responses a retry replays. Kept a
+            // day, keyed by API keys and record ids that change on restore.
+            ['table' => 'api_idempotency_keys', 'reason' => 'ephemeral API retry state; expires after 24 hours'],
         ];
     }
 }

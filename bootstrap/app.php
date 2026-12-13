@@ -18,6 +18,7 @@ use App\Http\Middleware\EnsureLegalAcceptance;
 use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureUserHasCompany;
 use App\Http\Middleware\EnsureUserIsActive;
+use App\Http\Middleware\HandleIdempotencyKey;
 use App\Http\Middleware\RecordRequestStart;
 use App\Http\Middleware\RejectEditLockedRecords;
 use App\Http\Middleware\RequireTwoFactorConfirmation;
@@ -112,6 +113,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'ai.enabled' => EnsureAiFeaturesEnabled::class,
             '2fa.confirm' => RequireTwoFactorConfirmation::class,
             'api.edit_lock' => RejectEditLockedRecords::class,
+            'api.idempotency' => HandleIdempotencyKey::class,
         ]);
 
         // API-key auth (and the ability gate) must run before route-model
