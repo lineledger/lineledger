@@ -555,6 +555,74 @@ it('imports fixed assets with cost & accumulated depreciation posting to OBE', f
     expect((int) $accumAcct->balance_cents)->toBe(-1800000); // contra-asset under fixed_asset subtype, debit-normal; credited = negative.
 });
 
+/**
+ * One fixed-asset register row with the given dates.
+ */
+function fixedAssetCsv(object $test, string $acquired, string $inService): string
+{
+    $assetAcct = Account::withoutGlobalScopes()->where('company_id', $test->company->id)->where('code', '1500')->first();
+
+    return makeCsv(
+        ['asset_no', 'name', 'asset_account_code', 'acquired_date', 'in_service_date', 'cost'],
+        [['FA-100', 'Historical truck', $assetAcct->code, $acquired, $inService, '12000.00']],
+    );
+}
+
+it('imports a historical asset with its dates read year first', function () {
+    $result = app(FixedAssetsImporter::class)->commit(fixedAssetCsv($this, '2023-11-01', '2023-11-15'), $this->ctx);
+
+    expect($result->isOk())->toBeTrue();
+
+    $asset = Asset::withoutGlobalScopes()->where('company_id', $this->company->id)->where('asset_no', 'FA-100')->firstOrFail();
+
+    expect($asset->acquired_date->toDateString())->toBe('2023-11-01')
+        ->and($asset->in_service_date->toDateString())->toBe('2023-11-15');
+});
+
+it('reads a slashed date only when its day and month cannot be swapped', function (string $value, ?string $expected) {
+    $result = app(FixedAssetsImporter::class)->preview(fixedAssetCsv($this, $value, ''), $this->ctx);
+
+    if ($expected === null) {
+        expect($result->errors)->toHaveCount(1)
+            ->and($result->errors[0]['message'])->toContain('Use YYYY-MM-DD for acquired_date');
+
+        return;
+    }
+
+    expect($result->errors)->toBe([]);
+
+    app(FixedAssetsImporter::class)->commit(fixedAssetCsv($this, $value, ''), $this->ctx);
+
+    expect(Asset::withoutGlobalScopes()->where('asset_no', 'FA-100')->firstOrFail()->acquired_date->toDateString())->toBe($expected);
+})->with([
+    'year first' => ['2023-11-15', '2023-11-15'],
+    'year first with slashes' => ['2023/11/15', '2023-11-15'],
+    'year first with a time' => ['2023-11-15 00:00:00', '2023-11-15'],
+    'month first, day over 12' => ['11/15/2023', '2023-11-15'],
+    'day first, day over 12' => ['15/11/2023', '2023-11-15'],
+    'ambiguous day and month' => ['05/11/2023', null],
+    'not a date' => ['next tuesday', null],
+    'impossible day' => ['2023-02-30', null],
+    'six-digit year from a mistyped date field' => ['111520-02-03', null],
+]);
+
+it('catches a bad date in preview, before commit can abort the import', function () {
+    $path = fixedAssetCsv($this, '2023-11-01', '05/11/2023');
+
+    $preview = app(FixedAssetsImporter::class)->preview($path, $this->ctx);
+    $commit = app(FixedAssetsImporter::class)->commit($path, $this->ctx);
+
+    expect($preview->errors[0]['message'])->toContain('Use YYYY-MM-DD for in_service_date')
+        ->and($commit->errors[0]['message'])->toContain('Use YYYY-MM-DD for in_service_date')
+        ->and(Asset::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
+});
+
+it('rejects an in-service date before the acquired date', function () {
+    $result = app(FixedAssetsImporter::class)->preview(fixedAssetCsv($this, '2023-11-15', '2023-11-01'), $this->ctx);
+
+    expect($result->errors[0]['message'])->toBe('in_service_date cannot be before acquired_date.');
+});
+
 it('imports a balanced trial balance, plugging any imbalance to OBE', function () {
     $bank = Account::withoutGlobalScopes()->where('company_id', $this->company->id)->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->first();
     $cc = Account::withoutGlobalScopes()->where('company_id', $this->company->id)->where('subtype', AccountSubtype::CreditCard->value)->first();
