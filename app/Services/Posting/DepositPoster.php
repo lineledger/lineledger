@@ -81,7 +81,7 @@ class DepositPoster
             $deposit->recalculateAmount();
 
             if ($deposit->lines->isEmpty() || (int) $deposit->amount_cents === 0) {
-                throw new PostingValidationException(__('A deposit needs at least one line and a total other than zero.'));
+                throw PostingValidationException::zeroTotal(__('A deposit needs at least one line and a total other than zero.'));
             }
 
             $undeposited = $this->undepositedFundsAccount($deposit);
@@ -167,7 +167,7 @@ class DepositPoster
             $deposit->recalculateAmount();
 
             if ($deposit->lines->isEmpty() || (int) $deposit->amount_cents === 0) {
-                throw new PostingValidationException(__('A deposit needs at least one line and a total other than zero.'));
+                throw PostingValidationException::zeroTotal(__('A deposit needs at least one line and a total other than zero.'));
             }
 
             $undeposited = $this->undepositedFundsAccount($deposit);

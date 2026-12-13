@@ -39,6 +39,8 @@ use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Posting\ReceiptPoster;
 use App\Support\Access\Grant;
+use App\Support\Api\ProblemResponse;
+use App\Support\Api\ProblemType;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -868,4 +870,22 @@ function paymentRateForeignBill(Contact $vendor, int $foreignCents, string $rate
 function skipOpenApiValidation(string $reason): void
 {
     ValidateAgainstOpenApi::skip($reason);
+}
+
+/**
+ * Assert an /api/v1 error is exactly the problem object for $type: type URI,
+ * title, status, detail, and v1's message equal to detail, plus any extension
+ * members (errors, blockers). Nothing else may appear.
+ *
+ * @param  array<string, mixed>  $extensions
+ */
+function assertApiProblem(TestResponse $response, ProblemType $type, int $status, string $detail, array $extensions = []): void
+{
+    $response->assertStatus($status)->assertExactJson([
+        'type' => ProblemResponse::typeUri($type),
+        'title' => $type->title(),
+        'status' => $status,
+        'detail' => $detail,
+        'message' => $detail,
+    ] + $extensions);
 }

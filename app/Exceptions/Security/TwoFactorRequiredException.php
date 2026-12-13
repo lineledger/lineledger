@@ -4,6 +4,7 @@ namespace App\Exceptions\Security;
 
 use App\Contracts\ClientSafeException;
 use App\Enums\SensitiveFeature;
+use App\Support\Api\ProblemType;
 use App\Support\Security\SensitiveFeatureGate;
 use RuntimeException;
 
@@ -22,5 +23,10 @@ class TwoFactorRequiredException extends RuntimeException implements ClientSafeE
     public function clientSafeMessage(): string
     {
         return $this->getMessage();
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::TwoFactorRequired;
     }
 }

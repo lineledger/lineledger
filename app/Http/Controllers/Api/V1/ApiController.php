@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Lists\DeleteListRecord;
 use App\Contracts\ClientSafeException;
+use App\Exceptions\Api\ProblemException;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Services\Deletion\DeletableDocuments;
 use App\Services\Deletion\TransactionDeleter;
 use App\Services\References\RecordReferences;
+use App\Support\Api\ProblemType;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -19,7 +21,6 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * Shared base for the v1 JSON API. Centralizes the current-company accessor,
@@ -74,17 +75,18 @@ abstract class ApiController extends Controller
             // its message to the client.
             report($e);
 
-            throw new HttpException(Response::HTTP_UNPROCESSABLE_ENTITY, 'This document could not be posted.');
+            throw new ProblemException(ProblemType::PostingFailed, 'This document could not be posted.');
         }
     }
 
     /**
      * Reject an operation that the document's lifecycle does not support
-     * (e.g. editing a posted document that has no repost path).
+     * (e.g. editing a posted document that has no repost path): 409, with the
+     * problem type a client can branch on.
      */
-    protected function conflict(string $message): never
+    protected function conflict(string $message, ProblemType $type = ProblemType::InvalidState): never
     {
-        throw new HttpException(Response::HTTP_CONFLICT, $message);
+        throw new ProblemException($type, $message, status: Response::HTTP_CONFLICT);
     }
 
     /**
@@ -107,7 +109,7 @@ abstract class ApiController extends Controller
         }
 
         if ($document->getAttribute('voided_at') !== null) {
-            $this->conflict($alreadyVoided);
+            $this->conflict($alreadyVoided, ProblemType::AlreadyVoided);
         }
 
         if ($document->getAttribute('journal_entry_id') !== null) {
@@ -132,7 +134,7 @@ abstract class ApiController extends Controller
     protected function voidDocument(Model $document, Closure $void, Closure $resource, string $alreadyVoided): JsonResponse
     {
         if ($document->getAttribute('voided_at') !== null) {
-            $this->conflict($alreadyVoided);
+            $this->conflict($alreadyVoided, ProblemType::AlreadyVoided);
         }
 
         if ($document->getAttribute('journal_entry_id') === null) {
@@ -153,7 +155,7 @@ abstract class ApiController extends Controller
     protected function deletePermanently(Request $request, Model $document): JsonResponse
     {
         if (! DeletableDocuments::supports($document)) {
-            $this->conflict('This document can\'t be deleted yet; void it instead.');
+            $this->conflict('This document can\'t be deleted yet; void it instead.', ProblemType::DeletionBlocked);
         }
 
         $key = app()->bound('current_api_key') ? app('current_api_key') : null;
@@ -194,7 +196,7 @@ abstract class ApiController extends Controller
             $this->conflict(__('This :record is still used (:where), so it can\'t be deleted. Make it inactive instead.', [
                 'record' => $record,
                 'where' => RecordReferences::describe($reference),
-            ]));
+            ]), ProblemType::DeletionBlocked);
         }
     }
 }

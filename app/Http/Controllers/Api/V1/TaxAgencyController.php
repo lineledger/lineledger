@@ -9,6 +9,7 @@ use App\Http\Requests\Api\V1\StoreTaxAgencyRequest;
 use App\Http\Requests\Api\V1\UpdateTaxAgencyRequest;
 use App\Http\Resources\Api\V1\TaxAgencyResource;
 use App\Models\TaxAgency;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -48,7 +49,7 @@ class TaxAgencyController extends ApiController
     public function destroy(TaxAgency $taxAgency): JsonResponse
     {
         if ($taxAgency->taxCodes()->exists()) {
-            $this->conflict('Agency has tax codes; reassign or remove them first.');
+            $this->conflict('Agency has tax codes; reassign or remove them first.', ProblemType::DeletionBlocked);
         }
 
         $taxAgency->delete();

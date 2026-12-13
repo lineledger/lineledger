@@ -7,6 +7,7 @@ use App\Enums\AuditAction;
 use App\Enums\ChequeStatus;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\Cheque;
@@ -78,7 +79,7 @@ class ChequePoster
             $cheque->recalculateAmount();
 
             if ($cheque->lines->isEmpty() || $cheque->amount_cents <= 0) {
-                throw new RuntimeException('Cheque has no lines or zero amount; cannot post.');
+                throw PostingValidationException::zeroTotal('Cheque has no lines or zero amount; cannot post.');
             }
 
             $this->refundGuard->assertWithinSource($cheque);
@@ -178,7 +179,7 @@ class ChequePoster
             $cheque->recalculateAmount();
 
             if ($cheque->lines->isEmpty() || $cheque->amount_cents <= 0) {
-                throw new RuntimeException('Cheque has no lines or zero amount; cannot post.');
+                throw PostingValidationException::zeroTotal('Cheque has no lines or zero amount; cannot post.');
             }
 
             $this->refundGuard->assertWithinSource($cheque);

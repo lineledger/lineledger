@@ -11,6 +11,7 @@ use App\Http\Requests\Api\V1\UpdateTransferRequest;
 use App\Http\Resources\Api\V1\TransferResource;
 use App\Models\Transfer;
 use App\Services\Posting\TransferPoster;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -80,7 +81,7 @@ class TransferController extends ApiController
         }
 
         if ($transfer->journal_entry_id !== null) {
-            $this->conflict('Transfer is already posted; void and recreate to change it.');
+            $this->conflict('Transfer is already posted; void and recreate to change it.', ProblemType::AlreadyPosted);
         }
 
         $transfer = $this->posting(function () use ($transfer): Transfer {

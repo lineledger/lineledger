@@ -748,7 +748,7 @@ class ReceiptPoster
         $amount = (int) $receipt->amount_cents;
 
         if ($amount === 0) {
-            throw new RuntimeException('Receipt amount cannot be zero.');
+            throw PostingValidationException::zeroTotal('Receipt amount cannot be zero.');
         }
 
         if ($receipt->isRefund()) {

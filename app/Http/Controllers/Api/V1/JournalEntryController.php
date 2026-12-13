@@ -12,6 +12,7 @@ use App\Http\Requests\Api\V1\UpdateJournalEntryRequest;
 use App\Http\Resources\Api\V1\JournalEntryResource;
 use App\Models\JournalEntry;
 use App\Services\Posting\JournalPoster;
+use App\Support\Api\ProblemType;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -88,7 +89,7 @@ class JournalEntryController extends ApiController
         }
 
         if ($journalEntry->isPosted()) {
-            $this->conflict('This entry is already posted.');
+            $this->conflict('This entry is already posted.', ProblemType::AlreadyPosted);
         }
 
         $entry = $this->posting(function () use ($journalEntry): JournalEntry {
@@ -118,7 +119,7 @@ class JournalEntryController extends ApiController
         }
 
         if ($journalEntry->isVoided()) {
-            $this->conflict('Journal entry is already voided.');
+            $this->conflict('Journal entry is already voided.', ProblemType::AlreadyVoided);
         }
 
         if (! $journalEntry->isManualEntry()) {
@@ -143,7 +144,7 @@ class JournalEntryController extends ApiController
     public function void(JournalEntry $journalEntry): JsonResponse
     {
         if ($journalEntry->isVoided()) {
-            $this->conflict('Journal entry is already voided.');
+            $this->conflict('Journal entry is already voided.', ProblemType::AlreadyVoided);
         }
 
         if (! $journalEntry->isManualEntry()) {

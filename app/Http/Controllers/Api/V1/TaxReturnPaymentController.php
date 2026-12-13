@@ -11,6 +11,7 @@ use App\Http\Requests\Api\V1\UpdateTaxReturnPaymentRequest;
 use App\Http\Resources\Api\V1\TaxReturnPaymentResource;
 use App\Models\TaxReturnPayment;
 use App\Services\Posting\TaxReturnPaymentPoster;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -80,7 +81,7 @@ class TaxReturnPaymentController extends ApiController
         }
 
         if ($taxReturnPayment->journal_entry_id !== null) {
-            $this->conflict('This payment is already posted.');
+            $this->conflict('This payment is already posted.', ProblemType::AlreadyPosted);
         }
 
         $payment = $this->posting(function () use ($taxReturnPayment): TaxReturnPayment {

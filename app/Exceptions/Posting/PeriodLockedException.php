@@ -3,6 +3,7 @@
 namespace App\Exceptions\Posting;
 
 use App\Contracts\ClientSafeException;
+use App\Support\Api\ProblemType;
 use Carbon\CarbonInterface;
 use RuntimeException;
 
@@ -18,5 +19,10 @@ class PeriodLockedException extends RuntimeException implements ClientSafeExcept
     public function clientSafeMessage(): string
     {
         return 'The accounting period for this date is locked; posting is blocked.';
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::PeriodLocked;
     }
 }

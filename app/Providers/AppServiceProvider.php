@@ -8,6 +8,7 @@ use App\Enums\PermissionAction;
 use App\Enums\SensitiveFeature;
 use App\Exceptions\Access\CompanyReadOnlyException;
 use App\Exceptions\Security\TwoFactorRequiredException;
+use App\Http\Middleware\AddRateLimitHeaders;
 use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\EnsureCompanyMembership;
 use App\Http\Middleware\EnsureEmailIsVerified;
@@ -350,8 +351,8 @@ class AppServiceProvider extends ServiceProvider
             $token = $request->bearerToken() ?: $request->header('X-Api-Key');
 
             return [
-                Limit::perMinute(120)->by('api-ip:'.$request->ip()),
-                Limit::perMinute(60)->by('api-key:'.($token ?: $request->ip())),
+                Limit::perMinute(AddRateLimitHeaders::PER_ADDRESS_PER_MINUTE)->by('api-ip:'.$request->ip()),
+                Limit::perMinute(AddRateLimitHeaders::PER_KEY_PER_MINUTE)->by('api-key:'.($token ?: $request->ip())),
             ];
         });
 

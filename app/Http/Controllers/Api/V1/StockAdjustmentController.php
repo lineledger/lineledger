@@ -10,6 +10,7 @@ use App\Http\Requests\Api\V1\UpdateStockAdjustmentRequest;
 use App\Http\Resources\Api\V1\StockAdjustmentResource;
 use App\Models\StockAdjustment;
 use App\Services\Posting\StockAdjustmentPoster;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -79,7 +80,7 @@ class StockAdjustmentController extends ApiController
         }
 
         if ($stockAdjustment->journal_entry_id !== null) {
-            $this->conflict('This stock adjustment is already posted.');
+            $this->conflict('This stock adjustment is already posted.', ProblemType::AlreadyPosted);
         }
 
         $adjustment = $this->posting(function () use ($stockAdjustment): StockAdjustment {

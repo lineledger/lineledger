@@ -4,6 +4,7 @@ namespace App\Exceptions\Deletion;
 
 use App\Contracts\ClientSafeException;
 use App\Services\Deletion\DeletionBlocker;
+use App\Support\Api\ProblemType;
 use RuntimeException;
 
 /**
@@ -26,5 +27,10 @@ class DeletionBlockedException extends RuntimeException implements ClientSafeExc
     public function clientSafeMessage(): string
     {
         return $this->getMessage();
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::DeletionBlocked;
     }
 }

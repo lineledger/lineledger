@@ -12,9 +12,11 @@ use App\Http\Resources\Api\V1\AccountResource;
 use App\Models\Account;
 use App\Services\Merge\AccountReferenceRegistry;
 use App\Support\Access\ApiViewer;
+use App\Support\Api\ProblemType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Validation\ValidationException;
 
 class AccountController extends ApiController
 {
@@ -55,13 +57,13 @@ class AccountController extends ApiController
 
         // System accounts keep their type fixed; reject subtype changes. Code is editable.
         if ($account->is_system && $data['subtype'] !== $account->subtype?->value) {
-            abort(422, 'A system account\'s type cannot be changed.');
+            throw ValidationException::withMessages(['subtype' => 'A system account\'s type cannot be changed.']);
         }
 
         // Once an account carries journal lines (draft or posted), its type is
         // frozen — retyping would rewrite every report the lines appear on.
         if ($data['subtype'] !== $account->subtype?->value && $account->journalLines()->exists()) {
-            abort(422, 'An account with transactions cannot change its type.');
+            throw ValidationException::withMessages(['subtype' => 'An account with transactions cannot change its type.']);
         }
 
         $account = app(SaveAccount::class)->handle($data, $account);
@@ -72,11 +74,11 @@ class AccountController extends ApiController
     public function destroy(Account $account): JsonResponse
     {
         if ($account->is_system) {
-            $this->conflict(__('This is a system account the app relies on, so it can\'t be deleted.'));
+            $this->conflict(__('This is a system account the app relies on, so it can\'t be deleted.'), ProblemType::DeletionBlocked);
         }
 
         if ($account->journalLines()->exists()) {
-            $this->conflict('Account has transactions; deactivate instead.');
+            $this->conflict('Account has transactions; deactivate instead.', ProblemType::DeletionBlocked);
         }
 
         // Sub-accounts, item and bank-rule defaults, budgets, templates…: a

@@ -4,6 +4,7 @@ namespace App\Exceptions\Posting;
 
 use App\Contracts\ClientSafeException;
 use App\Models\JournalEntry;
+use App\Support\Api\ProblemType;
 use RuntimeException;
 
 /**
@@ -34,5 +35,10 @@ class LinkedJournalEntryException extends RuntimeException implements ClientSafe
     public function clientSafeMessage(): string
     {
         return $this->getMessage();
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::LinkedJournalEntry;
     }
 }

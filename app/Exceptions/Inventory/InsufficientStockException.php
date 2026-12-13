@@ -4,6 +4,7 @@ namespace App\Exceptions\Inventory;
 
 use App\Contracts\ClientSafeException;
 use App\Models\Item;
+use App\Support\Api\ProblemType;
 use RuntimeException;
 
 class InsufficientStockException extends RuntimeException implements ClientSafeException
@@ -30,5 +31,10 @@ class InsufficientStockException extends RuntimeException implements ClientSafeE
     public function clientSafeMessage(): string
     {
         return 'Insufficient stock to complete this transaction.';
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::InsufficientStock;
     }
 }

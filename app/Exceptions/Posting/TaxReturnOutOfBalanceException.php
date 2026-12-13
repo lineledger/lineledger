@@ -3,6 +3,7 @@
 namespace App\Exceptions\Posting;
 
 use App\Contracts\ClientSafeException;
+use App\Support\Api\ProblemType;
 use App\Support\Money;
 use RuntimeException;
 
@@ -24,5 +25,10 @@ class TaxReturnOutOfBalanceException extends RuntimeException implements ClientS
     public function clientSafeMessage(): string
     {
         return 'The return does not agree with the tax payable account; adjust it or accept the difference to file anyway.';
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::TaxReturnOutOfBalance;
     }
 }

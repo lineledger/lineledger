@@ -3,6 +3,7 @@
 namespace App\Exceptions\Posting;
 
 use App\Contracts\ClientSafeException;
+use App\Support\Api\ProblemType;
 use RuntimeException;
 
 class UnbalancedJournalException extends RuntimeException implements ClientSafeException
@@ -17,5 +18,10 @@ class UnbalancedJournalException extends RuntimeException implements ClientSafeE
     public function clientSafeMessage(): string
     {
         return 'The journal entry does not balance.';
+    }
+
+    public function problemType(): ProblemType
+    {
+        return ProblemType::UnbalancedEntry;
     }
 }

@@ -3,6 +3,8 @@
 namespace App\Http\Middleware;
 
 use App\Models\CompanyApiKey;
+use App\Support\Api\ProblemResponse;
+use App\Support\Api\ProblemType;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,9 +24,11 @@ class EnsureApiAbility
         $key = app()->bound('current_api_key') ? app('current_api_key') : null;
 
         if (! $key instanceof CompanyApiKey || ! $key->hasAbility($ability)) {
-            return response()->json([
-                'message' => "This API key is not permitted to perform the \"{$ability}\" action.",
-            ], Response::HTTP_FORBIDDEN);
+            return ProblemResponse::make(
+                ProblemType::InsufficientScope,
+                "This API key is not permitted to perform the \"{$ability}\" action.",
+                request: $request,
+            );
         }
 
         return $next($request);

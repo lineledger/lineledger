@@ -1,6 +1,11 @@
 <?php
 
+use App\Http\Controllers\Docs\ApiProblemController;
 use Illuminate\Support\Facades\Route;
+
+// What each API problem type means: the page a problem's `type` URI points at.
+// Public, because an integrator with only an API key has no sign-in.
+Route::get('docs/api/problems/{problem}', ApiProblemController::class)->name('docs.api.problem');
 
 Route::middleware(['auth'])->group(function () {
     Route::redirect('docs', 'docs/getting-started');
