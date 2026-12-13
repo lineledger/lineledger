@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Deletion\DeletableDocuments;
 use App\Services\Deletion\TransactionDeleter;
 use App\Services\References\RecordReferences;
+use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\ProblemType;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -64,7 +65,15 @@ abstract class ApiController extends Controller
             // posting throws (locked period, unbalanced, etc.) the document the
             // Action just persisted is rolled back too. Posters that open their
             // own transaction simply nest as a savepoint.
-            return DB::transaction($fn);
+            return DB::transaction(function () use ($fn) {
+                $result = $fn();
+
+                // Last step inside the transaction: an Idempotency-Key claim
+                // is stamped committed exactly when the write commits.
+                IdempotencyClaims::markCommitted();
+
+                return $result;
+            });
         } catch (ClientSafeException $e) {
             // Re-throw so the renderers in bootstrap/app.php map it to the right
             // status with its client-safe message.

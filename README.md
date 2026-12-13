@@ -600,6 +600,7 @@ long-running `schedule:work` process (the Docker `scheduler` container):
 | `ops:monitor-failed-jobs` | hourly | Digest of queued jobs that landed in `failed_jobs` during the window; logs, emails `OPS_ALERT_EMAIL`, and exits non-zero. The only thing that surfaces a silently failed backup, restore, or mail send |
 | `backups:prune-expired` | daily | Delete expired organization backup files |
 | `edit-locks:prune` | daily | Delete released edit-lock rows nobody has held or changed for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (default 7) |
+| `idempotency:prune` | daily | Delete expired REST API `Idempotency-Key` claims and the responses stored for retries (kept 24 hours) |
 | `companies:purge-deleted` | daily 03:00 | Permanently erase organizations an owner deleted more than `COMPANY_PURGE_AFTER_DAYS` (default 30) days ago — every row, attachment, backup and logo. Organizations a site admin marked as deleted are held, never purged automatically |
 
 The per-organization jobs — `recurring:generate`, `depreciation:generate`,
@@ -635,6 +636,7 @@ Not scheduled — run these by hand when you need them:
 | `user:verify <email>` | Mark an account's email address verified, for when the verification link can't arrive (mail not set up or not delivering). Logged in the security log as a console action. Site admins can do the same from `/admin` → Users. See [If the verification email never arrives](#if-the-verification-email-never-arrives). |
 | `rates:fetch [--date=]` / `rates:health [--no-alert]` | Fetch FX rates for a specific date, or check freshness without emailing. `GET /health/fx` is the unauthenticated HTTP counterpart for an uptime monitor. |
 | `edit-locks:prune` | Delete released edit-lock rows untouched for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (the daily job, on demand). |
+| `idempotency:prune` | Delete expired API `Idempotency-Key` claims (the daily job, on demand). |
 | `companies:purge-deleted [--dry-run]` | Run the daily purge of owner-deleted organizations whose grace period has ended; `--dry-run` lists the ones that are due without erasing anything. |
 | `proof:generate {test?} [--per-year=]` | Rebuild the public `/verification` proofs — all three scenarios, or `test-1` / `test-2` / `test-3`. See [Verification](#verification). |
 | `banking:backfill-line-memos {company?} [--dry-run]` | Append each posted document's own memo to its bank journal line, so the bank register reads "Deposit: August rent" instead of a bare "Deposit"; wording only, amounts untouched. Idempotent. `app:upgrade` runs it. |

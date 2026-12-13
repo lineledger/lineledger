@@ -505,3 +505,33 @@ it('gives every request body, 2xx response and error response an example that ma
 
     expect($violations)->toBe([]);
 });
+
+it('documents Idempotency-Key, its 409 and Idempotent-Replayed on every POST, and nowhere else', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+    $parameter = '#/components/parameters/IdempotencyKey';
+
+    foreach (specOperations($spec) as [$path, $method, $operation]) {
+        $label = strtoupper($method)." {$path}";
+        $refs = array_column($operation['parameters'] ?? [], '$ref');
+
+        if ($method !== 'post') {
+            expect(in_array($parameter, $refs, true))->toBeFalse("{$label} isn't idempotency-keyed");
+
+            continue;
+        }
+
+        expect(in_array($parameter, $refs, true))->toBeTrue("{$label} should take Idempotency-Key")
+            ->and(array_key_exists('409', $operation['responses']))->toBeTrue("{$label} should document 409");
+
+        foreach ($operation['responses'] as $code => $response) {
+            if (str_starts_with((string) $code, '2')) {
+                $name = basename((string) $response['$ref']);
+                expect($spec['components']['responses'][$name]['headers'] ?? [])->toHaveKey('Idempotent-Replayed', message: "{$label} {$code}");
+            }
+        }
+    }
+
+    expect($spec['components']['parameters']['IdempotencyKey'])->toMatchArray(['name' => 'Idempotency-Key', 'in' => 'header', 'required' => false])
+        ->and($spec['components']['responses']['Conflict']['x-problem-types'])->toContain('idempotency-request-in-progress')
+        ->and($spec['components']['responses']['ValidationError']['x-problem-types'])->toContain('idempotency-key-reused');
+});

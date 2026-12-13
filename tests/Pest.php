@@ -39,6 +39,7 @@ use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Posting\ReceiptPoster;
 use App\Support\Access\Grant;
+use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
 use Carbon\CarbonImmutable;
@@ -77,6 +78,7 @@ pest()->extend(TestCase::class)
 */
 pest()->beforeEach(function () {
     ValidateAgainstOpenApi::reset();
+    IdempotencyClaims::$unstamped = [];
     app('router')->prependMiddlewareToGroup('api', ValidateAgainstOpenApi::class);
 })->afterEach(function () {
     $violations = ValidateAgainstOpenApi::violations();
@@ -84,6 +86,16 @@ pest()->beforeEach(function () {
 
     if ($violations !== []) {
         throw new ExpectationFailedException("The API's traffic doesn't match its OpenAPI spec:\n- ".implode("\n- ", array_unique($violations)));
+    }
+
+    // A POST that succeeded without its write transaction stamping the
+    // Idempotency-Key claim (IdempotencyClaims::markCommitted()) would let a
+    // retry after a crash run twice: route the write through posting().
+    $unstamped = IdempotencyClaims::$unstamped;
+    IdempotencyClaims::$unstamped = [];
+
+    if ($unstamped !== []) {
+        throw new ExpectationFailedException("API writes that succeeded outside a stamped transaction (use ApiController::posting()):\n- ".implode("\n- ", array_unique($unstamped)));
     }
 })->in('Feature/Api/V1');
 

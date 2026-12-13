@@ -15,7 +15,9 @@ use App\Exceptions\Posting\TaxPeriodFiledException;
 use App\Exceptions\Posting\TaxReturnOutOfBalanceException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Exceptions\Security\TwoFactorRequiredException;
+use App\Http\Middleware\HandleIdempotencyKey;
 use App\Models\Account;
+use App\Models\ApiIdempotencyKey;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
@@ -25,6 +27,7 @@ use App\Services\EditLocks\EditLockManager;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -209,6 +212,34 @@ it('answers record-being-edited with Retry-After while someone edits the record'
 
     assertProblemShape($response, ProblemType::RecordBeingEdited, 423);
     $response->assertHeader('Retry-After');
+});
+
+it('answers idempotency-key-reused to the same key on a different request', function () {
+    $headers = $this->h + ['Idempotency-Key' => 'one-key'];
+    $this->postJson('/api/v1/journal-entries', journalEntryBody($this->bank, $this->income), $headers)->assertCreated();
+
+    assertProblemShape($this->postJson('/api/v1/journal-entries', journalEntryBody($this->bank, $this->income, 2000), $headers), ProblemType::IdempotencyKeyReused, 422);
+});
+
+it('answers idempotency-request-in-progress while the key\'s first request runs', function () {
+    app()->instance('current_company', $this->company);
+    ApiIdempotencyKey::query()->forceCreate([
+        'company_api_key_id' => CompanyApiKey::query()->firstOrFail()->id,
+        'key' => 'busy',
+        'fingerprint' => str_repeat('0', 64),
+        'method' => 'POST',
+        'path' => '/api/v1/journal-entries',
+        'status' => ApiIdempotencyKey::IN_PROGRESS,
+        'expires_at' => now()->addDay(),
+    ]);
+    app()->forgetInstance('current_company');
+
+    // A different fingerprint would be idempotency-key-reused, so match it.
+    ApiIdempotencyKey::query()->withoutGlobalScopes()->update([
+        'fingerprint' => HandleIdempotencyKey::fingerprint(Request::create('/api/v1/journal-entries', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: json_encode(journalEntryBody($this->bank, $this->income)))),
+    ]);
+
+    assertProblemShape($this->postJson('/api/v1/journal-entries', journalEntryBody($this->bank, $this->income), $this->h + ['Idempotency-Key' => 'busy']), ProblemType::IdempotencyRequestInProgress, 409);
 });
 
 it('answers rate-limited with Retry-After, X-RateLimit-* and the RateLimit fields', function () {

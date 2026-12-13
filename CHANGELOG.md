@@ -36,6 +36,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   zero-total invoice, credit memo or cheque that reaches the poster is reported as
   `zero-total` instead of the generic "could not be posted". No migration.
 
+- **REST API retries are safe with `Idempotency-Key`.** Every API `POST` (creates
+  and actions such as post, void and refund) accepts an `Idempotency-Key` header.
+  A retry with the same key and the same request gets the stored response back,
+  marked `Idempotent-Replayed: true`, instead of creating or posting twice; the same
+  key on a different request is a `422 idempotency-key-reused`, and a retry while
+  the first is still running a `409 idempotency-request-in-progress`. Keys are kept
+  24 hours per API key; `412`, `423`, `429` and `5xx` responses aren't stored, so
+  those retries run again. The claim is stamped inside the write's own transaction,
+  so a request whose write was saved is never run twice, even after a crash. A new
+  daily `idempotency:prune` job deletes expired keys. Run the migration (new
+  `api_idempotency_keys` table, not included in organization backups).
+
 ### Fixed
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
