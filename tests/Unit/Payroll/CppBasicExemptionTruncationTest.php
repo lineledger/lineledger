@@ -47,3 +47,12 @@ it('truncates the per-period QPP basic exemption to the cent, as Revenu Québec 
     // (Full precision: 1,365.634615… × 0.0630 = 86.034980… → $86.03.)
     expect(cppExemptionContribution('QC', 150025, 26))->toBe(8604);
 });
+
+it('truncates the exemption at the 2027 CPP rate too', function () {
+    // Weekly $1,250.00 at 5.75% (T4127 124th edition): 3,500 / 52 → 67.30;
+    // (1,250.00 − 67.30) × 0.0575 = 68.00525 → $68.01.
+    // (Full precision: 1,182.692307… × 0.0575 = 68.004807… → $68.00.)
+    $constants = (new PayrollConstantsRepository)->resolve('ON', CarbonImmutable::parse('2027-01-15'));
+
+    expect((new CppCalculator)->compute($constants, 125000, 52, 0, 0, 0, false)->cppEmployeeCents)->toBe(6801);
+});
