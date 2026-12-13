@@ -143,7 +143,7 @@ new #[Title('Invoice template')] class extends Component {
 
             // Picking an account fills a blank tax code from the account's default.
             if (str_ends_with($key, '.account_id') && $value && empty($this->lines[$i]['tax_code_id'])) {
-                $this->lines[$i]['tax_code_id'] = TaxCode::defaultForSales(Account::find($value)?->default_tax_code_id);
+                [$this->lines[$i]['tax_code_id'], $this->lines[$i]['secondary_tax_code_id']] = TaxCode::accountDefaultsForSales($value);
             }
 
             $this->recalcLine($i);

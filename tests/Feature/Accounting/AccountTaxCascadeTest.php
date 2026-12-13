@@ -57,6 +57,8 @@ dataset('cascade forms', [
     'purchase order form' => ['pages::purchase-orders.form', AccountSubtype::Expense],
     'vendor credit form' => ['pages::vendor-credits.form', AccountSubtype::Expense],
     'recurring form' => ['pages::recurring.form', AccountSubtype::Income],
+    'expense form' => ['pages::expenses.form', AccountSubtype::Expense],
+    'reimbursement form' => ['pages::reimbursements.form', AccountSubtype::Expense],
 ]);
 
 it('fills a blank line tax code from the account default when an account is picked', function (string $component, AccountSubtype $subtype) {
@@ -67,6 +69,72 @@ it('fills a blank line tax code from the account default when an account is pick
         ->set('lines.0.account_id', $account->id)
         ->assertSet('lines.0.tax_code_id', $this->gst->id);
 })->with('cascade forms');
+
+it('fills both of an account\'s default tax codes onto a blank line', function (string $component, AccountSubtype $subtype) {
+    $second = cascadeSecondTaxCode();
+    $account = cascadeAccount($subtype);
+    $account->update(['default_tax_code_id' => $this->gst->id, 'default_secondary_tax_code_id' => $second->id]);
+
+    Livewire::test($component, ['company' => $this->company])
+        ->set('lines.0.account_id', $account->id)
+        ->assertSet('lines.0.tax_code_id', $this->gst->id)
+        ->assertSet('lines.0.secondary_tax_code_id', $second->id)
+        ->assertSet('lines.0.tax_code_ids', [$this->gst->id, $second->id]);
+})->with([
+    'invoice form' => ['pages::invoices.form', AccountSubtype::Income],
+    'bill form' => ['pages::bills.form', AccountSubtype::Expense],
+    'cheque form' => ['pages::cheques.form', AccountSubtype::Expense],
+    'estimate form' => ['pages::estimates.form', AccountSubtype::Income],
+    'sales order form' => ['pages::sales-orders.form', AccountSubtype::Income],
+    'credit memo form' => ['pages::credit-memos.form', AccountSubtype::Income],
+    'invoice template form' => ['pages::invoice-templates.form', AccountSubtype::Income],
+    'purchase order form' => ['pages::purchase-orders.form', AccountSubtype::Expense],
+    'vendor credit form' => ['pages::vendor-credits.form', AccountSubtype::Expense],
+    'recurring form' => ['pages::recurring.form', AccountSubtype::Income],
+    'expense form' => ['pages::expenses.form', AccountSubtype::Expense],
+    'reimbursement form' => ['pages::reimbursements.form', AccountSubtype::Expense],
+]);
+
+it('fills only the first account default on a journal line, which holds one tax code', function () {
+    $second = cascadeSecondTaxCode();
+    $account = cascadeAccount(AccountSubtype::Expense);
+    $account->update(['default_tax_code_id' => $this->gst->id, 'default_secondary_tax_code_id' => $second->id]);
+
+    Livewire::test('pages::journal.form', ['company' => $this->company])
+        ->set('lines.0.account_id', $account->id)
+        ->assertSet('lines.0.tax_code_id', $this->gst->id);
+});
+
+it('drops a sales-only second default on a purchase line', function () {
+    $salesOnly = TaxCode::create([
+        'code' => 'SOLD',
+        'name' => 'Sales Only Tax',
+        'rate_basis_points' => 700,
+        'applies_to' => TaxAppliesTo::SaleOnly,
+        'is_active' => true,
+    ]);
+    $expense = cascadeAccount(AccountSubtype::Expense);
+    $expense->update(['default_tax_code_id' => $this->gst->id, 'default_secondary_tax_code_id' => $salesOnly->id]);
+
+    Livewire::test('pages::expenses.form', ['company' => $this->company])
+        ->set('lines.0.account_id', $expense->id)
+        ->assertSet('lines.0.tax_code_id', $this->gst->id)
+        ->assertSet('lines.0.secondary_tax_code_id', null);
+});
+
+it('taxes an expense line on both account defaults, each separately', function () {
+    $second = cascadeSecondTaxCode();
+    $expense = cascadeAccount(AccountSubtype::Expense);
+    $expense->update(['default_tax_code_id' => $this->gst->id, 'default_secondary_tax_code_id' => $second->id]);
+
+    // GST 5% and the second code 7% of $100.00, each on its own.
+    Livewire::test('pages::expenses.form', ['company' => $this->company])
+        ->set('lines.0.amount', '100.00')
+        ->set('lines.0.account_id', $expense->id)
+        ->assertSet('lines.0.tax_cents', 500)
+        ->assertSet('lines.0.secondary_tax_cents', 700)
+        ->assertSet('lines.0.total', 11200);
+});
 
 it('never overwrites a tax code already on the line when the account changes', function (string $component, AccountSubtype $subtype) {
     $other = cascadeSecondTaxCode();
@@ -82,6 +150,8 @@ it('never overwrites a tax code already on the line when the account changes', f
     'bill form' => ['pages::bills.form', AccountSubtype::Expense],
     'cheque form' => ['pages::cheques.form', AccountSubtype::Expense],
     'journal form' => ['pages::journal.form', AccountSubtype::Expense],
+    'expense form' => ['pages::expenses.form', AccountSubtype::Expense],
+    'reimbursement form' => ['pages::reimbursements.form', AccountSubtype::Expense],
 ]);
 
 it('leaves the tax code blank when the picked account has no default', function (string $component, AccountSubtype $subtype) {

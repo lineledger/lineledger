@@ -32,6 +32,7 @@ use App\Models\ItemCategory;
 use App\Models\JournalLine;
 use App\Models\MemorizedReport;
 use App\Models\TaxAgency;
+use App\Models\TaxCode;
 use App\Models\TaxReturn;
 use App\Models\TaxReturnLine;
 use App\Models\User;
@@ -55,7 +56,8 @@ use Illuminate\Support\Facades\Storage;
  *
  *  - references to rows created *later* (a voided entry's reversal, a parent
  *    account/contact/category/folder created after its child, a journal
- *    entry's source document, a stock movement's adjustment);
+ *    entry's source document, a stock movement's adjustment, an account's two
+ *    default tax codes);
  *  - ids held inside JSON (FIFO layers an issue consumed, a reconciliation's
  *    marked lines, a tax return's excluded lines, remembered accounts, a saved
  *    report's filters);
@@ -230,6 +232,11 @@ final class AdversarialBackupFixture
         $newerParent = $ctx['expense']->replicate(['parent_id', 'balance_cents']);
         $newerParent->forceFill(['name' => 'Backup Parent Expense', 'code' => '6999', 'is_system' => false])->save();
         $ctx['expense']->forceFill(['parent_id' => $newerParent->id])->save();
+
+        // An account's two default taxes: tax codes restore after accounts, so
+        // both columns are patched in after the table loop.
+        $taxCodeIds = TaxCode::query()->orderBy('id')->limit(2)->pluck('id')->all();
+        $newerParent->forceFill(['default_tax_code_id' => $taxCodeIds[0], 'default_secondary_tax_code_id' => $taxCodeIds[1]])->save();
 
         $newerContact = Contact::factory()->customer()->create(['company_id' => $company->id, 'display_name' => 'Backup Parent Customer']);
         $ctx['customer']->forceFill(['parent_id' => $newerContact->id])->save();

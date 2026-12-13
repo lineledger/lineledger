@@ -283,10 +283,11 @@ new #[Title('Bill')] class extends Component
             }
 
             // Picking an account fills a blank tax code from the account's
-            // default — never overwriting one already on the line, so item
-            // and contact defaults keep their existing precedence.
+            // defaults (up to two, e.g. GST and QST) — never overwriting one
+            // already on the line, so item and contact defaults keep their
+            // existing precedence.
             if (str_ends_with($key, '.account_id') && $value && empty($this->lines[$i]['tax_code_id'])) {
-                $this->lines[$i]['tax_code_id'] = TaxCode::defaultForPurchases(Account::find($value)?->default_tax_code_id);
+                [$this->lines[$i]['tax_code_id'], $this->lines[$i]['secondary_tax_code_id']] = TaxCode::accountDefaultsForPurchases($value);
             }
 
             $this->recalcLine($i);

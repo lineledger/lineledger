@@ -228,6 +228,13 @@ new #[Title('Expense')] class extends Component
             $this->lines[$i]['secondary_tax_code_id'] = $ids[1] ?? null;
         }
 
+        // Picking an account fills a blank tax code from the account's
+        // defaults (up to two, e.g. GST and QST) — never overwriting a tax
+        // already on the line. Only codes that apply to purchases qualify.
+        if (str_ends_with($key, '.account_id') && $value && empty($this->lines[$i]['tax_code_id'])) {
+            [$this->lines[$i]['tax_code_id'], $this->lines[$i]['secondary_tax_code_id']] = TaxCode::accountDefaultsForPurchases($value);
+        }
+
         $this->recalcLine($i);
     }
 
