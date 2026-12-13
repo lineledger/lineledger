@@ -112,7 +112,7 @@ final class SaveInvoice
             } else {
                 $invoice = Invoice::create($header + [
                     'invoice_no' => $data['invoice_no']
-                        ?? $this->numbers->next($company, Invoice::class, 'invoice_no', 'INV'),
+                        ?? $this->numbers->nextInvoiceNumber($company),
                     // Set only at creation so a later edit can't wipe the link.
                     'sales_order_id' => $data['sales_order_id'] ?? null,
                     'status' => InvoiceStatus::Draft,

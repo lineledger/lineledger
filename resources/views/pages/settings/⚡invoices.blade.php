@@ -6,7 +6,9 @@ use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Company;
+use App\Models\Invoice;
 use App\Models\InvoiceSetting;
+use App\Services\Posting\DocumentNumberGenerator;
 use App\Models\TaxAgency;
 use Flux\Flux;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +22,11 @@ new #[Title('Invoice settings')] class extends Component {
     public Company $company;
 
     public ?int $defaultSalesAccountId = null;
+
+    /** 'continue' (the default numbering) or 'suffix'; saved as number_suffix null or set. */
+    public string $numberingStyle = 'continue';
+
+    public string $numberSuffix = '';
 
     public bool $showLogo = true;
 
@@ -68,6 +75,8 @@ new #[Title('Invoice settings')] class extends Component {
         $settings = $company->invoiceSettingsOrNew();
 
         $this->defaultSalesAccountId = $settings->default_sales_account_id;
+        $this->numberSuffix = (string) ($settings->number_suffix ?? '');
+        $this->numberingStyle = filled($settings->number_suffix) ? 'suffix' : 'continue';
         $this->showLogo = (bool) $settings->show_logo;
         $this->showCompanyName = (bool) $settings->show_company_name;
         $this->showLegalName = (bool) $settings->show_legal_name;
@@ -95,7 +104,13 @@ new #[Title('Invoice settings')] class extends Component {
     {
         Gate::authorize('update', $this->company);
 
+        $this->numberSuffix = trim($this->numberSuffix);
+
         $validated = $this->validate([
+            'numberingStyle' => ['required', Rule::in(['continue', 'suffix'])],
+            // The suffix must start with a non-digit, or "877" + "026" can't be
+            // told apart from the counter.
+            'numberSuffix' => ['exclude_unless:numberingStyle,suffix', 'required', 'string', 'max:20', 'regex:/^\\D/'],
             'defaultSalesAccountId' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $this->company->id)->where('type', AccountType::Income->value)],
             'showLogo' => ['boolean'],
             'showCompanyName' => ['boolean'],
@@ -167,6 +182,7 @@ new #[Title('Invoice settings')] class extends Component {
 
             InvoiceSetting::updateOrCreate(['company_id' => $this->company->id], [
                 'default_sales_account_id' => $validated['defaultSalesAccountId'] ?: null,
+                'number_suffix' => $validated['numberingStyle'] === 'suffix' ? $validated['numberSuffix'] : null,
                 'show_logo' => (bool) $validated['showLogo'],
                 'show_company_name' => (bool) $validated['showCompanyName'],
                 'show_legal_name' => (bool) $validated['showLegalName'],
@@ -191,6 +207,22 @@ new #[Title('Invoice settings')] class extends Component {
         $this->company->refresh();
 
         Flux::toast(variant: 'success', text: __('Invoice settings saved.'));
+    }
+
+    /**
+     * The number the next invoice would get with the suffix as typed, or null
+     * when there is no valid suffix to preview. Reads only; reserves nothing.
+     */
+    #[Computed]
+    public function nextNumberPreview(): ?string
+    {
+        $suffix = trim($this->numberSuffix);
+
+        if ($this->numberingStyle !== 'suffix' || $suffix === '' || mb_strlen($suffix) > 20 || preg_match('/^\d/', $suffix)) {
+            return null;
+        }
+
+        return app(DocumentNumberGenerator::class)->nextWithSuffix($this->company, Invoice::class, 'invoice_no', $suffix);
     }
 
     #[Computed]
@@ -237,6 +269,32 @@ new #[Title('Invoice settings')] class extends Component {
                         <flux:select.option :value="$acct->id">{{ $acct->code }} — {{ $acct->displayName() }}</flux:select.option>
                     @endforeach
                 </flux:select>
+            </div>
+
+            <div class="space-y-4 rounded-lg border border-border p-4">
+                <div>
+                    <flux:heading size="sm">{{ __('Numbering') }}</flux:heading>
+                    <flux:subheading>{{ __('How new invoices are numbered. Existing invoices keep their numbers.') }}</flux:subheading>
+                </div>
+
+                <flux:radio.group wire:model.live="numberingStyle" data-test="invoice-numbering-style">
+                    <flux:radio value="continue" :label="__('Continue from the last invoice number')" :description="__('The next invoice counts on from the last one, in its own format.')" />
+                    <flux:radio value="suffix" :label="__('Counter with a fixed suffix')" :description="__('A counter followed by text you set, such as the year.')" />
+                </flux:radio.group>
+
+                @if ($numberingStyle === 'suffix')
+                    <flux:input
+                        wire:model.live.debounce.400ms="numberSuffix"
+                        :label="__('Suffix')"
+                        maxlength="20"
+                        placeholder="/026"
+                        :description="__('Added after the number on new invoices, e.g. /026 gives 877/026. Change it each year; the number before it keeps counting.')"
+                        data-test="invoice-number-suffix"
+                    />
+                    @if ($this->nextNumberPreview)
+                        <flux:text data-test="invoice-number-preview">{{ __('Next invoice: :number', ['number' => $this->nextNumberPreview]) }}</flux:text>
+                    @endif
+                @endif
             </div>
 
             <div class="space-y-4 rounded-lg border border-border p-4">

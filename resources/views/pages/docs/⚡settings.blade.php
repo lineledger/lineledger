@@ -294,6 +294,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             <li>{{ __('Open Settings → Invoices.') }}</li>
             <li>{{ __('Under Header, choose whether to show your logo, company name, legal name, address, phone, email, and website.') }}</li>
             <li>{{ __('Under Defaults, set a default sales account — lines with no account (including when the Account column is hidden) fall back to it automatically.') }}</li>
+            <li>{{ __('Under Numbering, choose how new invoices are numbered. “Continue from the last invoice number” counts on from your latest invoice in its own format. “Counter with a fixed suffix” puts text you set, such as /026 for the year, after a counter: 876/026, then 877/027 once you change the suffix to /027. The counter keeps counting when the suffix changes, and invoices already issued keep their numbers.') }}</li>
             <li>{{ __('Under Line columns, toggle the optional columns (Item, Quantity, Tax, Service date). Description, price, and amount always show. Turn on “Hide zero-quantity lines” to leave line items with a quantity of 0 and no amount off the printed invoice.') }}</li>
             <li>{{ __('Under Tax & footer, enter your tax registration number and a footer message if you want them on the PDF.') }}</li>
             <li>{{ __('Under Emailing invoices, set the sender name, reply-to address, and default message.') }}</li>

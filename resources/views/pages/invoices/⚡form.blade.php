@@ -194,7 +194,7 @@ new #[Title('Invoice')] class extends Component
         } else {
             $this->invoice_date = $this->company->currentDateTime()->toDateString();
             $this->due_date = $this->company->currentDateTime()->addDays(30)->toDateString();
-            $this->invoice_no = app(DocumentNumberGenerator::class)->next($company, Invoice::class, 'invoice_no', 'INV');
+            $this->invoice_no = app(DocumentNumberGenerator::class)->nextInvoiceNumber($company);
             $this->form_style_id = FormStyle::query()
                 ->where('is_default', true)
                 ->where('is_active', true)
