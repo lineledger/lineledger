@@ -271,7 +271,11 @@ class IncomeTaxCalculator
     }
 
     /**
-     * @param  array<int, array{0: int, 1: string}>|null  $brackets  [threshold_tax_cents, marginal_rate]
+     * Factor V1, the provincial surtax (Ontario). The tiers add: each rate
+     * applies to the basic provincial tax above its own threshold, as in T4127's
+     * V1 = 0.20 × (T4 − t1) + 0.36 × (T4 − t2) when T4 > t2.
+     *
+     * @param  array<int, array{0: int, 1: string}>|null  $brackets  [threshold_tax_cents, rate]
      */
     private function surtax(int $basicTaxCents, ?array $brackets): int
     {
