@@ -31,6 +31,7 @@ class AccountResource extends JsonResource
             'currency_code' => $this->currency_code,
             'parent_id' => $this->parent_id,
             'default_tax_code_id' => $this->default_tax_code_id,
+            'default_secondary_tax_code_id' => $this->default_secondary_tax_code_id,
             'description' => $this->description,
             'cash_flow_activity' => $this->cash_flow_activity?->value,
             'is_system' => (bool) $this->is_system,

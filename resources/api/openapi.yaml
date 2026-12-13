@@ -3454,6 +3454,7 @@ components:
         currency_code: { type: [string, "null"], description: "Null for a home-currency account." }
         parent_id: { type: [integer, "null"] }
         default_tax_code_id: { type: [integer, "null"] }
+        default_secondary_tax_code_id: { type: [integer, "null"], description: "A second default tax (e.g. QST beside GST). Never set without default_tax_code_id." }
         description: { type: [string, "null"] }
         cash_flow_activity: { type: [string, "null"], enum: [operating, investing, financing, null] }
         is_system: { type: boolean, description: "System accounts (control accounts) can be renamed but not otherwise changed or deleted." }
@@ -3500,6 +3501,7 @@ components:
         description: { type: [string, "null"] }
         cash_flow_activity: { type: [string, "null"], enum: [operating, investing, financing, null], description: "Section of the cash-flow statement this account reports under." }
         default_tax_code_id: { type: [integer, "null"], description: "Tax code pre-selected when this account is chosen on a line." }
+        default_secondary_tax_code_id: { type: [integer, "null"], description: "A second tax code pre-selected beside default_tax_code_id (e.g. QST beside GST); must differ from it. When the account ends up with no default_tax_code_id, this code moves into that slot." }
         currency_code: { type: [string, "null"], description: "Three-letter code of one of the company's enabled foreign currencies (case-insensitive). Null or omitted means the home currency." }
         is_active: { type: boolean }
 
