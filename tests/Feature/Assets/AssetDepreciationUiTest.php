@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Assets\DepreciationGenerator;
 use App\Services\Posting\JournalPoster;
 use Carbon\CarbonImmutable;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -117,4 +118,87 @@ it('renders the depreciation card with statuses and net book value', function ()
         ->assertSee('Posted')
         ->assertSee('Draft')
         ->assertSee('Pending');
+});
+
+/**
+ * A historical asset: in service 2023-11-15, so with "today" at 2026-05-24 the
+ * months November 2023 through April 2026 (30 of them) have already ended.
+ */
+function historicalAssetForm(object $test): Testable
+{
+    return Livewire::test('pages::assets.form', ['company' => $test->company])
+        ->set('name', 'Carried-over truck')
+        ->set('asset_account_id', $test->fixedAssetAccount->id)
+        ->set('acquired_date', '2023-11-01')
+        ->set('in_service_date', '2023-11-15')
+        ->set('cost', '6000.00')
+        ->set('useful_life_months', 60)
+        ->set('accumulated_depreciation_account_id', $test->accumDep->id)
+        ->set('depreciation_expense_account_id', $test->depExpense->id);
+}
+
+it('saves an asset placed in service years ago', function () {
+    historicalAssetForm($this)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $asset = Asset::query()->where('name', 'Carried-over truck')->firstOrFail();
+
+    expect($asset->in_service_date->toDateString())->toBe('2023-11-15')
+        ->and($asset->acquired_date->toDateString())->toBe('2023-11-01');
+});
+
+it('warns before drafting depreciation for months that have already ended', function () {
+    historicalAssetForm($this)
+        ->assertDontSeeHtml('data-test="asset-catch-up-warning"')
+        ->set('auto_depreciate', true)
+        ->assertSeeHtml('data-test="asset-catch-up-warning"')
+        ->assertSee('draft 30 monthly depreciation entries')
+        ->assertSee('November 2023');
+});
+
+it('leaves locked months out of the catch-up warning', function () {
+    $this->company->forceFill(['lock_date' => '2025-12-31'])->save();
+
+    historicalAssetForm($this)
+        ->set('auto_depreciate', true)
+        ->assertSee('draft 4 monthly depreciation entries')
+        ->assertSee('January 2026');
+
+    $this->company->forceFill(['lock_date' => '2026-04-30'])->save();
+
+    historicalAssetForm($this)
+        ->set('auto_depreciate', true)
+        ->assertDontSeeHtml('data-test="asset-catch-up-warning"');
+});
+
+it('does not warn for an asset placed in service this month', function () {
+    historicalAssetForm($this)
+        ->set('in_service_date', '2026-05-10')
+        ->set('auto_depreciate', true)
+        ->assertDontSeeHtml('data-test="asset-catch-up-warning"');
+});
+
+it('predicts exactly the months the generator drafts', function () {
+    historicalAssetForm($this)
+        ->set('auto_depreciate', true)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $asset = Asset::query()->where('name', 'Carried-over truck')->firstOrFail();
+    $generator = app(DepreciationGenerator::class);
+    $today = CarbonImmutable::parse('2026-05-24');
+
+    $pending = $generator->pendingMonths($asset, $this->company, $today);
+    $created = $generator->generateDue($this->company, $today);
+
+    expect($pending)->toHaveCount(30)
+        ->and($created)->toHaveCount(30)
+        ->and($created->map(fn ($entry) => $entry->entry_date->toDateString())->all())
+        ->toBe(array_map(fn (array $month) => $month['period']->endOfMonth()->toDateString(), $pending))
+        ->and($generator->pendingMonths($asset->fresh(), $this->company, $today))->toBe([]);
+
+    // Once drafted, the edit form no longer warns about those months.
+    Livewire::test('pages::assets.form', ['company' => $this->company, 'asset' => $asset->fresh()])
+        ->assertDontSeeHtml('data-test="asset-catch-up-warning"');
 });

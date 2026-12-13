@@ -27,8 +27,13 @@ class CppCalculator
             return CppResult::zero();
         }
 
-        // Per-period basic exemption, kept at full precision until the final cent.
-        $exemptionPerPeriod = bcdiv((string) $c->cppBasicExemptionCents(), (string) $payPeriodsPerYear, 8);
+        // Per-period basic exemption, truncated to the cent. T4127 Chapter 1
+        // ("Rounding procedures") divides the annual exemption by the pay
+        // periods and drops the third digit after the decimal point, so
+        // $3,500 / 26 = $134.61 (not $134.62, nor 134.615…); Revenu Québec does
+        // the same for QPP (TP-1015.F-V). bcdiv at scale 0 on cents truncates
+        // toward zero, which is that rule.
+        $exemptionPerPeriod = bcdiv((string) $c->cppBasicExemptionCents(), (string) $payPeriodsPerYear, 0);
         $contributory = bcsub((string) $pensionableEarningsCents, $exemptionPerPeriod, 8);
 
         if (bccomp($contributory, '0', 8) <= 0) {
