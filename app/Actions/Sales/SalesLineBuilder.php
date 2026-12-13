@@ -166,6 +166,38 @@ final class SalesLineBuilder
     }
 
     /**
+     * Each line's type, from its item, for documents that store their lines
+     * without working them out (recurring documents, invoice templates): those
+     * are worked out when the document they produce is saved. Refuses an item
+     * the document can't hold.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return list<DocumentLineType>
+     */
+    public function lineTypes(array $lines, SalesDocumentKind $kind, bool $purchase = false): array
+    {
+        $lines = array_values($lines);
+        $items = $this->items($lines, (int) app('current_company')->id);
+        $types = [];
+
+        foreach ($lines as $index => $line) {
+            $item = isset($line['item_id']) ? $items->get((int) $line['item_id']) : null;
+
+            if ($item !== null && ($purchase ? ! $item->type->purchasable() : ! $item->type->allowedOn($kind))) {
+                throw ValidationException::withMessages([
+                    "lines.{$index}.item_id" => $purchase
+                        ? __('A :type item can only be used on a sales form.', ['type' => $item->type->label()])
+                        : __('A :type item can only be used on an invoice.', ['type' => $item->type->label()]),
+                ]);
+            }
+
+            $types[] = DocumentLineType::forItem($item);
+        }
+
+        return $types;
+    }
+
+    /**
      * @param  list<array<string, mixed>>  $lines
      * @return Collection<int, Item>
      */

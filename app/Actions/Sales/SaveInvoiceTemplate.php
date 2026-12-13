@@ -2,6 +2,8 @@
 
 namespace App\Actions\Sales;
 
+use App\Enums\DocumentLineType;
+use App\Enums\SalesDocumentKind;
 use App\Models\InvoiceTemplate;
 use App\Support\Accounting\CompanyReferences;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +25,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class SaveInvoiceTemplate
 {
+    public function __construct(protected SalesLineBuilder $lineBuilder) {}
+
     /**
      * @param  array<string, mixed>  $data
      */
@@ -44,11 +48,17 @@ final class SaveInvoiceTemplate
 
             $template->lines()->delete();
 
+            $types = $this->lineBuilder->lineTypes($data['lines'], SalesDocumentKind::InvoiceTemplate);
+
             foreach (array_values($data['lines']) as $index => $line) {
+                $type = $types[$index];
+
                 $template->lines()->create([
                     'company_id' => $template->company_id,
+                    'line_type' => $type,
+                    'rate_pct' => $type === DocumentLineType::Discount && ($line['rate_pct'] ?? '') !== '' ? $line['rate_pct'] : null,
                     'item_id' => $line['item_id'] ?? null,
-                    'account_id' => $line['account_id'] ?? null,
+                    'account_id' => $type === DocumentLineType::Subtotal ? null : ($line['account_id'] ?? null),
                     'description' => $line['description'] ?? null,
                     'quantity' => $line['quantity'],
                     'unit_price_cents' => (int) $line['unit_price_cents'],
