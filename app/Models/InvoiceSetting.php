@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'company_id',
     'default_sales_account_id',
+    'number_suffix',
     'show_logo',
     'show_company_info',
     'show_company_name',
@@ -87,6 +88,7 @@ class InvoiceSetting extends Model
     {
         return [
             'default_sales_account_id' => null,
+            'number_suffix' => null,
             'show_logo' => true,
             'show_company_info' => true,
             'show_company_name' => true,
