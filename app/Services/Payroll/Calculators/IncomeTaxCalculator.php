@@ -133,21 +133,29 @@ class IncomeTaxCalculator
     }
 
     /**
-     * Tax for an annual income using a bracket table [[up_to_cents|null, rate]].
-     * The CRA constant K is derived from the bracket edges (K_b = Σ edge_i ×
-     * (rate_{i+1} − rate_i)) so it can never drift from the rates.
+     * Tax for an annual income using a bracket table [[up_to_cents|null, rate,
+     * k_cents?]]. With no published constant, K is derived from the bracket
+     * edges (K_b = Σ edge_i × (rate_{i+1} − rate_i)); with one (2027 onward) the
+     * published K is used as printed.
      *
-     * @param  array<int, array{0: int|null, 1: string}>  $brackets
+     * @param  array<int, array{0: int|null, 1: string, 2?: int}>  $brackets
      */
     private function bracketTax(int $aCents, array $brackets): int
     {
         $k = '0';
 
-        foreach ($brackets as $i => [$upTo, $rate]) {
+        foreach ($brackets as $i => $bracket) {
+            [$upTo, $rate] = $bracket;
             $isTop = $upTo === null;
 
             if ($isTop || $aCents <= $upTo) {
-                $tax = bcsub(bcmul((string) $aCents, $rate, 8), $k, 8);
+                // A table that carries the published constant (T4127 Table 8.1
+                // K/KP, Revenu Québec's "constant") uses it as printed: CRA and
+                // Revenu Québec round it to whole dollars, so the official
+                // formulas, PDOC and WebRAS differ from the exact value by cents.
+                // Older tables have none and keep the constant derived below.
+                $constant = isset($bracket[2]) ? (string) $bracket[2] : $k;
+                $tax = bcsub(bcmul((string) $aCents, $rate, 8), $constant, 8);
 
                 return max(0, RoundingPolicy::roundBcToCents($tax));
             }
