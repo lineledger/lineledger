@@ -2,7 +2,7 @@
 
 A company-scoped REST API over a single organization's books: **full CRUD on 25
 resources**, plus the lifecycle actions (post, void, fulfill, file, complete) that
-drive documents through the general ledger.
+drive documents through the general ledger, read-only reports, and a sync feed.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
@@ -13,12 +13,18 @@ drive documents through the general ledger.
 >
 > **The spec is the contract, and it's enforced.** Every request and response in
 > LineLedger's API test suite is validated against the served spec, so a field,
-> status code or enum the spec documents is what the API does.
+> status code or enum the spec documents is what the API does. The examples in this
+> guide are checked the same way: each `curl` must name a documented operation and
+> send a body its schema accepts, and each response and error shown must match the
+> spec.
 >
 > **Versions (`x-api-contract`).** The spec's `info.version` follows the app's
 > release number. A patch release (1.5.3 → 1.5.4) may contain no API change at
 > all; what changed for integrators is listed under "What's new" below, and a
 > release with nothing to list says so. Breaking changes wait for `/api/v2`.
+>
+> **Connecting an AI assistant instead?** Assistants use the MCP servers, not this
+> API: see **Documentation → AI assistants (MCP)** in the app (`/docs/mcp`).
 
 ## What's new in 1.6.0 for integrators
 
@@ -79,6 +85,87 @@ status code. The spec got stricter and more complete:
   documents its `blockers`; and an item's `income_account_id` is documented as
   nullable — it's still required when you create or update an item, but an item
   stored without one (an import, or older data) returns `null`.
+
+## What's new in 1.5.4 for integrators
+
+- **Payments take their own exchange rate.** Receipts and bill payments accept an
+  optional `fx_rate` (home units per foreign unit, sent as a string) and report it.
+  Left out on create, a payment takes the rate on file when it first posts; left
+  out on update, the saved rate is kept. See [§5.3](#53-invoice--payment-end-to-end).
+- **So do documents.** Invoices, bills, credit memos, cheques and deposits in a
+  foreign currency accept and report `fx_rate` the same way. On a home-currency
+  document it's a `422`.
+- **UK VAT Flat Rate Scheme** on tax agencies, and the VAT return's boxes under it.
+  See [§4.2](#42-uk-vat-returns-and-the-flat-rate-scheme).
+- **MCP only:** an organization that turns off **Allow AI features** refuses both
+  MCP servers with `403`. The REST API is not affected.
+
+## What's new in 1.5.1 – 1.5.3 for integrators
+
+Nothing changed in the API.
+
+## What's new in 1.5.0 for integrators
+
+- **A key can do no more than its creator.** A key is capped at what the person
+  who created it may do in the organization now, and loses whatever they lose
+  (`403 insufficient-permission`). A key whose creator's account is deleted or
+  removed from the organization stops working.
+- **Delete posted documents.** `DELETE /{resource}/{id}?permanent=true` deletes a
+  draft, posted or voided invoice, receipt, credit memo, bill, bill payment, cheque,
+  deposit, transfer or journal entry as if it was never entered (`204`, optional
+  `reason`), or answers `409` with `blockers`, or `422` for a closed period. New
+  `POST …/void` endpoints void; a plain `DELETE` of a posted document still voids,
+  with a `Deprecation` header. See [§4](#4-document-lifecycle).
+- **Deleting a list record is permanent, and refused while it's used.** `DELETE`
+  on an item, asset category, account, contact, tax code, payment method or terms
+  removes it for good, or answers `409` naming where it's used. Contacts used to be
+  soft-deleted.
+- **Journal entries a document or a void created are protected.** A `PATCH` of a
+  void's reversing entry is a `409`; a `DELETE` of it, or of an entry an invoice,
+  bill or filed return posted, is a `422`. Void the document instead.
+- **Read-only organizations.** A hosting layer can make an organization read-only;
+  every write then answers `403 organization-read-only`.
+- **Two-factor for API keys.** With `api` in the server's `TWO_FACTOR_REQUIRED_FOR`,
+  creating a key needs two-factor authentication. Existing keys keep working.
+
+## What's new in 1.4.6 for integrators
+
+Nothing changed in the API.
+
+## What's new in 1.4.5 for integrators
+
+- **`customer_po` on invoices.** `POST` and `PATCH /invoices` accept it (up to 100
+  characters) and the invoice returns it; it used to be dropped silently.
+- **Credit memo lines take a negative quantity**, for a re-charged substitute.
+- **A credit memo's total must be above zero**: `422` on `lines` before anything
+  is saved.
+
+## What's new in 1.4.4 for integrators
+
+- **Payment accounts are checked.** A receipt's `deposit_to_account_id` must be a
+  bank or Undeposited Funds account and a bill payment's `paid_from_account_id` a
+  bank or credit card; anything else is a `422`. **An integration that posted to a
+  clearing account must switch.**
+- **Transfers** accept accounts switched on with *Include in transfers*, and
+  refuse receivable and payable accounts.
+
+## What's new in 1.4.1 – 1.4.3 for integrators
+
+Nothing changed in the API.
+
+## What's new in 1.4.0 for integrators
+
+- **Journal lines on foreign-currency accounts carry their foreign amount.** See
+  [§2.3](#23-journal-lines-on-foreign-currency-accounts).
+- **Applications are checked against the database.** Every invoice or bill a
+  payment applies to, and every receipt on a deposit, must be posted, belong to the
+  organization and match the payment's contact and currency (`422` otherwise).
+- **Restored organizations get their keys back revoked.** A backup never holds a
+  key's secret: after a restore, create new keys.
+
+## What's new in 1.3.0 – 1.3.1 for integrators
+
+Nothing changed in the API.
 
 ## What's new in 1.2.0 for integrators
 
@@ -387,6 +474,7 @@ carry one — and anything less is a `422`. Responses carry `currency_code`, `fx
 Opening a USD bank account (id 42) with 10,000.00 USD at 1.35 against Opening Balance
 Equity (id 17); the bank line comes back with `debit_cents: 1350000`:
 
+<!-- openapi: POST /journal-entries request -->
 ```json
 {
   "entry_date": "2026-03-01",
@@ -1185,14 +1273,18 @@ come back later, or surface it to an operator.
 
 ## 7. Things v1 does **not** do
 
-Intentional omissions — call them out if a coder asks.
+Intentional omissions — call them out if a coder asks. Changes that would break v1
+clients (a `DELETE` that deletes instead of voiding, true partial updates, and
+others) are collected for an API v2 and won't arrive in v1.
 
 - **No bulk endpoints.** One document per request.
 - **No webhooks.** Payment state changes won't push to you; poll with
   `updated_since` and `GET /deletions` ([§2.5](#25-keeping-in-sync)).
 - **No cross-company access.** One key, one company, always. To integrate with
   several organizations, mint a key per organization.
-- **No key expiry.** Keys live until revoked.
+- **No key rotation over the API.** Keys are created, given an optional expiry,
+  rotated and revoked in the web app (Settings → Security → API keys). An expired
+  or revoked key gets `401`.
 - **No way to override a web edit.** An API key can't take over a record someone is
   editing in the web app, and it can't see who is editing — only an Owner or Admin
   in the web app can take over. Retry after the `423`'s `Retry-After`.
