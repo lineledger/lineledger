@@ -86,6 +86,7 @@ class PayrollVerificationRunner
                 $check->grossPerPeriodCents,
                 $check->grossPerPeriodCents,
                 $check->grossPerPeriodCents,
+                deductionsPerPeriodCents: $check->deductionsPerPeriodCents,
             ),
             $check->ytd,
         );

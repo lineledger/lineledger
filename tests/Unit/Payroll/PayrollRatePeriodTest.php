@@ -27,6 +27,8 @@ it('resolves the federal table effective on the pay date', function (string $pay
     'Jul 2025 (14% cut)' => ['2025-07-01', '0.14', 7130000, '0.0164'],
     'Jan 2026 (indexed)' => ['2026-01-15', '0.14', 7460000, '0.0163'],
     'Jul 2026 (no fed change)' => ['2026-08-01', '0.14', 7460000, '0.0163'],
+    'Jan 2027 (124th edition)' => ['2027-01-15', '0.14', 7670000, '0.0164'],
+    'Dec 2027 (still 2027)' => ['2027-12-31', '0.14', 7670000, '0.0164'],
 ]);
 
 it('returns no federal table before the earliest loaded period', function () {
@@ -38,9 +40,9 @@ it('cuts the federal lowest bracket to 14% from July 1 2025', function () {
         ->and(FederalConstants::for('2025-07-01')['tax']['brackets'][0])->toBe([5737500, '0.14']);
 });
 
-it('loads all four federal periods', function () {
+it('loads all five federal periods', function () {
     expect(FederalConstants::loadedPeriods())
-        ->toBe(['2025-01-01', '2025-07-01', '2026-01-01', '2026-07-01']);
+        ->toBe(['2025-01-01', '2025-07-01', '2026-01-01', '2026-07-01', '2027-01-01']);
 });
 
 // ── Provinces: the mid-year (prorated) changes the July editions introduced.
@@ -162,12 +164,88 @@ it('withholds less federal tax after the July 1 2025 rate cut', function () {
     expect($after->federalTaxCents)->toBeLessThan($before->federalTaxCents);
 });
 
-// ── Upcoming (T4127 124th edition, Jan 1 2027) — announced but not yet loadable.
+// ── 2027 (T4127 124th edition; Revenu Québec TP-1015 2027-01).
 
-it('will cut the base CPP rate to 4.75% on Jan 1 2027', function () {
-    // The 123rd edition announces base CPP 4.95% → 4.75% (combined 9.90% → 9.50%)
-    // effective Jan 1 2027. Deferred until the 124th edition publishes the 2027
-    // YMPE/YAMPE needed to derive max_contribution_cents (see FederalConstants
-    // TODO(2027)). Un-skip once the '2027-01-01' period is added.
-    expect(FederalConstants::for('2027-01-15')['cpp']['base_rate'])->toBe('0.0475');
-})->skip('Awaiting T4127 124th edition (2027 CPP ceilings) — see FederalConstants TODO(2027).');
+it('cuts the base CPP rate to 4.75% on Jan 1 2027', function () {
+    $cpp = FederalConstants::for('2027-01-15')['cpp'];
+
+    expect($cpp['base_rate'])->toBe('0.0475')                     // 4.95% → 4.75%
+        ->and($cpp['first_additional_rate'])->toBe('0.0100')      // unchanged
+        ->and($cpp['rate'])->toBe('0.0575')
+        ->and($cpp['max_pensionable_cents'])->toBe(7670000)       // YMPE $76,700
+        ->and($cpp['max_contribution_cents'])->toBe(420900)       // $4,209.00 (Table 8.3)
+        ->and(FederalConstants::for('2027-01-15')['cpp2']['upper_cents'])->toBe(8740000)       // YAMPE $87,400
+        ->and(FederalConstants::for('2027-01-15')['cpp2']['max_contribution_cents'])->toBe(42800) // $428.00
+        ->and(FederalConstants::for('2027-01-15')['ei']['max_premium_cents'])->toBe(116112)    // $1,161.12
+        ->and(FederalConstants::for('2026-12-31')['cpp']['base_rate'])->toBe('0.0495');      // 2026 untouched
+});
+
+it('loads the 2027 federal brackets with the published K constants', function () {
+    $tax = FederalConstants::for('2027-01-15')['tax'];
+
+    expect($tax['brackets'])->toBe([
+        [6004400, '0.14', 0],
+        [12008800, '0.205', 390300],
+        [18615700, '0.26', 1050800],
+        [26520300, '0.29', 1609200],
+        [null, '0.33', 2670100],
+    ])
+        ->and($tax['bpa_max_cents'])->toBe(1687900)               // BPAF $16,879
+        ->and($tax['bpa_min_cents'])->toBe(1521400)               // $15,214
+        ->and($tax['canada_employment_max_cents'])->toBe(154000); // CEA $1,540
+});
+
+it('loads a 2027 table for every province and territory', function (string $province, string $lowestRate, int $bpa) {
+    $table = ProvincialConstants::for($province, '2027-01-15');
+
+    expect($table)->not->toBeNull()
+        ->and($table['lowest_rate'])->toBe($lowestRate)
+        ->and($table['bpa_cents'])->toBe($bpa)
+        ->and(ProvincialConstants::coveredThrough($province))->toBe('2027-12-31');
+})->with([
+    'AB' => ['AB', '0.08', 2322500],
+    'BC (5.60% full year, indexation paused)' => ['BC', '0.056', 1321600],
+    'MB (frozen)' => ['MB', '0.108', 1578000],
+    'NB' => ['NB', '0.094', 1401900],
+    'NL ($15,000 + indexation)' => ['NL', '0.087', 1549500],
+    'NS' => ['NS', '0.0879', 1235000],
+    'NT' => ['NT', '0.059', 1867200],
+    'NU' => ['NU', '0.04', 2017000],
+    'ON' => ['ON', '0.0505', 1326100],
+    'PE' => ['PE', '0.095', 1500000],
+    'SK (+$500)' => ['SK', '0.105', 2141100],
+    'YT' => ['YT', '0.064', 1687900],
+    'QC (TP-1015.G)' => ['QC', '0.14', 1954900],
+]);
+
+it('bills PEI\'s over-$200,000 bracket at 20% for 2027, not the prorated 21%', function () {
+    expect(ProvincialConstants::for('PE', '2026-12-31')['brackets'][5][1])->toBe('0.21')
+        ->and(ProvincialConstants::for('PE', '2027-01-15')['brackets'][5])->toBe([null, '0.20', 846400]);
+});
+
+it('uses the full-year $690 BC tax reduction in 2027', function () {
+    expect(ProvincialConstants::for('BC', '2027-01-15')['tax_reduction']['base_cents'])->toBe(69000)
+        ->and(ProvincialConstants::for('BC', '2026-12-31')['tax_reduction']['base_cents'])->toBe(80500);
+});
+
+it('loads the 2027 Quebec tables from Revenu Québec TP-1015.G', function () {
+    $qc = ProvincialConstants::for('QC', '2027-01-15');
+    $q = $qc['quebec'];
+
+    expect($qc['brackets'])->toBe([
+        [5605500, '0.14', 0],
+        [11210500, '0.19', 280200],
+        [13641000, '0.24', 840800],
+        [null, '0.2575', 1079500],
+    ])
+        ->and($q['worker_deduction_max_cents'])->toBe(149500)     // $1,495
+        ->and($q['qpp']['rate'])->toBe('0.0630')
+        ->and($q['qpp']['max_pensionable_cents'])->toBe(7670000)  // $76,700
+        ->and($q['qpp']['max_contribution_cents'])->toBe(461160)  // $4,611.60
+        ->and($q['qpp2']['upper_cents'])->toBe(8740000)           // $87,400
+        ->and($q['qpp2']['max_contribution_cents'])->toBe(42800)  // $428
+        ->and($q['ei']['rate'])->toBe('0.0129')
+        ->and($q['ei']['max_premium_cents'])->toBe(91332)         // $913.32
+        ->and($q['qpip']['max_insurable_cents'])->toBe(10600000)  // $106,000
+        ->and($q['qpip']['max_employee_premium_cents'])->toBe(45580); // $455.80
+});
