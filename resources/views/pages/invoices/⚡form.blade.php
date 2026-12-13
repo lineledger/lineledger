@@ -10,6 +10,8 @@ use App\Enums\PermissionAction;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\EntersExchangeRate;
+use App\Enums\SalesDocumentKind;
+use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -29,7 +31,6 @@ use App\Models\TaxCode;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\InvoicePoster;
-use App\Services\Posting\TaxCalculator;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -45,6 +46,7 @@ use App\Support\Access\RecordRedirect;
 new #[Title('Invoice')] class extends Component
 {
     use EntersExchangeRate;
+    use ComputesSalesLines;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -190,7 +192,9 @@ new #[Title('Invoice')] class extends Component
                 'tax' => (int) $l->line_tax_cents,
                 'secondary_tax' => (int) $l->secondary_tax_cents,
                 'total' => (int) $l->line_total_cents,
+                ...$this->specialLineState($l),
             ])->all();
+            $this->fillSalesLineAmounts();
         } else {
             $this->invoice_date = $this->company->currentDateTime()->toDateString();
             $this->due_date = $this->company->currentDateTime()->addDays(30)->toDateString();
@@ -280,6 +284,7 @@ new #[Title('Invoice')] class extends Component
             'tax' => 0,
             'secondary_tax' => 0,
             'total' => 0,
+            ...$this->specialLineDefaults(),
         ];
     }
 
@@ -319,6 +324,10 @@ new #[Title('Invoice')] class extends Component
         }
 
         if (! str_ends_with($key, '.item_id')) {
+            if ($this->handleSalesLineUpdate($key)) {
+                return;
+            }
+
             $i = (int) explode('.', $key)[0];
 
             // The tax picker is a multi-select bound to tax_code_ids; fan the
@@ -358,6 +367,10 @@ new #[Title('Invoice')] class extends Component
 
         if ($itemId) {
             $item = Item::find($itemId);
+
+            if ($this->applySpecialSalesItem($i, $item)) {
+                return;
+            }
 
             if ($item && $item->type === ItemType::Bundle) {
                 $this->expandBundle($i, $item);
@@ -596,7 +609,7 @@ new #[Title('Invoice')] class extends Component
     {
         return [
             'item_id' => $tl->item_id,
-            'account_id' => $tl->account_id ?? $this->configuredSalesAccountId,
+            'account_id' => $tl->account_id ?? ($tl->line_type?->isSpecial() ? null : $this->configuredSalesAccountId),
             'description' => $tl->description ?? '',
             'service_date' => '',
             'quantity' => Quantity::format($tl->quantity),
@@ -612,6 +625,7 @@ new #[Title('Invoice')] class extends Component
             'tax' => 0,
             'secondary_tax' => 0,
             'total' => 0,
+            ...$this->specialLineState($tl),
         ];
     }
 
@@ -653,7 +667,7 @@ new #[Title('Invoice')] class extends Component
                 'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
                 'quantity' => ($line['quantity'] ?? '') === '' ? '1' : $line['quantity'],
-                'unit_price_cents' => Money::fromString(($line['unit_price'] ?? '') === '' ? '0' : $line['unit_price'])->cents,
+                ...$this->salesLinePriceFields($line),
                 'line_discount_pct' => ($line['discount_pct'] ?? '') !== '' ? $line['discount_pct'] : null,
                 'line_markup_pct' => ($line['markup_pct'] ?? '') !== '' ? $line['markup_pct'] : null,
                 'tax_code_id' => $line['tax_code_id'] ?? null,
@@ -689,39 +703,6 @@ new #[Title('Invoice')] class extends Component
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name']);
-    }
-
-    protected function recalcLine(int $i): void
-    {
-        $calc = app(TaxCalculator::class);
-
-        $line = $this->lines[$i];
-
-        $qty = $line['quantity'] === '' ? '0' : $line['quantity'];
-        $price = $line['unit_price'] === '' ? '0' : $line['unit_price'];
-
-        try {
-            $unitCents = Money::fromString($price)->cents;
-        } catch (Throwable) {
-            $unitCents = 0;
-        }
-
-        $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
-        $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
-
-        // Keep the multi-select picker in step with the columns when a tax code
-        // is set indirectly (item/account/contact defaults, bundles, etc.).
-        $this->lines[$i]['tax_code_ids'] = array_values(array_filter([$line['tax_code_id'], $line['secondary_tax_code_id'] ?? null]));
-
-        $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
-        $markupPct = ($line['markup_pct'] ?? '') === '' ? null : $line['markup_pct'];
-
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, $markupPct, $secondaryTaxCode);
-
-        $this->lines[$i]['subtotal'] = $totals['subtotal_cents'];
-        $this->lines[$i]['tax'] = $totals['tax_cents'];
-        $this->lines[$i]['secondary_tax'] = $totals['secondary_tax_cents'];
-        $this->lines[$i]['total'] = $totals['total_cents'];
     }
 
     public function saveDraft(): void
@@ -801,13 +782,13 @@ new #[Title('Invoice')] class extends Component
 
         if ($defaultAccountId !== null) {
             foreach ($this->lines as $i => $line) {
-                if (empty($line['account_id'])) {
+                if (empty($line['account_id']) && ($line['line_type'] ?? 'standard') === 'standard') {
                     $this->lines[$i]['account_id'] = $defaultAccountId;
                 }
             }
         }
 
-        if (! $accountColumnVisible && collect($this->lines)->contains(fn (array $l): bool => empty($l['account_id']))) {
+        if (! $accountColumnVisible && collect($this->lines)->contains(fn (array $l): bool => empty($l['account_id']) && ($l['line_type'] ?? 'standard') !== 'subtotal')) {
             $this->addError('lines', __('Set a default sales account in invoice settings, or show the Account column to code each line.'));
 
             return;
@@ -845,13 +826,15 @@ new #[Title('Invoice')] class extends Component
             'document_discount_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
-            'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
+            'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string', 'max:8000'],
             'lines.*.service_date' => ['nullable', 'date'],
             'lines.*.quantity' => ['required', 'numeric', 'min:0'],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.markup_pct' => ['nullable', 'numeric', 'min:0'],
+            'lines.*.line_type' => ['nullable', 'string'],
+            'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
@@ -878,11 +861,11 @@ new #[Title('Invoice')] class extends Component
             'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn (array $line): array => [
                 'item_id' => $line['item_id'] ?? null,
-                'account_id' => $line['account_id'],
+                'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
                 'service_date' => ($line['service_date'] ?? '') ?: null,
                 'quantity' => $line['quantity'],
-                'unit_price_cents' => Money::fromString($line['unit_price'])->cents,
+                ...$this->salesLinePriceFields($line),
                 'line_discount_pct' => ($line['discount_pct'] ?? '') !== '' ? $line['discount_pct'] : null,
                 'line_markup_pct' => ($line['markup_pct'] ?? '') !== '' ? $line['markup_pct'] : null,
                 'tax_code_id' => $line['tax_code_id'] ?? null,
@@ -938,7 +921,7 @@ new #[Title('Invoice')] class extends Component
     #[Computed]
     public function itemOptions()
     {
-        $items = Item::query()->with('category')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku', 'item_category_id'])
+        $items = Item::query()->with('category')->allowedOn(SalesDocumentKind::Invoice)->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku', 'item_category_id'])
             ->map(fn ($i) => ['id' => $i->id, 'name' => $i->name, 'sku' => $i->sku, 'category' => $i->category?->name]);
 
         // Membership levels are pickable too (a "level:{id}" sentinel id) so dues
@@ -1093,7 +1076,10 @@ new #[Title('Invoice')] class extends Component
             ? max(0, min((int) round($sub * (float) $this->document_discount_pct / 100), $sub))
             : 0;
 
-        return ['subtotal' => $sub, 'tax' => $tax, 'discount' => $discount, 'total' => $sub + $tax - $discount];
+        $total = $sub + $tax - $discount;
+        $payments = $this->paymentLinesTotal();
+
+        return ['subtotal' => $sub, 'tax' => $tax, 'discount' => $discount, 'total' => $total, 'payments' => $payments, 'balance' => $total - $payments];
     }
 
     /**
@@ -1404,7 +1390,8 @@ new #[Title('Invoice')] class extends Component
                         <x-account-combo.options key="accounts" :options="$this->accountOptions" />
                     @endif
                     @foreach ($lines as $i => $line)
-                        <tr wire:key="line-{{ $i }}" data-test="invoice-line-row" class="block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0">
+                        @php($lineType = $line['line_type'] ?? 'standard')
+                        <tr wire:key="line-{{ $i }}" data-test="invoice-line-row" data-line-type="{{ $lineType }}" @class(['block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0', 'bg-muted/60' => $lineType === 'subtotal'])>
                             @if ($fieldVisibility['item_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Item') }}</span>
@@ -1424,36 +1411,45 @@ new #[Title('Invoice')] class extends Component
                             @if ($fieldVisibility['account_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Account') }}</span>
-                                    <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="line-account" />
+                                    @if (in_array($lineType, ['standard', 'discount'], true))
+                                        <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="line-account" />
+                                    @endif
                                     @error('lines.'.$i.'.account_id') <flux:text class="mt-1 text-xs text-red-600">{{ __('Account is required.') }}</flux:text> @enderror
                                 </td>
                             @endif
                             @if ($fieldVisibility['qty_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Qty') }}</span>
-                                    <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="line-qty" />
+                                    @if ($lineType === 'standard')
+                                        <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="line-qty" />
+                                    @endif
                                 </td>
                             @endif
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
-                                <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="line-unit-price" />
+                                <x-sales-line.rate :index="$i" :line="$line" />
                             </td>
                             @if ($fieldVisibility['discount_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
-                                    <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" data-test="line-discount-pct" />
+                                    @if ($lineType === 'standard')
+                                        <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" data-test="line-discount-pct" />
+                                    @endif
                                 </td>
                             @endif
                             @if ($fieldVisibility['markup_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Markup %') }}</span>
-                                    <flux:input wire:model.live="lines.{{ $i }}.markup_pct" class="lg:text-right" placeholder="0" data-test="line-markup-pct" />
+                                    @if ($lineType === 'standard')
+                                        <flux:input wire:model.live="lines.{{ $i }}.markup_pct" class="lg:text-right" placeholder="0" data-test="line-markup-pct" />
+                                    @endif
                                 </td>
                             @endif
                             @if ($fieldVisibility['tax_column'])
                                 @php($selectedTaxIds = $line['tax_code_ids'] ?? [])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Tax') }}</span>
+                                    @if (in_array($lineType, ['standard', 'discount'], true))
                                     <flux:dropdown>
                                         <flux:button
                                             variant="outline"
@@ -1472,6 +1468,7 @@ new #[Title('Invoice')] class extends Component
                                             </flux:menu.checkbox.group>
                                         </flux:menu>
                                     </flux:dropdown>
+                                    @endif
                                 </td>
                             @endif
                             @if ($this->showClassColumn)
@@ -1498,7 +1495,7 @@ new #[Title('Invoice')] class extends Component
                             @endif
                             <td class="flex items-center justify-between px-2 py-1 font-mono lg:table-cell lg:py-2 lg:text-right" data-test="line-total">
                                 <span class="text-xs font-medium text-muted-foreground lg:hidden">{{ __('Amount') }}</span>
-                                <span>{{ number_format($line['total'] / 100, 2) }}</span>
+                                <x-sales-line.amount :line="$line" />
                             </td>
                             <td class="block px-2 pt-2 text-right lg:table-cell lg:p-2">
                                 <flux:button variant="ghost" size="sm" icon="x-mark" type="button" tabindex="-1" wire:click="removeLine({{ $i }})">
@@ -1545,6 +1542,18 @@ new #[Title('Invoice')] class extends Component
                         <td class="px-2 py-2 text-right font-mono font-semibold" data-test="invoice-total">{{ number_format($this->totals['total'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
+                    @if ($this->totals['payments'] > 0)
+                        <tr>
+                            <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-medium">{{ __('Payments received') }}</td>
+                            <td class="px-2 py-2 text-right font-mono" data-test="invoice-payment-lines">({{ number_format($this->totals['payments'] / 100, 2) }})</td>
+                            <td></td>
+                        </tr>
+                        <tr class="text-base">
+                            <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-semibold">{{ __('Balance due') }}</td>
+                            <td class="px-2 py-2 text-right font-mono font-semibold" data-test="invoice-balance-due">{{ number_format($this->totals['balance'] / 100, 2) }}</td>
+                            <td></td>
+                        </tr>
+                    @endif
                 </tfoot>
             </table>
 
@@ -1561,6 +1570,10 @@ new #[Title('Invoice')] class extends Component
                     <flux:input wire:model.live="document_discount_pct" class="w-24 text-right" placeholder="0" />
                 </div>
                 <div class="flex justify-between text-base"><span class="font-semibold">{{ __('Total') }}</span><span class="font-mono font-semibold">{{ number_format($this->totals['total'] / 100, 2) }}</span></div>
+                @if ($this->totals['payments'] > 0)
+                    <div class="flex justify-between"><span class="font-medium">{{ __('Payments received') }}</span><span class="font-mono">({{ number_format($this->totals['payments'] / 100, 2) }})</span></div>
+                    <div class="flex justify-between text-base"><span class="font-semibold">{{ __('Balance due') }}</span><span class="font-mono font-semibold">{{ number_format($this->totals['balance'] / 100, 2) }}</span></div>
+                @endif
             </div>
         </div>
 

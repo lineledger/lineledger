@@ -7,6 +7,8 @@ use App\Enums\StockAdjustmentReason;
 use App\Models\Item;
 use App\Models\StockAdjustment;
 use App\Services\Posting\StockAdjustmentPoster;
+use App\Services\References\ItemReferenceRegistry;
+use App\Services\References\RecordReferences;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -57,6 +59,7 @@ final class SaveItem
             $tracking = $type->tracksInventory();
 
             $this->ensureTypeFields($type, $data);
+            $this->ensureTypeChangeAllowed($type, $item);
 
             $payload = [
                 'name' => $data['name'],
@@ -189,6 +192,34 @@ final class SaveItem
         if ($type === ItemType::Payment && empty($data['deposit_account_id'])) {
             throw ValidationException::withMessages([
                 'deposit_account_id' => __('Choose where this payment is deposited.'),
+            ]);
+        }
+    }
+
+    /**
+     * An item already on a document can't become, or stop being, a Subtotal,
+     * Discount or Payment item: re-saving those documents would change what their
+     * lines mean (a sold line turning into a discount, say). QuickBooks refuses the
+     * same change.
+     */
+    protected function ensureTypeChangeAllowed(ItemType $type, ?Item $item): void
+    {
+        if (! $item || ! $item->exists || $item->type === $type) {
+            return;
+        }
+
+        if (! $item->type->isSpecialLine() && ! $type->isSpecialLine()) {
+            return;
+        }
+
+        $reference = RecordReferences::firstReference(ItemReferenceRegistry::class, (int) $item->id);
+
+        if ($reference !== null) {
+            throw ValidationException::withMessages([
+                'type' => __('This item is already used on :where, so it can’t change to or from a :type item.', [
+                    'where' => RecordReferences::describe($reference),
+                    'type' => ($type->isSpecialLine() ? $type : $item->type)->label(),
+                ]),
             ]);
         }
     }
