@@ -201,6 +201,15 @@ it('answers deletion-blocked when deleting an account that has transactions', fu
     assertProblemShape($this->deleteJson("/api/v1/accounts/{$this->income->id}", [], $this->h), ProblemType::DeletionBlocked, 409);
 });
 
+it('answers precondition-failed with the current ETag when If-Match is stale', function () {
+    $id = $this->postJson('/api/v1/journal-entries', journalEntryBody($this->bank, $this->income, extra: ['post' => false]), $this->h)->assertCreated()->json('data.id');
+
+    $response = $this->postJson("/api/v1/journal-entries/{$id}/post", [], $this->h + ['If-Match' => '"99"']);
+
+    assertProblemShape($response, ProblemType::PreconditionFailed, 412);
+    expect($response->headers->get('ETag'))->toMatch('/^"\d+"$/');
+});
+
 it('answers record-being-edited with Retry-After while someone edits the record', function () {
     app()->instance('current_company', $this->company);
     $editor = editLockMember($this->company, CompanyRole::Accountant);

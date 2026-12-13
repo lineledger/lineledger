@@ -497,6 +497,11 @@ final class BackupTableRegistry
             // Idempotency-Key claims and the responses a retry replays. Kept a
             // day, keyed by API keys and record ids that change on restore.
             ['table' => 'api_idempotency_keys', 'reason' => 'ephemeral API retry state; expires after 24 hours'],
+
+            // Deletion tombstones for API sync clients. They name record ids,
+            // which change on restore, so a restored organization starts a
+            // fresh sync instead (documented in the API guide).
+            ['table' => 'api_tombstones', 'reason' => 'API sync tombstones; ids change on restore, so clients resync'],
         ];
     }
 }

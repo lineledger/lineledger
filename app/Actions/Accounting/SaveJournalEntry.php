@@ -97,6 +97,10 @@ final class SaveJournalEntry
             }
 
             $entry->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $entry->wasRecentlyCreated) {
+                $entry->bumpRowVersion();
+            }
 
             $order = 0;
             foreach ($lines as $i => $line) {

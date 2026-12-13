@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Concerns\TracksCustomerRefunds;
 use App\Enums\CreditMemoStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -28,7 +30,7 @@ use Illuminate\Support\Carbon;
 ])]
 class CreditMemo extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes, TracksCustomerRefunds;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes, TracksCustomerRefunds;
 
     /**
      * @return BelongsTo<Contact, $this>

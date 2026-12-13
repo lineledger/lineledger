@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\TaxReturnPayment;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,6 +12,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class TaxReturnPaymentResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -38,6 +41,7 @@ class TaxReturnPaymentResource extends JsonResource
             'posted_at' => optional($this->posted_at)->toIso8601String(),
             'voided_at' => optional($this->voided_at)->toIso8601String(),
             'journal_entry_id' => $this->journal_entry_id,
+            ...$this->versionFields(),
         ];
     }
 }

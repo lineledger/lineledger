@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\PaymentTerm;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,6 +12,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class PaymentTermResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -21,7 +24,7 @@ class PaymentTermResource extends JsonResource
             'name' => $this->name,
             'days' => (int) $this->days,
             'is_active' => (bool) $this->is_active,
-            'created_at' => optional($this->created_at)->toIso8601String(),
+            ...$this->versionFields(),
         ];
     }
 }

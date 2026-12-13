@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\StockAdjustment;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -11,6 +12,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class StockAdjustmentResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -32,6 +35,7 @@ class StockAdjustmentResource extends JsonResource
                 'unit_cost_cents' => (int) $line->unit_cost_cents,
                 'notes' => $line->notes,
             ])->all()),
+            ...$this->versionFields(),
         ];
     }
 }

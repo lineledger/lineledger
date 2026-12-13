@@ -119,6 +119,10 @@ final class SaveBill
             }
 
             $bill->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $bill->wasRecentlyCreated) {
+                $bill->bumpRowVersion();
+            }
 
             foreach (array_values($data['lines']) as $index => $line) {
                 $taxCode = isset($line['tax_code_id'])

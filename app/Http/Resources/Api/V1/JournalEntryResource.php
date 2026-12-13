@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\JournalEntry;
 use App\Support\Currency;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class JournalEntryResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -45,6 +48,7 @@ class JournalEntryResource extends JsonResource
                 'foreign_debit_cents' => (int) $line->foreign_debit_cents,
                 'foreign_credit_cents' => (int) $line->foreign_credit_cents,
             ])->all(),
+            ...$this->versionFields(),
         ];
     }
 

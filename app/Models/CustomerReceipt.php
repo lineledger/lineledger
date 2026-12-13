@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Concerns\TracksCustomerRefunds;
 use App\Enums\ChequeStatus;
 use App\Enums\ReceiptStatus;
@@ -31,7 +33,7 @@ use Illuminate\Support\Facades\DB;
 ])]
 class CustomerReceipt extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes, TracksCustomerRefunds;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes, TracksCustomerRefunds;
 
     /**
      * Where this receipt was applied BEFORE SaveReceipt last rewrote its

@@ -13,6 +13,7 @@ use App\Services\Deletion\DeletableDocuments;
 use App\Services\Deletion\TransactionDeleter;
 use App\Services\References\RecordReferences;
 use App\Support\Api\IdempotencyClaims;
+use App\Support\Api\Preconditions;
 use App\Support\Api\ProblemType;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +23,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
  * Shared base for the v1 JSON API. Centralizes the current-company accessor,
@@ -66,6 +68,10 @@ abstract class ApiController extends Controller
             // Action just persisted is rolled back too. Posters that open their
             // own transaction simply nest as a savepoint.
             return DB::transaction(function () use ($fn) {
+                // If-Match, again, with the record locked (CheckIfMatch made the
+                // first check before the write started).
+                Preconditions::recheck();
+
                 $result = $fn();
 
                 // Last step inside the transaction: an Idempotency-Key claim
@@ -74,9 +80,10 @@ abstract class ApiController extends Controller
 
                 return $result;
             });
-        } catch (ClientSafeException $e) {
+        } catch (ClientSafeException|HttpExceptionInterface $e) {
             // Re-throw so the renderers in bootstrap/app.php map it to the right
-            // status with its client-safe message.
+            // status with its client-safe message (or, for an HTTP exception such
+            // as a 412 from the If-Match recheck, its own status).
             throw $e;
         } catch (RuntimeException $e) {
             // A poster failed for an internal/config reason (missing control

@@ -5,9 +5,11 @@ use App\Exceptions\Api\ProblemException;
 use App\Exceptions\Deletion\DeletionBlockedException;
 use App\Exceptions\EditLocks\RecordEditLockedException;
 use App\Exceptions\Posting\AlreadyPostedException;
+use App\Http\Middleware\AddEntityTag;
 use App\Http\Middleware\AddRateLimitHeaders;
 use App\Http\Middleware\AuthenticateApiKey;
 use App\Http\Middleware\BindMcpCompany;
+use App\Http\Middleware\CheckIfMatch;
 use App\Http\Middleware\CheckSiteMaintenance;
 use App\Http\Middleware\EnsureAiFeaturesEnabled;
 use App\Http\Middleware\EnsureApiAbility;
@@ -114,6 +116,8 @@ return Application::configure(basePath: dirname(__DIR__))
             '2fa.confirm' => RequireTwoFactorConfirmation::class,
             'api.edit_lock' => RejectEditLockedRecords::class,
             'api.idempotency' => HandleIdempotencyKey::class,
+            'api.precondition' => CheckIfMatch::class,
+            'api.etag' => AddEntityTag::class,
         ]);
 
         // API-key auth (and the ability gate) must run before route-model

@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\Deposit;
 use App\Support\Currency;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class DepositResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -41,6 +44,7 @@ class DepositResource extends JsonResource
                 'description' => $line->description,
                 'amount_cents' => (int) $line->amount_cents,
             ])->all(),
+            ...$this->versionFields(),
         ];
     }
 

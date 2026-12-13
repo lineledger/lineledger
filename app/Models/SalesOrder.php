@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\SalesOrderStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -17,7 +19,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class SalesOrder extends Model
 {
-    use BelongsToCompany, SoftDeletes;
+    use BelongsToCompany, HasRowVersion, RecordsApiTombstones, SoftDeletes;
 
     /**
      * @return BelongsTo<Contact, $this>

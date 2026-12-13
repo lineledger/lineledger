@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\AssetStatus;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -29,7 +31,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class Asset extends Model
 {
-    use BelongsToCompany, HasFactory, SoftDeletes;
+    use BelongsToCompany, HasFactory, HasRowVersion, RecordsApiTombstones, SoftDeletes;
 
     /**
      * @return BelongsTo<AssetCategory, $this>

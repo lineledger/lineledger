@@ -126,6 +126,10 @@ final class SaveBillPayment
             }
 
             $payment->applications()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $payment->wasRecentlyCreated) {
+                $payment->bumpRowVersion();
+            }
 
             foreach ($data['applications'] ?? [] as $application) {
                 $payment->applications()->create([

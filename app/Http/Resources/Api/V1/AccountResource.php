@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Api\V1;
 
 use App\Enums\Activity;
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\Account;
 use App\Support\Access\ApiViewer;
 use Illuminate\Http\Request;
@@ -13,6 +14,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class AccountResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -34,7 +37,7 @@ class AccountResource extends JsonResource
             'is_active' => (bool) $this->is_active,
             // Null when the key's creator may not see account balances.
             'balance_cents' => ApiViewer::canViewBalances(Activity::Accounts) ? (int) $this->balance_cents : null,
-            'created_at' => optional($this->created_at)->toIso8601String(),
+            ...$this->versionFields(),
         ];
     }
 }

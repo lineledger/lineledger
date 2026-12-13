@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\AccountSubtype;
 use App\Support\Access\ContactSignIn;
 use App\Support\Locales;
@@ -35,7 +37,7 @@ use Illuminate\Support\Facades\DB;
 ])]
 class Contact extends Model implements AuthenticatableContract, HasLocalePreference
 {
-    use AuthenticatableTrait, BelongsToCompany, HasFactory, Notifiable, SoftDeletes;
+    use AuthenticatableTrait, BelongsToCompany, HasFactory, HasRowVersion, Notifiable, RecordsApiTombstones, SoftDeletes;
 
     /**
      * The optional employee-portal password hash must never leak through
@@ -405,5 +407,15 @@ class Contact extends Model implements AuthenticatableContract, HasLocalePrefere
     public function preferredLocale(): string
     {
         return Locales::forDocument($this, $this->company);
+    }
+
+    /**
+     * Cached balances, recomputed from the ledger, don't move row_version.
+     *
+     * @return list<string>
+     */
+    public function rowVersionIgnores(): array
+    {
+        return ['ar_balance_cents', 'ap_balance_cents', 'remember_token'];
     }
 }

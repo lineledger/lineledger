@@ -202,7 +202,8 @@ it('gives every list operation sort and direction, and every request body a conc
         ->and($spec['components']['schemas'])->not->toHaveKey('GenericInput');
 
     foreach ($spec['paths'] as $path => $item) {
-        if (str_contains($path, '{') || ! isset($item['get'])) {
+        // /deletions is the sync feed, not a filterable list.
+        if (str_contains($path, '{') || ! isset($item['get']) || $path === '/deletions') {
             continue;
         }
 
@@ -404,7 +405,8 @@ it('ties each list\'s sort and status enums and searched columns to ListConfig',
     $covered = [];
 
     foreach ($spec['paths'] as $path => $item) {
-        if (str_contains($path, '{') || ! isset($item['get'])) {
+        // /deletions is the sync feed, not a filterable list.
+        if (str_contains($path, '{') || ! isset($item['get']) || $path === '/deletions') {
             continue;
         }
 
@@ -534,4 +536,30 @@ it('documents Idempotency-Key, its 409 and Idempotent-Replayed on every POST, an
     expect($spec['components']['parameters']['IdempotencyKey'])->toMatchArray(['name' => 'Idempotency-Key', 'in' => 'header', 'required' => false])
         ->and($spec['components']['responses']['Conflict']['x-problem-types'])->toContain('idempotency-request-in-progress')
         ->and($spec['components']['responses']['ValidationError']['x-problem-types'])->toContain('idempotency-key-reused');
+});
+
+it('documents If-Match and 412 on every update, delete and action, ETag on records, and the sync parameters on every list', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+
+    foreach (specOperations($spec) as [$path, $method, $operation]) {
+        $label = strtoupper($method)." {$path}";
+        $refs = array_column($operation['parameters'] ?? [], '$ref');
+        $conditional = in_array($method, ['patch', 'delete'], true) || ($method === 'post' && str_contains($path, '{'));
+
+        expect(in_array('#/components/parameters/IfMatch', $refs, true))->toBe($conditional, "{$label} If-Match")
+            ->and(array_key_exists('412', $operation['responses']))->toBe($conditional, "{$label} 412");
+
+        if ($method === 'get' && ! str_contains($path, '{') && $path !== '/deletions') {
+            expect(in_array('#/components/parameters/updatedSince', $refs, true))->toBeTrue("{$label} updated_since")
+                ->and(in_array('#/components/parameters/cursor', $refs, true))->toBeTrue("{$label} cursor");
+        }
+
+        if ($method === 'get' && str_contains($path, '{')) {
+            $name = basename((string) $operation['responses']['200']['$ref']);
+            expect($spec['components']['responses'][$name]['headers'] ?? [])->toHaveKey('ETag', message: "{$label} ETag");
+        }
+    }
+
+    expect($spec['components']['schemas']['Invoice']['properties'])->toHaveKeys(['row_version', 'created_at', 'updated_at'])
+        ->and($spec['paths'])->toHaveKey('/deletions');
 });

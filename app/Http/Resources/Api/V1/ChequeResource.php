@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\Cheque;
 use App\Support\Currency;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class ChequeResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -57,6 +60,7 @@ class ChequeResource extends JsonResource
                 'tax_cents' => (int) $line->tax_cents,
                 'secondary_tax_cents' => (int) $line->secondary_tax_cents,
             ])->all(),
+            ...$this->versionFields(),
         ];
     }
 

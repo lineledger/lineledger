@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\TaxReturnStatus;
 use App\Exceptions\Posting\PostedDocumentDeletionException;
 use App\Services\Tax\FlatRateFigures;
@@ -27,7 +29,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class TaxReturn extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, HasFactory, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasFactory, HasRowVersion, RecordsApiTombstones, SoftDeletes;
 
     /**
      * The entry GuardsPostedDeletion checks: filing posts the return's
