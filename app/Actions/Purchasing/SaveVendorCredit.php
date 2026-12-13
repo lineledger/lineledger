@@ -2,6 +2,7 @@
 
 namespace App\Actions\Purchasing;
 
+use App\Actions\Sales\SalesLineBuilder;
 use App\Enums\VendorCreditStatus;
 use App\Models\Company;
 use App\Models\Contact;
@@ -93,6 +94,9 @@ final class SaveVendorCredit
                     'currency_code' => $currencyCode,
                 ]);
             }
+
+            // Subtotal, Discount and Payment items belong to sales forms only.
+            app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
 
             $credit->lines()->delete();
 

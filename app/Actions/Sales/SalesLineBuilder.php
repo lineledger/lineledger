@@ -103,6 +103,12 @@ final class SalesLineBuilder
                     break;
 
                 default:
+                    // An item line sent without an account or price (the API allows
+                    // it) takes the item's, as picking the item on a form does.
+                    $input['account_id'] ??= $item?->income_account_id;
+                    if ($item !== null && ($line['unit_price_cents'] ?? null) === null) {
+                        $input['unit_price_cents'] = (int) $item->default_price_cents;
+                    }
             }
 
             if ($type !== DocumentLineType::Subtotal && empty($input['account_id'])) {
@@ -133,7 +139,7 @@ final class SalesLineBuilder
                 'service_date' => ! empty($line['service_date'])
                     ? CarbonImmutable::parse($line['service_date'])->toDateString()
                     : null,
-                'quantity' => $standard ? $line['quantity'] : $result['quantity'],
+                'quantity' => $standard ? ($line['quantity'] ?? '1') : $result['quantity'],
                 'unit_price_cents' => $result['unit_price_cents'],
                 'line_discount_cents' => $result['discount_cents'],
                 'line_discount_pct' => $standard ? ($line['line_discount_pct'] ?? null) : null,
@@ -169,13 +175,15 @@ final class SalesLineBuilder
      * Each line's type, from its item, for documents that store their lines
      * without working them out (recurring documents, invoice templates): those
      * are worked out when the document they produce is saved. Refuses an item
-     * the document can't hold.
+     * the document can't hold. A null $kind means a purchase document (a bill,
+     * purchase order, vendor credit or recurring bill), which takes no special item.
      *
      * @param  array<int, array<string, mixed>>  $lines
      * @return list<DocumentLineType>
      */
-    public function lineTypes(array $lines, SalesDocumentKind $kind, bool $purchase = false): array
+    public function lineTypes(array $lines, ?SalesDocumentKind $kind): array
     {
+        $purchase = $kind === null;
         $lines = array_values($lines);
         $items = $this->items($lines, (int) app('current_company')->id);
         $types = [];

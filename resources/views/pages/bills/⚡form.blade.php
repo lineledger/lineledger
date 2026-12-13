@@ -699,6 +699,7 @@ new #[Title('Bill')] class extends Component
     public function itemOptions()
     {
         return Item::query()
+            ->purchasable()
             ->where('is_active', true)
             ->with('category:id,name')
             ->orderBy('name')

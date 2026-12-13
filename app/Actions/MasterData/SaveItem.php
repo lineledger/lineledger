@@ -100,15 +100,19 @@ final class SaveItem
                 $item = Item::create($payload + ['is_active' => $data['is_active'] ?? true]);
             }
 
-            // Bundle components: always cleared first so an item that is no longer a
-            // bundle drops any it used to carry, then rebuilt for a bundle.
-            $item->components()->delete();
-            // Lines are rewritten without touching the header: move its version.
-            if (! $item->wasRecentlyCreated) {
-                $item->bumpRowVersion();
+            // Bundle components: dropped when the item is no longer a bundle, and
+            // rebuilt when components are sent. An update that sends none (the
+            // API has no components field) keeps the bundle's components.
+            if ($type !== ItemType::Bundle || array_key_exists('components', $data)) {
+                $item->components()->delete();
+                // Lines are rewritten without touching the header: move its version.
+                if (! $item->wasRecentlyCreated) {
+                    $item->bumpRowVersion();
+                }
             }
 
-            if ($type === ItemType::Bundle) {
+            if ($type === ItemType::Bundle && array_key_exists('components', $data)) {
+
                 foreach (array_values($data['components'] ?? []) as $index => $component) {
                     if (empty($component['component_item_id'])) {
                         continue;

@@ -2934,13 +2934,19 @@ components:
         country: { type: [string, "null"], minLength: 2, maxLength: 2, description: "Two-letter country code." }
     DocumentLine:
       type: object
-      description: A priced line on an invoice, credit memo or bill.
+      description: >
+        A priced line on an invoice, credit memo or bill. An invoice or credit memo
+        line can also be a QuickBooks-style Subtotal, Discount or Payment line
+        (line_type); a bill line is always standard and carries no line_type.
       properties:
         id: { type: integer }
+        line_type: { type: string, enum: [standard, subtotal, discount, payment], description: "Taken from the line's item: a Subtotal, Discount or Payment item makes that kind of line, anything else (or no item) a standard one." }
+        rate_pct: { type: [string, "null"], description: "A percentage Discount line's rate, as a decimal string; null for every other line." }
+        amount_cents: { type: integer, description: "The line's amount as printed: a Subtotal's sum of the lines above it back to the previous subtotal, a Payment's amount received (negative), otherwise line_subtotal_cents." }
         description: { type: [string, "null"] }
         quantity: { type: string, description: "Decimal quantity as a string." }
-        unit_price_cents: { type: integer }
-        account_id: { type: integer }
+        unit_price_cents: { type: integer, description: "A Discount line's is negative (or 0 for a percentage); a Payment line's is the amount received." }
+        account_id: { type: [integer, "null"], description: "Null only on a Subtotal line." }
         item_id: { type: [integer, "null"] }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"] }
@@ -2960,6 +2966,24 @@ components:
         item_id: { type: [integer, "null"] }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+    SalesOrderLineInput:
+      type: object
+      description: >
+        A priced line for a sales order. Between 1 and 1000 lines per document.
+        A line with a Subtotal, Discount or Payment item (see Item.type) needs no
+        quantity, unit price or account: a Subtotal adds up the lines above it, a
+        Discount takes rate_pct percent of the line above it (or unit_price_cents
+        off, either sign) and posts to the item's account with its own tax code. A Payment item is refused. Any other item line sent
+        without an account or unit price takes the item's.
+      properties:
+        description: { type: [string, "null"], maxLength: 1000 }
+        quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000." }
+        unit_price_cents: { type: integer, minimum: 0, maximum: 999999999999 }
+        account_id: { type: integer }
+        item_id: { type: [integer, "null"] }
+        rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
+        tax_code_id: { type: [integer, "null"] }
+        secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
     CreditMemoLineInput:
       type: object
       description: >
@@ -2970,13 +2994,18 @@ components:
         must still net to a total greater than zero; a payload whose lines net to
         zero or less is refused with 422. A leg that nets negative is posted as a
         credit to its account.
-      required: [quantity, unit_price_cents, account_id]
+        A line with a Subtotal, Discount or Payment item (see Item.type) needs no
+        quantity, unit price or account: a Subtotal adds up the lines above it, a
+        Discount takes rate_pct percent of the line above it (or unit_price_cents
+        off, either sign) and posts to the item's account with its own tax code. A Payment item is refused. Any other item line sent
+        without an account or unit price takes the item's.
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
         quantity: { type: [string, number], description: "Decimal quantity, not zero, between -1,000,000 and 1,000,000." }
         unit_price_cents: { type: integer, minimum: 0, maximum: 999999999999 }
         account_id: { type: integer }
         item_id: { type: [integer, "null"] }
+        rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
     InvoiceLineInput:
@@ -2989,13 +3018,20 @@ components:
         greater than zero; a payload whose lines net to zero or to a credit is
         refused with 422 ("Use a credit memo for a net credit"). A leg that nets
         negative is posted as a debit to its account.
-      required: [quantity, unit_price_cents, account_id]
+        A line with a Subtotal, Discount or Payment item (see Item.type) needs no
+        quantity, unit price or account: a Subtotal adds up the lines above it, a
+        Discount takes rate_pct percent of the line above it (or unit_price_cents
+        off, either sign) and posts to the item's account with its own tax code, and
+        a Payment (invoices only) records unit_price_cents received and posts a
+        customer payment to the item's deposit account. Any other item line sent
+        without an account or unit price takes the item's.
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000." }
-        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be greater than zero." }
-        account_id: { type: integer }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be greater than zero. Required unless item_id is sent." }
+        account_id: { type: integer, description: "Required unless item_id is sent." }
         item_id: { type: [integer, "null"] }
+        rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
 
@@ -3075,12 +3111,15 @@ components:
             type: object
             properties:
               id: { type: integer }
+              line_type: { type: string, enum: [standard, subtotal, discount] }
+              rate_pct: { type: [string, "null"] }
+              amount_cents: { type: integer, description: "As DocumentLine.amount_cents." }
               description: { type: [string, "null"] }
               qty_ordered: { type: string }
               qty_invoiced: { type: string }
-              qty_backordered: { type: string }
+              qty_backordered: { type: string, description: "Always 0 on a Subtotal or Discount line: those follow the lines around them onto each fulfilment invoice." }
               unit_price_cents: { type: integer }
-              account_id: { type: integer }
+              account_id: { type: [integer, "null"] }
               item_id: { type: [integer, "null"] }
               tax_code_id: { type: [integer, "null"] }
               secondary_tax_code_id: { type: [integer, "null"] }
@@ -3101,7 +3140,7 @@ components:
         terms_id: { type: [integer, "null"] }
         memo: { type: [string, "null"] }
         customer_message: { type: [string, "null"] }
-        lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/DocumentLineInput' } }
+        lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesOrderLineInput' } }
     SalesOrderFulfillmentInput:
       type: object
       required: [lines]
@@ -3823,11 +3862,15 @@ components:
         name: { type: string }
         sku: { type: [string, "null"] }
         description: { type: [string, "null"] }
-        income_account_id: { type: [integer, 'null'], description: The income account sales of this item post to. Null only for an item stored without one (an import or an item from before it was required); creating or updating an item over the API requires it. }
+        type: { type: string, enum: [service, non_inventory, other_charge, inventory, bundle, subtotal, discount, payment], description: "QuickBooks-style item type. subtotal, discount and payment are the special sales-form items: they can't go on a bill, purchase order, vendor credit or time entry, and payment only on an invoice." }
+        income_account_id: { type: [integer, 'null'], description: "The income account sales of this item post to (a Discount item's discount account). Null on a Subtotal or Payment item, and on an item stored without one (an import or an item from before it was required)." }
         expense_account_id: { type: [integer, "null"] }
         default_tax_code_id: { type: [integer, "null"] }
         default_secondary_tax_code_id: { type: [integer, "null"] }
-        default_price_cents: { type: integer }
+        default_price_cents: { type: integer, description: "A fixed Discount item's amount off." }
+        default_rate_pct: { type: [string, "null"], description: "A percentage Discount item's rate; null otherwise." }
+        deposit_account_id: { type: [integer, "null"], description: "A Payment item's deposit account (Undeposited Funds or a bank); null otherwise." }
+        payment_method_id: { type: [integer, "null"], description: "A Payment item's payment method." }
         track_inventory: { type: boolean }
         inventory_asset_account_id: { type: [integer, "null"] }
         cogs_account_id: { type: [integer, "null"] }
@@ -3840,16 +3883,20 @@ components:
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     ItemInput:
       type: object
-      required: [name, income_account_id]
+      required: [name]
       properties:
         name: { type: string, maxLength: 255 }
         sku: { type: [string, "null"], maxLength: 100 }
         description: { type: [string, "null"] }
-        income_account_id: { type: integer }
+        type: { type: string, enum: [service, non_inventory, other_charge, inventory, bundle, subtotal, discount, payment], description: "Left out on create, the item is inventory when track_inventory is true, else a service. Left out on update, the item keeps its type (track_inventory true still makes it inventory). An item already used on a document can't change to or from subtotal, discount or payment." }
+        income_account_id: { type: [integer, "null"], description: "Required unless the type is subtotal or payment." }
         expense_account_id: { type: [integer, "null"] }
         default_tax_code_id: { type: [integer, "null"] }
         default_secondary_tax_code_id: { type: [integer, "null"] }
         default_price_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999 }
+        default_rate_pct: { type: [string, number, "null"], description: "Discount items: a percentage above 0 and at most 100, which makes it a percentage discount (default_price_cents is then ignored)." }
+        deposit_account_id: { type: [integer, "null"], description: "Required for a payment item: Undeposited Funds or a bank account." }
+        payment_method_id: { type: [integer, "null"] }
         is_active: { type: boolean }
         track_inventory: { type: boolean, default: false }
         inventory_asset_account_id: { type: [integer, "null"], description: "Required when track_inventory is true." }

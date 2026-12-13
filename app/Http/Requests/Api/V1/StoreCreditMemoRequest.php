@@ -50,9 +50,10 @@ class StoreCreditMemoRequest extends FormRequest
             'lines.*.description' => ['nullable', 'string', 'max:1000'],
             // Negative allowed (a re-charge inside the credit), zero refused.
             'lines.*.quantity' => CreditMemoLineRules::quantity(),
-            'lines.*.unit_price_cents' => ['required', 'integer', 'min:0', 'max:999999999999'],
-            'lines.*.account_id' => ['required', 'integer', $inCompany('accounts')],
+            'lines.*.unit_price_cents' => ['required_without:lines.*.item_id', 'nullable', 'integer', 'min:0', 'max:999999999999'],
+            'lines.*.account_id' => ['required_without:lines.*.item_id', 'nullable', 'integer', $inCompany('accounts')],
             'lines.*.item_id' => ['nullable', 'integer', $inCompany('items')],
+            'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
         ];

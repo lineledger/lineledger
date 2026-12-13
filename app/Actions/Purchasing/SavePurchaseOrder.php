@@ -2,6 +2,7 @@
 
 namespace App\Actions\Purchasing;
 
+use App\Actions\Sales\SalesLineBuilder;
 use App\Enums\PurchaseOrderStatus;
 use App\Models\PurchaseOrder;
 use App\Models\TaxCode;
@@ -76,6 +77,9 @@ final class SavePurchaseOrder
                     'status' => PurchaseOrderStatus::Open,
                 ]);
             }
+
+            // Subtotal, Discount and Payment items belong to sales forms only.
+            app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
 
             $purchaseOrder->lines()->delete();
 

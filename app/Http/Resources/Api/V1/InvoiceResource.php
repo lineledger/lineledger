@@ -5,6 +5,7 @@ namespace App\Http\Resources\Api\V1;
 use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\Invoice;
 use App\Support\Currency;
+use App\Support\Sales\DocumentLineSequence;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -20,6 +21,8 @@ class InvoiceResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $lineAmounts = DocumentLineSequence::amounts($this->lines);
+
         return [
             'id' => $this->id,
             'invoice_no' => $this->invoice_no,
@@ -46,11 +49,14 @@ class InvoiceResource extends JsonResource
             'customer_po' => $this->customer_po,
             'posted_at' => optional($this->posted_at)->toIso8601String(),
             'journal_entry_id' => $this->journal_entry_id,
-            'lines' => $this->lines->map(fn ($line) => [
+            'lines' => $this->lines->values()->map(fn ($line, int $index) => [
                 'id' => $line->id,
+                'line_type' => $line->line_type->value,
                 'description' => $line->description,
                 'quantity' => (string) $line->quantity,
                 'unit_price_cents' => (int) $line->unit_price_cents,
+                'rate_pct' => $line->rate_pct !== null ? (string) $line->rate_pct : null,
+                'amount_cents' => $lineAmounts[$index],
                 'account_id' => $line->account_id,
                 'item_id' => $line->item_id,
                 'tax_code_id' => $line->tax_code_id,

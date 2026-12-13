@@ -2,6 +2,10 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Enums\DocumentLineType;
+use App\Models\Item;
+use App\Services\Posting\TaxCalculator;
+use App\Support\Sales\DocumentLineSequence;
 use Illuminate\Contracts\Validation\Validator;
 
 /**
@@ -32,26 +36,43 @@ final class InvoiceLineRules
     }
 
     /**
-     * The lines' pre-tax subtotal in cents (quantity × unit price, signed). Also
+     * The lines' pre-tax subtotal in cents, worked out as the Action will: each
+     * line's type comes from its item, so a Subtotal or Payment line adds nothing
+     * and a Discount takes its amount (or percentage of the line above) off. Also
      * used by {@see CreditMemoLineRules}.
      *
      * @param  array<int, mixed>  $lines
      */
     public static function subtotalCents(array $lines): int
     {
-        $total = 0;
+        $lines = array_values(array_filter($lines, 'is_array'));
 
-        foreach ($lines as $line) {
-            if (! is_array($line)) {
-                continue;
-            }
+        $ids = array_values(array_filter(array_map(
+            fn (array $line) => is_numeric($line['item_id'] ?? null) ? (int) $line['item_id'] : null,
+            $lines,
+        )));
 
-            // Same scaled-integer math as TaxCalculator::line(), so the guard
-            // sees exactly the subtotal the poster will.
-            $qtyScaled = (int) round(((float) ($line['quantity'] ?? 0)) * 10000);
-            $total += intdiv($qtyScaled * (int) ($line['unit_price_cents'] ?? 0), 10000);
-        }
+        // CompanyScope keeps the lookup to the key's company.
+        $items = $ids === [] ? collect() : Item::query()->whereIn('id', $ids)->get()->keyBy('id');
 
-        return $total;
+        // The same defaults SalesLineBuilder fills in: an item line sent without
+        // a price takes the item's, and a Discount its percentage or amount.
+        $inputs = array_map(function (array $line) use ($items): array {
+            $item = $items->get((int) ($line['item_id'] ?? 0));
+            $type = DocumentLineType::forItem($item);
+            $price = $line['unit_price_cents'] ?? null;
+            $pct = array_key_exists('rate_pct', $line)
+                ? $line['rate_pct']
+                : ($type === DocumentLineType::Discount && $price === null ? $item?->default_rate_pct : null);
+
+            return [
+                'line_type' => $type,
+                'quantity' => (string) ($line['quantity'] ?? '1'),
+                'unit_price_cents' => (int) ($price ?? $item?->default_price_cents ?? 0),
+                'rate_pct' => $type === DocumentLineType::Discount ? $pct : null,
+            ];
+        }, $lines);
+
+        return (int) array_sum(array_column(DocumentLineSequence::compute($inputs, new TaxCalculator), 'subtotal_cents'));
     }
 }

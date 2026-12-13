@@ -241,7 +241,7 @@ new #[Title('Items')] class extends Component {
 
         if ($this->f_type === ItemType::Bundle->value) {
             $rules['f_components'] = ['array', 'min:1'];
-            $rules['f_components.*.component_item_id'] = ['required', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)];
+            $rules['f_components.*.component_item_id'] = ['required', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)->whereIn('type', array_map(fn (ItemType $t) => $t->value, array_filter(ItemType::cases(), fn (ItemType $t) => $t->bundleable())))];
             $rules['f_components.*.quantity'] = ['required', 'numeric', 'min:0'];
         }
 

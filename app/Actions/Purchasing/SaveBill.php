@@ -2,6 +2,7 @@
 
 namespace App\Actions\Purchasing;
 
+use App\Actions\Sales\SalesLineBuilder;
 use App\Enums\BillStatus;
 use App\Enums\BillType;
 use App\Models\Bill;
@@ -117,6 +118,9 @@ final class SaveBill
                     'currency_code' => $currencyCode,
                 ]);
             }
+
+            // Subtotal, Discount and Payment items belong to sales forms only.
+            app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
 
             $bill->lines()->delete();
             // Lines are rewritten without touching the header: move its version.

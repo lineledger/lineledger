@@ -341,7 +341,8 @@ new #[Title('Time entries')] class extends Component {
     #[Computed]
     public function items(): Collection
     {
-        return Item::query()->where('is_active', true)->orderBy('name')->get();
+        // Time is billed as a sold line; Subtotal, Discount and Payment items can't be.
+        return Item::query()->purchasable()->where('is_active', true)->orderBy('name')->get();
     }
 
     /**
