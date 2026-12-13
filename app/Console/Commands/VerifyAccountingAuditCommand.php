@@ -197,8 +197,9 @@ class VerifyAccountingAuditCommand extends Command
 
         // Only ever checkpoint a clean walk. Advancing the watermark past a
         // reported break would seal it behind the resume point and no future
-        // incremental run would look at it again.
-        if ($issues === [] && $tipSequence !== null && $tipRowHash !== null) {
+        // incremental run would look at it again. The tip's sequence and hash
+        // are always set together, so checking the sequence covers both.
+        if ($issues === [] && $tipSequence !== null) {
             $this->saveCheckpoint($companyId, $tipSequence, $tipRowHash);
         }
 
