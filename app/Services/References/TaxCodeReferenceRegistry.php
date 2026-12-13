@@ -56,6 +56,7 @@ final class TaxCodeReferenceRegistry
 
             // List defaults.
             ['table' => 'accounts', 'column' => 'default_tax_code_id'],
+            ['table' => 'accounts', 'column' => 'default_secondary_tax_code_id'],
             ['table' => 'contacts', 'column' => 'default_tax_code_id'],
             ['table' => 'items', 'column' => 'default_tax_code_id'],
             ['table' => 'items', 'column' => 'default_secondary_tax_code_id'],
