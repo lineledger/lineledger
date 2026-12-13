@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  *   gifi_code:          ?string  (GIFI line code; cleared when unrecognised)
  *   default_tax_code_id: ?int    (default tax code for Income / Expense accounts;
  *                                 falsy values clear it)
+ *   default_secondary_tax_code_id: ?int (a second default, e.g. QST beside GST;
+ *                                 promoted to the first slot when that is empty)
  *   parent_id:          ?int
  *   description:        ?string
  *   is_active:          ?bool
@@ -76,10 +78,18 @@ final class SaveAccount
                     ? (string) $data['gifi_code']
                     : null;
             }
-            // Optional account-level default tax code (used to pre-fill
-            // transaction lines). Falsy values clear it.
-            if (array_key_exists('default_tax_code_id', $data)) {
-                $attributes['default_tax_code_id'] = $data['default_tax_code_id'] ?: null;
+            // Optional account-level default taxes, up to two (used to pre-fill
+            // transaction lines). Falsy values clear a slot; a key left out keeps
+            // the stored value. The pair is compacted so a second code never
+            // stands without a first, and the same code is never stored twice.
+            if (array_key_exists('default_tax_code_id', $data) || array_key_exists('default_secondary_tax_code_id', $data)) {
+                $ids = array_values(array_unique(array_filter(array_map('intval', [
+                    array_key_exists('default_tax_code_id', $data) ? $data['default_tax_code_id'] : $account?->default_tax_code_id,
+                    array_key_exists('default_secondary_tax_code_id', $data) ? $data['default_secondary_tax_code_id'] : $account?->default_secondary_tax_code_id,
+                ]))));
+
+                $attributes['default_tax_code_id'] = $ids[0] ?? null;
+                $attributes['default_secondary_tax_code_id'] = $ids[1] ?? null;
             }
 
             if (! $typeLocked) {

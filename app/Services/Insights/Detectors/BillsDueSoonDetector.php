@@ -88,7 +88,9 @@ final class BillsDueSoonDetector implements InsightDetector
             }
         }
 
-        if ($billCount < 1 || $soonestDue === null || $latestDue === null) {
+        // Both due dates are recorded for every bill counted, so no due date
+        // means no bills.
+        if ($soonestDue === null) {
             return [];
         }
 
