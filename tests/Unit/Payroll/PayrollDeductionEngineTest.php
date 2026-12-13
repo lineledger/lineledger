@@ -47,7 +47,7 @@ function flatEarnings(int $cents): EarningsBreakdown
 it('computes CPP, base/enhanced split and employer match for a biweekly cheque', function () {
     $r = payrollEngine()->compute(employeeContext('AB'), flatEarnings(200000), YtdTotals::none());
 
-    // (200000 − 350000/26) × 5.95% = 11099 cents.
+    // (200000 − 13461) × 5.95% = 11099 cents.
     expect($r->cppEmployeeCents)->toBe(11099)
         ->and($r->cppEmployerCents)->toBe(11099)
         ->and($r->cpp2EmployeeCents)->toBe(0)
@@ -108,6 +108,53 @@ it('applies the Ontario health premium so ON withholds more than AB at the same 
     expect($on->federalTaxCents)->toBe($ab->federalTaxCents) // federal identical
         ->and($on->provincialTaxCents)->toBeGreaterThan(0);
 });
+
+it('adds 36% Ontario surtax on top of the 20% tier above the second threshold', function (string $payDate, int $provincialClaimCents, int $expectedProvincialCents) {
+    // T4127 factor V1 (Ontario surtax), every 2025/2026 edition:
+    //   V1 = 0.20 × (T4 − t1) + 0.36 × (T4 − t2)   when T4 > t2
+    // The 36% applies on top of the 20%, so tax above t2 bears 56% surtax.
+    //
+    // $5,000 biweekly, CPP- and EI-exempt so A = 26 × $5,000 = $130,000 and the
+    // CPP/EI credit (K2P) is $0. Each figure is rounded to the cent.
+    //
+    // 2026 (Jan and Jul tables): t1 $5,818, t2 $7,446, BPAON $12,989
+    //   bracket tax = 0.0505 × 53,891 + 0.0915 × (107,785 − 53,891)
+    //                 + 0.1116 × (130,000 − 107,785)            = 10,131.99
+    //   K1P = 0.0505 × 12,989                                   =    655.94
+    //   T4  = 10,131.99 − 655.94                                =  9,476.05
+    //   V1  = 0.20 × 3,658.05 (731.61) + 0.36 × 2,030.05 (730.82) = 1,462.43
+    //   V2 (health premium) = min(600 + 0.25 × (130,000 − 72,000), 750) = 750.00
+    //   annual = 9,476.05 + 1,462.43 + 750.00 = 11,688.48; ÷ 26 = 449.56
+    //   (the old 16% second tier gave V1 = 1,056.42 and 433.94 a pay)
+    //
+    // 2025: t1 $5,710, t2 $7,307, BPAON $12,747
+    //   bracket tax = 0.0505 × 52,886 + 0.0915 × (105,775 − 52,886)
+    //                 + 0.1116 × (130,000 − 105,775)            = 10,213.60
+    //   K1P = 0.0505 × 12,747                                   =    643.72
+    //   T4  = 10,213.60 − 643.72                                =  9,569.88
+    //   V1  = 0.20 × 3,859.88 (771.98) + 0.36 × 2,262.88 (814.64) = 1,586.62
+    //   V2  = 750.00
+    //   annual = 9,569.88 + 1,586.62 + 750.00 = 11,906.50; ÷ 26 = 457.94
+    $r = payrollEngine()->compute(
+        employeeContext('ON', [
+            'payDate' => $payDate,
+            'prov' => $provincialClaimCents,
+            'cppExempt' => true,
+            'eiExempt' => true,
+        ]),
+        flatEarnings(500000),
+        YtdTotals::none(),
+    );
+
+    expect($r->cppEmployeeCents)->toBe(0)
+        ->and($r->eiEmployeeCents)->toBe(0)
+        ->and($r->provincialTaxCents)->toBe($expectedProvincialCents);
+})->with([
+    '2025 Jan table' => ['2025-03-14', 1274700, 45794],
+    '2025 Jul table' => ['2025-09-12', 1274700, 45794],
+    '2026 Jan table' => ['2026-03-13', 1298900, 44956],
+    '2026 Jul table' => ['2026-09-11', 1298900, 44956],
+]);
 
 it('carries the employee-requested additional tax as its own component', function () {
     $base = payrollEngine()->compute(employeeContext('AB'), flatEarnings(200000), YtdTotals::none());

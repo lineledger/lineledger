@@ -10,9 +10,12 @@ use Illuminate\Console\Command;
 /**
  * Re-derives the maximum CPP, CPP2 and EI contributions from each loaded
  * federal table's rate × ceiling and asserts they match the published maxima,
- * then does the same for Quebec's QPP, QPP2, EI-Quebec and QPIP maxima. Run this
- * whenever the constants are updated (each January/July) to catch data-entry
- * errors before payroll is run.
+ * then does the same for Quebec's QPP, QPP2, EI-Quebec and QPIP maxima. Where a
+ * table carries the published bracket constants (K/KP, rounded to whole dollars
+ * by CRA and Revenu Québec), each must lie within $1 of the constant derived
+ * from the bracket edges, which catches a mistyped rate, edge or constant. Run
+ * this whenever the constants are updated (each January/July) to catch
+ * data-entry errors before payroll is run.
  */
 class VerifyPayrollConstantsCommand extends Command
 {
@@ -67,6 +70,18 @@ class VerifyPayrollConstantsCommand extends Command
             }
         }
 
+        $problems += $this->checkBracketConstants('federal', $this->federalBracketTables());
+
+        foreach (ProvincialConstants::loadedProvinces() as $province) {
+            $tables = [];
+
+            foreach (ProvincialConstants::loadedPeriods($province) as $period) {
+                $tables[$period] = ProvincialConstants::for($province, $period)['brackets'];
+            }
+
+            $problems += $this->checkBracketConstants($province, $tables);
+        }
+
         if ($problems > 0) {
             $this->error("{$problems} constant(s) failed verification.");
 
@@ -76,6 +91,55 @@ class VerifyPayrollConstantsCommand extends Command
         $this->info('All loaded payroll constants are internally consistent.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * @return array<string, array<int, array<int, mixed>>>
+     */
+    private function federalBracketTables(): array
+    {
+        $tables = [];
+
+        foreach (FederalConstants::loadedPeriods() as $period) {
+            $tables[$period] = FederalConstants::for($period)['tax']['brackets'];
+        }
+
+        return $tables;
+    }
+
+    /**
+     * @param  array<string, array<int, array<int, mixed>>>  $tables  effective date → brackets
+     */
+    private function checkBracketConstants(string $jurisdiction, array $tables): int
+    {
+        $problems = 0;
+
+        foreach ($tables as $period => $brackets) {
+            $derived = '0';
+
+            foreach ($brackets as $i => $bracket) {
+                if ($i > 0) {
+                    // K at bracket i = Σ edge_j × (rate_{j+1} − rate_j) over the edges below it.
+                    $derived = bcadd($derived, bcmul((string) $brackets[$i - 1][0], bcsub($bracket[1], $brackets[$i - 1][1], 10), 10), 10);
+                }
+
+                if (! isset($bracket[2])) {
+                    continue;
+                }
+
+                $label = sprintf('%s bracket %d constant', $jurisdiction, $i + 1);
+                $gap = abs((float) bcsub((string) $bracket[2], $derived, 10));
+
+                if ($gap < 100) {
+                    $this->line(sprintf('  ✓ %s %s: $%s', $period, $label, number_format($bracket[2] / 100)));
+                } else {
+                    $this->warn(sprintf('  ✗ %s %s: published $%s is $%s from the derived $%s', $period, $label, number_format($bracket[2] / 100), number_format($gap / 100, 2), number_format((float) $derived / 100, 2)));
+                    $problems++;
+                }
+            }
+        }
+
+        return $problems;
     }
 
     private function check(string $period, string $label, int $derived, int $published): int

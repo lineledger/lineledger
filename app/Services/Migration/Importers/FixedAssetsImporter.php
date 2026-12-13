@@ -114,6 +114,29 @@ class FixedAssetsImporter implements Importer
                 continue;
             }
 
+            $acquiredDate = self::parseDate($row['acquired_date']);
+            if ($acquiredDate === null) {
+                $errors[] = ['row' => $rowNum, 'message' => self::dateError('acquired_date', $row['acquired_date'])];
+
+                continue;
+            }
+
+            $inServiceDate = null;
+            if ($row['in_service_date']) {
+                $inServiceDate = self::parseDate($row['in_service_date']);
+                if ($inServiceDate === null) {
+                    $errors[] = ['row' => $rowNum, 'message' => self::dateError('in_service_date', $row['in_service_date'])];
+
+                    continue;
+                }
+
+                if ($inServiceDate->lessThan($acquiredDate)) {
+                    $errors[] = ['row' => $rowNum, 'message' => 'in_service_date cannot be before acquired_date.'];
+
+                    continue;
+                }
+            }
+
             $costCents = CsvParser::parseCents($row['cost']) ?? 0;
             $salvageCents = CsvParser::parseCents($row['salvage_value']) ?? 0;
             $accumDepCents = CsvParser::parseCents($row['accumulated_depreciation_to_date']) ?? 0;
@@ -147,6 +170,8 @@ class FixedAssetsImporter implements Importer
 
             $accepted[] = [
                 'row' => $row,
+                'acquired_date' => $acquiredDate,
+                'in_service_date' => $inServiceDate,
                 'cost' => $costCents,
                 'salvage' => $salvageCents,
                 'accum' => $accumDepCents,
@@ -214,8 +239,8 @@ class FixedAssetsImporter implements Importer
                         'depreciation_expense_account_id' => $a['dep_expense_id'],
                         'serial_number' => $row['serial_number'],
                         'location' => $row['location'],
-                        'acquired_date' => CarbonImmutable::parse($row['acquired_date']),
-                        'in_service_date' => $row['in_service_date'] ? CarbonImmutable::parse($row['in_service_date']) : null,
+                        'acquired_date' => $a['acquired_date']->toDateString(),
+                        'in_service_date' => $a['in_service_date']?->toDateString(),
                         'cost_cents' => $costCents,
                         'salvage_value_cents' => $a['salvage'],
                         'useful_life_months' => $row['useful_life_months'] ? (int) $row['useful_life_months'] : null,
@@ -279,6 +304,46 @@ class FixedAssetsImporter implements Importer
                 'total_accumulated_depreciation_cents' => $totalAccumDepCents,
             ],
         );
+    }
+
+    /**
+     * Read a register date strictly, so preview catches what commit would
+     * choke on or misread. Year first (2023-11-15, 2023/11/15, with or without
+     * a time a spreadsheet tacked on) always works.
+     * A slashed day-and-month date works only when it can be read one way:
+     * 15/11/2023 and 11/15/2023 are both November 15, but 05/11/2023 could be
+     * May 11 or 5 November and is refused rather than guessed.
+     */
+    protected static function parseDate(?string $value): ?CarbonImmutable
+    {
+        $value = trim((string) $value);
+
+        if (preg_match('/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/', $value, $m)) {
+            [$year, $month, $day] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+        } elseif (preg_match('/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/', $value, $m)) {
+            [$first, $second, $year] = [(int) $m[1], (int) $m[2], (int) $m[3]];
+
+            if ($first > 12 && $second <= 12) {
+                [$day, $month] = [$first, $second];
+            } elseif ($second > 12 && $first <= 12) {
+                [$month, $day] = [$first, $second];
+            } else {
+                return null;
+            }
+        } else {
+            return null;
+        }
+
+        if ($year < 1900 || ! checkdate($month, $day, $year)) {
+            return null;
+        }
+
+        return CarbonImmutable::create($year, $month, $day)->startOfDay();
+    }
+
+    protected static function dateError(string $column, ?string $value): string
+    {
+        return "Use YYYY-MM-DD for {$column} (got '".trim((string) $value)."').";
     }
 
     protected function resolveCategory(int $companyId, ?string $name, int $assetAccountId, ?int $accumAccountId, ?int $depExpenseId, ?string $usefulLifeMonths): ?AssetCategory

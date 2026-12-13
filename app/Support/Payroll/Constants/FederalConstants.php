@@ -16,9 +16,12 @@ namespace App\Support\Payroll\Constants;
  * own year ({@see PayrollTableCoverage}), so payroll is refused from January 1
  * until that year's table is appended.
  *
- * Tax brackets are stored as [up_to_cents (null = top bracket), rate]. The CRA
- * constant "K" (bracket adjustment) is derived in code from the bracket edges,
- * so it can never drift from the rates.
+ * Tax brackets are stored as [up_to_cents (null = top bracket), rate] or, from
+ * 2027, [up_to_cents, rate, k_cents]. Without k_cents the CRA constant "K"
+ * (bracket adjustment) is derived in code from the bracket edges. With it, the
+ * engine uses K as T4127 Table 8.1 prints it, rounded to whole dollars, so the
+ * tax matches CRA's formulas and PDOC to the cent; payroll:verify-constants
+ * checks each published K lies within $1 of the derived one.
  */
 final class FederalConstants
 {
@@ -185,18 +188,47 @@ final class FederalConstants
                 'canada_employment_max_cents' => 150100, // CEA $1,501
             ],
         ],
-        // TODO(2027): the T4127 123rd edition (p.5) announces, effective Jan 1 2027,
-        // a base-CPP rate cut — combined 9.90% → 9.50%, i.e. employee/employer
-        // 4.95% → 4.75% ('cpp.rate' 0.0595 → 0.0575, 'cpp.base_rate' 0.0495 →
-        // 0.0475; first/second additional rates unchanged). NOT loaded here on
-        // purpose: 'max_contribution_cents' = (YMPE_2027 − 3500) × rate, and the
-        // 2027 YMPE/YAMPE and indexed brackets/BPA/EI are not published until the
-        // 124th edition (~Nov 2026). Loading a partial 2027 set would let
-        // payroll:verify-constants pass while being factually wrong, so the engine
-        // instead (correctly) refuses to compute for an unloaded 2027 pay date.
-        // When the 124th edition lands: append a '2027-01-01' period with the new
-        // CPP rates + the published 2027 ceilings, and add 2027 provincial tables
-        // (incl. BC's 2027–2030 indexation pause) + 2027 verification cases.
+        // T4127 124th edition, effective Jan 1 2027: base CPP rate cut 4.95% → 4.75%
+        // (total 5.95% → 5.75%; the 1% first-additional and 4% CPP2 rates are
+        // unchanged), YMPE $76,700 / YAMPE $87,400; EI $70,800 at 1.64%; brackets,
+        // BPA and CEA indexed by 2.6% (Tables 8.1–8.3, 8.7 and the BPAF formula).
+        '2027-01-01' => [
+            'cpp' => [
+                'rate' => '0.0575',          // base 4.75% + first-additional 1.00%
+                'base_rate' => '0.0475',
+                'first_additional_rate' => '0.0100',
+                'basic_exemption_cents' => 350000,   // $3,500 (unchanged)
+                'max_pensionable_cents' => 7670000,  // YMPE $76,700
+                'max_contribution_cents' => 420900,  // (76,700 − 3,500) × 5.75% = $4,209.00
+            ],
+            'cpp2' => [
+                'rate' => '0.04',
+                'lower_cents' => 7670000,    // YMPE $76,700
+                'upper_cents' => 8740000,    // YAMPE $87,400
+                'max_contribution_cents' => 42800, // (87,400 − 76,700) × 4% = $428.00
+            ],
+            'ei' => [
+                'rate' => '0.0164',
+                'max_insurable_cents' => 7080000, // $70,800
+                'max_premium_cents' => 116112,    // $1,161.12
+                'employer_factor' => '1.4',
+            ],
+            'tax' => [
+                'brackets' => [
+                    [6004400, '0.14', 0],             // up to $60,044
+                    [12008800, '0.205', 390300],      // up to $120,088
+                    [18615700, '0.26', 1050800],      // up to $186,157
+                    [26520300, '0.29', 1609200],      // up to $265,203
+                    [null, '0.33', 2670100],          // remainder
+                ],
+                'lowest_rate' => '0.14',
+                'bpa_max_cents' => 1687900, // $16,879
+                'bpa_min_cents' => 1521400, // $15,214
+                'bpa_phaseout_low_cents' => 18615700,  // $186,157 (bottom of 29% bracket)
+                'bpa_phaseout_high_cents' => 26520300, // $265,203 (bottom of 33% bracket)
+                'canada_employment_max_cents' => 154000, // CEA $1,540
+            ],
+        ],
     ];
 
     /**
