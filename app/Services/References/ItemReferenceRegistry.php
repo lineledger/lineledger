@@ -20,6 +20,7 @@ final class ItemReferenceRegistry
         return [
             ['table' => 'bill_lines', 'column' => 'item_id'],
             ['table' => 'credit_memo_lines', 'column' => 'item_id'],
+            ['table' => 'customer_receipts', 'column' => 'payment_item_id'],
             ['table' => 'estimate_lines', 'column' => 'item_id'],
             ['table' => 'invoice_lines', 'column' => 'item_id'],
             ['table' => 'invoice_template_lines', 'column' => 'item_id'],

@@ -110,13 +110,14 @@
             </tr>
         </thead>
         <tbody>
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($receipt->lines, withTax: true); @endphp
             @foreach ($receipt->lines as $line)
-                <tr>
+                <tr @if (\App\Support\Sales\LineDisplay::isSubtotal($line)) style="font-weight: bold;" @endif>
                     <td>{{ $line->description }}</td>
-                    <td class="num">{{ \App\Support\DocumentNumbers::quantity($line->quantity) }}</td>
-                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->unit_price_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => \App\Support\DocumentNumbers::quantity($q)) }}</td>
+                    <td class="num">{{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => \App\Support\DocumentNumbers::number($c / 100, 2)) }}</td>
                     <td>{{ $line->taxCode?->label() ?? '—' }}</td>
-                    <td class="num">{{ \App\Support\DocumentNumbers::number($line->line_total_cents / 100, 2) }}</td>
+                    <td class="num">{{ \App\Support\DocumentNumbers::number($lineAmounts[$loop->index] / 100, 2) }}</td>
                 </tr>
             @endforeach
         </tbody>

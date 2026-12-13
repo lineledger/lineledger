@@ -7,7 +7,10 @@ use App\Enums\StockAdjustmentReason;
 use App\Models\Item;
 use App\Models\StockAdjustment;
 use App\Services\Posting\StockAdjustmentPoster;
+use App\Services\References\ItemReferenceRegistry;
+use App\Services\References\RecordReferences;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Creates or updates an inventory/service item. Shared by the Livewire items
@@ -22,12 +25,16 @@ use Illuminate\Support\Facades\DB;
  *   name:                       string
  *   sku:                        ?string
  *   description:                ?string
- *   income_account_id:          int
+ *   type:                       ?string (ItemType; absent → kept on update, else from track_inventory)
+ *   income_account_id:          ?int   (required unless the type is Subtotal or Payment)
  *   expense_account_id:         ?int   (purchase/expense account; falls back to income on purchase lines)
  *   default_tax_code_id:        ?int
  *   default_secondary_tax_code_id: ?int   (optional second default tax, e.g. PST alongside GST)
  *   item_category_id:           ?int   (item category for grouping/filtering)
- *   default_price_cents:        ?int
+ *   default_price_cents:        ?int   (Discount: the fixed amount off)
+ *   default_rate_pct:           ?string (Discount: a percentage off instead)
+ *   deposit_account_id:         ?int   (Payment: Undeposited Funds or a bank; required for Payment)
+ *   payment_method_id:          ?int   (Payment: how it was received)
  *   is_active:                  ?bool
  *   track_inventory:            ?bool
  *   inventory_asset_account_id: ?int   (required when tracking)
@@ -48,18 +55,11 @@ final class SaveItem
         return DB::transaction(function () use ($data, $item): Item {
             $company = app('current_company');
 
-            // `type` is authoritative when given (the Livewire form sends it);
-            // the API still sends track_inventory, from which we derive a type.
-            $type = isset($data['type'])
-                ? ($data['type'] instanceof ItemType ? $data['type'] : ItemType::from((string) $data['type']))
-                : null;
+            $type = $this->resolveType($data, $item);
+            $tracking = $type->tracksInventory();
 
-            if ($type !== null) {
-                $tracking = $type->tracksInventory();
-            } else {
-                $tracking = (bool) ($data['track_inventory'] ?? false);
-                $type = $tracking ? ItemType::Inventory : ItemType::Service;
-            }
+            $this->ensureTypeFields($type, $data);
+            $this->ensureTypeChangeAllowed($type, $item);
 
             $payload = [
                 'name' => $data['name'],
@@ -67,16 +67,26 @@ final class SaveItem
                 'description' => $data['description'] ?? null,
                 'type' => $type->value,
                 'item_category_id' => $data['item_category_id'] ?? null,
-                'income_account_id' => $data['income_account_id'],
-                'expense_account_id' => $data['expense_account_id'] ?? null,
-                'default_tax_code_id' => $data['default_tax_code_id'] ?? null,
-                'default_secondary_tax_code_id' => $data['default_secondary_tax_code_id'] ?? null,
-                'default_price_cents' => (int) ($data['default_price_cents'] ?? 0),
+                'income_account_id' => $type->requiresIncomeAccount() ? $data['income_account_id'] : null,
+                'expense_account_id' => $type->purchasable() ? ($data['expense_account_id'] ?? null) : null,
+                'default_tax_code_id' => $type->requiresIncomeAccount() ? ($data['default_tax_code_id'] ?? null) : null,
+                'default_secondary_tax_code_id' => $type->requiresIncomeAccount() ? ($data['default_secondary_tax_code_id'] ?? null) : null,
+                'default_price_cents' => $type === ItemType::Subtotal ? 0 : (int) ($data['default_price_cents'] ?? 0),
+                // A Discount is either a percentage or a fixed amount, never both.
+                'default_rate_pct' => $type === ItemType::Discount && isset($data['default_rate_pct']) && $data['default_rate_pct'] !== ''
+                    ? $data['default_rate_pct']
+                    : null,
+                'deposit_account_id' => $type === ItemType::Payment ? $data['deposit_account_id'] : null,
+                'payment_method_id' => $type === ItemType::Payment ? ($data['payment_method_id'] ?? null) : null,
                 'track_inventory' => $tracking,
                 'inventory_asset_account_id' => $tracking ? ($data['inventory_asset_account_id'] ?? null) : null,
                 'cogs_account_id' => $tracking ? ($data['cogs_account_id'] ?? null) : null,
                 'reorder_point' => isset($data['reorder_point']) && $data['reorder_point'] !== '' ? $data['reorder_point'] : null,
             ];
+
+            if ($payload['default_rate_pct'] !== null) {
+                $payload['default_price_cents'] = 0;
+            }
 
             if (array_key_exists('is_active', $data)) {
                 $payload['is_active'] = (bool) $data['is_active'];
@@ -90,15 +100,19 @@ final class SaveItem
                 $item = Item::create($payload + ['is_active' => $data['is_active'] ?? true]);
             }
 
-            // Bundle components: always cleared first so an item that is no longer a
-            // bundle drops any it used to carry, then rebuilt for a bundle.
-            $item->components()->delete();
-            // Lines are rewritten without touching the header: move its version.
-            if (! $item->wasRecentlyCreated) {
-                $item->bumpRowVersion();
+            // Bundle components: dropped when the item is no longer a bundle, and
+            // rebuilt when components are sent. An update that sends none (the
+            // API has no components field) keeps the bundle's components.
+            if ($type !== ItemType::Bundle || array_key_exists('components', $data)) {
+                $item->components()->delete();
+                // Lines are rewritten without touching the header: move its version.
+                if (! $item->wasRecentlyCreated) {
+                    $item->bumpRowVersion();
+                }
             }
 
-            if ($type === ItemType::Bundle) {
+            if ($type === ItemType::Bundle && array_key_exists('components', $data)) {
+
                 foreach (array_values($data['components'] ?? []) as $index => $component) {
                     if (empty($component['component_item_id'])) {
                         continue;
@@ -134,5 +148,83 @@ final class SaveItem
 
             return $item->fresh();
         });
+    }
+
+    /**
+     * The item's type: `type` when given (the Livewire form and the API send it).
+     * Without it, a new item is Inventory or Service from track_inventory, and an
+     * existing one keeps its type, so an update that only sends track_inventory
+     * can't turn a Bundle, Discount or other type into a Service.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function resolveType(array $data, ?Item $item): ItemType
+    {
+        if (isset($data['type'])) {
+            return $data['type'] instanceof ItemType ? $data['type'] : ItemType::from((string) $data['type']);
+        }
+
+        $existing = $item && $item->exists ? $item->type : null;
+
+        if (! array_key_exists('track_inventory', $data)) {
+            return $existing ?? ItemType::Service;
+        }
+
+        $tracking = (bool) $data['track_inventory'];
+
+        if ($tracking) {
+            return ItemType::Inventory;
+        }
+
+        return $existing === null || $existing === ItemType::Inventory ? ItemType::Service : $existing;
+    }
+
+    /**
+     * The fields each type can't do without. The forms and API requests check
+     * these too; this is the last line for any other caller.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function ensureTypeFields(ItemType $type, array $data): void
+    {
+        if ($type->requiresIncomeAccount() && empty($data['income_account_id'])) {
+            throw ValidationException::withMessages([
+                'income_account_id' => __('Choose an account for this item.'),
+            ]);
+        }
+
+        if ($type === ItemType::Payment && empty($data['deposit_account_id'])) {
+            throw ValidationException::withMessages([
+                'deposit_account_id' => __('Choose where this payment is deposited.'),
+            ]);
+        }
+    }
+
+    /**
+     * An item already on a document can't become, or stop being, a Subtotal,
+     * Discount or Payment item: re-saving those documents would change what their
+     * lines mean (a sold line turning into a discount, say). QuickBooks refuses the
+     * same change.
+     */
+    protected function ensureTypeChangeAllowed(ItemType $type, ?Item $item): void
+    {
+        if (! $item || ! $item->exists || $item->type === $type) {
+            return;
+        }
+
+        if (! $item->type->isSpecialLine() && ! $type->isSpecialLine()) {
+            return;
+        }
+
+        $reference = RecordReferences::firstReference(ItemReferenceRegistry::class, (int) $item->id);
+
+        if ($reference !== null) {
+            throw ValidationException::withMessages([
+                'type' => __('This item is already used on :where, so it can’t change to or from a :type item.', [
+                    'where' => RecordReferences::describe($reference),
+                    'type' => ($type->isSpecialLine() ? $type : $item->type)->label(),
+                ]),
+            ]);
+        }
     }
 }

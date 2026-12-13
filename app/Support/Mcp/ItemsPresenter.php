@@ -2,6 +2,7 @@
 
 namespace App\Support\Mcp;
 
+use App\Enums\ItemType;
 use App\Mcp\Resources\ItemsResource;
 use App\Mcp\Tools\ItemsCatalogTool;
 use App\Models\Company;
@@ -35,7 +36,16 @@ class ItemsPresenter
             $price = Money::fromCents((int) $item->default_price_cents, $company->currency_code)->format();
             $inactive = $item->is_active ? '' : ' (inactive)';
 
-            $line = "• {$item->name}{$sku}: {$price}{$inactive}";
+            $price = match ($item->type) {
+                ItemType::Subtotal => 'adds up the lines above it',
+                ItemType::Discount => $item->default_rate_pct !== null
+                    ? rtrim(rtrim((string) $item->default_rate_pct, '0'), '.').'% off the line above'
+                    : $price.' off',
+                ItemType::Payment => 'records a payment received at the time of sale',
+                default => $price,
+            };
+
+            $line = "• {$item->name}{$sku} ({$item->type->label()}): {$price}{$inactive}";
 
             if ($item->track_inventory) {
                 $qty = (float) $item->qty_on_hand_cached;

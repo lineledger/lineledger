@@ -3,12 +3,17 @@
 namespace App\Models;
 
 use App\Concerns\RefusesRouteBinding;
+use App\Enums\DocumentLineType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property DocumentLineType $line_type
+ * @property string|null $rate_pct
+ */
 #[Fillable([
-    'credit_memo_id', 'item_id', 'account_id', 'description', 'service_date',
+    'line_type', 'rate_pct', 'credit_memo_id', 'item_id', 'account_id', 'description', 'service_date',
     'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct', 'tax_code_id', 'secondary_tax_code_id', 'secondary_tax_cents',
     'line_subtotal_cents', 'line_tax_cents', 'line_total_cents', 'line_order',
     'class_id', 'location_id', 'fund_id',
@@ -16,6 +21,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class CreditMemoLine extends Model
 {
     use RefusesRouteBinding;
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['line_type' => 'standard'];
 
     /**
      * @return BelongsTo<CreditMemo, $this>
@@ -81,6 +89,8 @@ class CreditMemoLine extends Model
         return [
             'service_date' => 'date:Y-m-d',
             'quantity' => 'decimal:4',
+            'line_type' => DocumentLineType::class,
+            'rate_pct' => 'decimal:4',
             'unit_price_cents' => 'integer',
             'line_discount_cents' => 'integer',
             'line_discount_pct' => 'decimal:4',

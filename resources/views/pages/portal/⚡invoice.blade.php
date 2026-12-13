@@ -61,12 +61,14 @@ new #[Layout('layouts.portal')] #[Title('Invoice')] class extends Component
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
+                @php($lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines))
+                @php($lineTotals = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines, withTax: true))
                 @foreach ($invoice->lines as $line)
-                    <tr>
+                    <tr @class(['font-semibold' => \App\Support\Sales\LineDisplay::isSubtotal($line)])>
                         <td class="px-4 py-2">{!! \App\Support\Text\LineDescription::toHtml($line->description) !!}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ rtrim(rtrim(number_format((float) $line->quantity, 2), '0'), '.') }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($line->line_total_cents / 100, 2) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => rtrim(rtrim(number_format((float) $q, 2), '0'), '.')) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => number_format($c / 100, 2)) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ number_format($lineTotals[$loop->index] / 100, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>

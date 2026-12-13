@@ -213,11 +213,12 @@
             </tr>
         </thead>
         <tbody>
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines); @endphp
             @foreach ($invoice->lines as $line)
                 @if ($settings->hide_zero_qty_lines && (float) $line->quantity == 0.0 && (int) $line->line_subtotal_cents === 0)
                     @continue
                 @endif
-                <tr>
+                <tr @if (\App\Support\Sales\LineDisplay::isSubtotal($line)) style="font-weight: bold;" @endif>
                     <td>
                         @if ($showItem && $line->item)
                             <div class="item">{{ $line->item->name }}</div>
@@ -230,16 +231,16 @@
                         @endif
                     </td>
                     @if ($showTax) <td>{{ optional($line->taxCode)->label() }}</td> @endif
-                    @if ($showQty) <td>{{ $qty($line->quantity) }}</td> @endif
+                    @if ($showQty) <td>{{ \App\Support\Sales\LineDisplay::quantity($line, $qty) }}</td> @endif
                     @if ($showRate)
                         <td class="num">
-                            {{ $money((int) $line->unit_price_cents) }}
+                            {{ \App\Support\Sales\LineDisplay::rate($line, $money) }}
                             @if ($line->line_discount_cents)
                                 <div style="font-size: 9px;">{{ __('less :amt disc', ['amt' => $money((int) $line->line_discount_cents)]) }}</div>
                             @endif
                         </td>
                     @endif
-                    <td class="num">{{ $money((int) $line->line_subtotal_cents) }}</td>
+                    <td class="num">{{ $money($lineAmounts[$loop->index]) }}</td>
                 </tr>
             @endforeach
         </tbody>

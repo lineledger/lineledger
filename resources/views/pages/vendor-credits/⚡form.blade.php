@@ -479,7 +479,7 @@ new #[Title('Vendor credit')] class extends Component
     #[Computed]
     public function itemOptions()
     {
-        return Item::query()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
+        return Item::query()->purchasable()->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']);
     }
 
     #[Computed]

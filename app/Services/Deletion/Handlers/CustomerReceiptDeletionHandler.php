@@ -46,7 +46,30 @@ final class CustomerReceiptDeletionHandler implements DeletionHandler
     public function blockers(Model $document): array
     {
         $receipt = $this->own($document);
+        $blockers = [];
 
+        // A payment received on an invoice (its Payment line) goes only with
+        // the invoice, or when the line is taken off it.
+        if ($receipt->paid_on_invoice_id !== null) {
+            $invoice = Invoice::withoutGlobalScopes()->find($receipt->paid_on_invoice_id);
+            $blockers[] = new DeletionBlocker(
+                __('This payment was received on invoice :no. Remove the payment line from the invoice, or delete the invoice, instead.', ['no' => (string) $invoice?->invoice_no]),
+                $invoice !== null ? route('invoices.show', ['company' => $receipt->company->slug, 'invoice' => $invoice->id]) : null,
+            );
+        }
+
+        return [...$blockers, ...$this->dependentBlockers($receipt)];
+    }
+
+    /**
+     * What depends on the payment: a deposit holding it, a refund of it, a
+     * donation receipt for it, or Stripe. An invoice deleting the payments its
+     * Payment lines recorded checks these for each.
+     *
+     * @return list<DeletionBlocker>
+     */
+    public function dependentBlockers(CustomerReceipt $receipt): array
+    {
         $slug = $receipt->company->slug;
         $blockers = [];
 

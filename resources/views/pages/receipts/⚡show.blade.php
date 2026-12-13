@@ -204,14 +204,14 @@ new #[Title('Receipt')] class extends Component {
                         {{ __('Print') }}
                     </flux:menu.item>
                     {{-- A refund is removed and recorded again rather than edited. --}}
-                    @if ($receipt->status !== ReceiptStatus::Void && ! $receipt->isRefund())
+                    @if ($receipt->status !== ReceiptStatus::Void && ! $receipt->isRefund() && ! $receipt->isFromInvoicePaymentLine())
                         @reaches('receipts.edit')
                         <flux:menu.item icon="pencil" :href="route('receipts.edit', ['company' => $company->slug, 'receipt' => $receipt->id])" wire:navigate data-test="edit-receipt-button">
                             {{ __('Edit') }}
                         </flux:menu.item>
                         @endreaches
                     @endif
-                    @if ($receipt->status === ReceiptStatus::Posted)
+                    @if ($receipt->status === ReceiptStatus::Posted && ! $receipt->isFromInvoicePaymentLine())
                         <flux:menu.separator />
                         @callable($this, 'void')
                         <flux:menu.item icon="x-circle" variant="danger" wire:click="void" wire:confirm="{{ __('Void this receipt? It will be unapplied from invoices and a reversing GL entry posted.') }}" data-test="void-receipt-button">
@@ -219,7 +219,7 @@ new #[Title('Receipt')] class extends Component {
                         </flux:menu.item>
                         @endcallable
                     @endif
-                    @if ($this->canOfferDelete)
+                    @if ($this->canOfferDelete && ! $receipt->isFromInvoicePaymentLine())
                         @if ($receipt->status !== ReceiptStatus::Posted)
                             <flux:menu.separator />
                         @endif
@@ -233,6 +233,17 @@ new #[Title('Receipt')] class extends Component {
             </flux:dropdown>
         </div>
     </div>
+
+    @if ($receipt->isFromInvoicePaymentLine())
+        <flux:callout icon="information-circle" class="mb-4" data-test="receipt-from-invoice-payment-line">
+            <flux:callout.text>
+                {{ __('This payment was received on invoice :no, as a payment line. Change or remove it on the invoice.', ['no' => $receipt->paidOnInvoice?->invoice_no]) }}
+                @if ($receipt->paidOnInvoice)
+                    <flux:link :href="route('invoices.show', ['company' => $company->slug, 'invoice' => $receipt->paid_on_invoice_id])" wire:navigate>{{ __('Open the invoice') }}</flux:link>
+                @endif
+            </flux:callout.text>
+        </flux:callout>
+    @endif
 
     <div class="mb-4 grid grid-cols-2 gap-4 md:grid-cols-4">
         <div>

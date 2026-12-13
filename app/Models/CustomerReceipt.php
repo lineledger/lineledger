@@ -22,9 +22,12 @@ use Illuminate\Support\Facades\DB;
  * @property Carbon|null $receipt_date
  * @property string|null $currency_code
  * @property int|null $home_amount_cents
+ * @property int|null $paid_on_invoice_id
+ * @property int|null $payment_item_id
  */
 #[Fillable([
     'company_id', 'contact_id', 'credit_memo_id', 'refunded_receipt_id', 'from_invoice_id',
+    'paid_on_invoice_id', 'payment_item_id',
     'receipt_no', 'receipt_date',
     'deposit_to_account_id', 'payment_method_id', 'reference',
     'amount_cents', 'currency_code', 'fx_rate', 'home_amount_cents', 'memo', 'status',
@@ -145,6 +148,23 @@ class CustomerReceipt extends Model
     public function fromInvoice(): BelongsTo
     {
         return $this->belongsTo(Invoice::class, 'from_invoice_id');
+    }
+
+    /**
+     * The invoice whose Payment line this payment records, when it was taken at
+     * the time of sale. Such a payment belongs to the invoice: it changes only
+     * through the invoice, and goes when the invoice is voided or deleted.
+     *
+     * @return BelongsTo<Invoice, $this>
+     */
+    public function paidOnInvoice(): BelongsTo
+    {
+        return $this->belongsTo(Invoice::class, 'paid_on_invoice_id');
+    }
+
+    public function isFromInvoicePaymentLine(): bool
+    {
+        return $this->paid_on_invoice_id !== null;
     }
 
     /**

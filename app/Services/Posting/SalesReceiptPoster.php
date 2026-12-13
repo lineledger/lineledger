@@ -322,15 +322,21 @@ class SalesReceiptPoster
         $this->applyRoundingPlug($legs, $cashHome);
 
         foreach ($legs as $leg) {
+            // A leg that nets negative (a Discount line on its contra-revenue
+            // account, or its reduced tax) is a DEBIT, never a negative credit.
+            $isDebit = $leg['home'] < 0;
+
             $entry->lines()->create([
                 'account_id' => $leg['account_id'],
-                'debit_cents' => 0,
-                'credit_cents' => $leg['home'],
+                'debit_cents' => $isDebit ? -$leg['home'] : 0,
+                'credit_cents' => $isDebit ? 0 : $leg['home'],
                 'memo' => $leg['memo'],
                 'line_order' => $order++,
                 'class_id' => $leg['class_id'],
                 'location_id' => $leg['location_id'],
-                ...Currency::lineMemo($currency, $rate, 0, $leg['foreign']),
+                ...($isDebit
+                    ? Currency::lineMemo($currency, $rate, -$leg['foreign'], 0)
+                    : Currency::lineMemo($currency, $rate, 0, $leg['foreign'])),
             ]);
         }
 
@@ -372,6 +378,11 @@ class SalesReceiptPoster
         $grouped = [];
 
         foreach ($receipt->lines as $line) {
+            // Subtotal and Payment lines carry no income of their own.
+            if (! $line->line_type->postsIncome()) {
+                continue;
+            }
+
             $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,

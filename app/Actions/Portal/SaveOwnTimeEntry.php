@@ -9,6 +9,7 @@ use App\Models\TimeEntry;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\TimeEntryAuditPayload;
 use App\Support\Payroll\TimeEntryPayCodeCatalogue;
+use App\Support\Sales\SpecialItems;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -57,6 +58,10 @@ final class SaveOwnTimeEntry
                 if ($profile !== null && $policy !== null) {
                     $profile->ensureTimeOffPolicyAssigned($policy);
                 }
+            }
+
+            if ($billable) {
+                SpecialItems::refuse($data['item_id'] ?? null);
             }
 
             $attributes = [

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Sales;
 
+use App\Enums\DocumentLineType;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Invoice;
 use App\Models\SalesOrder;
@@ -36,18 +37,42 @@ final class FulfillSalesOrder
             $company = app('current_company');
 
             $invoiceLines = [];
+            // Subtotal and Discount lines aren't fulfilled by quantity; they follow
+            // the lines around them. A Subtotal comes along when something above it
+            // (back to the previous subtotal) is invoiced now; a percentage Discount
+            // whenever the line just above it is, recomputed on what's invoiced; a
+            // fixed Discount only the first time, so it's never given twice.
+            $previousIncluded = false;
+            $anySinceSubtotal = false;
+            $anyStandard = false;
 
             foreach ($salesOrder->lines as $line) {
-                $requested = (float) ($lineQuantities[$line->id] ?? 0);
+                $type = $line->line_type;
 
-                if ($requested <= 0.00001) {
-                    continue;
+                if ($type === DocumentLineType::Subtotal) {
+                    $included = $anySinceSubtotal;
+                    $anySinceSubtotal = false;
+                } elseif ($type === DocumentLineType::Discount) {
+                    $included = $previousIncluded
+                        && ($line->rate_pct !== null || $line->qtyInvoiced() < 0.00001);
+                } else {
+                    $requested = (float) ($lineQuantities[$line->id] ?? 0);
+                    $included = $requested > 0.00001;
+
+                    if ($included && $requested - $line->qtyBackordered() > 0.00001) {
+                        throw new PostingValidationException(
+                            __('Cannot invoice more than the outstanding quantity for a line.')
+                        );
+                    }
+
+                    $anySinceSubtotal = $anySinceSubtotal || $included;
+                    $anyStandard = $anyStandard || $included;
                 }
 
-                if ($requested - $line->qtyBackordered() > 0.00001) {
-                    throw new PostingValidationException(
-                        __('Cannot invoice more than the outstanding quantity for a line.')
-                    );
+                $previousIncluded = $included;
+
+                if (! $included) {
+                    continue;
                 }
 
                 $invoiceLines[] = [
@@ -55,10 +80,15 @@ final class FulfillSalesOrder
                     'sales_order_line_id' => $line->id,
                     'account_id' => $line->account_id,
                     'description' => $line->description,
-                    'quantity' => $requested,
+                    'quantity' => $type === DocumentLineType::Standard ? (float) $lineQuantities[$line->id] : 1,
                     'unit_price_cents' => (int) $line->unit_price_cents,
+                    'rate_pct' => $line->rate_pct,
                     'tax_code_id' => $line->tax_code_id,
-                ];
+                ] + ($type === DocumentLineType::Discount ? ['secondary_tax_code_id' => $line->secondary_tax_code_id] : []);
+            }
+
+            if (! $anyStandard) {
+                $invoiceLines = [];
             }
 
             if ($invoiceLines === []) {

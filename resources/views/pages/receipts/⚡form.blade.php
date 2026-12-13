@@ -108,6 +108,14 @@ new #[Title('Receive payment')] class extends Component {
             abort_if($receipt->status === ReceiptStatus::Void, 403, 'Voided receipts cannot be edited.');
             abort_if($receipt->isRefund(), 403, 'A refund can\'t be edited. Remove it and record it again.');
 
+            // A payment received on an invoice (its Payment line) is edited on the invoice.
+            if ($receipt->isFromInvoicePaymentLine()) {
+                Flux::toast(variant: 'warning', text: __('This payment was received on an invoice. Change it on the invoice.'));
+                $this->redirectRoute('invoices.show', ['company' => $company->slug, 'invoice' => $receipt->paid_on_invoice_id]);
+
+                return;
+            }
+
             $this->refundedCents = $receipt->refundedCents();
 
             $this->receipt = $receipt->load('applications.invoice');

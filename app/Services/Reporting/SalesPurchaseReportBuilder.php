@@ -2,6 +2,7 @@
 
 namespace App\Services\Reporting;
 
+use App\Enums\DocumentLineType;
 use App\Enums\PurchaseOrderStatus;
 use App\Models\Company;
 use App\Models\Contact;
@@ -25,6 +26,13 @@ use Illuminate\Support\Facades\DB;
  */
 class SalesPurchaseReportBuilder
 {
+    /**
+     * Line tables that record a line type (see DocumentLineType).
+     *
+     * @var list<string>
+     */
+    private const TYPED_LINE_TABLES = ['invoice_lines', 'sales_receipt_lines', 'credit_memo_lines'];
+
     /** Document statuses that count toward sales/purchases (everything live). */
     private const LIVE_STATUSES_EXCLUDED = ['draft', 'void'];
 
@@ -218,6 +226,12 @@ class SalesPurchaseReportBuilder
             ->when($classId !== null, fn ($q) => $q->where('line.class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('line.location_id', $locationId))
             ->when($contactId !== null, fn ($q) => $q->where("doc.{$contactColumn}", $contactId))
+            // Subtotal and Payment lines aren't sales (and hold no amount); only
+            // standard and Discount lines count, as only they post to income.
+            ->when(in_array($lineTable, self::TYPED_LINE_TABLES, true), fn ($q) => $q->whereIn('line.line_type', [
+                DocumentLineType::Standard->value,
+                DocumentLineType::Discount->value,
+            ]))
             ->groupBy(DB::raw($groupExpr))
             ->selectRaw("{$groupExpr} as group_key, SUM(line.{$amountColumn}) as amount, SUM({$qtyExpr}) as qty")
             ->get()

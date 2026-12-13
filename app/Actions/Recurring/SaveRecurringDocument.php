@@ -2,12 +2,15 @@
 
 namespace App\Actions\Recurring;
 
+use App\Actions\Sales\SalesLineBuilder;
 use App\Enums\BillType;
+use App\Enums\DocumentLineType;
 use App\Enums\RecurrenceDayAnchor;
 use App\Enums\RecurrenceEndType;
 use App\Enums\RecurrenceFrequency;
 use App\Enums\RecurringAutomationMode;
 use App\Enums\RecurringDocumentType;
+use App\Enums\SalesDocumentKind;
 use App\Models\RecurringDocument;
 use App\Services\Recurring\NextRunDateCalculator;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +43,7 @@ use Illuminate\Support\Facades\DB;
 final class SaveRecurringDocument
 {
     public function __construct(
+        protected SalesLineBuilder $lineBuilder,
         protected NextRunDateCalculator $calculator,
     ) {}
 
@@ -101,11 +105,20 @@ final class SaveRecurringDocument
 
             $document->lines()->delete();
 
+            $types = $this->lineBuilder->lineTypes(
+                $data['lines'],
+                $document->isBill() ? null : SalesDocumentKind::RecurringDocument,
+            );
+
             foreach (array_values($data['lines']) as $index => $line) {
+                $type = $types[$index];
+
                 $document->lines()->create([
                     'company_id' => $document->company_id,
+                    'line_type' => $type,
+                    'rate_pct' => $type === DocumentLineType::Discount && ($line['rate_pct'] ?? '') !== '' ? $line['rate_pct'] : null,
                     'item_id' => $line['item_id'] ?? null,
-                    'account_id' => $line['account_id'],
+                    'account_id' => $type === DocumentLineType::Subtotal ? null : $line['account_id'],
                     'description' => $line['description'] ?? null,
                     'quantity' => $line['quantity'],
                     'unit_price_cents' => (int) $line['unit_price_cents'],

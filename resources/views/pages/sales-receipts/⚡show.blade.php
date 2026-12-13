@@ -161,19 +161,21 @@ new #[Title('Sales receipt')] class extends Component {
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
+                @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($receipt->lines); @endphp
+                @php $lineTotals = \App\Support\Sales\DocumentLineSequence::amounts($receipt->lines, withTax: true); @endphp
                 @foreach ($receipt->lines as $line)
                     <tr data-test="sales-receipt-show-line">
                         <td class="px-4 py-2">{{ $line->description }}</td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ $line->account?->code }} — {{ $line->account?->displayName() }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
+                        <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->displayName() }}@endif</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => rtrim(rtrim((string) $q, '0'), '.')) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => number_format($c / 100, 2)) }}</td>
                         <td class="px-4 py-2 text-muted-foreground">
                             {{ $line->taxCode?->label() ?? '—' }}
                             @if ($line->secondaryTaxCode)
                                 <span class="block">{{ $line->secondaryTaxCode->label() }}</span>
                             @endif
                         </td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($line->line_total_cents / 100, 2) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ number_format($lineTotals[$loop->index] / 100, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>

@@ -212,6 +212,7 @@ new #[Title('Sales Order')] class extends Component {
                 </thead>
                 <tbody class="divide-y divide-border">
                     @foreach ($salesOrder->lines as $line)
+                        @continue(\App\Support\Sales\LineDisplay::isSpecial($line))
                         @php
                             $backordered = $line->qtyBackordered();
                         @endphp
@@ -256,6 +257,8 @@ new #[Title('Sales Order')] class extends Component {
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
+                @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($salesOrder->lines); @endphp
+                @php $lineTotals = \App\Support\Sales\DocumentLineSequence::amounts($salesOrder->lines, withTax: true); @endphp
                 @foreach ($salesOrder->lines as $line)
                     <tr data-test="sales-order-line">
                         <td class="px-4 py-2">
@@ -264,12 +267,12 @@ new #[Title('Sales Order')] class extends Component {
                                 <div class="text-xs text-muted-foreground">{{ __('Service date') }}: {{ $line->service_date->toDateString() }}</div>
                             @endif
                         </td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ optional($line->account)->code }} — {{ optional($line->account)->name }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
+                        <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->name }}@endif</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => rtrim(rtrim((string) $q, '0'), '.')) }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ rtrim(rtrim(number_format($line->qtyInvoiced(), 4, '.', ''), '0'), '.') }}</td>
                         <td class="px-4 py-2 text-right font-mono" data-test="line-backordered">{{ rtrim(rtrim(number_format($line->qtyBackordered(), 4, '.', ''), '0'), '.') }}</td>
                         <td class="px-4 py-2 text-right font-mono">
-                            {{ number_format($line->unit_price_cents / 100, 2) }}
+                            {{ \App\Support\Sales\LineDisplay::rate($line, fn ($c) => number_format($c / 100, 2)) }}
                             @if ($line->line_discount_cents)
                                 <div class="text-xs text-muted-foreground">{{ __('less :amt disc', ['amt' => number_format($line->line_discount_cents / 100, 2)]) }}</div>
                             @endif
@@ -280,7 +283,7 @@ new #[Title('Sales Order')] class extends Component {
                                 <span class="block">{{ $line->secondaryTaxCode->label() }}</span>
                             @endif
                         </td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($line->line_total_cents / 100, 2) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ number_format($lineTotals[$loop->index] / 100, 2) }}</td>
                     </tr>
                 @endforeach
             </tbody>

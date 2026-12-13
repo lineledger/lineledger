@@ -54,6 +54,8 @@ final class DocumentReferenceRegistry
                 'time_entries.invoice_id' => self::RESET,
                 'cheques.from_invoice_id' => self::RESET,
                 'customer_receipts.from_invoice_id' => self::RESET,
+                // The payment an invoice's Payment line recorded is the invoice's own.
+                'customer_receipts.paid_on_invoice_id' => self::OWNED,
             ],
             'sales_receipts' => [
                 'deposit_lines.sales_receipt_id' => self::BLOCKS,

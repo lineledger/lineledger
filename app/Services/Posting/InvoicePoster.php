@@ -52,6 +52,7 @@ class InvoicePoster
         protected ExchangeRateService $exchangeRates,
         protected ReceiptPoster $receipts,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected InvoicePaymentLineSync $paymentLines,
     ) {}
 
     public function post(Invoice $invoice): JournalEntry
@@ -105,6 +106,10 @@ class InvoicePoster
                 'posted_by_user_id' => Auth::id(),
                 'journal_entry_id' => $entry->id,
             ])->save();
+
+            // Payment lines (money taken at the time of sale) become customer
+            // payments applied to the invoice, ahead of any credit auto-applied.
+            $this->paymentLines->sync($invoice);
 
             if ($invoice->company->auto_apply_customer_credits && ! $invoice->is_opening_balance) {
                 $this->autoApplyCustomerCredits($invoice);
@@ -241,6 +246,10 @@ class InvoicePoster
             // Recompute invoice status against the new total. It can't be
             // lower than what receipts already applied (guarded above).
             $this->recomputeStatus($invoice);
+
+            // Bring the payments behind its Payment lines in step with the edit.
+            $this->paymentLines->sync($invoice);
+
             $invoice->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
@@ -277,6 +286,11 @@ class InvoicePoster
             if ($invoice->status === InvoiceStatus::Void) {
                 throw new RuntimeException('Invoice is already voided.');
             }
+
+            // The payments taken on the invoice itself go with it (unless one is
+            // already on a deposit); payments recorded separately still block.
+            $this->paymentLines->void($invoice, $voidDate);
+            $invoice->refresh();
 
             if ($invoice->amount_paid_cents > 0) {
                 throw new RuntimeException('Cannot void an invoice with applied payments. Unapply receipts first.');
@@ -436,6 +450,11 @@ class InvoicePoster
         $grouped = [];
 
         foreach ($invoice->lines as $line) {
+            // Subtotal and Payment lines carry no income of their own.
+            if (! $line->line_type->postsIncome()) {
+                continue;
+            }
+
             $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,

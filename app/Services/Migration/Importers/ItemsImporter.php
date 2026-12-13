@@ -2,6 +2,7 @@
 
 namespace App\Services\Migration\Importers;
 
+use App\Enums\AccountSubtype;
 use App\Enums\ItemType;
 use App\Models\Account;
 use App\Models\Company;
@@ -16,6 +17,24 @@ use Throwable;
 
 class ItemsImporter implements CompanyCsvImporter, Importer
 {
+    /**
+     * QuickBooks Desktop's item type names, as its item list exports them.
+     *
+     * @var array<string, string>
+     */
+    private const QUICKBOOKS_TYPES = [
+        'service' => 'service',
+        'inventory part' => 'inventory',
+        'inventory assembly' => 'inventory',
+        'non-inventory part' => 'non_inventory',
+        'non-inventory' => 'non_inventory',
+        'other charge' => 'other_charge',
+        'group' => 'bundle',
+        'subtotal' => 'subtotal',
+        'discount' => 'discount',
+        'payment' => 'payment',
+    ];
+
     public function __construct(protected CsvParser $parser) {}
 
     public function templateHeaders(): array
@@ -92,7 +111,13 @@ class ItemsImporter implements CompanyCsvImporter, Importer
 
         $validTypes = array_map(fn (ItemType $t) => $t->value, ItemType::cases());
 
-        $runner = function () use ($rows, $company, &$errors, &$preview, &$createdIds, &$created, &$skipped, $dryRun, $accountByCode, $taxCodeByCode, &$seenSkus, &$categoryByName, $validTypes): void {
+        $undepositedFundsId = Account::withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->where('subtype', AccountSubtype::UndepositedFunds->value)
+            ->orderByDesc('is_system')
+            ->value('id');
+
+        $runner = function () use ($rows, $company, &$errors, &$preview, &$createdIds, &$created, &$skipped, $dryRun, $accountByCode, $taxCodeByCode, &$seenSkus, &$categoryByName, $validTypes, $undepositedFundsId): void {
             foreach ($rows as $i => $row) {
                 $rowNum = $i + 2;
                 $name = $row['name'];
@@ -123,7 +148,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
 
                 $type = $isInventory ? ItemType::Inventory : ItemType::Service;
                 if ($row['type']) {
-                    $typeValue = strtolower($row['type']);
+                    $typeValue = self::QUICKBOOKS_TYPES[mb_strtolower(trim($row['type']))] ?? strtolower($row['type']);
 
                     if (! in_array($typeValue, $validTypes, true)) {
                         $errors[] = ['row' => $rowNum, 'message' => "Unknown type '{$typeValue}'. Valid values: ".implode(', ', $validTypes)];
@@ -186,6 +211,17 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                     continue;
                 }
 
+                // QuickBooks lists a percentage discount's "Amount or %" as e.g.
+                // "-10.0%"; a payment item lands in Undeposited Funds.
+                $ratePct = null;
+                $priceCents = null;
+                if ($type === ItemType::Discount && str_ends_with(trim((string) $row['default_price']), '%')) {
+                    $ratePct = (string) abs((float) rtrim(trim((string) $row['default_price']), '%'));
+                } else {
+                    $priceCents = CsvParser::parseCents($row['default_price']);
+                    $priceCents = $priceCents === null ? 0 : ($type === ItemType::Discount ? abs($priceCents) : $priceCents);
+                }
+
                 $item = Item::withoutGlobalScopes()->create([
                     'company_id' => $company->id,
                     'sku' => $sku,
@@ -194,11 +230,13 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                     'type' => $type,
                     'item_category_id' => $categoryId,
                     'track_inventory' => $tracksInventory,
-                    'income_account_id' => $incomeId,
+                    'income_account_id' => $type->requiresIncomeAccount() ? $incomeId : null,
                     'expense_account_id' => $expenseId,
                     'inventory_asset_account_id' => $tracksInventory ? $invAssetId : null,
                     'cogs_account_id' => $tracksInventory ? $cogsId : null,
-                    'default_price_cents' => CsvParser::parseCents($row['default_price']) ?? 0,
+                    'default_price_cents' => $priceCents ?? 0,
+                    'default_rate_pct' => $ratePct,
+                    'deposit_account_id' => $type === ItemType::Payment ? $undepositedFundsId : null,
                     'default_tax_code_id' => $taxCodeId,
                     'reorder_point' => $row['reorder_point'],
                     'qty_on_hand_cached' => 0,

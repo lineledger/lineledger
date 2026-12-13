@@ -24,7 +24,9 @@ final class CreditMemoLineRules
     public static function quantity(): array
     {
         return [
-            'required',
+            // A Subtotal or Discount item line needs no quantity.
+            'required_without:lines.*.item_id',
+            'nullable',
             'numeric',
             'min:-1000000',
             'max:1000000',

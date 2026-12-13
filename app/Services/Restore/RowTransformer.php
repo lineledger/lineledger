@@ -294,6 +294,9 @@ final class RowTransformer
             // returns. The refund is always created later, so lower ids insert first.
             'refunded_receipt_id' => 'customer_receipts',
             'from_invoice_id' => 'invoices',
+            // The invoice whose Payment line recorded this payment, and its item.
+            'paid_on_invoice_id' => 'invoices',
+            'payment_item_id' => 'items',
             'deposit_to_account_id' => 'accounts',
             'payment_method_id' => 'payment_methods',
             'journal_entry_id' => 'journal_entries',
@@ -401,6 +404,8 @@ final class RowTransformer
             'expense_account_id' => 'accounts',
             'inventory_asset_account_id' => 'accounts',
             'cogs_account_id' => 'accounts',
+            'deposit_account_id' => 'accounts',
+            'payment_method_id' => 'payment_methods',
             'default_tax_code_id' => 'tax_codes',
             'default_secondary_tax_code_id' => 'tax_codes',
         ],
