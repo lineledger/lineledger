@@ -48,6 +48,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daily `idempotency:prune` job deletes expired keys. Run the migration (new
   `api_idempotency_keys` table, not included in organization backups).
 
+- **Connecting an AI assistant is easier to find.** The MCP documentation moves off
+  the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
+  with your own organizations' server URLs, ready to copy, and steps for adding
+  LineLedger to Claude (Explore → Plugins → Add → Add custom connector), Claude Code
+  and other assistants. The organization's edit page gets a **Connect an AI
+  assistant** box under AI features with the same URL and a copy button. The
+  write-enabled URL appears only once AI assistant writes are on, and while AI
+  features are off the box says assistants can't connect. The URLs are always built
+  on `APP_URL`'s host. The API page now covers only the REST API and links to the
+  new page.
+
 - **Payroll for 2027.** The CRA's January 2027 payroll formulas (T4127, 124th edition)
   and Revenu Québec's 2027 tables (TP-1015.G-V, TP-1015.F-V and TP-1015.TI-V) are
   loaded, so pay runs dated in 2027 calculate and post instead of being refused. The
