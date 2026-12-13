@@ -72,6 +72,7 @@
             </td>
             <td style="width: 45%;">
                 <h1 class="title">{{ __('CREDIT MEMO') }}</h1>
+                @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::UnderTitle])
                 <table class="meta">
                     <tr>
                         <th>{{ __('Date') }}</th>
@@ -178,14 +179,7 @@
     </table>
 
     <div class="footer">
-        @include('pdf.partials.registration-numbers')
-        @php
-            $provincialTaxNumber = $company->provincialTaxNumber();
-            $provincialTaxLabel = $company->provincialTaxLabel();
-        @endphp
-        @if ($settings->show_tax_number && filled($provincialTaxNumber))
-            <div class="taxno">{{ __(':tax No.', ['tax' => $provincialTaxLabel]) }} {{ $provincialTaxNumber }}</div>
-        @endif
+        @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::Footer])
         @if (filled($creditMemo->customer_message))
             <div class="message">{{ $creditMemo->customer_message }}</div>
         @endif

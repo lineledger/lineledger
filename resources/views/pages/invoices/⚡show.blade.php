@@ -561,10 +561,11 @@ new #[Title('Invoice')] class extends Component {
                 @endif
             </div>
 
-            @if ($invoice->salesRep || $invoice->customer_po || $invoice->ship_date || $invoice->ship_via || $invoice->fob || $invoice->tracking_no)
+            @if ($invoice->salesRep || $invoice->customer_po || $invoice->contract_contact || $invoice->ship_date || $invoice->ship_via || $invoice->fob || $invoice->tracking_no)
                 <div class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground" data-test="invoice-meta">
                     @if ($invoice->salesRep)<div>{{ __('Sales rep') }}: {{ $invoice->salesRep->display_name }}</div>@endif
                     @if ($invoice->customer_po)<div>{{ __('PO #') }}: {{ $invoice->customer_po }}</div>@endif
+                    @if ($invoice->contract_contact)<div>{{ __('Contract signed with') }}: {{ $invoice->contract_contact }}</div>@endif
                     @if ($invoice->ship_date)<div>{{ __('Ship date') }}: {{ $invoice->ship_date->toDateString() }}</div>@endif
                     @if ($invoice->ship_via)<div>{{ __('Ship via') }}: {{ $invoice->ship_via }}</div>@endif
                     @if ($invoice->fob)<div>{{ __('FOB') }}: {{ $invoice->fob }}</div>@endif

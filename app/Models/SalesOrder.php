@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 #[Fillable([
     'company_id', 'contact_id', 'sales_rep_id', 'order_no', 'order_date', 'expected_date',
     'terms_id', 'status', 'subtotal_cents', 'tax_cents', 'total_cents',
-    'memo', 'customer_message', 'customer_po', 'ship_date', 'ship_via', 'fob', 'tracking_no',
+    'memo', 'customer_message', 'customer_po', 'contract_contact', 'ship_date', 'ship_via', 'fob', 'tracking_no',
 ])]
 class SalesOrder extends Model
 {

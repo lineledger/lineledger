@@ -166,10 +166,11 @@ new #[Title('Estimate')] class extends Component {
                 @endif
             </div>
 
-            @if ($estimate->salesRep || $estimate->customer_po)
+            @if ($estimate->salesRep || $estimate->customer_po || $estimate->contract_contact)
                 <div class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground" data-test="estimate-meta">
                     @if ($estimate->salesRep)<div>{{ __('Sales rep') }}: {{ $estimate->salesRep->display_name }}</div>@endif
                     @if ($estimate->customer_po)<div>{{ __('PO #') }}: {{ $estimate->customer_po }}</div>@endif
+                    @if ($estimate->contract_contact)<div>{{ __('Contract signed with') }}: {{ $estimate->contract_contact }}</div>@endif
                 </div>
             @endif
         </div>

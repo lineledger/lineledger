@@ -3,6 +3,7 @@
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Enums\AccountType;
 use App\Enums\PermissionAction;
+use App\Enums\RegistrationNumberPosition;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Company;
@@ -43,6 +44,8 @@ new #[Title('Invoice settings')] class extends Component {
     public bool $showCompanyWebsite = false;
 
     public bool $showTaxNumber = true;
+
+    public string $taxNumberPosition = 'footer';
 
     public bool $showItemColumn = true;
 
@@ -85,6 +88,7 @@ new #[Title('Invoice settings')] class extends Component {
         $this->showCompanyEmail = (bool) $settings->show_company_email;
         $this->showCompanyWebsite = (bool) $settings->show_company_website;
         $this->showTaxNumber = (bool) $settings->show_tax_number;
+        $this->taxNumberPosition = $settings->registrationNumberPosition()->value;
         $this->showItemColumn = (bool) $settings->show_item_column;
         $this->showQtyColumn = (bool) $settings->show_qty_column;
         $this->showTaxColumn = (bool) $settings->show_tax_column;
@@ -120,6 +124,7 @@ new #[Title('Invoice settings')] class extends Component {
             'showCompanyEmail' => ['boolean'],
             'showCompanyWebsite' => ['boolean'],
             'showTaxNumber' => ['boolean'],
+            'taxNumberPosition' => ['required', Rule::enum(RegistrationNumberPosition::class)],
             'showItemColumn' => ['boolean'],
             'showQtyColumn' => ['boolean'],
             'showTaxColumn' => ['boolean'],
@@ -191,6 +196,7 @@ new #[Title('Invoice settings')] class extends Component {
                 'show_company_email' => (bool) $validated['showCompanyEmail'],
                 'show_company_website' => (bool) $validated['showCompanyWebsite'],
                 'show_tax_number' => (bool) $validated['showTaxNumber'],
+                'tax_number_position' => $validated['taxNumberPosition'],
                 'show_item_column' => (bool) $validated['showItemColumn'],
                 'show_qty_column' => (bool) $validated['showQtyColumn'],
                 'show_tax_column' => (bool) $validated['showTaxColumn'],
@@ -313,14 +319,14 @@ new #[Title('Invoice settings')] class extends Component {
             <div class="space-y-4 rounded-lg border border-border p-4">
                 <div>
                     <flux:heading size="sm">{{ __('Tax & footer') }}</flux:heading>
-                    <flux:subheading>{{ __('Shown at the bottom of the invoice.') }}</flux:subheading>
+                    <flux:subheading>{{ __('Registration numbers and the message printed on invoices and other sales documents.') }}</flux:subheading>
                 </div>
 
                 <flux:input
                     wire:model="taxNumber"
                     :label="__('Tax / :tax registration number', ['tax' => $company->jurisdiction->taxLabel()])"
                     maxlength="50"
-                    :description="__('Printed as “:label” on the invoice footer.', ['label' => $company->jurisdiction->taxNumberDocumentLabel()])"
+                    :description="__('Printed as “:label” on invoices.', ['label' => $company->jurisdiction->taxNumberDocumentLabel()])"
                     data-test="invoice-tax-number"
                 />
                 @if ($pst = $this->company->provincialSalesTax())
@@ -328,11 +334,16 @@ new #[Title('Invoice settings')] class extends Component {
                         wire:model="provincialTaxNumber"
                         :label="__(':tax registration number', ['tax' => $pst->taxLabel()])"
                         maxlength="50"
-                        :description="__('Printed as “:tax No.” on the invoice footer.', ['tax' => $pst->taxLabel()])"
+                        :description="__('Printed as “:tax No.” on invoices.', ['tax' => $pst->taxLabel()])"
                         data-test="invoice-provincial-tax-number"
                     />
                 @endif
                 <flux:switch wire:model="showTaxNumber" :label="__('Show tax number on invoices')" data-test="invoice-show-tax-number" />
+                <flux:select wire:model="taxNumberPosition" :label="__('Where registration numbers print')" :description="__('Applies to invoices, estimates, sales orders, credit memos, receipts and statements.')" class="max-w-xs" data-test="invoice-tax-number-position">
+                    @foreach (RegistrationNumberPosition::cases() as $position)
+                        <flux:select.option :value="$position->value">{{ $position->label() }}</flux:select.option>
+                    @endforeach
+                </flux:select>
 
                 <flux:textarea wire:model="footerMessage" :label="__('Footer message')" rows="3" :description="__('e.g. payment instructions or a thank-you note.')" data-test="invoice-footer-message" />
             </div>
