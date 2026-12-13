@@ -70,6 +70,7 @@
                 <flux:navlist.item :href="route('docs.users-and-roles')" :current="request()->routeIs('docs.users-and-roles')" wire:navigate>{{ __('Users and roles') }}</flux:navlist.item>
                 <flux:navlist.item :href="route('docs.migration')" :current="request()->routeIs('docs.migration')" wire:navigate>{{ __('Import from QuickBooks') }}</flux:navlist.item>
                 <flux:navlist.item :href="route('docs.api')" :current="request()->routeIs('docs.api')" wire:navigate>{{ __('API') }}</flux:navlist.item>
+                <flux:navlist.item :href="route('docs.mcp')" :current="request()->routeIs('docs.mcp')" wire:navigate>{{ __('AI assistants (MCP)') }}</flux:navlist.item>
                 <flux:navlist.item :href="route('docs.self-hosting')" :current="request()->routeIs('docs.self-hosting')" wire:navigate>{{ __('Self-hosting & upgrades') }}</flux:navlist.item>
                 <flux:navlist.item :href="route('docs.site-administration')" :current="request()->routeIs('docs.site-administration')" wire:navigate>{{ __('Site administration') }}</flux:navlist.item>
             </flux:navlist.group>

@@ -523,7 +523,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         <flux:heading size="lg" class="mt-8">{{ __('AI assistant (Business Q&A)') }}</flux:heading>
         <flux:text>
             {{ __('LineLedger ships a read-only Model Context Protocol (MCP) connector that lets an AI assistant answer plain-language questions about Demo Company Inc.’s books — “who owes me money?”, “how did last quarter look?”, “am I low on any stock?” It reads only from your posted general ledger and can never create, edit, or delete anything. Connect it with an API key or by signing in over OAuth; the') }}
-            <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API documentation') }}</a>
+            <a class="underline" href="{{ route('docs.mcp') }}" wire:navigate>{{ __('AI assistants (MCP)') }}</a>
             {{ __('covers the setup.') }}
         </flux:text>
         <flux:text>
@@ -537,7 +537,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Nothing is saved until you confirm') }}">
             {{ __('Even with both switches on, the assistant can only propose a document. Nothing is saved until the proposal is confirmed in a second, explicit step — it never writes directly to your ledger. With either switch off, which is the default, the assistant stays strictly read-only. See') }}
-            <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API documentation → MCP') }}</a>
+            <a class="underline" href="{{ route('docs.mcp') }}" wire:navigate>{{ __('AI assistants (MCP)') }}</a>
             {{ __('for the propose-and-confirm flow, and') }}
             <a class="underline" href="{{ route('docs.self-hosting') }}" wire:navigate>{{ __('Self-hosting') }}</a>
             {{ __('for the operator switch.') }}
