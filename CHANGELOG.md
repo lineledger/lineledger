@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A typed date goes in the way it reads.** A date field had no upper bound, so
+  Chrome's year segment took up to six digits. Typing 20231115 left the field empty,
+  and typing a US-order 11152023 into a year-first field made it 111520-02-03, which
+  the server refused as "not a valid date". People entering historical fixed assets
+  read that as the app refusing their 2023 date. Every date field without its own
+  bounds now gets a range of 1900 to 9999, so the year moves on after four digits, and
+  the browser flags a year typed in the wrong order (1115-02-23) before the form is
+  sent. The calendar picker is unchanged.
+- **The asset form warns before drafting depreciation for months that have already
+  ended.** With automatic depreciation on and an in-service date in the past, the form
+  says how many monthly entries LineLedger will draft and the month they start from,
+  leaving out months on or before the closing date. If those months are already in the
+  books, for example in balances carried over from another system, it points to
+  setting a closing date or to the Opening balances import.
+- **The fixed-asset CSV import checks dates in its preview.** A date it couldn't read
+  used to pass the preview and then abort the whole import at commit. An ambiguous
+  `05/11/2023` was silently read as May 11. Dates are now read year first
+  (`2023-11-15`, optionally with a time), and as slashed day/month only when the order
+  is clear (`15/11/2023` and `11/15/2023`). Anything else is a row error in the
+  preview, and so is an in-service date before the acquired date.
 - **An invited person joins the organization instead of being asked to set one up.**
   The invitation was remembered only by the browser session that followed the email
   link, so signing up at the site directly, confirming the email address in another
