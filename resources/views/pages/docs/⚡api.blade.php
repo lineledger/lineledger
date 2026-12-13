@@ -434,9 +434,13 @@ X-Api-Key: YOUR_API_KEY</code></pre>
     </x-pages::docs.layout>
 
     {{-- Redoc renders the spec into its own self-contained UI. Loaded from a CDN
-         (no app dependency); it fetches the public /api/v1/openapi.json. --}}
+         (no app dependency); it fetches the public /api/v1/openapi.json.
+         Pinned, not `latest`: Redoc 3 ships its standalone bundle as an ES module
+         that reads the <redoc> tag's attributes itself, so a classic <script>
+         left the reference blank when `latest` moved to 3.x. Version 3 is also
+         what renders an OpenAPI 3.2 document. Its telemetry is switched off. --}}
     <div class="mt-6 rounded-lg border border-border overflow-hidden bg-white" wire:ignore>
-        <redoc spec-url="{{ url('/api/v1/openapi.json') }}" hide-download-button></redoc>
+        <redoc spec-url="{{ url('/api/v1/openapi.json') }}" hide-download-buttons disable-telemetry></redoc>
     </div>
-    <script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js" nonce="{{ Vite::cspNonce() }}" defer></script>
+    <script type="module" src="https://cdn.redoc.ly/redoc/v3.3.0/bundles/redoc.standalone.js" nonce="{{ Vite::cspNonce() }}"></script>
 </section>
