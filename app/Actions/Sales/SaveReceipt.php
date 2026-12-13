@@ -9,6 +9,7 @@ use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\InvoicePaymentLineSync;
 use App\Services\Posting\ReceiptPoster;
 use App\Support\Accounting\PaymentExchangeRate;
 use Carbon\CarbonImmutable;
@@ -97,6 +98,8 @@ final class SaveReceipt
                 // Lock the row a refund of this payment locks first, so an edit and
                 // a new refund can't both spend the same unapplied credit.
                 CustomerReceipt::query()->lockForUpdate()->find($existing->id);
+
+                InvoicePaymentLineSync::ensureChangedThroughInvoice($existing);
 
                 if ($existing->isRefund()) {
                     throw new PostingValidationException(__('A refund can\'t be edited. Remove it and record it again.'));

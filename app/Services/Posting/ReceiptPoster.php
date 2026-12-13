@@ -25,6 +25,7 @@ use App\Services\Reconciliation\BankReconciliationLockGuard;
 use App\Support\Banking\BankLineMemo;
 use App\Support\Currency;
 use App\Support\Money;
+use App\Support\Sales\DocumentLineSequence;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -157,6 +158,8 @@ class ReceiptPoster
             if ($receipt->status === ReceiptStatus::Void) {
                 throw new RuntimeException('Cannot repost a voided receipt.');
             }
+
+            InvoicePaymentLineSync::ensureChangedThroughInvoice($receipt);
 
             $entry = $receipt->journalEntry;
             $journalBefore = AccountingAuditRecorder::snapshotJournalEntry($entry);
@@ -488,7 +491,14 @@ class ReceiptPoster
      */
     public function ensureTotalCoversApplications(Invoice $invoice): void
     {
-        $applied = $this->liveAppliedCents($invoice);
+        // The invoice's own Payment lines count at what they say now, not at the
+        // payments they posted last time: InvoicePaymentLineSync brings those in
+        // step once the edit is saved.
+        $applied = (int) $this->liveApplications()
+            ->where('ra.invoice_id', $invoice->id)
+            ->where(fn (Builder $query) => $query->whereNull('r.paid_on_invoice_id')->orWhere('r.paid_on_invoice_id', '!=', $invoice->id))
+            ->sum('ra.amount_cents')
+            + DocumentLineSequence::paymentTotal($invoice->lines()->get());
 
         if ((int) $invoice->total_cents < $applied) {
             throw new PostingValidationException(__(
@@ -638,6 +648,8 @@ class ReceiptPoster
             if ($receipt->status === ReceiptStatus::Void) {
                 throw new RuntimeException('Receipt is already voided.');
             }
+
+            InvoicePaymentLineSync::ensureChangedThroughInvoice($receipt);
 
             // Lock the row a new refund of this payment locks first, so a refund
             // and a void can't both go through.
