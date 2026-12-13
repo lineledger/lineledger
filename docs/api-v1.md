@@ -61,6 +61,14 @@ status code. The spec got stricter and more complete:
 - **Incremental sync.** Every list takes `updated_since` (records changed since,
   oldest first, paged by `cursor`), and the new `GET /deletions` lists what was
   deleted. See [§2.5](#25-keeping-in-sync).
+- **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
+  `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
+  `sales-tax` return the organization's reports as JSON, in integer cents of the
+  home currency. Each computes its figures in the same code as the matching MCP
+  tool (or, for the agings, the web report), so the answers agree. A new read-only
+  `reports:read` scope covers them all, and each also accepts its domain's scope.
+  `GET /invoice-lines` searches lines across invoices like the MCP `invoice-lines`
+  tool. See [§3.1](#31-reports) and [§5.5](#55-month-end-trial-balance).
 - **Three refusals got clearer.** An account's type change refused because it's a
   system account or has transactions is now a validation error on `subtype`
   (still `422`, same message, now with `errors`). A zero-total invoice, credit
@@ -208,7 +216,9 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
   satisfies `invoices:write`, `customers:read`, and so on.
 
 Every read endpoint requires `{resource}:read`; every write and every action
-endpoint requires `{resource}:write`. A key without the scope gets a `403`
+endpoint requires `{resource}:write`. `reports` is a read-only resource under
+`accounting`: there is no `reports:write`. Each report also accepts the scope of
+its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
 `insufficient-scope` problem:
 
 ```json
@@ -511,6 +521,34 @@ always requiring `{resource}:write`:
 One endpoint sits outside that shape: **`GET /api/v1/deletions`**, the feed of
 deleted records for sync clients ([§2.5](#25-keeping-in-sync)). Any key may call it;
 it shows only the resources the key can read.
+
+### 3.1 Reports
+
+Reports are read-only `GET` endpoints, computed from the posted general ledger. Every
+figure is in integer cents of the home currency, and the envelope is
+`{data, meta}` with `meta.company.name`, `meta.currency`, `meta.generated_at`, and
+either `meta.as_of` or `meta.start`/`meta.end`. Dates are `YYYY-MM-DD`; `as_of` and
+`end` default to today in the organization's time zone, and `start` to the first day
+of the fiscal year that contains `end`.
+
+| Endpoint | Parameters | Scope (either) | The key's creator needs |
+|---|---|---|---|
+| `/reports/trial-balance` | `as_of` | `reports:read`, `accounting:read` | View on financial reports |
+| `/reports/profit-and-loss` | `start`, `end` | `reports:read`, `accounting:read` | View on financial reports |
+| `/reports/balance-sheet` | `as_of` | `reports:read`, `accounting:read` | View on financial reports |
+| `/reports/cash-flow` | `start`, `end` | `reports:read`, `accounting:read` | View on financial reports |
+| `/reports/general-ledger` | `account_id`, `start`, `end`, `page`, `per_page` (≤ 500) | `reports:read`, `accounting:read` | View on financial reports and View balance on accounts |
+| `/reports/ar-aging` | `as_of`, `owing_only` | `reports:read`, `sales:read` | View on sales reports |
+| `/reports/ap-aging` | `as_of`, `owing_only` | `reports:read`, `purchases:read` | View on purchases reports |
+| `/reports/sales-tax` | `start`, `end` | `reports:read`, `tax:read` | View on tax returns |
+| `/invoice-lines` | `customer`, `item`, `description`, `account`, `status`, `start`, `end`, `page`, `per_page` (≤ 200) | `invoices:read` | View on invoices |
+
+Each report runs the same calculation as the MCP tool of the same name; the agings
+use the same buckets as the web A/R and A/P aging reports (current, 1–30, 31–60,
+61–90 and over 90 days past due). The general ledger keeps its running balance right
+across pages, and shows a payroll line's memo as `Payroll` unless the key's creator
+may open pay runs. `/invoice-lines` totals every match per currency in
+`meta.totals`, not just the page.
 
 **Contacts share one table.** `customers`, `vendors`, and `employees` are the same
 `Contact` model filtered by role flag. A contact can hold more than one role, but a
@@ -911,6 +949,39 @@ or supply the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, �
 [§2.2](#22-document-numbers)). Numbers are unique per organization, so a retry
 that would create the document a second time fails with `422` on that field, and
 that `422` tells you the first attempt went through.
+
+### 5.5 Month-end trial balance
+
+```bash
+curl -s "https://your-host/api/v1/reports/trial-balance?as_of=2026-05-31" \
+  -H "Authorization: Bearer $KEY"
+```
+
+```json
+{
+  "data": {
+    "rows": [
+      { "account": { "id": 1, "code": "1000", "name": "Chequing" }, "debit_cents": 1250000, "credit_cents": 0 },
+      { "account": { "id": 3, "code": "1100", "name": "Accounts Receivable" }, "debit_cents": 91200, "credit_cents": 0 },
+      { "account": { "id": 11, "code": "2200", "name": "GST/HST Payable" }, "debit_cents": 0, "credit_cents": 5100 },
+      { "account": { "id": 30, "code": "3000", "name": "Owner's Equity" }, "debit_cents": 0, "credit_cents": 500000 },
+      { "account": { "id": 34, "code": "4000", "name": "Sales" }, "debit_cents": 0, "credit_cents": 836100 }
+    ],
+    "total_debit_cents": 1341200,
+    "total_credit_cents": 1341200
+  },
+  "meta": {
+    "company": { "name": "Maple Leaf Consulting Inc." },
+    "currency": "CAD",
+    "as_of": "2026-05-31",
+    "generated_at": "2026-06-01T14:05:00+00:00"
+  }
+}
+```
+
+An account appears only when its balance isn't zero, in the column of the side it
+sits on. The two totals are equal in a balanced ledger. To drill into an account,
+page its lines with `GET /reports/general-ledger?account_id=1&start=2026-05-01&end=2026-05-31`.
 
 ---
 

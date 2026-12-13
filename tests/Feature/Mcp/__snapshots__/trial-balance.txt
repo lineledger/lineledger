@@ -1,0 +1,33 @@
+Trial balance for Demo Company Inc. as of Dec 13, 2026:
+
+• 1000 Chequing — Debit: —, Credit: CA$8.95
+• 1010 Savings — Debit: CA$1,000.00, Credit: —
+• 1100 Accounts Receivable — Debit: CA$912.00, Credit: —
+• 1400 Inventory Asset — Debit: CA$450.00, Credit: —
+• 2000 Accounts Payable — Debit: —, Credit: CA$189.00
+• 2200 GST/HST Payable — Debit: —, Credit: CA$51.00
+• 2400 CPP Payable — Debit: —, Credit: CA$340.98
+• 2410 EI Payable — Debit: —, Credit: CA$195.36
+• 2420 Income Tax Payable — Debit: —, Credit: CA$723.94
+• 2421 Quebec Income Tax Payable — Debit: —, Credit: CA$257.45
+• 2422 QPP Payable — Debit: —, Credit: CA$298.04
+• 2423 QPIP Payable — Debit: —, Credit: CA$25.80
+• 2424 QHSF Payable — Debit: —, Credit: CA$48.25
+• 2425 CNESST Payable — Debit: —, Credit: CA$37.50
+• 2426 Workers' Compensation Payable — Debit: —, Credit: CA$41.10
+• 2430 Vacation Payable — Debit: —, Credit: CA$220.00
+• 3000 Opening Balance Equity — Debit: —, Credit: CA$5,450.00
+• 4000 Sales — Debit: —, Credit: CA$1,440.00
+• 6000 Advertising — Debit: CA$670.00, Credit: —
+• 6200 Wages & Salaries Expense — Debit: CA$5,500.00, Credit: —
+• 6210 Employer CPP/QPP Expense — Debit: CA$319.51, Credit: —
+• 6220 Employer EI Expense — Debit: CA$113.96, Credit: —
+• 6221 Employer QPIP Expense — Debit: CA$15.05, Credit: —
+• 6230 Vacation Pay Expense — Debit: CA$220.00, Credit: —
+• 6240 QHSF Expense — Debit: CA$48.25, Credit: —
+• 6250 CNESST Expense — Debit: CA$37.50, Credit: —
+• 6280 Workers' Compensation Expense — Debit: CA$41.10, Credit: —
+
+Total debits: CA$9,327.37
+Total credits: CA$9,327.37
+The trial balance is in balance (total debits equal total credits).

@@ -1,0 +1,30 @@
+Statement of Cash Flows for Demo Company Inc. (Jan 1, 2026 – Dec 31, 2026)
+
+Operating activities:
+  Net income: -CA$5,525.37
+  Accounts Receivable: -CA$912.00
+  Inventory Asset: -CA$450.00
+  Accounts Payable: CA$189.00
+  GST/HST Payable: CA$51.00
+  CPP Payable: CA$340.98
+  EI Payable: CA$195.36
+  Income Tax Payable: CA$723.94
+  Quebec Income Tax Payable: CA$257.45
+  QPP Payable: CA$298.04
+  QPIP Payable: CA$25.80
+  QHSF Payable: CA$48.25
+  CNESST Payable: CA$37.50
+  Workers' Compensation Payable: CA$41.10
+  Vacation Payable: CA$220.00
+  Net cash from operating activities: -CA$4,458.95
+
+Investing activities:
+  Net cash from investing activities: CA$0.00
+
+Financing activities:
+  Opening Balance Equity: CA$5,450.00
+  Net cash from financing activities: CA$5,450.00
+
+Net change in cash: CA$991.05
+Cash at beginning of period: CA$0.00
+Cash at end of period: CA$991.05

@@ -1,0 +1,4 @@
+Invoice lines matching customer "Northwind", status posted/partial/paid:
+CAD: 1 line on 1 invoice, quantity 10, amount CA$1,200.00 (before tax)
+
+- INV-000003 (API id ·) | 2026-11-28 | Northwind Traders | Professional consulting services | 10 × CA$120.00 = CA$1,200.00 | GST (G) | item: Consulting (hourly)

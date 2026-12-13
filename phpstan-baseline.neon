@@ -13,18 +13,6 @@ parameters:
 			path: app/Actions/Accounting/EnableCompanyCurrency.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: app/Actions/Accounting/PostAccountOpeningBalance.php
-
-		-
-			message: '#^Ternary operator condition is always false\.$#'
-			identifier: ternary.alwaysFalse
-			count: 4
-			path: app/Actions/Accounting/PostAccountOpeningBalance.php
-
-		-
 			message: '#^Result of \|\| is always true\.$#'
 			identifier: booleanOr.alwaysTrue
 			count: 1
@@ -197,12 +185,6 @@ parameters:
 			identifier: trait.unused
 			count: 1
 			path: app/Concerns/Memorizable.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: app/Console/Commands/CheckLedgerIntegrity.php
 
 		-
 			message: '#^Argument of an invalid type string supplied for foreach, only iterables are supported\.$#'
@@ -603,13 +585,13 @@ parameters:
 		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
-			count: 4
+			count: 3
 			path: app/Http/Resources/Api/V1/AccountResource.php
 
 		-
 			message: '#^Using nullsafe property access on non\-nullable type string\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
-			count: 3
+			count: 2
 			path: app/Http/Resources/Api/V1/AccountResource.php
 
 		-
@@ -883,12 +865,6 @@ parameters:
 			path: app/Mcp/Tools/ListInvoicesTool.php
 
 		-
-			message: '#^Method App\\Mcp\\Tools\\ProfitAndLossTool\:\:activityByAccount\(\) should return Illuminate\\Support\\Collection\<int, array\{name\: string, amount\: int\}\> but returns Illuminate\\Support\\Collection\<int, array\{name\: string, amount\: int\<min, \-1\>\|int\<1, max\>\}\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Mcp/Tools/ProfitAndLossTool.php
-
-		-
 			message: '#^Method App\\Mcp\\Tools\\ProfitAndLossTool\:\:schema\(\) should return array\<string, Illuminate\\Contracts\\JsonSchema\\JsonSchema\> but returns array\<string, Illuminate\\JsonSchema\\Types\\StringType\>\.$#'
 			identifier: return.type
 			count: 1
@@ -907,40 +883,10 @@ parameters:
 			path: app/Mcp/Tools/SalesReportTool.php
 
 		-
-			message: '#^Offset ''collected'' on array\{collected\: int, paid\: int, net\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Mcp/Tools/SalesTaxTool.php
-
-		-
-			message: '#^Offset ''net'' on array\{collected\: int, paid\: int, net\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Mcp/Tools/SalesTaxTool.php
-
-		-
-			message: '#^Offset ''paid'' on array\{collected\: int, paid\: int, net\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Mcp/Tools/SalesTaxTool.php
-
-		-
 			message: '#^Method App\\Mcp\\Tools\\TrialBalanceTool\:\:schema\(\) should return array\<string, Illuminate\\Contracts\\JsonSchema\\JsonSchema\> but returns array\<string, Illuminate\\JsonSchema\\Types\\StringType\>\.$#'
 			identifier: return.type
 			count: 1
 			path: app/Mcp/Tools/TrialBalanceTool.php
-
-		-
-			message: '#^Parameter \#1 \$normalBalance of method App\\Mcp\\Tools\\TrialBalanceTool\:\:landsInDebitColumn\(\) expects App\\Enums\\NormalBalance, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Mcp/Tools/TrialBalanceTool.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
-			path: app/Models/Account.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\BankReconciliationStatus\:\:Completed will always evaluate to false\.$#'
@@ -2251,21 +2197,9 @@ parameters:
 			path: app/Services/Proof/ProofArtifactWriter.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: app/Services/Proof/ProofArtifactWriter.php
-
-		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
 			count: 1
-			path: app/Services/Proof/ProofValidator.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
 			path: app/Services/Proof/ProofValidator.php
 
 		-
@@ -2433,12 +2367,6 @@ parameters:
 		-
 			message: '#^Strict comparison using \=\=\= between null and null will always evaluate to true\.$#'
 			identifier: identical.alwaysTrue
-			count: 1
-			path: app/Services/Reporting/CombinedReportCalculator.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
 			count: 1
 			path: app/Services/Reporting/CombinedReportCalculator.php
 
@@ -2626,12 +2554,6 @@ parameters:
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\AccountType\:\:Income will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 3
-			path: app/Services/Reporting/ReportCalculator.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\NormalBalance\:\:Debit will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 4
 			path: app/Services/Reporting/ReportCalculator.php
 
 		-

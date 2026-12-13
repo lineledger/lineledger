@@ -202,8 +202,7 @@ it('gives every list operation sort and direction, and every request body a conc
         ->and($spec['components']['schemas'])->not->toHaveKey('GenericInput');
 
     foreach ($spec['paths'] as $path => $item) {
-        // /deletions is the sync feed, not a filterable list.
-        if (str_contains($path, '{') || ! isset($item['get']) || $path === '/deletions') {
+        if (! isset($item['get']) || ! specIsResourceList($path)) {
             continue;
         }
 
@@ -350,6 +349,18 @@ function specOperations(array $spec): array
  * @param  array<string, mixed>  $operation
  * @return array<string, mixed>|null
  */
+/**
+ * A filterable list of one resource (sort, search, status, updated_since): not
+ * a record, the deletions feed, a report or the invoice-line search.
+ */
+function specIsResourceList(string $path): bool
+{
+    return ! str_contains($path, '{')
+        && $path !== '/deletions'
+        && $path !== '/invoice-lines'
+        && ! str_starts_with($path, '/reports/');
+}
+
 function specListParameter(array $spec, array $operation, string $name): ?array
 {
     foreach ($operation['parameters'] ?? [] as $parameter) {
@@ -405,8 +416,7 @@ it('ties each list\'s sort and status enums and searched columns to ListConfig',
     $covered = [];
 
     foreach ($spec['paths'] as $path => $item) {
-        // /deletions is the sync feed, not a filterable list.
-        if (str_contains($path, '{') || ! isset($item['get']) || $path === '/deletions') {
+        if (! isset($item['get']) || ! specIsResourceList($path)) {
             continue;
         }
 
@@ -549,7 +559,7 @@ it('documents If-Match and 412 on every update, delete and action, ETag on recor
         expect(in_array('#/components/parameters/IfMatch', $refs, true))->toBe($conditional, "{$label} If-Match")
             ->and(array_key_exists('412', $operation['responses']))->toBe($conditional, "{$label} 412");
 
-        if ($method === 'get' && ! str_contains($path, '{') && $path !== '/deletions') {
+        if ($method === 'get' && specIsResourceList($path)) {
             expect(in_array('#/components/parameters/updatedSince', $refs, true))->toBeTrue("{$label} updated_since")
                 ->and(in_array('#/components/parameters/cursor', $refs, true))->toBeTrue("{$label} cursor");
         }

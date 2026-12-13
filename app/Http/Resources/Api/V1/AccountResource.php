@@ -27,7 +27,7 @@ class AccountResource extends JsonResource
             'name' => $this->name,
             'type' => $this->type?->value,
             'subtype' => $this->subtype?->value,
-            'normal_balance' => $this->normal_balance?->value,
+            'normal_balance' => $this->normal_balance->value,
             'currency_code' => $this->currency_code,
             'parent_id' => $this->parent_id,
             'default_tax_code_id' => $this->default_tax_code_id,

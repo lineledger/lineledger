@@ -63,6 +63,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a new `api_tombstones` table (not included in organization backups, so a
   restored organization starts a fresh sync).
 
+- **Reports over the REST API.** `GET /api/v1/reports/trial-balance`,
+  `profit-and-loss`, `balance-sheet`, `cash-flow`, `general-ledger` (one account,
+  paged, with a running balance), `ar-aging`, `ap-aging` and `sales-tax` return
+  the organization's reports as JSON in integer cents of the home currency, and
+  `GET /api/v1/invoice-lines` searches lines across invoices. Each shares its
+  calculation with the matching MCP tool (the agings with the web A/R and A/P
+  aging reports), so the REST API, the assistant and the app give the same
+  figures; the MCP tools' answers are unchanged, character for character. API keys
+  get a read-only `reports:read` scope (Settings → API keys shows no write box for
+  it), and each report also accepts its own domain's read scope. A key still never
+  sees more than its creator: the reports need the same report permissions as in
+  the app, and the general ledger hides payroll memos from anyone who can't open
+  pay runs. No migration.
+
 ### Fixed
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
