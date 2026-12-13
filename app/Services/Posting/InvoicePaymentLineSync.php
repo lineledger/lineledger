@@ -156,10 +156,10 @@ class InvoicePaymentLineSync
     }
 
     /**
-     * The Payment lines, summed per item, with the deposit account the line was
-     * saved with.
+     * The Payment lines, summed per item and keyed by item id, with the deposit
+     * account the line was saved with.
      *
-     * @return Collection<int, array{item_id: int, amount_cents: int, account_id: int, description: ?string}>
+     * @return Collection<int, array{item_id: int, amount_cents: positive-int, account_id: int, description: ?string}>
      */
     protected function paymentsByItem(Invoice $invoice): Collection
     {
@@ -172,7 +172,9 @@ class InvoicePaymentLineSync
                 'account_id' => (int) $lines->first()->account_id,
                 'description' => $lines->first()->description,
             ])
-            ->filter(fn (array $payment): bool => $payment['amount_cents'] > 0);
+            ->filter(fn (array $payment): bool => $payment['amount_cents'] > 0)
+            ->toBase()
+            ->keyBy(fn (array $payment): int => $payment['item_id']);
     }
 
     /**
@@ -215,7 +217,7 @@ class InvoicePaymentLineSync
      * The Payment lines can't come to more than the invoice still owes once its
      * other payments and credits are counted.
      *
-     * @param  Collection<int, array{item_id: int, amount_cents: int, account_id: int, description: ?string}>  $wanted
+     * @param  Collection<int, array{item_id: int, amount_cents: positive-int, account_id: int, description: ?string}>  $wanted
      */
     protected function ensureWithinTotal(Invoice $invoice, Collection $wanted): void
     {

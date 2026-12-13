@@ -16,6 +16,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * @property ItemType $type
+ * @property string|null $default_rate_pct
+ * @property int|null $deposit_account_id
+ * @property int|null $payment_method_id
+ */
 #[Fillable([
     'company_id', 'name', 'sku', 'description', 'type', 'item_category_id',
     'income_account_id', 'expense_account_id',

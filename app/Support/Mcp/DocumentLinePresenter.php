@@ -31,7 +31,7 @@ final class DocumentLinePresenter
 
     /**
      * @return array{
-     *   line: int, description: string, item: ?string, item_id: ?int, sku: ?string,
+     *   line: int, line_type: string, rate_pct: ?string, description: string, item: ?string, item_id: ?int, sku: ?string,
      *   quantity: string, unit_price: string, discount: ?string, amount: string,
      *   tax_codes: list<string>, tax_flags: string, tax: string, total: string,
      *   account: ?string, account_id: ?int, section: string, class: ?string, location: ?string,

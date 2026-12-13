@@ -107,7 +107,7 @@ final class SaveRecurringDocument
 
             $types = $this->lineBuilder->lineTypes(
                 $data['lines'],
-                $document->document_type === RecurringDocumentType::Bill ? null : SalesDocumentKind::RecurringDocument,
+                $document->isBill() ? null : SalesDocumentKind::RecurringDocument,
             );
 
             foreach (array_values($data['lines']) as $index => $line) {

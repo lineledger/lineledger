@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property int|null $line_discount_cents
+ * @property DocumentLineType $line_type
+ * @property string|null $rate_pct
  */
 #[Fillable([
     'line_type', 'rate_pct', 'invoice_id', 'item_id', 'sales_order_line_id', 'account_id', 'description', 'service_date',

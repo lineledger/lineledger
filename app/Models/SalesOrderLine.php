@@ -11,6 +11,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property DocumentLineType $line_type
+ * @property string|null $rate_pct
+ */
 #[Fillable([
     'line_type', 'rate_pct', 'sales_order_id', 'item_id', 'account_id', 'description', 'service_date',
     'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct', 'tax_code_id', 'secondary_tax_code_id', 'secondary_tax_cents',
@@ -106,7 +110,7 @@ class SalesOrderLine extends Model
     {
         // Subtotal and Discount lines are never backordered: they follow the
         // lines around them onto each fulfilment invoice (see FulfillSalesOrder).
-        if ($this->line_type?->isSpecial()) {
+        if ($this->line_type->isSpecial()) {
             return 0.0;
         }
 

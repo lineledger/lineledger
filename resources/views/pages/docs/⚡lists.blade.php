@@ -35,13 +35,13 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
         {{-- ───────────────────────────── Items ───────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Items') }}</flux:heading>
         <flux:text>
-            {{ __('An item is a saved product or service you sell or buy. Each item has a Type — Service, Non-inventory, Other charge, Inventory, or Bundle — plus a name, description, optional category, a default price, a default income (sales) account, an optional purchase/expense account for when you buy it, and up to two default tax codes. Picking an item on a bill line fills in all of those. On an invoice line the item always sets the account, but it only fills the description when the line’s description is blank, and only fills the price and both default tax codes when the line has no price yet — so tagging a line you have already priced never rewrites what you typed.') }}
+            {{ __('An item is a saved product or service you sell or buy. Each item has a Type — Service, Non-inventory, Other charge, Inventory, Bundle, or one of the sales-form types Subtotal, Discount and Payment — plus a name, description, optional category, a default price, a default income (sales) account, an optional purchase/expense account for when you buy it, and up to two default tax codes. Picking an item on a bill line fills in all of those. On an invoice line the item always sets the account, but it only fills the description when the line’s description is blank, and only fills the price and both default tax codes when the line has no price yet — so tagging a line you have already priced never rewrites what you typed.') }}
         </flux:text>
 
         <p><strong>{{ __('To add an item:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Settings → Lists → Items, then select New item.') }}</li>
-            <li>{{ __('Choose a Type: Service, Non-inventory, or Other charge (a fee or surcharge such as shipping) for things you do not stock, Inventory to track quantity on hand, or Bundle to group several items that expand into separate lines on a sale.') }}</li>
+            <li>{{ __('Choose a Type: Service, Non-inventory, or Other charge (a fee or surcharge such as shipping) for things you do not stock, Inventory to track quantity on hand, Bundle to group several items that expand into separate lines on a sale, or Subtotal, Discount or Payment (below). The form describes the type you pick and shows only the fields it uses.') }}</li>
             <li>{{ __('Enter a Name and, if you use them, a SKU, Description, and Category.') }}</li>
             <li>{{ __('Set a Default price and the Income / sales account the sale should post to. If you also buy the item, set a Purchase / expense account under Purchase information — leave it as “Same as income account” and bills, purchase orders, and vendor credits fall back to the income account.') }}</li>
             <li>{{ __('Under Default tax, pick up to two tax codes (for example GST and PST) so the right taxes apply whenever you add the item to a line — each is applied separately. A document only fills in a code that applies to it, so a Sales only code stays off a bill.') }}</li>
@@ -82,6 +82,20 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Bundles group items together') }}">
             {{ __('A Bundle item is a saved group of other items — say a service plus the parts it uses. Under Bundle components, select Add component and pick each item and its Qty. Choosing the bundle on an invoice expands it into one line per component, so each part still books to its own account and adjusts its own stock.') }}
+        </x-docs.callout>
+
+        <flux:heading size="lg" class="mt-8">{{ __('Subtotal, Discount and Payment items') }}</flux:heading>
+        <flux:text>
+            {{ __('These three types work as they do in QuickBooks Desktop: they don’t describe something you sell, they shape the lines around them. They go on invoices, estimates, sales orders, sales receipts, credit memos, recurring invoices and invoice templates, never on a bill, purchase order, vendor credit or time entry.') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('Subtotal adds up every line above it, back to the previous subtotal. It has no account and posts nothing; it is there so a discount can apply to several lines at once.') }}</li>
+            <li>{{ __('Discount takes an amount or a percentage off the line just above it, which is often a subtotal. Set Amount or % on the item; on a line, type 10% or an amount in the Rate column to change it. The discount posts to its own account (for example Sales Discounts) with its own tax code, so a taxable discount also takes the tax down.') }}</li>
+            <li>{{ __('Payment records money the customer paid at the time of sale, such as a deposit. Pick where it goes (Undeposited Funds, to deposit later with other payments, or a bank account) and a payment method. Payment items go on invoices only: when the invoice is posted, each one becomes a customer payment applied to that invoice, so the balance due drops and the money appears on Make Deposits.') }}</li>
+        </ul>
+
+        <x-docs.callout type="note" heading="{{ __('A payment on an invoice belongs to the invoice') }}">
+            {{ __('Change or remove a payment line on the invoice itself; the payment it recorded can’t be edited, voided or deleted on its own. Voiding or deleting the invoice voids or deletes the payment with it. Once the payment is on a deposit, take it off the deposit before you change it. An item already used on a document can’t switch to or from Subtotal, Discount or Payment.') }}
         </x-docs.callout>
 
         {{-- ─────────────────────── Item categories ────────────────────────── --}}

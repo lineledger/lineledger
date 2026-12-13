@@ -10,6 +10,7 @@ use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CostingMethod;
 use App\Enums\FlatRateTreatment;
+use App\Enums\ItemType;
 use App\Enums\SalesTaxBucket;
 use App\Enums\StatementLineMatchStatus;
 use App\Enums\TaxReturnStatus;
@@ -31,6 +32,7 @@ use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\JournalLine;
 use App\Models\MemorizedReport;
+use App\Models\PaymentMethod;
 use App\Models\TaxAgency;
 use App\Models\TaxCode;
 use App\Models\TaxReturn;
@@ -64,6 +66,10 @@ use Illuminate\Support\Facades\Storage;
  *  - a tax agency on the UK VAT Flat Rate Scheme (its rates, the two accounts
  *    a filed return posts to) and a filed return under it (the lines accounted
  *    for outside the scheme, ids inside JSON, beside the frozen calculation);
+ *  - QuickBooks-style Subtotal, Discount and Payment items and an invoice using
+ *    them: line types, a percentage discount's rate, null-account subtotal
+ *    lines, and the customer payment its Payment line recorded (paid_on_invoice_id
+ *    and payment_item_id pointing back at the invoice and the item);
  *  - audit rows about records deleted since (a reposted invoice's old lines);
  *  - a deleted transaction: its tombstone and the audit row naming it, whose
  *    journal entry and invoice are gone;
@@ -89,6 +95,7 @@ final class AdversarialBackupFixture
 
             self::inventory($company, $ctx);
             self::voidsAndReposts($ctx);
+            self::specialLines($ctx);
             self::deletedTransaction($ctx);
             self::reparenting($company, $ctx);
             self::files($company, $owner, $ctx);
@@ -194,6 +201,35 @@ final class AdversarialBackupFixture
             'lines' => [$line(3), $line(1)],
         ], $toRepost->fresh());
         app(InvoicePoster::class)->repost($toRepost->fresh());
+    }
+
+    /**
+     * Subtotal, Discount and Payment items on one posted invoice: the payment
+     * its Payment line recorded is a customer receipt pointing back at the
+     * invoice (paid_on_invoice_id) and the Payment item (payment_item_id).
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function specialLines(array $ctx): void
+    {
+        $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail();
+
+        $subtotal = Item::factory()->create(['name' => 'Backup Subtotal', 'type' => ItemType::Subtotal, 'income_account_id' => null, 'default_price_cents' => 0]);
+        $discount = Item::factory()->create(['name' => 'Backup 10% off', 'type' => ItemType::Discount, 'income_account_id' => $ctx['revenue']->id, 'default_price_cents' => 0, 'default_rate_pct' => '10']);
+        $payment = Item::factory()->create(['name' => 'Backup deposit', 'type' => ItemType::Payment, 'income_account_id' => null, 'deposit_account_id' => $undeposited->id, 'payment_method_id' => PaymentMethod::query()->orderBy('id')->value('id')]);
+
+        $invoice = app(SaveInvoice::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'invoice_date' => now()->subDays(7)->toDateString(),
+            'lines' => [
+                ['account_id' => $ctx['revenue']->id, 'description' => 'Design', 'quantity' => 1, 'unit_price_cents' => 20000],
+                ['account_id' => $ctx['revenue']->id, 'description' => 'Print', 'quantity' => 2, 'unit_price_cents' => 5000],
+                ['item_id' => $subtotal->id],
+                ['item_id' => $discount->id],
+                ['item_id' => $payment->id, 'unit_price_cents' => 10000],
+            ],
+        ]);
+        app(InvoicePoster::class)->post($invoice);
     }
 
     /**

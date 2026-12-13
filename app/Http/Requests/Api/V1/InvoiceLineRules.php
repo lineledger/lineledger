@@ -68,7 +68,7 @@ final class InvoiceLineRules
             return [
                 'line_type' => $type,
                 'quantity' => (string) ($line['quantity'] ?? '1'),
-                'unit_price_cents' => (int) ($price ?? $item?->default_price_cents ?? 0),
+                'unit_price_cents' => (int) ($price ?? $item->default_price_cents ?? 0),
                 'rate_pct' => $type === DocumentLineType::Discount ? $pct : null,
             ];
         }, $lines);

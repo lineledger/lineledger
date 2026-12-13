@@ -45,7 +45,7 @@ final class DocumentLineSequence
      *   rate_pct:          ?string
      *   amount_cents:      int, the amount shown in the line's Amount column
      *
-     * @param  list<array<string, mixed>>  $lines
+     * @param  array<int, array<string, mixed>>  $lines
      * @return list<array{line_type: DocumentLineType, quantity: string, unit_price_cents: int, rate_pct: ?string, subtotal_cents: int, tax_cents: int, secondary_tax_cents: int, total_cents: int, discount_cents: int, markup_cents: int, amount_cents: int}>
      */
     public static function compute(array $lines, TaxCalculator $calculator): array

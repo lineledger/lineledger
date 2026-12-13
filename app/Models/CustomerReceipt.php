@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\DB;
  * @property Carbon|null $receipt_date
  * @property string|null $currency_code
  * @property int|null $home_amount_cents
+ * @property int|null $paid_on_invoice_id
+ * @property int|null $payment_item_id
  */
 #[Fillable([
     'company_id', 'contact_id', 'credit_memo_id', 'refunded_receipt_id', 'from_invoice_id',
