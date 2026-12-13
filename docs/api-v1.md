@@ -6,10 +6,45 @@ drive documents through the general ledger.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
-> machine-readable OpenAPI 3.1 spec (version `1.5.4`), served **unauthenticated** at
+> machine-readable OpenAPI 3.2 spec (version `1.5.4`), served **unauthenticated** at
 > **`GET /api/v1/openapi.json`** (source: `resources/api/openapi.yaml`). It covers
 > every resource in [§3](#3-the-resource-map). Point your client generator at that;
 > read this to understand how the API behaves.
+>
+> **The spec is the contract, and it's enforced.** Every request and response in
+> LineLedger's API test suite is validated against the served spec, so a field,
+> status code or enum the spec documents is what the API does.
+>
+> **Versions (`x-api-contract`).** The spec's `info.version` follows the app's
+> release number. A patch release (1.5.3 → 1.5.4) may contain no API change at
+> all; what changed for integrators is listed under "What's new" below, and a
+> release with nothing to list says so. Breaking changes wait for `/api/v2`.
+
+## What's new in 1.6.0 for integrators
+
+Nothing was removed or renamed, and no request that worked before gets a different
+status code. The spec got stricter and more complete:
+
+- **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
+  `$self`.
+- **`operationId` on every operation** — `listInvoices`, `getInvoice`,
+  `createInvoice`, `postInvoice`, `voidInvoice`, `completeBankReconciliation`,
+  `fileTaxReturn`, … — so generated clients get stable method names.
+- **`sort` and `status` are enums.** Each list documents its own `sort` values
+  and, where it has one, its own `status` values. The searched columns follow
+  "Searches:" in each list's description. Behaviour is unchanged: an unknown
+  `sort` is still ignored, and an unknown `status` still matches nothing.
+- **Every operation lists the responses it can give**: `401`, `403`, `429` and
+  `500` everywhere, `404` wherever there's an id in the path, `422` on every write
+  (including a delete refused by a closed period) and `423` where edit locks apply.
+  The new `TooManyRequests` response documents `Retry-After` and `X-RateLimit-*`.
+- **Examples** on every request body, response and error, taken from a sample
+  Canadian company's real output.
+- **Spec corrections.** The list `meta` now documents everything it always
+  returned (`from`, `to`, `path` and the pager `links`); a `409` refusing a delete
+  documents its `blockers`; and an item's `income_account_id` is documented as
+  nullable — it's still required when you create or update an item, but an item
+  stored without one (an import, or older data) returns `null`.
 
 ## What's new in 1.2.0 for integrators
 
@@ -189,7 +224,9 @@ throttle runs *before* key authentication, so requests with bad keys are limited
 ### 2.1 Listing, filtering, sorting, pagination
 
 Every `index` endpoint accepts the same query parameters. Which columns are
-searchable and sortable varies per resource — the OpenAPI spec lists them.
+searchable and sortable varies per resource. In the OpenAPI spec each list's
+`sort` and `status` parameters carry an `enum` of the values it accepts, and its
+description names the searched columns after "Searches:".
 
 | Param | Effect |
 |---|---|
@@ -207,7 +244,7 @@ GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_da
 ```json
 {
   "data": [ { "id": 901, "invoice_no": "INV-000123", "…": "…" } ],
-  "meta": { "current_page": 1, "per_page": 50, "total": 214, "last_page": 5 },
+  "meta": { "current_page": 1, "from": 1, "to": 50, "per_page": 50, "total": 214, "last_page": 5, "path": "…", "links": [ … ] },
   "links": { "first": "…", "last": "…", "prev": null, "next": "…" }
 }
 ```

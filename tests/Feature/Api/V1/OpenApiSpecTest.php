@@ -1,6 +1,14 @@
 <?php
 
+use App\Enums\AssetStatus;
+use App\Enums\BillStatus;
+use App\Enums\InvoiceStatus;
+use App\Enums\ReceiptStatus;
+use App\Enums\TaxReturnStatus;
+use App\Http\Api\ListConfig;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
+use Tests\Support\OpenApi\SpecValidator;
 
 /**
  * Every /api/v1 route as the spec would name it: the path relative to the
@@ -58,7 +66,8 @@ it('serves a valid dereferenced OpenAPI spec without auth', function () {
     $response = $this->getJson('/api/v1/openapi.json');
 
     $response->assertStatus(200)
-        ->assertJsonPath('openapi', '3.1.0')
+        ->assertJsonPath('openapi', '3.2.1')
+        ->assertJsonPath('$self', 'http://localhost/api/v1/openapi.json')
         ->assertJsonPath('info.title', 'LineLedger REST API');
 
     $spec = $response->json();
@@ -198,8 +207,9 @@ it('gives every list operation sort and direction, and every request body a conc
         }
 
         $refs = array_map(fn (array $p) => $p['$ref'] ?? null, $item['get']['parameters'] ?? []);
+        $sort = '#/components/parameters/sort'.Str::studly(ListConfig::forPath($path));
 
-        expect(in_array('#/components/parameters/sort', $refs, true))->toBeTrue("GET {$path} lacks sort")
+        expect(in_array($sort, $refs, true))->toBeTrue("GET {$path} lacks its own sort parameter")
             ->and(in_array('#/components/parameters/direction', $refs, true))->toBeTrue("GET {$path} lacks direction");
     }
 
@@ -310,3 +320,188 @@ it('documents a document\'s own exchange rate on invoices, bills, credit memos, 
     'cheques' => ['Cheque', 'home_amount_cents'],
     'deposits' => ['Deposit', 'home_amount_cents'],
 ]);
+
+/**
+ * Every operation of the served spec as [path, method, operation].
+ *
+ * @param  array<string, mixed>  $spec
+ * @return list<array{0: string, 1: string, 2: array<string, mixed>}>
+ */
+function specOperations(array $spec): array
+{
+    $operations = [];
+
+    foreach ($spec['paths'] as $path => $item) {
+        foreach (['get', 'post', 'patch', 'delete'] as $method) {
+            if (isset($item[$method])) {
+                $operations[] = [$path, $method, $item[$method]];
+            }
+        }
+    }
+
+    return $operations;
+}
+
+/**
+ * A list operation's parameter, resolved from components.parameters by name.
+ *
+ * @param  array<string, mixed>  $spec
+ * @param  array<string, mixed>  $operation
+ * @return array<string, mixed>|null
+ */
+function specListParameter(array $spec, array $operation, string $name): ?array
+{
+    foreach ($operation['parameters'] ?? [] as $parameter) {
+        if (isset($parameter['$ref'])) {
+            $parameter = $spec['components']['parameters'][substr($parameter['$ref'], strlen('#/components/parameters/'))];
+        }
+
+        if (($parameter['name'] ?? null) === $name && ($parameter['in'] ?? null) === 'query') {
+            return $parameter;
+        }
+    }
+
+    return null;
+}
+
+it('gives every operation a unique operationId', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+
+    $ids = [];
+    foreach (specOperations($spec) as [$path, $method, $operation]) {
+        expect($operation['operationId'] ?? null)->toBeString(strtoupper($method)." {$path} has no operationId")
+            ->toMatch('/^[a-z][A-Za-z]+$/');
+        $ids[] = $operation['operationId'];
+    }
+
+    expect(array_diff_assoc($ids, array_unique($ids)))->toBe([], 'operationIds must be unique.');
+});
+
+it('documents the standard responses on every operation', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+
+    foreach (specOperations($spec) as [$path, $method, $operation]) {
+        $label = strtoupper($method)." {$path}";
+        $codes = array_map('strval', array_keys($operation['responses']));
+
+        expect($codes)->toContain('401', '403', '429', '500');
+
+        if (str_contains($path, '{')) {
+            expect($codes)->toContain('404');
+        }
+
+        if ($method !== 'get') {
+            expect(in_array('422', $codes, true))->toBeTrue("{$label} should document 422");
+        }
+    }
+
+    expect($spec['components']['responses']['TooManyRequests']['headers'])->toHaveKeys(['Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'])
+        ->and($spec['info']['description'])->not->toContain('shown on the list operations only');
+});
+
+it('ties each list\'s sort and status enums and searched columns to ListConfig', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+    $covered = [];
+
+    foreach ($spec['paths'] as $path => $item) {
+        if (str_contains($path, '{') || ! isset($item['get'])) {
+            continue;
+        }
+
+        $list = ListConfig::forPath($path);
+        $config = ListConfig::for($list);
+        $covered[] = $list;
+
+        expect(specListParameter($spec, $item['get'], 'sort')['schema']['enum'] ?? null)
+            ->toBe($config['sortable'], "GET {$path}: the sort enum differs from ListConfig");
+
+        $statusValues = ListConfig::statusValues($list);
+        $status = specListParameter($spec, $item['get'], 'status');
+        expect($status['schema']['enum'] ?? null)->toBe($statusValues, "GET {$path}: the status enum differs from ListConfig");
+
+        expect(specListParameter($spec, $item['get'], 'from') !== null)->toBe($config['date_column'] !== null, "GET {$path}: from/to differ from ListConfig");
+
+        $description = $item['get']['description'];
+        $config['search'] === []
+            ? expect($description)->toContain('No free-text search.')
+            : expect($description)->toContain('Searches: '.implode(', ', $config['search']).'.');
+
+        if ($config['date_column'] !== null) {
+            expect($description)->toContain("from/to filter {$config['date_column']}.");
+        }
+    }
+
+    expect(array_values(array_unique($covered)))->toEqualCanonicalizing(ListConfig::lists());
+});
+
+it('names each status enum after the model\'s own status enum', function (string $list, string $enum) {
+    expect(ListConfig::statusValues($list))->toBe(array_map(fn (BackedEnum $case) => $case->value, $enum::cases()));
+})->with([
+    'invoices' => ['invoices', InvoiceStatus::class],
+    'bills' => ['bills', BillStatus::class],
+    'receipts' => ['receipts', ReceiptStatus::class],
+    'tax returns' => ['tax-returns', TaxReturnStatus::class],
+    'assets' => ['assets', AssetStatus::class],
+]);
+
+it('gives every request body, 2xx response and error response an example that matches its schema', function () {
+    $spec = SpecValidator::servedSpec();
+    $violations = [];
+
+    $resolveExample = function (array $media) use ($spec): array {
+        $values = [];
+        if (array_key_exists('example', $media)) {
+            $values[] = $media['example'];
+        }
+        foreach ($media['examples'] ?? [] as $example) {
+            if (isset($example['$ref'])) {
+                $example = $spec['components']['examples'][substr($example['$ref'], strlen('#/components/examples/'))];
+            }
+            $values[] = $example['value'];
+        }
+
+        return $values;
+    };
+
+    $check = function (array $target, string $where, bool $required) use ($spec, $resolveExample, &$violations): void {
+        $media = $target['content']['application/json'] ?? null;
+        if ($media === null) {
+            return; // e.g. 204: no content, nothing to show
+        }
+
+        $values = $resolveExample($media);
+        if ($values === []) {
+            if ($required) {
+                $violations[] = "{$where}: no example";
+            }
+
+            return;
+        }
+
+        foreach ($values as $value) {
+            array_push($violations, ...SpecValidator::validateValue($spec, $media['schema'], $value, $where));
+        }
+    };
+
+    foreach ($spec['components']['requestBodies'] as $name => $body) {
+        $check($body, "requestBodies.{$name}", true);
+    }
+    foreach ($spec['components']['responses'] as $name => $response) {
+        $check($response, "responses.{$name}", true);
+    }
+
+    // Inline bodies and responses on operations, too.
+    foreach (specOperations($spec) as [$path, $method, $operation]) {
+        $label = strtoupper($method)." {$path}";
+        if (isset($operation['requestBody']['content'])) {
+            $check($operation['requestBody'], "{$label} request", true);
+        }
+        foreach ($operation['responses'] as $status => $response) {
+            if (! isset($response['$ref'])) {
+                $check($response, "{$label} {$status}", str_starts_with((string) $status, '2'));
+            }
+        }
+    }
+
+    expect($violations)->toBe([]);
+});

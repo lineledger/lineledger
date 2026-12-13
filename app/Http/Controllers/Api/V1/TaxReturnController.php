@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Tax\SaveTaxReturn;
 use App\Enums\TaxReturnStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreTaxReturnRequest;
 use App\Http\Requests\Api\V1\UpdateTaxReturnRequest;
@@ -24,11 +25,7 @@ class TaxReturnController extends ApiController
     {
         $query = TaxReturn::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'period_end',
-            'search' => ['tax_return_no', 'filing_reference'],
-            'sortable' => ['period_end', 'period_start', 'tax_return_no', 'net_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('tax-returns'));
 
         return TaxReturnResource::collection($this->paginateApi($query, $request));
     }

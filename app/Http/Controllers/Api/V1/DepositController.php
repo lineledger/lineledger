@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Banking\SaveDeposit;
 use App\Enums\DepositStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreDepositRequest;
 use App\Http\Requests\Api\V1\UpdateDepositRequest;
@@ -24,11 +25,7 @@ class DepositController extends ApiController
     {
         $query = Deposit::query()->with(['lines', 'bankAccount']);
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'deposit_date',
-            'search' => ['deposit_no', 'memo'],
-            'sortable' => ['deposit_date', 'deposit_no', 'amount_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('deposits'));
 
         return DepositResource::collection($this->paginateApi($query, $request));
     }

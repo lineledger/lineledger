@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The REST API's OpenAPI spec is now an enforced contract.** Every request and
+  response in the API test suite is checked against the served spec
+  (`GET /api/v1/openapi.json`), so the document can no longer drift from what the
+  API does. The spec moves to OpenAPI 3.2.1 (with `$self`) and gives every
+  operation an `operationId`. Each list documents its `sort` and `status` values as
+  enums, generated from one registry (`App\Http\Api\ListConfig`) that the
+  controllers also read. Every operation lists its `401`/`403`/`429`/`500` (and
+  `404`, `422`, `423` where they apply), and every request body, response and error
+  has an example. Checking found and fixed gaps in the spec, not the API: the list
+  `meta` fields, the `blockers` on a refused delete, and an item's nullable
+  `income_account_id`. API behaviour is unchanged. No migration.
+
 - **Connecting an AI assistant is easier to find.** The MCP documentation moves off
   the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
   with your own organizations' server URLs, ready to copy, and steps for adding
@@ -68,6 +80,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the reason recorded beside it.
 
 ### Fixed
+
+- **The interactive API reference on Documentation → API renders again.** It loaded
+  Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the
+  page's plain script tag ran nothing and the reference stayed blank. The page now loads
+  a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
+  turns Redoc's telemetry off. No migration.
 
 - **A typed date goes in the way it reads.** A date field had no upper bound, so
   Chrome's year segment took up to six digits. Typing 20231115 left the field empty,

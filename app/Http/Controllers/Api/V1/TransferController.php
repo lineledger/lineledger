@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Banking\SaveTransfer;
 use App\Enums\TransferStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreTransferRequest;
 use App\Http\Requests\Api\V1\UpdateTransferRequest;
@@ -24,11 +25,7 @@ class TransferController extends ApiController
     {
         $query = Transfer::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'transfer_date',
-            'search' => ['transfer_no', 'memo'],
-            'sortable' => ['transfer_date', 'transfer_no', 'from_amount_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('transfers'));
 
         return TransferResource::collection($this->paginateApi($query, $request));
     }

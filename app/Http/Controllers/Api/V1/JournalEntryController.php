@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Actions\Accounting\SaveJournalEntry;
 use App\Exceptions\Posting\LinkedJournalEntryException;
 use App\Exceptions\Posting\UnbalancedJournalException;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreJournalEntryRequest;
 use App\Http\Requests\Api\V1\UpdateJournalEntryRequest;
@@ -26,13 +27,7 @@ class JournalEntryController extends ApiController
     {
         $query = JournalEntry::query()->with('lines');
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'date_column' => 'entry_date',
-            'search' => ['entry_no', 'memo'],
-            'sortable' => ['entry_date', 'entry_no', 'id'],
-            'default_sort' => ['entry_date', 'desc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('journal-entries'));
 
         return JournalEntryResource::collection($this->paginateApi($query, $request));
     }

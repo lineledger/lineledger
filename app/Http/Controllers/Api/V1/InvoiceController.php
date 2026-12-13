@@ -6,6 +6,7 @@ use App\Actions\Sales\RecordCustomerRefund;
 use App\Actions\Sales\SaveInvoice;
 use App\Enums\InvoiceStatus;
 use App\Enums\RefundMethod;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\RefundInvoiceRequest;
 use App\Http\Requests\Api\V1\StoreInvoiceRequest;
@@ -30,11 +31,7 @@ class InvoiceController extends ApiController
     {
         $query = Invoice::query()->with('lines');
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'invoice_date',
-            'search' => ['invoice_no', 'memo'],
-            'sortable' => ['invoice_date', 'due_date', 'invoice_no', 'total_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('invoices'));
 
         return InvoiceResource::collection($this->paginateApi($query, $request));
     }

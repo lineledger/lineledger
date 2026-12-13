@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\MasterData\SaveTaxCode;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreTaxCodeRequest;
 use App\Http\Requests\Api\V1\UpdateTaxCodeRequest;
@@ -21,12 +22,7 @@ class TaxCodeController extends ApiController
     {
         $query = TaxCode::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'search' => ['code', 'name'],
-            'sortable' => ['code', 'name', 'rate_basis_points', 'id'],
-            'default_sort' => ['code', 'asc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('tax-codes'));
 
         return TaxCodeResource::collection($this->paginateApi($query, $request));
     }

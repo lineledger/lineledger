@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreBankReconciliationRequest;
 use App\Http\Requests\Api\V1\UpdateBankReconciliationRequest;
@@ -42,12 +43,7 @@ class BankReconciliationController extends ApiController
     {
         $query = BankReconciliation::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'statement_date',
-            'search' => [],
-            'sortable' => ['statement_date', 'completed_at', 'id'],
-            'default_sort' => ['statement_date', 'desc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('bank-reconciliations'));
 
         if ($request->filled('account_id')) {
             $query->where('account_id', $request->integer('account_id'));

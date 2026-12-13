@@ -46,8 +46,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Livewire\Mechanisms\HandleRequests\EndpointResolver;
+use PHPUnit\Framework\ExpectationFailedException;
 use Symfony\Component\Mailer\SentMessage;
 use Tests\Support\Access\ReadOnlyCompanies;
+use Tests\Support\OpenApi\ValidateAgainstOpenApi;
 use Tests\TestCase;
 
 /*
@@ -64,6 +66,24 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
+
+/*
+| Every /api/v1 request and response made by a test under Feature/Api/V1 is
+| checked against the served OpenAPI spec (Tests\Support\OpenApi). A mismatch
+| fails the test with the method, path, status and JSON pointer. A test that is
+| deliberately off-spec calls skipOpenApiValidation('why').
+*/
+pest()->beforeEach(function () {
+    ValidateAgainstOpenApi::reset();
+    app('router')->prependMiddlewareToGroup('api', ValidateAgainstOpenApi::class);
+})->afterEach(function () {
+    $violations = ValidateAgainstOpenApi::violations();
+    ValidateAgainstOpenApi::reset();
+
+    if ($violations !== []) {
+        throw new ExpectationFailedException("The API's traffic doesn't match its OpenAPI spec:\n- ".implode("\n- ", array_unique($violations)));
+    }
+})->in('Feature/Api/V1');
 
 /*
 |--------------------------------------------------------------------------
@@ -839,4 +859,13 @@ function paymentRateForeignBill(Contact $vendor, int $foreignCents, string $rate
     app(BillPoster::class)->post($bill);
 
     return $bill->fresh();
+}
+
+/**
+ * Turn off the OpenAPI traffic check for the rest of this test. Only for
+ * traffic that is off-spec on purpose; every call is listed in the PR that adds it.
+ */
+function skipOpenApiValidation(string $reason): void
+{
+    ValidateAgainstOpenApi::skip($reason);
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\MasterData\SaveTaxAgency;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreTaxAgencyRequest;
 use App\Http\Requests\Api\V1\UpdateTaxAgencyRequest;
@@ -20,12 +21,7 @@ class TaxAgencyController extends ApiController
     {
         $query = TaxAgency::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'search' => ['name', 'registration_number'],
-            'sortable' => ['name', 'id'],
-            'default_sort' => ['name', 'asc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('tax-agencies'));
 
         return TaxAgencyResource::collection($this->paginateApi($query, $request));
     }

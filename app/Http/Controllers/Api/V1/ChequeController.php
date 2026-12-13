@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Banking\SaveCheque;
 use App\Enums\ChequeStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreChequeRequest;
 use App\Http\Requests\Api\V1\UpdateChequeRequest;
@@ -24,11 +25,7 @@ class ChequeController extends ApiController
     {
         $query = Cheque::query()->with(['lines', 'bankAccount']);
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'cheque_date',
-            'search' => ['cheque_no', 'payee_name', 'memo'],
-            'sortable' => ['cheque_date', 'cheque_no', 'amount_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('cheques'));
 
         return ChequeResource::collection($this->paginateApi($query, $request));
     }
