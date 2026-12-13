@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SaveReceipt;
 use App\Enums\AccountSubtype;
@@ -243,4 +244,30 @@ it('refuses to change, void or delete an invoice’s own payment directly', func
         ->toThrow(DeletionBlockedException::class);
 
     expect($receipt->fresh())->status->toBe(ReceiptStatus::Posted)->amount_cents->toBe(4000);
+});
+
+it('records a foreign-currency payment line in the invoice’s currency and rate', function () {
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    $this->company->refresh();
+    $usCustomer = Contact::create(['display_name' => 'US Customer', 'is_customer' => true, 'currency_code' => 'USD']);
+
+    $invoice = app(SaveInvoice::class)->handle([
+        'contact_id' => $usCustomer->id,
+        'invoice_date' => '2026-06-01',
+        'currency_code' => 'USD',
+        'fx_rate' => '1.35',
+        'lines' => [
+            ['account_id' => $this->income->id, 'description' => 'Export', 'quantity' => '1', 'unit_price_cents' => 100000],
+            ['item_id' => $this->deposit->id, 'unit_price_cents' => 40000],
+        ],
+    ]);
+    app(InvoicePoster::class)->post($invoice);
+
+    $receipt = CustomerReceipt::query()->where('paid_on_invoice_id', $invoice->id)->firstOrFail();
+
+    expect($receipt)
+        ->currency_code->toBe('USD')
+        ->amount_cents->toBe(40000)
+        ->and((string) $receipt->fx_rate)->toStartWith('1.35')
+        ->and($invoice->fresh())->amount_paid_cents->toBe(40000)->status->toBe(InvoiceStatus::Partial);
 });

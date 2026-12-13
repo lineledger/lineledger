@@ -2,10 +2,13 @@
 
 use App\Enums\AccountSubtype;
 use App\Enums\ItemType;
+use App\Enums\ReceiptStatus;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
+use App\Models\CustomerReceipt;
+use App\Models\Invoice;
 use App\Models\Item;
 
 beforeEach(function () {
@@ -109,4 +112,38 @@ it('refuses a subtotal item on a bill', function () {
             ['account_id' => $expense->id, 'quantity' => 1, 'unit_price_cents' => 0, 'item_id' => $subtotal->id],
         ],
     ], $this->h)->assertStatus(422)->assertJsonValidationErrors('lines.1.item_id');
+});
+
+it('records a payment line as a payment the receipts API can read but not change', function () {
+    app()->instance('current_company', $this->company);
+    $deposit = Item::factory()->create(['type' => ItemType::Payment, 'income_account_id' => null, 'deposit_account_id' => $this->uf->id, 'default_price_cents' => 0]);
+    app()->forgetInstance('current_company');
+
+    $invoiceId = $this->postJson('/api/v1/invoices', [
+        'contact_id' => $this->customer->id,
+        'invoice_date' => '2026-06-01',
+        'lines' => [
+            ['account_id' => $this->income->id, 'description' => 'Work', 'quantity' => 1, 'unit_price_cents' => 10000],
+            ['item_id' => $deposit->id, 'unit_price_cents' => 2500],
+        ],
+    ], $this->h)->assertStatus(201)->json('data.id');
+
+    $this->postJson("/api/v1/invoices/{$invoiceId}/post", [], $this->h)->assertSuccessful();
+
+    app()->instance('current_company', $this->company);
+    $receipt = CustomerReceipt::query()->where('paid_on_invoice_id', $invoiceId)->firstOrFail();
+    app()->forgetInstance('current_company');
+
+    $this->getJson("/api/v1/invoices/{$invoiceId}", $this->h)
+        ->assertJsonPath('data.amount_paid_cents', 2500)
+        ->assertJsonPath('data.lines.1.line_type', 'payment');
+
+    $this->postJson("/api/v1/receipts/{$receipt->id}/void", [], $this->h)
+        ->assertStatus(422)
+        ->assertJsonFragment(['detail' => 'This payment was received on invoice '.Invoice::withoutGlobalScopes()->find($invoiceId)->invoice_no.'. Change or remove it there.']);
+
+    // DELETE on a posted payment voids it, so it meets the same guard.
+    $this->deleteJson("/api/v1/receipts/{$receipt->id}", [], $this->h)->assertStatus(422);
+
+    expect($receipt->fresh()->status)->toBe(ReceiptStatus::Posted);
 });
