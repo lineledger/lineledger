@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Documents\DeleteInboxItem;
 use App\Enums\InboxItemSource;
 use App\Enums\InboxItemStatus;
 use App\Enums\PermissionAction;
@@ -10,8 +11,10 @@ use App\Models\InboxItem;
 use App\Services\AttachmentService;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -22,6 +25,10 @@ new #[Title('Inbox')] class extends Component {
 
     /** @var array<int, mixed> */
     public array $uploads = [];
+
+    /** Which items the list shows: 'active' (everything not dismissed) or 'dismissed'. */
+    #[Url(as: 'view', except: 'active')]
+    public string $view = 'active';
 
     public function mount(Company $company): void
     {
@@ -76,6 +83,56 @@ new #[Title('Inbox')] class extends Component {
     }
 
     /**
+     * Bring a dismissed item back to the list it left: Promoted when it became
+     * a document, otherwise ready for review again.
+     */
+    #[Requires(null, PermissionAction::Modify)]
+    public function restore(int $id): void
+    {
+        $item = InboxItem::query()->where('status', InboxItemStatus::Dismissed->value)->findOrFail($id);
+        $item->forceFill([
+            'status' => $item->promoted_document_id !== null ? InboxItemStatus::Promoted->value : InboxItemStatus::NeedsReview->value,
+        ])->save();
+
+        unset($this->items);
+
+        Flux::toast(variant: 'success', text: __('Item restored.'));
+    }
+
+    /**
+     * Delete an item that never became a document, with its file.
+     */
+    #[Requires(null, PermissionAction::Delete)]
+    public function deleteItem(int $id, DeleteInboxItem $action): void
+    {
+        try {
+            $action->handle(InboxItem::findOrFail($id));
+        } catch (ValidationException $e) {
+            Flux::toast(variant: 'danger', text: (string) collect($e->errors())->flatten()->first());
+
+            return;
+        }
+
+        unset($this->items);
+
+        Flux::toast(variant: 'success', text: __('Document deleted.'));
+    }
+
+    public function updatedView(): void
+    {
+        if (! in_array($this->view, ['active', 'dismissed'], true)) {
+            $this->view = 'active';
+        }
+
+        unset($this->items);
+    }
+
+    public function showingDismissed(): bool
+    {
+        return $this->view === 'dismissed';
+    }
+
+    /**
      * @return \Illuminate\Support\Collection<int, InboxItem>
      */
     #[Computed]
@@ -83,7 +140,11 @@ new #[Title('Inbox')] class extends Component {
     {
         return InboxItem::query()
             ->with('suggestedContact', 'attachment')
-            ->whereNotIn('status', [InboxItemStatus::Dismissed->value])
+            ->when(
+                $this->showingDismissed(),
+                fn ($query) => $query->where('status', InboxItemStatus::Dismissed->value),
+                fn ($query) => $query->where('status', '!=', InboxItemStatus::Dismissed->value),
+            )
             ->latest()
             ->get();
     }
@@ -135,6 +196,13 @@ new #[Title('Inbox')] class extends Component {
             </div>
         @endif
     </form>
+
+    <div class="mb-4 flex items-center justify-between gap-4">
+        <flux:radio.group wire:model.live="view" variant="segmented" size="sm" data-test="inbox-view">
+            <flux:radio value="active" :label="__('Active')" />
+            <flux:radio value="dismissed" :label="__('Dismissed')" />
+        </flux:radio.group>
+    </div>
 
     <div class="overflow-hidden rounded-lg border border-border">
         <table class="w-full text-sm">
@@ -189,19 +257,42 @@ new #[Title('Inbox')] class extends Component {
                                         {{ __('Review') }}
                                     </flux:button>
                                 @endif
-                                @callable($this, 'dismiss')
-                                <flux:button size="sm" variant="ghost" icon="x-mark"
-                                    wire:click="dismiss({{ $item->id }})" data-test="inbox-dismiss">
-                                    {{ __('Dismiss') }}
-                                </flux:button>
-                                @endcallable
+                                @if ($item->status === \App\Enums\InboxItemStatus::Dismissed)
+                                    @callable($this, 'restore')
+                                    <flux:button size="sm" variant="ghost" icon="arrow-uturn-left"
+                                        wire:click="restore({{ $item->id }})" data-test="inbox-restore">
+                                        {{ __('Restore') }}
+                                    </flux:button>
+                                    @endcallable
+                                @else
+                                    @callable($this, 'dismiss')
+                                    <flux:button size="sm" variant="ghost" icon="x-mark"
+                                        wire:click="dismiss({{ $item->id }})" data-test="inbox-dismiss">
+                                        {{ __('Dismiss') }}
+                                    </flux:button>
+                                    @endcallable
+                                @endif
+                                @if ($item->status !== \App\Enums\InboxItemStatus::Promoted && $item->promoted_document_id === null && ! $item->status->isProcessing())
+                                    @callable($this, 'deleteItem')
+                                    <flux:button size="sm" variant="ghost" icon="trash"
+                                        wire:click="deleteItem({{ $item->id }})"
+                                        wire:confirm="{{ __('Delete this document and its file for good? This can\'t be undone.') }}"
+                                        data-test="inbox-delete">
+                                        {{ __('Delete') }}
+                                    </flux:button>
+                                    @endcallable
+                                @endif
                             </div>
                         </td>
                     </tr>
                 @empty
                     <tr>
                         <td colspan="5" class="px-4 py-12 text-center text-muted-foreground">
-                            {{ __('Your inbox is empty. Drop a receipt above to get started.') }}
+                            @if ($this->showingDismissed())
+                                {{ __('No dismissed documents.') }}
+                            @else
+                                {{ __('Your inbox is empty. Drop a receipt above to get started.') }}
+                            @endif
                         </td>
                     </tr>
                 @endforelse
