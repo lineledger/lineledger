@@ -53,6 +53,14 @@ status code. The spec got stricter and more complete:
   create or an action, and a retry returns the stored response (marked
   `Idempotent-Replayed: true`) instead of creating or posting twice. See
   [§5.4](#54-retries-and-idempotency).
+- **Conditional writes: `ETag` and `If-Match`.** Every record now carries
+  `row_version`, `created_at` and `updated_at`, and single-record responses send
+  `ETag: "<row_version>"`. Send it back as `If-Match` on an update, delete or action
+  and the write is refused with `412` if the record changed in between. See
+  [§2.4](#24-versions-etag-and-if-match).
+- **Incremental sync.** Every list takes `updated_since` (records changed since,
+  oldest first, paged by `cursor`), and the new `GET /deletions` lists what was
+  deleted. See [§2.5](#25-keeping-in-sync).
 - **Three refusals got clearer.** An account's type change refused because it's a
   system account or has transactions is now a validation error on `subtype`
   (still `422`, same message, now with `errors`). A zero-total invoice, credit
@@ -281,6 +289,8 @@ description names the searched columns after "Searches:".
 | `status` | Exact match on the status column, where the resource has one. |
 | `from` / `to` | Inclusive date range on the resource's document date, where it has one. |
 | `sort` + `direction` | Sort by a **whitelisted** column, `asc` or `desc`. An unrecognized `sort` is silently ignored and the resource's default ordering applies. |
+| `updated_since` | Sync feed: only records changed at or after this moment, oldest change first, paged by `cursor` — see [§2.5](#25-keeping-in-sync). `sort` and `direction` are ignored with it. |
+| `cursor` | With `updated_since`: the previous page's `meta.next_cursor`. |
 
 ```http
 GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_date&direction=desc&per_page=50
@@ -378,6 +388,80 @@ Equity (id 17); the bank line comes back with `debit_cents: 1350000`:
 }
 ```
 
+### 2.4 Versions, ETag and If-Match
+
+Every record carries a **`row_version`**, a number that moves whenever the record
+changes: its own fields, its lines, its status (posted, paid, voided), whether the
+change came from the API, the web app or another document (a payment applied to an
+invoice moves the invoice). `created_at` and `updated_at` (UTC) come with it.
+Cached balances recomputed from the ledger (an account's `balance_cents`, a
+contact's AR/AP balance) don't move it on their own.
+
+Responses that carry one record (show, create, update and actions) send it as the
+**`ETag`**:
+
+```http
+HTTP/1.1 200 OK
+ETag: "7"
+```
+
+Send it back as **`If-Match`** on `PATCH`/`PUT`, `DELETE` or an action, and the write
+only happens if nobody changed the record since you read it:
+
+```bash
+curl -s -X PATCH "https://your-host/api/v1/invoices/901" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'If-Match: "7"' \
+  -H "Content-Type: application/json" \
+  -d @invoice.json
+```
+
+- **Unchanged:** the write runs and the response carries the new `ETag`.
+- **Changed:** `412` `precondition-failed`, nothing is written, and the response's
+  `ETag` is the current version. Read the record again, reapply your change, retry.
+- `If-Match: *` matches any version; weak tags (`W/"7"`) never match. Without
+  `If-Match` nothing changes: the last write wins, as before.
+- The check runs when the request starts and again inside the write's transaction
+  with the record locked, so a change that lands in between is still caught.
+- Two API clients, or an API client and someone in the web app, are covered alike —
+  including the resources edit locks don't cover (`bank-reconciliations`,
+  `stock-adjustments`, `tax-return-payments`).
+- Don't read meaning into the numbers beyond "different means changed": a new
+  record may start above 1, and one save can move it by more than one.
+
+### 2.5 Keeping in sync
+
+To keep a copy of the organization's records in step, poll each list with
+**`updated_since`** and the deletions feed with **`since`**:
+
+```bash
+# First run: everything, oldest change first.
+curl -s "https://your-host/api/v1/invoices?updated_since=1970-01-01&per_page=100" -H "Authorization: Bearer $KEY"
+
+# Follow meta.next_cursor until it's null:
+curl -s "https://your-host/api/v1/invoices?updated_since=1970-01-01&per_page=100&cursor=eyJpbnZvaWNlcy…" -H "Authorization: Bearer $KEY"
+
+# Next run: from the newest updated_at you stored.
+curl -s "https://your-host/api/v1/invoices?updated_since=2026-05-21T09:30:00Z" -H "Authorization: Bearer $KEY"
+
+# And what was deleted since your last run:
+curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Authorization: Bearer $KEY"
+```
+
+- `updated_since` takes an ISO 8601 date or date-time; without an offset it's UTC.
+  The bound is **inclusive**, so the record you stopped at comes back once: compare
+  `row_version` and skip it.
+- A sync page carries `meta.next_cursor` (and `prev_cursor`) instead of page counts,
+  and the order is fixed (`updated_at`, then `id`), so rows can't shift between
+  pages while you read. Other filters (`status`, `from`/`to`, `search`) still apply.
+- **`GET /deletions`** lists `{resource, id, document_number, deleted_at}` for every
+  record deleted at or after `since`, oldest first, paged by `cursor` (`per_page` up
+  to 500). Deleting a posted document lists the journal entries it posted too, and
+  a contact that was both a customer and a vendor appears once for each. Each row
+  appears only if your key could read that resource.
+- **After an organization is restored from a backup**, ids change and the deletions
+  feed starts empty: resync from scratch.
+
 ---
 
 ## 3. The resource map
@@ -423,6 +507,10 @@ always requiring `{resource}:write`:
 | `tax` | `tax-return-payments` | `post`, `void` |
 | `settings` | `payment-terms` | — |
 | `settings` | `payment-methods` | — |
+
+One endpoint sits outside that shape: **`GET /api/v1/deletions`**, the feed of
+deleted records for sync clients ([§2.5](#25-keeping-in-sync)). Any key may call it;
+it shows only the resources the key can read.
 
 **Contacts share one table.** `customers`, `vendors`, and `employees` are the same
 `Contact` model filtered by role flag. A contact can hold more than one role, but a
@@ -882,6 +970,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `422` | `organization-read-only` | A write reached the books of a read-only organization. |
 | `422` | `two-factor-required` | The feature needs two-factor authentication. |
 | `409` | `idempotency-request-in-progress` | A request with this `Idempotency-Key` is still running. Wait `Retry-After` seconds. |
+| `412` | `precondition-failed` | `If-Match` names a version the record no longer has. The response's `ETag` is the current one. |
 | `422` | `idempotency-key-reused` | The `Idempotency-Key` was already used for a different request. |
 | `423` | `record-being-edited` | Someone is editing the record in the web app. Wait `Retry-After` seconds. |
 | `429` | `rate-limited` | Rate limit exceeded. Wait `Retry-After` seconds. |
@@ -1001,7 +1090,8 @@ Content-Type: application/json
   [§3](#3-the-resource-map) **except** `bank-reconciliations`, `stock-adjustments` and
   `tax-return-payments`, which edit locks don't cover and which never return `423`.
   (A member can be working on a bank reconciliation in the web app at the same time
-  as your request — there the last write wins.)
+  as your request — send `If-Match` ([§2.4](#24-versions-etag-and-if-match)) so a change
+  made in between refuses your write instead of being overwritten.)
 - **Never affected:** `GET` requests and creates (`POST /{resource}`). A new receipt
   applied to an invoice that someone is editing still succeeds.
 - **A wrong-role contact is a `404`, not a `423`.** `PATCH /vendors/{id}` on a contact
@@ -1027,8 +1117,8 @@ come back later, or surface it to an operator.
 Intentional omissions — call them out if a coder asks.
 
 - **No bulk endpoints.** One document per request.
-- **No webhooks.** Payment state changes won't push to you; poll the relevant
-  index endpoint with a `from` filter.
+- **No webhooks.** Payment state changes won't push to you; poll with
+  `updated_since` and `GET /deletions` ([§2.5](#25-keeping-in-sync)).
 - **No cross-company access.** One key, one company, always. To integrate with
   several organizations, mint a key per organization.
 - **No key expiry.** Keys live until revoked.

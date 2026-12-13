@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CashFlowActivity;
@@ -43,7 +45,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 #[ObservedBy(AccountObserver::class)]
 class Account extends Model
 {
-    use BelongsToCompany, SoftDeletes;
+    use BelongsToCompany, HasRowVersion, RecordsApiTombstones, SoftDeletes;
 
     /**
      * The Equity-subtype account that balances opening-balance entries. For-profit
@@ -326,5 +328,15 @@ class Account extends Model
             'use_for_expenses' => 'boolean',
             'balance_cents' => 'integer',
         ];
+    }
+
+    /**
+     * Cached balances, recomputed from the ledger, don't move row_version.
+     *
+     * @return list<string>
+     */
+    public function rowVersionIgnores(): array
+    {
+        return ['balance_cents'];
     }
 }

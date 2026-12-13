@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\BankReconciliationStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -33,7 +35,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 ])]
 class BankReconciliation extends Model
 {
-    use BelongsToCompany, HasFactory;
+    use BelongsToCompany, HasFactory, HasRowVersion, RecordsApiTombstones;
 
     protected static function booted(): void
     {

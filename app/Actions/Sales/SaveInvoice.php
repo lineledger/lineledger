@@ -124,6 +124,10 @@ final class SaveInvoice
             }
 
             $invoice->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $invoice->wasRecentlyCreated) {
+                $invoice->bumpRowVersion();
+            }
 
             foreach (array_values($data['lines']) as $index => $line) {
                 $taxCode = isset($line['tax_code_id'])

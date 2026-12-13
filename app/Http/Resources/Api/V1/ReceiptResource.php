@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\CustomerReceipt;
 use App\Support\Currency;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class ReceiptResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * Eager-load these before building the resource: the applications and the
      * refunds that unapplied_cents and refunded_cents are worked out from.
@@ -63,6 +66,7 @@ class ReceiptResource extends JsonResource
                 'invoice_id' => $app->invoice_id,
                 'amount_cents' => (int) $app->amount_cents,
             ])->all(),
+            ...$this->versionFields(),
         ];
     }
 }

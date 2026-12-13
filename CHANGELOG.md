@@ -48,6 +48,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daily `idempotency:prune` job deletes expired keys. Run the migration (new
   `api_idempotency_keys` table, not included in organization backups).
 
+- **REST API: conditional writes and incremental sync.** Every record the API
+  serves now carries `row_version`, `created_at` and `updated_at`, and
+  single-record responses send `ETag: "<row_version>"`. The version moves on any
+  change to the record, its lines or its status, from the API, the web app or
+  another document (a payment applied to an invoice moves the invoice). Send the
+  ETag back as `If-Match` on an update, delete or action and the write is refused
+  with `412 precondition-failed` if the record changed in between, checked again
+  inside the write's transaction. Every list accepts `updated_since` (changed
+  records, oldest first, paged by an opaque `cursor`), and the new
+  `GET /api/v1/deletions?since=` lists deleted records, filtered to what the key
+  can read. Without the new headers and parameters the API behaves as before. Run
+  the migrations: `row_version` and a sync index on the 23 tables the API serves,
+  and a new `api_tombstones` table (not included in organization backups, so a
+  restored organization starts a fresh sync).
+
 - **Connecting an AI assistant is easier to find.** The MCP documentation moves off
   the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
   with your own organizations' server URLs, ready to copy, and steps for adding

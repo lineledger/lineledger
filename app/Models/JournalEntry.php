@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Exceptions\Posting\PostedDocumentDeletionException;
 use App\Services\Deletion\TransactionDeleter;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -30,7 +32,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 ])]
 class JournalEntry extends Model
 {
-    use BelongsToCompany;
+    use BelongsToCompany, HasRowVersion, RecordsApiTombstones;
 
     /**
      * Source documents whose journal entries may still be edited from the

@@ -86,6 +86,10 @@ final class SaveTaxReturn
 
             if ($adjustments !== null) {
                 $taxReturn->adjustments()->delete();
+                // Lines are rewritten without touching the header: move its version.
+                if (! $taxReturn->wasRecentlyCreated) {
+                    $taxReturn->bumpRowVersion();
+                }
 
                 foreach ($adjustments as $order => $adjustment) {
                     $taxReturn->adjustments()->create($adjustment + ['line_order' => $order]);

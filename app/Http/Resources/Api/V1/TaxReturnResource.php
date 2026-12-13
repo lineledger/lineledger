@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\TaxReturn;
 use App\Services\Tax\VatReturnBoxes;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class TaxReturnResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -65,6 +68,7 @@ class TaxReturnResource extends JsonResource
                 'amount_cents' => (int) $adjustment->amount_cents,
                 'memo' => $adjustment->memo,
             ])->all()),
+            ...$this->versionFields(),
         ];
     }
 

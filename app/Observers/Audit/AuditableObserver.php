@@ -104,7 +104,8 @@ class AuditableObserver
         ],
     ];
 
-    protected const IGNORED_ATTRIBUTES = ['created_at', 'updated_at'];
+    // row_version is the API's change counter (HasRowVersion), not business data.
+    protected const IGNORED_ATTRIBUTES = ['created_at', 'updated_at', 'row_version'];
 
     /**
      * Per-model attribute exclusions, applied on top of IGNORED_ATTRIBUTES.

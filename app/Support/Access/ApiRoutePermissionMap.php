@@ -61,6 +61,12 @@ final class ApiRoutePermissionMap
             return null;
         }
 
+        // The deletions feed needs nothing of its own: DeletionController shows
+        // each row only if the key's creator may view that resource.
+        if ($routeName === 'api.v1.deletions.index') {
+            return [];
+        }
+
         $parts = explode('.', substr($routeName, strlen('api.v1.')));
 
         if (count($parts) !== 2 || ! isset(self::RESOURCES[$parts[0]])) {

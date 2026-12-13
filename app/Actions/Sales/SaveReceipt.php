@@ -140,6 +140,10 @@ final class SaveReceipt
             }
 
             $receipt->applications()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $receipt->wasRecentlyCreated) {
+                $receipt->bumpRowVersion();
+            }
 
             foreach ($data['applications'] ?? [] as $application) {
                 $receipt->applications()->create([

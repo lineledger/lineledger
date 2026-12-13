@@ -155,7 +155,12 @@ final class DeletionCleanup
             $kept = array_values(array_diff($marked, $lineIds));
 
             if (count($kept) !== count($marked)) {
-                DB::table('bank_reconciliations')->where('id', $reconciliation->id)->update(['marked_line_ids' => json_encode($kept)]);
+                // A builder update fires no events: move the API version by hand.
+                DB::table('bank_reconciliations')->where('id', $reconciliation->id)->update([
+                    'marked_line_ids' => json_encode($kept),
+                    'row_version' => DB::raw('row_version + 1'),
+                    'updated_at' => now(),
+                ]);
             }
         }
     }
@@ -190,7 +195,10 @@ final class DeletionCleanup
             }
 
             if ($changes !== []) {
-                DB::table('tax_returns')->where('id', $return->id)->update($changes);
+                DB::table('tax_returns')->where('id', $return->id)->update($changes + [
+                    'row_version' => DB::raw('row_version + 1'),
+                    'updated_at' => now(),
+                ]);
             }
         }
     }

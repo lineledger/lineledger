@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\TaxReturnStatus;
 use App\Support\Locales;
 use App\Support\Tax\FlatRateScheme;
@@ -19,7 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class TaxAgency extends Model
 {
-    use BelongsToCompany;
+    use BelongsToCompany, HasRowVersion, RecordsApiTombstones;
 
     /**
      * @return BelongsTo<Account, $this>

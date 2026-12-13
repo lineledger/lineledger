@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\Invoice;
 use App\Support\Currency;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class InvoiceResource extends JsonResource
 {
+    use HasVersionFields;
+
     /**
      * @return array<string, mixed>
      */
@@ -57,6 +60,7 @@ class InvoiceResource extends JsonResource
                 'secondary_tax_cents' => (int) $line->secondary_tax_cents,
                 'line_total_cents' => (int) $line->line_total_cents,
             ])->all(),
+            ...$this->versionFields(),
         ];
     }
 }

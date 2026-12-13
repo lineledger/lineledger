@@ -100,6 +100,10 @@ final class SaveDeposit
             }
 
             $deposit->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $deposit->wasRecentlyCreated) {
+                $deposit->bumpRowVersion();
+            }
 
             foreach (array_values($data['lines']) as $index => $line) {
                 if (! empty($line['customer_receipt_id'])) {

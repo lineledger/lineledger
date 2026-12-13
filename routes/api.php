@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\BillPaymentController;
 use App\Http\Controllers\Api\V1\ChequeController;
 use App\Http\Controllers\Api\V1\CreditMemoController;
 use App\Http\Controllers\Api\V1\CustomerController;
+use App\Http\Controllers\Api\V1\DeletionController;
 use App\Http\Controllers\Api\V1\DepositController;
 use App\Http\Controllers\Api\V1\EmployeeController;
 use App\Http\Controllers\Api\V1\InvoiceController;
@@ -34,7 +35,7 @@ Route::get('v1/openapi.json', OpenApiController::class)->name('api.v1.openapi');
 // api.permission caps every key at what the person who created it may do
 // in the organization (EnsureApiPermission), on top of the key's own scopes.
 // api.ratelimit_headers wraps the throttle so even a 429 carries the RateLimit fields.
-Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api.permission'])
+Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api.permission', 'api.etag'])
     ->prefix('v1')
     ->name('api.v1.')
     ->group(function () {
@@ -60,12 +61,13 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
             // of the edit lock so a replay never waits on, or disturbs, an editor.
             Route::post($uri, [$controller, 'store'])->name("{$uri}.store")->middleware(["api.ability:{$uri}:write", 'api.idempotency']);
             // Writes to an existing record also answer 423 while someone is
-            // editing it in the web app (RejectEditLockedRecords).
-            Route::match(['put', 'patch'], "{$uri}/{{$param}}", [$controller, 'update'])->name("{$uri}.update")->middleware(["api.ability:{$uri}:write", 'api.edit_lock']);
-            Route::delete("{$uri}/{{$param}}", [$controller, 'destroy'])->name("{$uri}.destroy")->middleware(["api.ability:{$uri}:write", 'api.edit_lock']);
+            // editing it in the web app (RejectEditLockedRecords), and 412 when
+            // If-Match names a version it no longer has (CheckIfMatch).
+            Route::match(['put', 'patch'], "{$uri}/{{$param}}", [$controller, 'update'])->name("{$uri}.update")->middleware(["api.ability:{$uri}:write", 'api.precondition', 'api.edit_lock']);
+            Route::delete("{$uri}/{{$param}}", [$controller, 'destroy'])->name("{$uri}.destroy")->middleware(["api.ability:{$uri}:write", 'api.precondition', 'api.edit_lock']);
 
             foreach ($actions as $action) {
-                Route::post("{$uri}/{{$param}}/{$action}", [$controller, $action])->name("{$uri}.{$action}")->middleware(["api.ability:{$uri}:write", 'api.idempotency', 'api.edit_lock']);
+                Route::post("{$uri}/{{$param}}/{$action}", [$controller, $action])->name("{$uri}.{$action}")->middleware(["api.ability:{$uri}:write", 'api.idempotency', 'api.precondition', 'api.edit_lock']);
             }
         };
 
@@ -104,4 +106,9 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('assets', 'asset', AssetController::class, 'accounting');
         $resource('asset-categories', 'assetCategory', AssetCategoryController::class, 'accounting');
         $resource('stock-adjustments', 'stockAdjustment', StockAdjustmentController::class, 'inventory', ['post', 'void']);
+
+        // ---- Sync ----
+        // Deleted records, for clients syncing with updated_since. Open to any
+        // key: each row is filtered to the resources the key can read.
+        Route::get('deletions', [DeletionController::class, 'index'])->name('deletions.index');
     });

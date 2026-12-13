@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
 use App\Enums\InvoiceStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -35,7 +37,7 @@ use Illuminate\Support\Carbon;
 ])]
 class Invoice extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes;
 
     /**
      * @return BelongsTo<Contact, $this>

@@ -41,6 +41,7 @@ enum ProblemType: string
     case InvalidState = 'invalid-state';
     case DeletionBlocked = 'deletion-blocked';
     case RecordBeingEdited = 'record-being-edited';
+    case PreconditionFailed = 'precondition-failed';
     case IdempotencyKeyReused = 'idempotency-key-reused';
     case IdempotencyRequestInProgress = 'idempotency-request-in-progress';
     case RateLimited = 'rate-limited';
@@ -54,6 +55,7 @@ enum ProblemType: string
             self::Unauthenticated => 401,
             self::InsufficientScope, self::InsufficientPermission, self::OrganizationReadOnly => 403,
             self::NotFound => 404,
+            self::PreconditionFailed => 412,
             self::MethodNotAllowed => 405,
             self::AlreadyPosted, self::AlreadyVoided, self::InvalidState, self::DeletionBlocked, self::IdempotencyRequestInProgress => 409,
             self::RecordBeingEdited => 423,
@@ -97,6 +99,7 @@ enum ProblemType: string
             self::InvalidState => __('Invalid state'),
             self::DeletionBlocked => __('Deletion blocked'),
             self::RecordBeingEdited => __('Record being edited'),
+            self::PreconditionFailed => __('Precondition failed'),
             self::IdempotencyKeyReused => __('Idempotency key reused'),
             self::IdempotencyRequestInProgress => __('Request in progress'),
             self::RateLimited => __('Rate limited'),
@@ -137,6 +140,7 @@ enum ProblemType: string
             self::InvalidState => __('The document\'s current state doesn\'t allow this action (a draft has nothing to void, a filed return can\'t be edited, …). The detail says why. Read the document again before deciding what to do.'),
             self::DeletionBlocked => __('Something still depends on the record, so it can\'t be deleted. The blockers member, when present, lists each thing to deal with first; otherwise make the record inactive instead.'),
             self::RecordBeingEdited => __('Someone has this record open for editing in LineLedger, so the write was refused and nothing was changed. Wait Retry-After seconds and retry.'),
+            self::PreconditionFailed => __('The record changed after you read it, so a write sent with If-Match was refused and nothing was changed. The response\'s ETag is the current version: read the record again, reapply your change and send it with the new ETag.'),
             self::IdempotencyKeyReused => __('The Idempotency-Key was already sent with a different request (another path, query or body) in the last 24 hours. Nothing was run. Send a new key for a new request; reuse a key only to retry the exact same request.'),
             self::IdempotencyRequestInProgress => __('A request with this Idempotency-Key is still running, or ran into a failure after its write was saved. Nothing was run again. Wait Retry-After seconds and retry with the same key; if it keeps answering this, read the record to see whether the write happened before sending it with a new key.'),
             self::RateLimited => __('Too many requests: more than 60 a minute for this key, or 120 from this address. Wait Retry-After seconds before sending more.'),
@@ -157,6 +161,7 @@ enum ProblemType: string
             404 => self::NotFound,
             405 => self::MethodNotAllowed,
             409 => self::InvalidState,
+            412 => self::PreconditionFailed,
             422 => self::ValidationFailed,
             423 => self::RecordBeingEdited,
             429 => self::RateLimited,

@@ -22,6 +22,7 @@ use App\Services\EditLocks\EditLockManager;
 use App\Services\Posting\JournalPoster;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
 use App\Services\Tax\TaxPeriodLockGuard;
+use App\Support\Api\ApiTombstones;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -180,6 +181,9 @@ final class TransactionDeleter
                         $handler->purge($locked, $work);
 
                         if ($entryIds !== []) {
+                            // A builder delete fires no model events: leave the
+                            // API's deletion tombstones for the entries by hand.
+                            ApiTombstones::recordJournalEntries($companyId, $entryIds);
                             JournalLine::query()->whereIn('journal_entry_id', $entryIds)->delete();
                             JournalEntry::withoutGlobalScopes()->where('company_id', $companyId)->whereIn('id', $entryIds)->delete();
                         }

@@ -98,6 +98,10 @@ final class SaveCreditMemo
             }
 
             $memo->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $memo->wasRecentlyCreated) {
+                $memo->bumpRowVersion();
+            }
 
             foreach (array_values($data['lines']) as $index => $line) {
                 $taxCode = isset($line['tax_code_id'])

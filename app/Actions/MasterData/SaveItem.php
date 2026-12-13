@@ -93,6 +93,10 @@ final class SaveItem
             // Bundle components: always cleared first so an item that is no longer a
             // bundle drops any it used to carry, then rebuilt for a bundle.
             $item->components()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $item->wasRecentlyCreated) {
+                $item->bumpRowVersion();
+            }
 
             if ($type === ItemType::Bundle) {
                 foreach (array_values($data['components'] ?? []) as $index => $component) {

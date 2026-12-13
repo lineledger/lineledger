@@ -37,6 +37,13 @@ info:
     request returns the stored response, marked `Idempotent-Replayed: true`,
     instead of creating or posting twice. Keys are kept 24 hours per API key.
 
+    **Versions & sync** — every record carries `row_version`, `created_at` and
+    `updated_at`. Single-record responses send `ETag: "<row_version>"`; send it
+    back as `If-Match` on an update, delete or action and the write is refused
+    with **412** if the record changed in between. Every list takes
+    `updated_since` (changed records, oldest first, paged by `cursor`), and
+    `GET /deletions` lists deleted records.
+
     **Rate limits** — 120 requests/minute per IP and 60 requests/minute per key,
     whichever is hit first. Exceeding either returns **429** with the standard
     `Retry-After` and `X-RateLimit-*` headers. Every response also carries the
@@ -97,6 +104,8 @@ tags:
   - name: Settings
     description: Payment terms and payment methods.
 
+  - name: Sync
+    description: 'Keeping a copy in step: `updated_since` on every list, and the deletions feed.'
 paths:
   # ---- Sales -------------------------------------------------------------
   /customers:
@@ -123,10 +132,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesOrders' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/SalesOrderCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -161,6 +173,8 @@ paths:
       operationId: updateSalesOrder
       tags: [Sales]
       summary: Update an open sales order
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/SalesOrder' }
       responses:
         '200': { $ref: '#/components/responses/SalesOrder' }
@@ -168,6 +182,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -176,12 +191,15 @@ paths:
       operationId: deleteSalesOrder
       tags: [Sales]
       summary: Delete a sales order (409 once it has invoices — cancel instead)
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '204': { description: Deleted. }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -195,6 +213,7 @@ paths:
       description: "Creates a draft invoice for the requested quantities and returns it."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/SalesOrderFulfillment' }
       responses:
         '201': { $ref: '#/components/responses/Invoice' }
@@ -202,6 +221,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -214,12 +234,14 @@ paths:
       summary: Cancel a sales order
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/SalesOrder' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -240,10 +262,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortInvoices' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/InvoiceCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -278,6 +303,8 @@ paths:
       operationId: updateInvoice
       tags: [Sales]
       summary: Update a draft / repost a posted invoice
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Invoice' }
       responses:
         '200': { $ref: '#/components/responses/Invoice' }
@@ -285,6 +312,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -293,7 +321,7 @@ paths:
       operationId: deleteInvoice
       tags: [Sales]
       summary: "Delete (?permanent=true) or void a posted invoice, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/Invoice' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -301,6 +329,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -313,12 +342,14 @@ paths:
       summary: Post a draft / repost an invoice
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Invoice' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -331,12 +362,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Invoice' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -350,6 +383,7 @@ paths:
       description: 'Records and posts a refund (money out) of a payment''s unapplied credit — e.g. a customer who paid twice — as a negative customer receipt (DR Accounts Receivable, CR the deposit account), with no credit memo. refunded_receipt_id is the payment holding the credit; it must be a posted, home-currency payment by the invoice''s customer, and the amount cannot exceed its unapplied credit. The invoice itself is unchanged; it lists the refund. Only a posted, partly paid or paid invoice can issue a refund. 423 while the invoice or the payment is being edited in the web app. Returns the receipt.'
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/InvoiceRefund' }
       responses:
         '201': { $ref: '#/components/responses/Receipt' }
@@ -357,6 +391,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -377,10 +412,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortReceipts' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/ReceiptCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -416,6 +454,8 @@ paths:
       tags: [Sales]
       summary: Update / repost a receipt
       description: "Send the full header and the complete applications list — the list replaces what is stored, so omitting an application unapplies it."
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Receipt' }
       responses:
         '200': { $ref: '#/components/responses/Receipt' }
@@ -423,6 +463,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -431,7 +472,7 @@ paths:
       operationId: deleteReceipt
       tags: [Sales]
       summary: "Delete (?permanent=true) or void a posted receipt, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/Receipt' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -439,6 +480,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -451,12 +493,14 @@ paths:
       summary: Post a draft receipt
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Receipt' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -469,12 +513,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Receipt' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -495,10 +541,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCreditMemos' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/CreditMemoCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -533,6 +582,8 @@ paths:
       operationId: updateCreditMemo
       tags: [Sales]
       summary: Update / repost a credit memo
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemo' }
       responses:
         '200': { $ref: '#/components/responses/CreditMemo' }
@@ -540,6 +591,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -548,7 +600,7 @@ paths:
       operationId: deleteCreditMemo
       tags: [Sales]
       summary: "Delete (?permanent=true) or void a posted credit memo, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/CreditMemo' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -556,6 +608,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -568,12 +621,14 @@ paths:
       summary: Post a draft credit memo
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/CreditMemo' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -586,12 +641,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/CreditMemo' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -605,6 +662,7 @@ paths:
       description: 'Records and posts a refund (money out) against a posted credit memo as a negative customer receipt (DR Accounts Receivable, CR the deposit account). The amount cannot exceed the memo''s remaining refundable balance; only a posted credit memo can be refunded. Returns the receipt.'
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemoRefund' }
       responses:
         '201': { $ref: '#/components/responses/Receipt' }
@@ -612,6 +670,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -652,10 +711,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBills' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/BillCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -690,6 +752,8 @@ paths:
       operationId: updateBill
       tags: [Purchasing]
       summary: Update / repost a bill
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Bill' }
       responses:
         '200': { $ref: '#/components/responses/Bill' }
@@ -697,6 +761,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -705,7 +770,7 @@ paths:
       operationId: deleteBill
       tags: [Purchasing]
       summary: "Delete (?permanent=true) or void a posted bill, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/Bill' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -713,6 +778,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -725,12 +791,14 @@ paths:
       summary: Post a draft bill
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Bill' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -743,12 +811,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Bill' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -769,10 +839,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBillPayments' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/BillPaymentCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -808,6 +881,8 @@ paths:
       tags: [Purchasing]
       summary: Update / repost a bill payment
       description: "Send the full header and the complete applications list — the list replaces what is stored."
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/BillPayment' }
       responses:
         '200': { $ref: '#/components/responses/BillPayment' }
@@ -815,6 +890,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -823,7 +899,7 @@ paths:
       operationId: deleteBillPayment
       tags: [Purchasing]
       summary: "Delete (?permanent=true) or void a posted bill payment, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/BillPayment' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -831,6 +907,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -843,12 +920,14 @@ paths:
       summary: Post a draft bill payment
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/BillPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -861,12 +940,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/BillPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -888,10 +969,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCheques' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/ChequeCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -931,6 +1015,8 @@ paths:
         journal entry reposted in place, keeping the same journal_entry_id; the
         Accounts Receivable / Payable contact rule on lines is enforced on that
         repost. A voided cheque cannot be edited (409).
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Cheque' }
       responses:
         '200': { $ref: '#/components/responses/Cheque' }
@@ -938,6 +1024,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -946,7 +1033,7 @@ paths:
       operationId: deleteCheque
       tags: [Banking]
       summary: "Delete (?permanent=true) or void a posted cheque, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/Cheque' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -954,6 +1041,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -966,12 +1054,14 @@ paths:
       summary: Post a draft cheque (409 if already posted — edit it with PATCH instead)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Cheque' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -984,12 +1074,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Cheque' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1010,10 +1102,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortDeposits' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/DepositCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1048,6 +1143,8 @@ paths:
       operationId: updateDeposit
       tags: [Banking]
       summary: Update a deposit (a posted one is reposted in place)
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Deposit' }
       responses:
         '200': { $ref: '#/components/responses/Deposit' }
@@ -1055,6 +1152,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1063,7 +1161,7 @@ paths:
       operationId: deleteDeposit
       tags: [Banking]
       summary: "Delete (?permanent=true) or void a posted deposit, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/Deposit' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -1071,6 +1169,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1083,12 +1182,14 @@ paths:
       summary: Post a draft deposit
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Deposit' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1101,12 +1202,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Deposit' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1127,10 +1230,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTransfers' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/TransferCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1165,6 +1271,8 @@ paths:
       operationId: updateTransfer
       tags: [Banking]
       summary: "Update a draft transfer (posted: 409 — no repost, void and recreate)"
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Transfer' }
       responses:
         '200': { $ref: '#/components/responses/Transfer' }
@@ -1172,6 +1280,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1180,7 +1289,7 @@ paths:
       operationId: deleteTransfer
       tags: [Banking]
       summary: "Delete (?permanent=true) or void a posted transfer, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/Transfer' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -1188,6 +1297,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1200,12 +1310,14 @@ paths:
       summary: Post a draft transfer (409 if already posted or voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Transfer' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1218,12 +1330,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Transfer' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1244,10 +1358,13 @@ paths:
         - { $ref: '#/components/parameters/accountId' }
         - { $ref: '#/components/parameters/sortBankReconciliations' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/BankReconciliationCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1284,6 +1401,8 @@ paths:
       tags: [Banking]
       summary: Replace the set of marked (cleared-candidate) lines
       description: "Full-set replacement, like the web app's mark-all / unmark-all — not a per-line toggle. Only an in-progress reconciliation can be updated (409)."
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/BankReconciliationUpdate' }
       responses:
         '200': { $ref: '#/components/responses/BankReconciliation' }
@@ -1291,6 +1410,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1298,12 +1418,15 @@ paths:
       operationId: deleteBankReconciliation
       tags: [Banking]
       summary: Cancel an in-progress reconciliation or undo the latest completed one
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '204': { description: Cancelled / undone. }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1316,12 +1439,14 @@ paths:
       description: "Validates that the marked lines balance to the statement, clears them and marks the session completed. Only an in-progress reconciliation can be completed (409)."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/BankReconciliation' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1339,10 +1464,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAccounts' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/AccountCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1377,12 +1505,15 @@ paths:
       operationId: updateAccount
       tags: [Accounting]
       summary: Update an account (system accounts can be renamed only)
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Account' }
       responses:
         '200': { $ref: '#/components/responses/Account' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1391,12 +1522,15 @@ paths:
       operationId: deleteAccount
       tags: [Accounting]
       summary: "Delete an unused account (409 for a system account, or while transactions, sub-accounts or defaults use it — deactivate instead)"
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '204': { description: Deleted. }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1416,10 +1550,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortJournalEntries' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/JournalEntryCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1454,6 +1591,8 @@ paths:
       operationId: updateJournalEntry
       tags: [Accounting]
       summary: Update a draft / amend a posted entry
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/JournalEntry' }
       responses:
         '200': { $ref: '#/components/responses/JournalEntry' }
@@ -1461,6 +1600,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1469,7 +1609,7 @@ paths:
       operationId: deleteJournalEntry
       tags: [Accounting]
       summary: "Delete (?permanent=true) or void a posted manual entry, or delete a draft (422 for an entry another document created, or the reversal a void wrote — act on that document instead)"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/JournalEntry' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -1477,6 +1617,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1489,12 +1630,14 @@ paths:
       summary: Post a draft journal entry
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/JournalEntry' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1507,12 +1650,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/JournalEntry' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1533,10 +1678,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAssets' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/AssetCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1571,12 +1719,15 @@ paths:
       operationId: updateAsset
       tags: [Accounting]
       summary: Update an asset
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Asset' }
       responses:
         '200': { $ref: '#/components/responses/Asset' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1595,10 +1746,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAssetCategories' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/AssetCategoryCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1633,12 +1787,15 @@ paths:
       operationId: updateAssetCategory
       tags: [Accounting]
       summary: Update an asset category
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/AssetCategory' }
       responses:
         '200': { $ref: '#/components/responses/AssetCategory' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1658,10 +1815,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortItems' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/ItemCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1696,12 +1856,15 @@ paths:
       operationId: updateItem
       tags: [Inventory]
       summary: Update an item
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Item' }
       responses:
         '200': { $ref: '#/components/responses/Item' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1722,10 +1885,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortStockAdjustments' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/StockAdjustmentCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1760,6 +1926,8 @@ paths:
       operationId: updateStockAdjustment
       tags: [Inventory]
       summary: "Update a draft (posted: 409 — no repost)"
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/StockAdjustment' }
       responses:
         '200': { $ref: '#/components/responses/StockAdjustment' }
@@ -1767,6 +1935,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1774,7 +1943,7 @@ paths:
       operationId: deleteStockAdjustment
       tags: [Inventory]
       summary: "Delete (?permanent=true) or void a posted stock adjustment, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/StockAdjustment' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -1782,6 +1951,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1793,12 +1963,14 @@ paths:
       summary: Post a draft stock adjustment
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/StockAdjustment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1810,12 +1982,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/StockAdjustment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -1833,10 +2007,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxCodes' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/TaxCodeCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1871,12 +2048,15 @@ paths:
       operationId: updateTaxCode
       tags: [Tax]
       summary: Update a tax code
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/TaxCode' }
       responses:
         '200': { $ref: '#/components/responses/TaxCode' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1895,10 +2075,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxAgencies' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/TaxAgencyCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -1933,12 +2116,15 @@ paths:
       operationId: updateTaxAgency
       tags: [Tax]
       summary: Update a tax agency
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/TaxAgency' }
       responses:
         '200': { $ref: '#/components/responses/TaxAgency' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1947,12 +2133,15 @@ paths:
       operationId: deleteTaxAgency
       tags: [Tax]
       summary: Delete a tax agency (409 if it has tax codes)
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '204': { description: Deleted. }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -1973,10 +2162,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturns' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturnCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -2011,6 +2203,8 @@ paths:
       operationId: updateTaxReturn
       tags: [Tax]
       summary: "Update a draft (filed: 409)"
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/TaxReturn' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturn' }
@@ -2018,6 +2212,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -2026,12 +2221,15 @@ paths:
       operationId: deleteTaxReturn
       tags: [Tax]
       summary: "Delete a draft return for good: the audit log and the Voided/Deleted Transactions report keep a record, and its number is not handed out again. An optional reason is kept with the record. 409 for a filed return (void it) or a voided one (it is kept)"
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '204': { description: Deleted. }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -2044,6 +2242,7 @@ paths:
       summary: "File a draft tax return (snapshots the contributing lines and posts the adjustments coded to other accounts and, under the VAT Flat Rate Scheme, the scheme's effect; 422 when it doesn't agree with the tax payable account unless accepted_difference_cents names the difference)"
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/TaxReturnFile' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturn' }
@@ -2051,6 +2250,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -2063,6 +2263,7 @@ paths:
       summary: Void a filed tax return (reverses the journal entry its adjustments posted)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/TaxReturnVoid' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturn' }
@@ -2070,6 +2271,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -2090,10 +2292,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturnPayments' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturnPaymentCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -2128,6 +2333,8 @@ paths:
       operationId: updateTaxReturnPayment
       tags: [Tax]
       summary: "Update a draft (posted: 409 — no repost)"
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/TaxReturnPayment' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturnPayment' }
@@ -2135,6 +2342,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2142,7 +2350,7 @@ paths:
       operationId: deleteTaxReturnPayment
       tags: [Tax]
       summary: "Delete (?permanent=true) or void a posted payment, or delete a draft"
-      parameters: [{ $ref: '#/components/parameters/permanent' }]
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/TaxReturnPayment' }
         '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
@@ -2150,6 +2358,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2161,12 +2370,14 @@ paths:
       summary: Post a draft tax return payment
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturnPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2178,12 +2389,14 @@ paths:
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/TaxReturnPayment' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2201,10 +2414,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortPaymentTerms' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/PaymentTermCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -2239,12 +2455,15 @@ paths:
       operationId: updatePaymentTerm
       tags: [Settings]
       summary: Update a payment term
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/PaymentTerm' }
       responses:
         '200': { $ref: '#/components/responses/PaymentTerm' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -2263,10 +2482,13 @@ paths:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortPaymentMethods' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/PaymentMethodCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     post:
@@ -2301,17 +2523,37 @@ paths:
       operationId: updatePaymentMethod
       tags: [Settings]
       summary: Update a payment method
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/PaymentMethod' }
       responses:
         '200': { $ref: '#/components/responses/PaymentMethod' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deletePaymentMethod, tags: [Settings], summary: "Delete an unused payment method (409 while a payment or contact names it — deactivate instead)" }
+  /deletions:
+    get:
+      operationId: listDeletions
+      tags: [Sync]
+      summary: List deleted records
+      description: "Records deleted at or after `since`, oldest first, paged by `cursor` (`per_page` up to 500, default 100) — the other half of an `updated_since` sync. Any key may call it; each row appears only if the key could read that resource (its scopes and its creator's View permission). Deleting a document lists the journal entries it posted too. Tombstones are not kept in organization backups: after a restore, resync from scratch."
+      parameters:
+        - { $ref: '#/components/parameters/since' }
+        - { $ref: '#/components/parameters/cursor' }
+        - { name: per_page, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200': { $ref: '#/components/responses/DeletionCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
 
 components:
   securitySchemes:
@@ -2400,10 +2642,41 @@ components:
       description: 'Makes the POST safe to retry. Send a unique value (a UUID) per logical request; a retry with the same key and the same request gets the stored response back, with `Idempotent-Replayed: true`, instead of running again. Keys are kept 24 hours per API key. The same key with a different request is a 422 `idempotency-key-reused`; while the first request is still running, a 409 `idempotency-request-in-progress` with `Retry-After`. Responses 412, 423, 429 and 5xx are not stored, so a retry runs again.'
       schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[\x21-\x7E]+$' }
       example: 5f0c2a8e-8a4b-4c39-9a57-1d3d2e7b9c10
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: "Makes the write conditional: the record's ETag (`\"<row_version>\"`) when you read it. If the record has changed since, the request is refused with 412 `precondition-failed` (the response carries the current ETag) and nothing is written. `*` matches any version. Weak tags (`W/\"3\"`) never match."
+      schema: { type: string }
+      example: '"3"'
+    updatedSince:
+      name: updated_since
+      in: query
+      required: false
+      description: 'Sync feed: only records changed at or after this moment (ISO 8601; UTC unless it has an offset), oldest change first (`updated_at`, then `id`), paged by `cursor` instead of `page`. `sort` and `direction` are ignored. Store the newest `updated_at` you have seen and pass it next time; the bound is inclusive, so expect to see that record again. Pair with GET /deletions for removed records.'
+      schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$' }
+      example: '2026-05-20T15:04:05Z'
+    cursor:
+      name: cursor
+      in: query
+      required: false
+      description: 'With `updated_since` (or on /deletions): the opaque `meta.next_cursor` of the previous page. Ignored otherwise.'
+      schema: { type: string }
+    since:
+      name: since
+      in: query
+      required: false
+      description: Only deletions at or after this moment (ISO 8601; UTC unless it has an offset). Omit to list every deletion still recorded.
+      schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})?)?$' }
+      example: '2026-05-20T15:04:05Z'
   headers:
     IdempotentReplayed:
       description: '`true` when this is the stored response to an earlier request with the same Idempotency-Key, replayed rather than run again.'
       schema: { type: string, enum: ['true'] }
+    ETag:
+      description: The record's current version, `"<row_version>"`. Send it back as If-Match to make a write conditional.
+      schema: { type: string }
+      example: '"3"'
 
   schemas:
     # ---- Envelopes & errors ---------------------------------------------
@@ -2438,6 +2711,11 @@ components:
       allOf:
         - { $ref: '#/components/schemas/Problem' }
     PaginationMeta:
+      description: Page-numbered lists carry PageMeta; an `updated_since` feed carries CursorMeta.
+      oneOf:
+        - { $ref: '#/components/schemas/PageMeta' }
+        - { $ref: '#/components/schemas/CursorMeta' }
+    PageMeta:
       type: object
       properties:
         current_page: { type: integer }
@@ -2459,6 +2737,14 @@ components:
         to: { type: [integer, 'null'], description: 'Position of the last row on this page, or null on an empty page.' }
         total: { type: integer }
       required: [current_page, last_page, per_page, total]
+    CursorMeta:
+      type: object
+      properties:
+        path: { type: string, description: The list URL without its query string. }
+        per_page: { type: integer }
+        next_cursor: { type: [string, 'null'], description: Pass as `cursor` for the next page; null on the last page. }
+        prev_cursor: { type: [string, 'null'] }
+      required: [path, per_page, next_cursor, prev_cursor]
     PaginationLinks:
       type: object
       properties:
@@ -2567,7 +2853,9 @@ components:
         default_tax_code_id: { type: [integer, "null"] }
         default_income_account_id: { type: [integer, "null"] }
         notes: { type: [string, "null"] }
-        created_at: { type: [string, "null"], format: date-time }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     ContactInput:
       type: object
       description: >
@@ -2631,6 +2919,9 @@ components:
               line_tax_cents: { type: integer }
               secondary_tax_cents: { type: integer }
               line_total_cents: { type: integer }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     SalesOrderInput:
       type: object
       required: [contact_id, order_date, lines]
@@ -2679,6 +2970,9 @@ components:
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
         lines: { type: array, items: { $ref: '#/components/schemas/DocumentLine' } }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     InvoiceInput:
       type: object
       required: [contact_id, invoice_date, lines]
@@ -2728,6 +3022,9 @@ components:
               id: { type: integer }
               invoice_id: { type: integer }
               amount_cents: { type: integer }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     ReceiptInput:
       type: object
       required: [contact_id, receipt_date, deposit_to_account_id, amount_cents]
@@ -2773,6 +3070,9 @@ components:
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
         lines: { type: array, items: { $ref: '#/components/schemas/DocumentLine' } }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     CreditMemoInput:
       type: object
       required: [contact_id, credit_memo_date, lines]
@@ -2833,6 +3133,9 @@ components:
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
         lines: { type: array, items: { $ref: '#/components/schemas/DocumentLine' } }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     BillInput:
       type: object
       required: [contact_id, bill_date, lines]
@@ -2877,6 +3180,9 @@ components:
               id: { type: integer }
               bill_id: { type: integer }
               amount_cents: { type: integer }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     BillPaymentInput:
       type: object
       required: [contact_id, payment_date, paid_from_account_id, amount_cents]
@@ -2957,6 +3263,9 @@ components:
         journal_entry_id: { type: [integer, "null"] }
         payee_address: { $ref: '#/components/schemas/Address', description: "The mailing address snapshotted onto the cheque." }
         lines: { type: array, items: { $ref: '#/components/schemas/ChequeLine' } }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     ChequeInput:
       type: object
       required: [bank_account_id, cheque_no, cheque_date, lines]
@@ -3001,6 +3310,9 @@ components:
               contact_id: { type: [integer, "null"] }
               description: { type: [string, "null"] }
               amount_cents: { type: integer }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     DepositInput:
       type: object
       required: [bank_account_id, deposit_date, lines]
@@ -3045,6 +3357,9 @@ components:
         status: { type: string, enum: [draft, posted, void] }
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     TransferInput:
       type: object
       description: >
@@ -3090,6 +3405,9 @@ components:
         marked_line_ids: { type: array, items: { type: integer }, description: "Journal line ids currently marked as cleared candidates." }
         completed_at: { type: [string, "null"], format: date-time }
         completed_by_user_id: { type: [integer, "null"] }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     BankReconciliationBeginInput:
       type: object
       required: [account_id, statement_date, ending_balance_cents]
@@ -3142,7 +3460,9 @@ components:
         is_system: { type: boolean, description: "System accounts (control accounts) can be renamed but not otherwise changed or deleted." }
         is_active: { type: boolean }
         balance_cents: { type: integer, description: "Posted balance in the account's normal-balance sense." }
-        created_at: { type: [string, "null"], format: date-time }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     AccountSubtype:
       type: string
       description: The account's subtype; the type and normal balance follow from it.
@@ -3217,6 +3537,9 @@ components:
               fx_rate: { type: [string, "null"], description: "Home units per 1 foreign unit, e.g. \"1.35\". Null on a home-currency line without a memo." }
               foreign_debit_cents: { type: integer, description: "What the line moved in that currency, in its cents. 0 on a home-currency line without a memo." }
               foreign_credit_cents: { type: integer }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     JournalEntryInput:
       type: object
       required: [entry_date, lines]
@@ -3271,7 +3594,9 @@ components:
         is_active: { type: boolean }
         source_type: { type: [string, "null"], description: "The document the asset was created from, if any." }
         source_id: { type: [integer, "null"] }
-        created_at: { type: [string, "null"], format: date-time }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     AssetInput:
       type: object
       required: [name, asset_account_id, acquired_date, cost_cents]
@@ -3306,7 +3631,9 @@ components:
         default_depreciation_expense_account_id: { type: [integer, "null"] }
         default_useful_life_months: { type: [integer, "null"] }
         is_active: { type: boolean }
-        created_at: { type: [string, "null"], format: date-time }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     AssetCategoryInput:
       type: object
       required: [name]
@@ -3339,7 +3666,9 @@ components:
         qty_on_hand: { type: string, description: "Decimal quantity as a string (cached)." }
         unit_cost_cents: { type: integer, description: "Current average unit cost (cached)." }
         is_active: { type: boolean }
-        created_at: { type: [string, "null"], format: date-time }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     ItemInput:
       type: object
       required: [name, income_account_id]
@@ -3380,6 +3709,9 @@ components:
               qty_change: { type: string, description: "Signed decimal quantity as a string." }
               unit_cost_cents: { type: integer }
               notes: { type: [string, "null"] }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     StockAdjustmentInput:
       type: object
       required: [adjustment_date, reason, lines]
@@ -3414,7 +3746,9 @@ components:
         applies_to: { type: string, enum: [sale_only, purchase_only, both] }
         is_recoverable: { type: boolean }
         is_active: { type: boolean }
-        created_at: { type: [string, "null"], format: date-time }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     TaxCodeInput:
       type: object
       required: [code, name, rate_basis_points, applies_to]
@@ -3441,7 +3775,9 @@ components:
         flat_rate_income_account_id: { type: [integer, "null"], description: "Where a filed return posts the flat rate VAT less the VAT charged on sales. Always set while the agency is on the scheme; null if it never was, or once cleared." }
         flat_rate_expense_account_id: { type: [integer, "null"], description: "Where a filed return posts the input VAT the scheme does not let the business reclaim. Always set while the agency is on the scheme; null if it never was, or once cleared." }
         is_active: { type: boolean }
-        created_at: { type: [string, "null"], format: date-time }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     TaxAgencyInput:
       type: object
       required: [name, payable_account_id]
@@ -3553,6 +3889,9 @@ components:
                 type: [string, "null"]
                 enum: [in_scheme, outside, outside_with_original, always_outside, null]
                 description: "How the line was treated under the VAT Flat Rate Scheme when the return was filed. in_scheme: the flat rate replaced its output VAT, or its input VAT was not reclaimed. outside: it was listed in outside_scheme_journal_line_ids, itself or through its document. outside_with_original: the void of a transaction that an earlier filed return accounted for outside the scheme. always_outside: output VAT with no sales document behind it. Null on a day off the scheme and on a return that was not under it."
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     TaxReturnInput:
       type: object
       required: [tax_agency_id, period_start, period_end]
@@ -3669,6 +4008,9 @@ components:
         posted_at: { type: [string, "null"], format: date-time }
         voided_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     TaxReturnPaymentInput:
       type: object
       description: "penalty_* and commission_* are only valid on an outgoing payment; whenever an amount is greater than 0 its matching account id is required."
@@ -3699,7 +4041,9 @@ components:
         name: { type: string }
         days: { type: integer }
         is_active: { type: boolean }
-        created_at: { type: [string, "null"], format: date-time }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     PaymentTermInput:
       type: object
       required: [name, days]
@@ -3715,7 +4059,9 @@ components:
         is_cheque: { type: boolean }
         is_card: { type: boolean }
         is_active: { type: boolean }
-        created_at: { type: [string, "null"], format: date-time }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
     PaymentMethodInput:
       type: object
       required: [name]
@@ -3729,6 +4075,15 @@ components:
       allOf:
         - { $ref: '#/components/schemas/Problem' }
 
+    Tombstone:
+      type: object
+      description: A record the API exposed that has been deleted.
+      properties:
+        resource: { type: string, description: 'The API resource it was served as (`invoices`, `customers`, …). A contact that was both a customer and a vendor appears once for each.', enum: [accounts, asset-categories, assets, bank-reconciliations, bill-payments, bills, cheques, credit-memos, customers, deposits, employees, invoices, items, journal-entries, payment-methods, payment-terms, receipts, sales-orders, stock-adjustments, tax-agencies, tax-codes, tax-return-payments, tax-returns, transfers, vendors] }
+        id: { type: integer, description: The id it had. }
+        document_number: { type: [string, 'null'], description: 'Its document number (invoice_no, entry_no, …); null for list records.' }
+        deleted_at: { type: string, format: date-time, description: When it was deleted (UTC). }
+      required: [resource, id, document_number, deleted_at]
   requestBodies:
     Contact: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ContactInput' }, examples: { default: { $ref: '#/components/examples/ContactRequest' } } } } }
     SalesOrder: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesOrderInput' }, examples: { default: { $ref: '#/components/examples/SalesOrderRequest' } } } } }
@@ -3856,7 +4211,9 @@ components:
           default_tax_code_id: null
           default_income_account_id: null
           notes: null
+          row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
+          updated_at: '2026-12-13T14:38:25+00:00'
     ContactCollectionResponse:
       summary: One page of customers
       value:
@@ -3892,7 +4249,9 @@ components:
             default_tax_code_id: null
             default_income_account_id: null
             notes: null
+            row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
         links:
           first: https://ledger.example.com/api/v1/customers?page=1
           last: https://ledger.example.com/api/v1/customers?page=1
@@ -3950,6 +4309,9 @@ components:
               line_tax_cents: 7200
               secondary_tax_cents: 0
               line_total_cents: 151200
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     SalesOrderCollectionResponse:
       summary: One page of sales orders
       value:
@@ -3981,6 +4343,9 @@ components:
                 line_tax_cents: 7200
                 secondary_tax_cents: 0
                 line_total_cents: 151200
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/sales-orders?page=1
           last: https://ledger.example.com/api/v1/sales-orders?page=1
@@ -4046,6 +4411,9 @@ components:
               line_tax_cents: 6000
               secondary_tax_cents: 0
               line_total_cents: 126000
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     InvoiceCollectionResponse:
       summary: One page of invoices
       value:
@@ -4085,6 +4453,9 @@ components:
                 line_tax_cents: 6000
                 secondary_tax_cents: 0
                 line_total_cents: 126000
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/invoices?page=1
           last: https://ledger.example.com/api/v1/invoices?page=1
@@ -4139,6 +4510,9 @@ components:
             - id: 1
               invoice_id: 3
               amount_cents: 60000
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     ReceiptCollectionResponse:
       summary: One page of receipts
       value:
@@ -4167,6 +4541,9 @@ components:
               - id: 1
                 invoice_id: 3
                 amount_cents: 60000
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/receipts?page=1
           last: https://ledger.example.com/api/v1/receipts?page=1
@@ -4225,6 +4602,9 @@ components:
               line_tax_cents: 600
               secondary_tax_cents: 0
               line_total_cents: 12600
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     CreditMemoCollectionResponse:
       summary: One page of credit memos
       value:
@@ -4257,6 +4637,9 @@ components:
                 line_tax_cents: 600
                 secondary_tax_cents: 0
                 line_total_cents: 12600
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/credit-memos?page=1
           last: https://ledger.example.com/api/v1/credit-memos?page=1
@@ -4319,6 +4702,9 @@ components:
               line_tax_cents: 900
               secondary_tax_cents: 0
               line_total_cents: 18900
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     BillCollectionResponse:
       summary: One page of bills
       value:
@@ -4355,6 +4741,9 @@ components:
                 line_tax_cents: 900
                 secondary_tax_cents: 0
                 line_total_cents: 18900
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/bills?page=1
           last: https://ledger.example.com/api/v1/bills?page=1
@@ -4405,6 +4794,9 @@ components:
             - id: 1
               bill_id: 1
               amount_cents: 25200
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     BillPaymentCollectionResponse:
       summary: One page of bill payments
       value:
@@ -4429,6 +4821,9 @@ components:
               - id: 1
                 bill_id: 1
                 amount_cents: 25200
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/bill-payments?page=1
           last: https://ledger.example.com/api/v1/bill-payments?page=1
@@ -4493,6 +4888,9 @@ components:
               secondary_tax_code_id: null
               tax_cents: 0
               secondary_tax_cents: 0
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     ChequeCollectionResponse:
       summary: One page of cheques
       value:
@@ -4531,6 +4929,9 @@ components:
                 secondary_tax_code_id: null
                 tax_cents: 0
                 secondary_tax_cents: 0
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/cheques?page=1
           last: https://ledger.example.com/api/v1/cheques?page=1
@@ -4580,6 +4981,9 @@ components:
               description: null
               amount_cents: 52500
               customer_receipt_id: 1
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     DepositCollectionResponse:
       summary: One page of deposits
       value:
@@ -4603,6 +5007,9 @@ components:
                 description: null
                 amount_cents: 52500
                 customer_receipt_id: 1
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/deposits?page=1
           last: https://ledger.example.com/api/v1/deposits?page=1
@@ -4649,6 +5056,9 @@ components:
           status: posted
           posted_at: '2026-12-13T14:38:25+00:00'
           journal_entry_id: 10
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     TransferCollectionResponse:
       summary: One page of transfers
       value:
@@ -4669,6 +5079,9 @@ components:
             status: posted
             posted_at: '2026-12-13T14:38:25+00:00'
             journal_entry_id: 10
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/transfers?page=1
           last: https://ledger.example.com/api/v1/transfers?page=1
@@ -4716,6 +5129,9 @@ components:
           marked_line_ids: []
           completed_at: '2026-12-13T14:38:25+00:00'
           completed_by_user_id: null
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     BankReconciliationCollectionResponse:
       summary: One page of bank reconciliations
       value:
@@ -4737,6 +5153,9 @@ components:
             marked_line_ids: []
             completed_at: '2026-12-13T14:38:25+00:00'
             completed_by_user_id: null
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/bank-reconciliations?page=1
           last: https://ledger.example.com/api/v1/bank-reconciliations?page=1
@@ -4781,7 +5200,9 @@ components:
           is_system: false
           is_active: true
           balance_cents: 0
+          row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
+          updated_at: '2026-12-13T14:38:25+00:00'
     AccountCollectionResponse:
       summary: One page of accounts
       value:
@@ -4800,7 +5221,9 @@ components:
             is_system: false
             is_active: true
             balance_cents: 0
+            row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
         links:
           first: https://ledger.example.com/api/v1/accounts?page=1
           last: https://ledger.example.com/api/v1/accounts?page=1
@@ -4877,6 +5300,9 @@ components:
               fx_rate: null
               foreign_debit_cents: 0
               foreign_credit_cents: 0
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     JournalEntryCollectionResponse:
       summary: One page of journal entries
       value:
@@ -4927,6 +5353,9 @@ components:
                 fx_rate: null
                 foreign_debit_cents: 0
                 foreign_credit_cents: 0
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/journal-entries?page=1
           last: https://ledger.example.com/api/v1/journal-entries?page=1
@@ -4979,7 +5408,9 @@ components:
           is_active: true
           source_type: null
           source_id: null
+          row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
+          updated_at: '2026-12-13T14:38:25+00:00'
     AssetCollectionResponse:
       summary: One page of assets
       value:
@@ -5006,7 +5437,9 @@ components:
             is_active: true
             source_type: null
             source_id: null
+            row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
         links:
           first: https://ledger.example.com/api/v1/assets?page=1
           last: https://ledger.example.com/api/v1/assets?page=1
@@ -5045,7 +5478,9 @@ components:
           default_depreciation_expense_account_id: 59
           default_useful_life_months: 36
           is_active: true
+          row_version: 1
           created_at: '2026-11-28T15:04:05+00:00'
+          updated_at: '2026-11-28T15:04:05+00:00'
     AssetCategoryCollectionResponse:
       summary: One page of asset categories
       value:
@@ -5058,7 +5493,9 @@ components:
             default_depreciation_expense_account_id: 59
             default_useful_life_months: 36
             is_active: true
+            row_version: 1
             created_at: '2026-11-28T15:04:05+00:00'
+            updated_at: '2026-11-28T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/asset-categories?page=1
           last: https://ledger.example.com/api/v1/asset-categories?page=1
@@ -5105,7 +5542,9 @@ components:
           qty_on_hand: '50.0000'
           unit_cost_cents: 900
           is_active: true
+          row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
+          updated_at: '2026-12-13T14:38:25+00:00'
     ItemCollectionResponse:
       summary: One page of items
       value:
@@ -5126,7 +5565,9 @@ components:
             qty_on_hand: '50.0000'
             unit_cost_cents: 900
             is_active: true
+            row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
         links:
           first: https://ledger.example.com/api/v1/items?page=1
           last: https://ledger.example.com/api/v1/items?page=1
@@ -5171,6 +5612,9 @@ components:
               qty_change: '50.0000'
               unit_cost_cents: 900
               notes: null
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     StockAdjustmentCollectionResponse:
       summary: One page of stock adjustments
       value:
@@ -5189,6 +5633,9 @@ components:
                 qty_change: '50.0000'
                 unit_cost_cents: 900
                 notes: null
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/stock-adjustments?page=1
           last: https://ledger.example.com/api/v1/stock-adjustments?page=1
@@ -5227,7 +5674,9 @@ components:
           applies_to: both
           is_recoverable: true
           is_active: true
+          row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
+          updated_at: '2026-12-13T14:38:25+00:00'
     TaxCodeCollectionResponse:
       summary: One page of tax codes
       value:
@@ -5240,7 +5689,9 @@ components:
             applies_to: both
             is_recoverable: true
             is_active: true
+            row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
         links:
           first: https://ledger.example.com/api/v1/tax-codes?page=1
           last: https://ledger.example.com/api/v1/tax-codes?page=1
@@ -5279,7 +5730,9 @@ components:
           flat_rate_income_account_id: null
           flat_rate_expense_account_id: null
           is_active: true
+          row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
+          updated_at: '2026-12-13T14:38:25+00:00'
     TaxAgencyCollectionResponse:
       summary: One page of tax agencies
       value:
@@ -5292,7 +5745,9 @@ components:
             flat_rate_income_account_id: null
             flat_rate_expense_account_id: null
             is_active: true
+            row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
         links:
           first: https://ledger.example.com/api/v1/tax-agencies?page=1
           last: https://ledger.example.com/api/v1/tax-agencies?page=1
@@ -5345,6 +5800,9 @@ components:
           void_reason: null
           adjustments: []
           lines: []
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     TaxReturnCollectionResponse:
       summary: One page of tax returns
       value:
@@ -5371,6 +5829,9 @@ components:
             void_reason: null
             adjustments: []
             lines: []
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/tax-returns?page=1
           last: https://ledger.example.com/api/v1/tax-returns?page=1
@@ -5422,6 +5883,9 @@ components:
           posted_at: '2026-11-28T15:04:05+00:00'
           voided_at: null
           journal_entry_id: 32
+          row_version: 1
+          created_at: '2026-05-20T15:04:05+00:00'
+          updated_at: '2026-05-20T15:04:05+00:00'
     TaxReturnPaymentCollectionResponse:
       summary: One page of tax return payments
       value:
@@ -5447,6 +5911,9 @@ components:
             posted_at: '2026-11-28T15:04:05+00:00'
             voided_at: null
             journal_entry_id: 32
+            row_version: 1
+            created_at: '2026-05-20T15:04:05+00:00'
+            updated_at: '2026-05-20T15:04:05+00:00'
         links:
           first: https://ledger.example.com/api/v1/tax-return-payments?page=1
           last: https://ledger.example.com/api/v1/tax-return-payments?page=1
@@ -5481,7 +5948,9 @@ components:
           name: Net 30
           days: 30
           is_active: true
+          row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
+          updated_at: '2026-12-13T14:38:25+00:00'
     PaymentTermCollectionResponse:
       summary: One page of payment terms
       value:
@@ -5490,7 +5959,9 @@ components:
             name: Net 30
             days: 30
             is_active: true
+            row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
         links:
           first: https://ledger.example.com/api/v1/payment-terms?page=1
           last: https://ledger.example.com/api/v1/payment-terms?page=1
@@ -5526,7 +5997,9 @@ components:
           is_cheque: false
           is_card: false
           is_active: true
+          row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
+          updated_at: '2026-12-13T14:38:25+00:00'
     PaymentMethodCollectionResponse:
       summary: One page of payment methods
       value:
@@ -5536,7 +6009,9 @@ components:
             is_cheque: false
             is_card: false
             is_active: true
+            row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
+            updated_at: '2026-12-13T14:38:25+00:00'
         links:
           first: https://ledger.example.com/api/v1/payment-methods?page=1
           last: https://ledger.example.com/api/v1/payment-methods?page=1
@@ -5867,6 +6342,36 @@ components:
         message: Invoice INV-000003 can't be deleted.
         blockers:
           - message: Payment RCPT-000001 is applied to it. Delete or unapply the payment first.
+    PreconditionFailedError:
+      summary: If-Match named an older version
+      value:
+        type: https://ledger.example.com/docs/api/problems/precondition-failed
+        title: Precondition failed
+        status: 412
+        detail: "The record has changed since you read it: If-Match doesn't match its current version. Read it again and reapply your change."
+        message: "The record has changed since you read it: If-Match doesn't match its current version. Read it again and reapply your change."
+    DeletionCollectionResponse:
+      summary: An invoice deleted with its journal entry
+      value:
+        data:
+          - resource: invoices
+            id: 42
+            document_number: INV-000042
+            deleted_at: '2026-05-21T09:30:00+00:00'
+          - resource: journal-entries
+            id: 318
+            document_number: JE-000318
+            deleted_at: '2026-05-21T09:30:00+00:00'
+        meta:
+          path: https://ledger.example.com/api/v1/deletions
+          per_page: 100
+          next_cursor: null
+          prev_cursor: null
+        links:
+          first: null
+          last: null
+          prev: null
+          next: null
   responses:
     Unauthorized:
       description: Missing or invalid API key.
@@ -5886,6 +6391,14 @@ components:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/NotFoundError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/NotFoundError' } } }
       x-problem-types: [not-found]
+    PreconditionFailed:
+      description: "The record changed after you read it: If-Match doesn't match its current version. Nothing was written. Read it again (the ETag here is its current version) and reapply your change."
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/PreconditionFailedError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/PreconditionFailedError' } } }
+      x-problem-types: [precondition-failed]
     Conflict:
       description: The operation conflicts with the document's lifecycle state.
       content:
@@ -5920,51 +6433,51 @@ components:
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/InternalError' } } }
       x-problem-types: [internal-error]
 
-    Contact: { description: "A contact.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Contact' } } }, examples: { default: { $ref: '#/components/examples/ContactResponse' } } } } }
+    Contact: { description: "A contact.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Contact' } } }, examples: { default: { $ref: '#/components/examples/ContactResponse' } } } } }
     ContactCollection: { description: "A paginated list of contacts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Contact' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ContactCollectionResponse' } } } } }
-    SalesOrder: { description: "A sales order.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesOrder' } } }, examples: { default: { $ref: '#/components/examples/SalesOrderResponse' } } } } }
+    SalesOrder: { description: "A sales order.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesOrder' } } }, examples: { default: { $ref: '#/components/examples/SalesOrderResponse' } } } } }
     SalesOrderCollection: { description: "A paginated list of sales orders.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/SalesOrder' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/SalesOrderCollectionResponse' } } } } }
-    Invoice: { description: "An invoice.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Invoice' } } }, examples: { default: { $ref: '#/components/examples/InvoiceResponse' } } } } }
+    Invoice: { description: "An invoice.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Invoice' } } }, examples: { default: { $ref: '#/components/examples/InvoiceResponse' } } } } }
     InvoiceCollection: { description: "A paginated list of invoices.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Invoice' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/InvoiceCollectionResponse' } } } } }
-    Receipt: { description: "A customer receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } }, examples: { default: { $ref: '#/components/examples/ReceiptResponse' } } } } }
+    Receipt: { description: "A customer receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } }, examples: { default: { $ref: '#/components/examples/ReceiptResponse' } } } } }
     ReceiptCollection: { description: "A paginated list of receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Receipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ReceiptCollectionResponse' } } } } }
-    CreditMemo: { description: "A credit memo.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/CreditMemo' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoResponse' } } } } }
+    CreditMemo: { description: "A credit memo.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/CreditMemo' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoResponse' } } } } }
     CreditMemoCollection: { description: "A paginated list of credit memos.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/CreditMemo' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoCollectionResponse' } } } } }
-    Bill: { description: "A bill.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Bill' } } }, examples: { default: { $ref: '#/components/examples/BillResponse' } } } } }
+    Bill: { description: "A bill.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Bill' } } }, examples: { default: { $ref: '#/components/examples/BillResponse' } } } } }
     BillCollection: { description: "A paginated list of bills.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Bill' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/BillCollectionResponse' } } } } }
-    BillPayment: { description: "A bill payment.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/BillPayment' } } }, examples: { default: { $ref: '#/components/examples/BillPaymentResponse' } } } } }
+    BillPayment: { description: "A bill payment.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/BillPayment' } } }, examples: { default: { $ref: '#/components/examples/BillPaymentResponse' } } } } }
     BillPaymentCollection: { description: "A paginated list of bill payments.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/BillPayment' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/BillPaymentCollectionResponse' } } } } }
-    Cheque: { description: "A cheque.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Cheque' } } }, examples: { default: { $ref: '#/components/examples/ChequeResponse' } } } } }
+    Cheque: { description: "A cheque.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Cheque' } } }, examples: { default: { $ref: '#/components/examples/ChequeResponse' } } } } }
     ChequeCollection: { description: "A paginated list of cheques.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Cheque' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ChequeCollectionResponse' } } } } }
-    Deposit: { description: "A deposit.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Deposit' } } }, examples: { default: { $ref: '#/components/examples/DepositResponse' } } } } }
+    Deposit: { description: "A deposit.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Deposit' } } }, examples: { default: { $ref: '#/components/examples/DepositResponse' } } } } }
     DepositCollection: { description: "A paginated list of deposits.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Deposit' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/DepositCollectionResponse' } } } } }
-    Transfer: { description: "A transfer.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Transfer' } } }, examples: { default: { $ref: '#/components/examples/TransferResponse' } } } } }
+    Transfer: { description: "A transfer.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Transfer' } } }, examples: { default: { $ref: '#/components/examples/TransferResponse' } } } } }
     TransferCollection: { description: "A paginated list of transfers.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Transfer' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TransferCollectionResponse' } } } } }
-    BankReconciliation: { description: "A bank reconciliation.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/BankReconciliation' } } }, examples: { default: { $ref: '#/components/examples/BankReconciliationResponse' } } } } }
+    BankReconciliation: { description: "A bank reconciliation.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/BankReconciliation' } } }, examples: { default: { $ref: '#/components/examples/BankReconciliationResponse' } } } } }
     BankReconciliationCollection: { description: "A paginated list of bank reconciliations.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/BankReconciliation' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/BankReconciliationCollectionResponse' } } } } }
-    Account: { description: "An account.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Account' } } }, examples: { default: { $ref: '#/components/examples/AccountResponse' } } } } }
+    Account: { description: "An account.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Account' } } }, examples: { default: { $ref: '#/components/examples/AccountResponse' } } } } }
     AccountCollection: { description: "A paginated list of accounts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Account' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/AccountCollectionResponse' } } } } }
-    JournalEntry: { description: "A journal entry.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/JournalEntry' } } }, examples: { default: { $ref: '#/components/examples/JournalEntryResponse' } } } } }
+    JournalEntry: { description: "A journal entry.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/JournalEntry' } } }, examples: { default: { $ref: '#/components/examples/JournalEntryResponse' } } } } }
     JournalEntryCollection: { description: "A paginated list of journal entries.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/JournalEntry' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/JournalEntryCollectionResponse' } } } } }
-    Asset: { description: "A fixed asset.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Asset' } } }, examples: { default: { $ref: '#/components/examples/AssetResponse' } } } } }
+    Asset: { description: "A fixed asset.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Asset' } } }, examples: { default: { $ref: '#/components/examples/AssetResponse' } } } } }
     AssetCollection: { description: "A paginated list of fixed assets.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Asset' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/AssetCollectionResponse' } } } } }
-    AssetCategory: { description: "An asset category.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/AssetCategory' } } }, examples: { default: { $ref: '#/components/examples/AssetCategoryResponse' } } } } }
+    AssetCategory: { description: "An asset category.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/AssetCategory' } } }, examples: { default: { $ref: '#/components/examples/AssetCategoryResponse' } } } } }
     AssetCategoryCollection: { description: "A paginated list of asset categories.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/AssetCategory' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/AssetCategoryCollectionResponse' } } } } }
-    Item: { description: "An item.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Item' } } }, examples: { default: { $ref: '#/components/examples/ItemResponse' } } } } }
+    Item: { description: "An item.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Item' } } }, examples: { default: { $ref: '#/components/examples/ItemResponse' } } } } }
     ItemCollection: { description: "A paginated list of items.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Item' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ItemCollectionResponse' } } } } }
-    StockAdjustment: { description: "A stock adjustment.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/StockAdjustment' } } }, examples: { default: { $ref: '#/components/examples/StockAdjustmentResponse' } } } } }
+    StockAdjustment: { description: "A stock adjustment.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/StockAdjustment' } } }, examples: { default: { $ref: '#/components/examples/StockAdjustmentResponse' } } } } }
     StockAdjustmentCollection: { description: "A paginated list of stock adjustments.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/StockAdjustment' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/StockAdjustmentCollectionResponse' } } } } }
-    TaxCode: { description: "A tax code.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxCode' } } }, examples: { default: { $ref: '#/components/examples/TaxCodeResponse' } } } } }
+    TaxCode: { description: "A tax code.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxCode' } } }, examples: { default: { $ref: '#/components/examples/TaxCodeResponse' } } } } }
     TaxCodeCollection: { description: "A paginated list of tax codes.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/TaxCode' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TaxCodeCollectionResponse' } } } } }
-    TaxAgency: { description: "A tax agency.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxAgency' } } }, examples: { default: { $ref: '#/components/examples/TaxAgencyResponse' } } } } }
+    TaxAgency: { description: "A tax agency.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxAgency' } } }, examples: { default: { $ref: '#/components/examples/TaxAgencyResponse' } } } } }
     TaxAgencyCollection: { description: "A paginated list of tax agencies.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/TaxAgency' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TaxAgencyCollectionResponse' } } } } }
-    TaxReturn: { description: "A tax return.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxReturn' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnResponse' } } } } }
+    TaxReturn: { description: "A tax return.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxReturn' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnResponse' } } } } }
     TaxReturnCollection: { description: "A paginated list of tax returns.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/TaxReturn' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnCollectionResponse' } } } } }
-    TaxReturnPayment: { description: "A tax return payment.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxReturnPayment' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnPaymentResponse' } } } } }
+    TaxReturnPayment: { description: "A tax return payment.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/TaxReturnPayment' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnPaymentResponse' } } } } }
     TaxReturnPaymentCollection: { description: "A paginated list of tax return payments.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/TaxReturnPayment' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/TaxReturnPaymentCollectionResponse' } } } } }
-    PaymentTerm: { description: "A payment term.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentTerm' } } }, examples: { default: { $ref: '#/components/examples/PaymentTermResponse' } } } } }
+    PaymentTerm: { description: "A payment term.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentTerm' } } }, examples: { default: { $ref: '#/components/examples/PaymentTermResponse' } } } } }
     PaymentTermCollection: { description: "A paginated list of payment terms.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentTerm' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentTermCollectionResponse' } } } } }
-    PaymentMethod: { description: "A payment method.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentMethod' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodResponse' } } } } }
+    PaymentMethod: { description: "A payment method.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentMethod' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodResponse' } } } } }
     PaymentMethodCollection: { description: "A paginated list of payment methods.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentMethod' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodCollectionResponse' } } } } }
     TooManyRequests:
       description: 'Rate limited: more than 60 requests a minute for this key, or 120 from this address. Wait Retry-After seconds.'
@@ -5978,6 +6491,17 @@ components:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/TooManyRequestsError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/TooManyRequestsError' } } }
       x-problem-types: [rate-limited]
+    DeletionCollection:
+      description: Deleted records, oldest first.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { type: array, items: { $ref: '#/components/schemas/Tombstone' } }
+              meta: { $ref: '#/components/schemas/CursorMeta' }
+              links: { $ref: '#/components/schemas/PaginationLinks' }
+          examples: { default: { $ref: '#/components/examples/DeletionCollectionResponse' } }
 
   # Reusable operation fragments referenced via $ref from the paths above and
   # inlined by OpenApiController; sibling keys (tags, summary) override the
@@ -5992,10 +6516,13 @@ components:
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortContacts' }
         - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
       responses:
         '200': { $ref: '#/components/responses/ContactCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     contactStore:
@@ -6022,24 +6549,30 @@ components:
         '500': { $ref: '#/components/responses/InternalError' }
     contactUpdate:
       summary: Update a contact
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Contact' }
       responses:
         '200': { $ref: '#/components/responses/Contact' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     resourceDelete:
       summary: Delete the resource
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '204': { description: "Deleted." }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
