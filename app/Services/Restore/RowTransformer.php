@@ -919,6 +919,7 @@ final class RowTransformer
         // must be patched in after the table loop.
         'accounts' => [
             'default_tax_code_id' => 'tax_codes',
+            'default_secondary_tax_code_id' => 'tax_codes',
         ],
         'journal_entries' => [
             'recurring_journal_entry_id' => 'recurring_journal_entries',

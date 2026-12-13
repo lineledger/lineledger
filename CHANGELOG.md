@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An account can carry two default tax codes.** In **Chart of Accounts**, an Income
+  or Expense account now takes up to two **Default tax codes** (for example GST and
+  QST in Quebec), and picking the account on a line fills in both, each applied
+  separately. **Expenses** and **Reimbursements** lines now pick up the account's
+  defaults too, as bills and cheques already did. The API exposes the second code as
+  `default_secondary_tax_code_id` on accounts.
+
 ### Fixed
 
 - **An invited person joins the organization instead of being asked to set one up.**
