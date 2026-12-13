@@ -4,11 +4,12 @@ namespace App\Support\Payroll\Constants;
 
 /**
  * Provincial income-tax constants from CRA's T4127 "Payroll Deductions Formulas"
- * (120th–123rd editions: Jan 1 2025, Jul 1 2025, Jan 1 2026, Jul 1 2026), keyed
- * by province then effective date. Quebec ('QC') runs a parallel system, so its
- * block also carries a nested 'quebec' bag with the QPP/QPP2/Quebec-EI/QPIP rates
- * and the federal abatement; {@see PayrollConstantSet} reads that bag for QC and
- * the plain federal/provincial keys for the rest of Canada.
+ * (120th–124th editions: Jan 1 2025, Jul 1 2025, Jan 1 2026, Jul 1 2026 and
+ * Jan 1 2027), keyed by province then effective date. Quebec ('QC') runs a
+ * parallel system, so its block also carries a nested 'quebec' bag with the
+ * QPP/QPP2/Quebec-EI/QPIP rates and the federal abatement; {@see PayrollConstantSet}
+ * reads that bag for QC and the plain federal/provincial keys for the rest of
+ * Canada.
  *
  * CRA revises Jan 1 and, when a budget lands mid-year, Jul 1. The Jul editions use
  * PRORATED first-half-offsetting amounts for that year (e.g. Alberta's new 8%
@@ -17,7 +18,9 @@ namespace App\Support\Payroll\Constants;
  * within that table's own year ({@see PayrollTableCoverage}): a province's payroll
  * is refused from January 1 until its table for that year is appended.
  *
- * Brackets: [up_to_cents (null = top), rate]. Optional per-province keys:
+ * Brackets: [up_to_cents (null = top), rate] or, from 2027, [up_to_cents, rate,
+ * k_cents] with the published constant KP (see FederalConstants). Optional
+ * per-province keys:
  *   'surtax'         => [[threshold_tax_cents, rate], ...] (Ontario factor V1).
  *                       The tiers ADD: each rate applies to the basic provincial
  *                       tax above its own threshold, so Ontario's [20%, 36%] is
@@ -40,7 +43,8 @@ namespace App\Support\Payroll\Constants;
  * Quebec PROVINCIAL income tax (brackets / BPA / worker deduction) and the QPP /
  * QPP2 / QPIP parameters are published by Revenu Québec, NOT the CRA T4127. The
  * 2026 QC values are verified against TP-1015.G "Guide for Employers" (2026-01,
- * pp.9–11). The Quebec-reduced EI rate and the 16.5% federal abatement come from
+ * pp.9–11), the 2027 ones against TP-1015.G-V, TP-1015.F-V and TP-1015.TI-V
+ * (2027-01). The Quebec-reduced EI rate and the 16.5% federal abatement come from
  * the federal side (T4127). Quebec income-tax withholding still awaits a WebRAS
  * reference in the verification dataset (only the constants are confirmed here).
  */
@@ -100,6 +104,20 @@ final class ProvincialConstants
                 ],
                 'lowest_rate' => '0.08',
                 'bpa_cents' => 2276900,
+            ],
+            // T4127 124th edition, effective Jan 1 2027: indexed by 2.0% (Alberta's escalator caps
+            // indexing at the lower of CPI and 2%).
+            '2027-01-01' => [
+                'brackets' => [
+                    [6242400, '0.08', 0],             // up to $62,424
+                    [15734400, '0.10', 124800],       // up to $157,344
+                    [18881300, '0.12', 439500],       // up to $188,813
+                    [25175000, '0.13', 628300],       // up to $251,750
+                    [37762500, '0.14', 880100],       // up to $377,625
+                    [null, '0.15', 1257700],
+                ],
+                'lowest_rate' => '0.08',
+                'bpa_cents' => 2322500, // $23,225
             ],
         ],
         'BC' => [
@@ -174,6 +192,28 @@ final class ProvincialConstants
                     'ceiling_cents' => 4495200,   // $44,952
                 ],
             ],
+            // T4127 124th edition, effective Jan 1 2027: indexation paused at 2026 levels for
+            // 2027–2030 (Feb 2026 budget); the 5.60% lowest rate applies for the full year.
+            '2027-01-01' => [
+                'brackets' => [
+                    [5036300, '0.056', 0],            // up to $50,363
+                    [10072800, '0.077', 105800],      // up to $100,728
+                    [11564800, '0.105', 387800],      // up to $115,648
+                    [14043000, '0.1229', 594800],     // up to $140,430
+                    [19040500, '0.147', 933200],      // up to $190,405
+                    [26554500, '0.168', 1333100],     // up to $265,545
+                    [null, '0.205', 2315600],
+                ],
+                'lowest_rate' => '0.056',
+                'bpa_cents' => 1321600, // $13,216
+                // BC tax reduction (factor S): the full-year $690 (T4127 124th, Table 8.2 S2).
+                'tax_reduction' => [
+                    'base_cents' => 69000,        // S2 $690
+                    'threshold_cents' => 2557000, // $25,570
+                    'rate' => '0.0356',
+                    'ceiling_cents' => 4495200,   // $44,952
+                ],
+            ],
         ],
         'MB' => [
             '2025-01-01' => [
@@ -213,6 +253,17 @@ final class ProvincialConstants
                 ],
                 'lowest_rate' => '0.108',
                 'bpa_cents' => 1578000,
+            ],
+            // T4127 124th edition, effective Jan 1 2027: brackets and BPAMB stay frozen (not
+            // indexed).
+            '2027-01-01' => [
+                'brackets' => [
+                    [4700000, '0.108', 0],            // up to $47,000
+                    [10000000, '0.1275', 91700],      // up to $100,000
+                    [null, '0.174', 556700],
+                ],
+                'lowest_rate' => '0.108',
+                'bpa_cents' => 1578000, // $15,780
             ],
         ],
         'NB' => [
@@ -255,6 +306,17 @@ final class ProvincialConstants
                 ],
                 'lowest_rate' => '0.094',
                 'bpa_cents' => 1366400,
+            ],
+            // T4127 124th edition, effective Jan 1 2027: indexed by 2.6%.
+            '2027-01-01' => [
+                'brackets' => [
+                    [5369300, '0.094', 0],            // up to $53,693
+                    [10738800, '0.14', 247000],       // up to $107,388
+                    [19890200, '0.16', 461800],       // up to $198,902
+                    [null, '0.195', 1157900],
+                ],
+                'lowest_rate' => '0.094',
+                'bpa_cents' => 1401900, // $14,019
             ],
         ],
         'NL' => [
@@ -316,6 +378,22 @@ final class ProvincialConstants
                 'lowest_rate' => '0.087',
                 'bpa_cents' => 1500000, // prorated $15,000
             ],
+            // T4127 124th edition, effective Jan 1 2027: indexed by 3.3%; the BPA rises to $15,000
+            // plus indexation = $15,495 (full year).
+            '2027-01-01' => [
+                'brackets' => [
+                    [4615200, '0.087', 0],            // up to $46,152
+                    [9230300, '0.145', 267700],       // up to $92,303
+                    [16479200, '0.158', 387700],      // up to $164,792
+                    [23071000, '0.178', 717300],      // up to $230,710
+                    [29473400, '0.198', 1178700],     // up to $294,734
+                    [58946900, '0.208', 1473400],     // up to $589,469
+                    [117893800, '0.213', 1768100],    // up to $1,178,938
+                    [null, '0.218', 2357600],
+                ],
+                'lowest_rate' => '0.087',
+                'bpa_cents' => 1549500, // $15,495
+            ],
         ],
         'NS' => [
             // Nova Scotia set the BPANS to a flat amount for all incomes (Feb 2025),
@@ -364,6 +442,18 @@ final class ProvincialConstants
                 'lowest_rate' => '0.0879',
                 'bpa_cents' => 1193200,
             ],
+            // T4127 124th edition, effective Jan 1 2027: indexed by 3.5%.
+            '2027-01-01' => [
+                'brackets' => [
+                    [3208000, '0.0879', 0],           // up to $32,080
+                    [6416000, '0.1495', 197600],      // up to $64,160
+                    [10082700, '0.1667', 308000],     // up to $100,827
+                    [16262400, '0.175', 391700],      // up to $162,624
+                    [null, '0.21', 960800],
+                ],
+                'lowest_rate' => '0.0879',
+                'bpa_cents' => 1235000, // $12,350
+            ],
         ],
         'NT' => [
             '2025-01-01' => [
@@ -406,6 +496,17 @@ final class ProvincialConstants
                 'lowest_rate' => '0.059',
                 'bpa_cents' => 1819800,
             ],
+            // T4127 124th edition, effective Jan 1 2027: indexed by 2.6%.
+            '2027-01-01' => [
+                'brackets' => [
+                    [5438100, '0.059', 0],            // up to $54,381
+                    [10876500, '0.086', 146800],      // up to $108,765
+                    [17682700, '0.122', 538400],      // up to $176,827
+                    [null, '0.1405', 865500],
+                ],
+                'lowest_rate' => '0.059',
+                'bpa_cents' => 1867200, // $18,672
+            ],
         ],
         'NU' => [
             '2025-01-01' => [
@@ -447,6 +548,17 @@ final class ProvincialConstants
                 ],
                 'lowest_rate' => '0.04',
                 'bpa_cents' => 1965900,
+            ],
+            // T4127 124th edition, effective Jan 1 2027: indexed by 2.6%.
+            '2027-01-01' => [
+                'brackets' => [
+                    [5725200, '0.04', 0],             // up to $57,252
+                    [11450300, '0.07', 171800],       // up to $114,503
+                    [18615600, '0.09', 400800],       // up to $186,156
+                    [null, '0.115', 866200],
+                ],
+                'lowest_rate' => '0.04',
+                'bpa_cents' => 2017000, // $20,170
             ],
         ],
         'ON' => [
@@ -546,6 +658,33 @@ final class ProvincialConstants
                     [null, 75000, '0.25', 90000],
                 ],
             ],
+            // T4127 124th edition, effective Jan 1 2027: indexed by 2.1% (the $150,000 and $220,000
+            // edges are not indexed); surtax thresholds $5,940 / $7,603.
+            '2027-01-01' => [
+                'brackets' => [
+                    [5502300, '0.0505', 0],           // up to $55,023
+                    [11004900, '0.0915', 225600],     // up to $110,049
+                    [15000000, '0.1116', 446800],     // up to $150,000
+                    [22000000, '0.1216', 596800],     // up to $220,000
+                    [null, '0.1316', 816800],
+                ],
+                'lowest_rate' => '0.0505',
+                'bpa_cents' => 1326100, // $13,261
+                'surtax' => [
+                    // T4127: V1 = 0.20 × (T4 − 5,940) + 0.36 × (T4 − 7,603). The tiers
+                    // add up, so tax over $7,603 bears 56% surtax in all.
+                    [594000, '0.20'],
+                    [760300, '0.36'],
+                ],
+                'health_premium' => [ // Ontario Health Premium (not indexed)
+                    [2000000, 0, '0', 0],
+                    [3600000, 0, '0.06', 30000],
+                    [4800000, 30000, '0.06', 45000],
+                    [7200000, 45000, '0.25', 60000],
+                    [20000000, 60000, '0.25', 75000],
+                    [null, 75000, '0.25', 90000],
+                ],
+            ],
         ],
         'PE' => [
             '2025-01-01' => [
@@ -597,6 +736,20 @@ final class ProvincialConstants
                 'lowest_rate' => '0.095',
                 'bpa_cents' => 1500000,
             ],
+            // T4127 124th edition, effective Jan 1 2027: not indexed; the over-$200,000 bracket is
+            // 20% for the full year (21% was the Jul–Dec 2026 proration).
+            '2027-01-01' => [
+                'brackets' => [
+                    [3392800, '0.095', 0],            // up to $33,928
+                    [6582000, '0.1347', 134700],      // up to $65,820
+                    [10689000, '0.166', 340700],      // up to $106,890
+                    [14252000, '0.1762', 449700],     // up to $142,520
+                    [20000000, '0.19', 646400],       // up to $200,000
+                    [null, '0.20', 846400],
+                ],
+                'lowest_rate' => '0.095',
+                'bpa_cents' => 1500000, // $15,000
+            ],
         ],
         'SK' => [
             '2025-01-01' => [
@@ -636,6 +789,17 @@ final class ProvincialConstants
                 ],
                 'lowest_rate' => '0.105',
                 'bpa_cents' => 2038100,
+            ],
+            // T4127 124th edition, effective Jan 1 2027: indexed by 2.6%; the BPA also rises $500
+            // under the Saskatchewan Affordability Act.
+            '2027-01-01' => [
+                'brackets' => [
+                    [5595000, '0.105', 0],            // up to $55,950
+                    [15985600, '0.125', 111900],      // up to $159,856
+                    [null, '0.145', 431600],
+                ],
+                'lowest_rate' => '0.105',
+                'bpa_cents' => 2141100, // $21,411
             ],
         ],
         'YT' => [
@@ -699,6 +863,23 @@ final class ProvincialConstants
                 'bpa_min_cents' => 1482900,
                 'bpa_phaseout_low_cents' => 18144000,
                 'bpa_phaseout_high_cents' => 25848200,
+            ],
+            // T4127 124th edition, effective Jan 1 2027: brackets follow the federal edges
+            // (indexed by 2.6%); BPAYT mirrors the income-tested federal BPAF.
+            '2027-01-01' => [
+                'brackets' => [
+                    [6004400, '0.064', 0],            // up to $60,044
+                    [12008800, '0.09', 156100],       // up to $120,088
+                    [18615700, '0.109', 384300],      // up to $186,157
+                    [50000000, '0.128', 738000],      // up to $500,000
+                    [null, '0.15', 1838000],
+                ],
+                'lowest_rate' => '0.064',
+                'bpa_cents' => 1687900,
+                'bpa_max_cents' => 1687900, // $16,879
+                'bpa_min_cents' => 1521400, // $15,214
+                'bpa_phaseout_low_cents' => 18615700,  // $186,157
+                'bpa_phaseout_high_cents' => 26520300, // $265,203
             ],
         ],
         'QC' => [
@@ -864,6 +1045,50 @@ final class ProvincialConstants
                     ],
                 ],
             ],
+            // 2027: provincial brackets $56,055 / $112,105 / $136,410, BPA $19,549 and the
+            // $1,495 worker deduction from Revenu Québec TP-1015.G-V / TP-1015.TI-V
+            // (2027-01, indexed 3.15%). QPP stays 6.30% on YMPE $76,700 (QPP2 to YAMPE
+            // $87,400); EI-Quebec 1.29% on $70,800; QPIP 0.430% / 0.602% on $106,000
+            // (T4127 124th edition, Tables 8.3–8.8, matching TP-1015.G).
+            '2027-01-01' => [
+                'brackets' => [
+                    [5605500, '0.14', 0],             // up to $56,055
+                    [11210500, '0.19', 280200],       // up to $112,105
+                    [13641000, '0.24', 840800],       // up to $136,410
+                    [null, '0.2575', 1079500],
+                ],
+                'lowest_rate' => '0.14',
+                'bpa_cents' => 1954900, // $19,549
+                'quebec' => [
+                    'abatement_rate' => '0.165',
+                    'worker_deduction_rate' => '0.06',
+                    'worker_deduction_max_cents' => 149500, // $1,495
+                    'qpp' => [
+                        'rate' => '0.0630',               // base 5.30% + first-additional 1.00%
+                        'base_rate' => '0.0530',
+                        'first_additional_rate' => '0.0100',
+                        'basic_exemption_cents' => 350000,
+                        'max_pensionable_cents' => 7670000,  // YMPE $76,700
+                        'max_contribution_cents' => 461160,  // (76,700 − 3,500) × 6.30% = $4,611.60
+                    ],
+                    'qpp2' => [
+                        'rate' => '0.04',
+                        'lower_cents' => 7670000,    // YMPE $76,700
+                        'upper_cents' => 8740000,    // YAMPE $87,400
+                        'max_contribution_cents' => 42800, // (87,400 − 76,700) × 4% = $428.00
+                    ],
+                    'ei' => [
+                        'rate' => '0.0129',               // Quebec reduced EI rate
+                        'max_premium_cents' => 91332,     // $70,800 × 1.29% = $913.32
+                    ],
+                    'qpip' => [
+                        'employee_rate' => '0.00430',
+                        'employer_rate' => '0.00602',
+                        'max_insurable_cents' => 10600000,          // $106,000
+                        'max_employee_premium_cents' => 45580,      // $106,000 × 0.430% = $455.80
+                    ],
+                ],
+            ],
         ],
     ];
 
@@ -919,6 +1144,14 @@ final class ProvincialConstants
         }
 
         return array_values(array_unique($amounts));
+    }
+
+    /**
+     * @return array<int, string> Effective dates of the province's loaded tables.
+     */
+    public static function loadedPeriods(string $province): array
+    {
+        return array_keys(self::PERIODS[$province] ?? []);
     }
 
     /**
