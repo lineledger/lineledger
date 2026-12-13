@@ -41,6 +41,7 @@ Route::middleware(['auth'])->group(function () {
     Route::livewire('docs/users-and-roles', 'pages::docs.users-and-roles')->name('docs.users-and-roles');
     Route::livewire('docs/migration', 'pages::docs.migration')->name('docs.migration');
     Route::livewire('docs/api', 'pages::docs.api')->name('docs.api');
+    Route::livewire('docs/mcp', 'pages::docs.mcp')->name('docs.mcp');
     Route::livewire('docs/self-hosting', 'pages::docs.self-hosting')->name('docs.self-hosting');
     Route::livewire('docs/site-administration', 'pages::docs.site-administration')->name('docs.site-administration');
 });
