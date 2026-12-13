@@ -48,6 +48,7 @@ class StoreInvoiceRequest extends FormRequest
             'memo' => ['nullable', 'string'],
             // The customer's purchase-order number, the invoice's "Customer PO #".
             'customer_po' => ['nullable', 'string', 'max:100'],
+            'contract_contact' => ['nullable', 'string', 'max:100'],
             // A foreign-currency invoice's own exchange rate (see SaveInvoice).
             'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
 

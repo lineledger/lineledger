@@ -101,6 +101,7 @@ final class InvoiceDeletionHandler implements DeletionHandler
             'contact_name' => $invoice->contact?->display_name,
             'memo' => $invoice->memo,
             'customer_po' => $invoice->customer_po,
+            'contract_contact' => $invoice->contract_contact,
             'currency_code' => $invoice->currency_code,
             'fx_rate' => $invoice->fx_rate !== null ? (string) $invoice->fx_rate : null,
             'subtotal_cents' => (int) $invoice->subtotal_cents,

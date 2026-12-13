@@ -53,6 +53,8 @@ new #[Title('Estimate')] class extends Component
 
     public string $customer_po = '';
 
+    public string $contract_contact = '';
+
     public string $memo = '';
 
     public string $customer_message = '';
@@ -96,6 +98,7 @@ new #[Title('Estimate')] class extends Component
             $this->terms_id = $estimate->terms_id;
             $this->sales_rep_id = $estimate->sales_rep_id;
             $this->customer_po = $estimate->customer_po ?? '';
+            $this->contract_contact = $estimate->contract_contact ?? '';
             $this->memo = $estimate->memo ?? '';
             $this->customer_message = $estimate->customer_message ?? '';
 
@@ -341,6 +344,7 @@ new #[Title('Estimate')] class extends Component
             'terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $companyId)],
             'sales_rep_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_employee', true)],
             'customer_po' => ['nullable', 'string', 'max:100'],
+            'contract_contact' => ['nullable', 'string', 'max:100'],
             'memo' => ['nullable', 'string'],
             'customer_message' => ['nullable', 'string'],
             'lines' => ['array', 'min:1'],
@@ -364,6 +368,7 @@ new #[Title('Estimate')] class extends Component
             'estimate_date' => $validated['estimate_date'],
             'expires_on' => $validated['expires_on'] ?: null,
             'customer_po' => $validated['customer_po'] ?: null,
+            'contract_contact' => filled($validated['contract_contact']) ? trim($validated['contract_contact']) : null,
             'terms_id' => $validated['terms_id'] ?: null,
             'memo' => $validated['memo'] ?: null,
             'customer_message' => $validated['customer_message'] ?: null,
@@ -581,6 +586,7 @@ new #[Title('Estimate')] class extends Component
             @endif
 
             <flux:input wire:model="customer_po" :label="__('Customer PO #')" data-test="estimate-customer-po" />
+            <flux:input wire:model="contract_contact" :label="__('Contract signed with')" maxlength="100" data-test="estimate-contract-contact" />
         </div>
 
         <flux:input wire:model="memo" :label="__('Memo')" />

@@ -85,6 +85,7 @@
             </td>
             <td style="width: 45%;">
                 <h1 class="title">{{ __('STATEMENT') }}</h1>
+                @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::UnderTitle])
                 <table class="meta">
                     <tr>
                         <th>{{ __('Statement Date') }}</th>
@@ -206,14 +207,7 @@
     </table>
 
     <div class="footer">
-        @include('pdf.partials.registration-numbers')
-        @php
-            $provincialTaxNumber = $company->provincialTaxNumber();
-            $provincialTaxLabel = $company->provincialTaxLabel();
-        @endphp
-        @if ($settings->show_tax_number && filled($provincialTaxNumber))
-            <div class="taxno">{{ __(':tax No.', ['tax' => $provincialTaxLabel]) }} {{ $provincialTaxNumber }}</div>
-        @endif
+        @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::Footer])
         @if (filled($settings->footer_message))
             <div class="message">{{ $settings->footer_message }}</div>
         @endif
