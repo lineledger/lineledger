@@ -115,6 +115,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   grid, the Quebec grid, the annual CPP, CPP2 and EI maximums, income-tax cases worked
   by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
   which the engine now matches to the cent ($494.88 and $504.76 a pay).
+- **An account can carry two default tax codes.** In **Chart of Accounts**, an Income
+  or Expense account now takes up to two **Default tax codes** (for example GST and
+  QST in Quebec), and picking the account on a line fills in both, each applied
+  separately. **Expenses** and **Reimbursements** lines now pick up the account's
+  defaults too, as bills and cheques already did. The API exposes the second code as
+  `default_secondary_tax_code_id` on accounts.
+
+### Security
+
+- **Dependencies updated past new security advisories.** `laravel/framework` 13.46.0
+  fixes six advisories published on 2026-12-09, among them operator injection in the
+  two-argument form of `whereRelation()`, `wherePivot()` and `whereNot()`, an open
+  redirect past `RedirectResponse::enforceSameOrigin()`, and `X-Forwarded-Prefix`
+  values from trusted proxies reaching generated URLs and password-reset mail.
+  `smalot/pdfparser` 2.15.0 fixes endless recursion on a self-invoking form XObject
+  (GHSA-2fjp-6r8q-fg35), and `masterminds/html5` 2.13.0, dompdf's HTML parser, fixes
+  GHSA-pj59-fvjc-74pp and GHSA-6c7p-58mg-f5jv. The other Dependabot updates come
+  along (`livewire/livewire` 4.4.12, `laravel/fortify` 1.45.0, `laravel/passport`
+  13.13.0, `setasign/fpdi` 2.6.11, `resend/resend-php` 1.20.0, `vite` 8.4.2, `chart.js`
+  4.6.3). Every printed document (cheques, T4 slips, invoices, statements, pay stubs,
+  reports, statutory accounts) renders pixel for pixel as before.
+- **TCPDF stays on 6.11.4.** The fix for its SSRF advisory (GHSA-w76r-cf73-c2vx) is
+  TCPDF 7, a new engine that FPDI cannot drive yet, so T4 slips, merged PDFs, report
+  packages and UK statutory accounts would stop printing. LineLedger never gives TCPDF
+  a URL, which the advisory needs, so `composer.json` ignores that one advisory with
+  the reason recorded beside it.
 
 ### Fixed
 

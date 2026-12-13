@@ -233,6 +233,31 @@ class TaxCode extends Model
     }
 
     /**
+     * An account's pair of default taxes (e.g. GST + QST), for a sales document:
+     * what a line picks up when the account is chosen on it.
+     *
+     * @return array{0: ?int, 1: ?int}
+     */
+    public static function accountDefaultsForSales(int|string|null $accountId): array
+    {
+        $account = $accountId ? Account::find($accountId) : null;
+
+        return self::defaultsForSales($account?->default_tax_code_id, $account?->default_secondary_tax_code_id);
+    }
+
+    /**
+     * The purchase side of {@see TaxCode::accountDefaultsForSales()}.
+     *
+     * @return array{0: ?int, 1: ?int}
+     */
+    public static function accountDefaultsForPurchases(int|string|null $accountId): array
+    {
+        $account = $accountId ? Account::find($accountId) : null;
+
+        return self::defaultsForPurchases($account?->default_tax_code_id, $account?->default_secondary_tax_code_id);
+    }
+
+    /**
      * @param  Builder<TaxCode>  $usable
      * @return array{0: ?int, 1: ?int}
      */
