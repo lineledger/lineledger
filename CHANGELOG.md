@@ -48,6 +48,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daily `idempotency:prune` job deletes expired keys. Run the migration (new
   `api_idempotency_keys` table, not included in organization backups).
 
+- **Payroll for 2027.** The CRA's January 2027 payroll formulas (T4127, 124th edition)
+  and Revenu Québec's 2027 tables (TP-1015.G-V, TP-1015.F-V and TP-1015.TI-V) are
+  loaded, so pay runs dated in 2027 calculate and post instead of being refused. The
+  base CPP rate drops from 4.95% to 4.75% (5.75% in all) on maximum pensionable
+  earnings of $76,700, with CPP2 up to $87,400; EI is 1.64% on up to $70,800. Federal
+  and provincial brackets and amounts are indexed, except in British Columbia, which
+  paused indexing for 2027 to 2030 and now applies its 5.60% lowest rate all year.
+  Newfoundland and Labrador's basic personal amount is $15,495, Saskatchewan's
+  $21,411 and PEI's top rate 20%. In Quebec, QPP stays 6.30%, Quebec EI is 1.29% and
+  QPIP 0.430% on up to $106,000; Quebec's brackets are $56,055, $112,105 and
+  $136,410, the basic personal amount $19,549 and the deduction for workers $1,495.
+- **2027 withholding matches CRA's and Revenu Québec's formulas to the cent.** The 2027
+  tables carry the bracket constants as CRA and Revenu Québec publish them, rounded to
+  whole dollars, instead of working them out from the bracket edges, which left some
+  pay a few cents off the official result. `payroll:verify-constants` checks each
+  published constant against the bracket edges. Earlier years calculate as before.
+- **More 2027 reference cases in the Calculation check:** the province-by-frequency
+  grid, the Quebec grid, the annual CPP, CPP2 and EI maximums, income-tax cases worked
+  by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
+  which the engine now matches to the cent ($494.88 and $504.76 a pay).
+
 ### Fixed
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
@@ -56,6 +77,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
 
+- **A typed date goes in the way it reads.** A date field had no upper bound, so
+  Chrome's year segment took up to six digits. Typing 20231115 left the field empty,
+  and typing a US-order 11152023 into a year-first field made it 111520-02-03, which
+  the server refused as "not a valid date". People entering historical fixed assets
+  read that as the app refusing their 2023 date. Every date field without its own
+  bounds now gets a range of 1900 to 9999, so the year moves on after four digits, and
+  the browser flags a year typed in the wrong order (1115-02-23) before the form is
+  sent. The calendar picker is unchanged.
+- **The asset form warns before drafting depreciation for months that have already
+  ended.** With automatic depreciation on and an in-service date in the past, the form
+  says how many monthly entries LineLedger will draft and the month they start from,
+  leaving out months on or before the closing date. If those months are already in the
+  books, for example in balances carried over from another system, it points to
+  setting a closing date or to the Opening balances import.
+- **The fixed-asset CSV import checks dates in its preview.** A date it couldn't read
+  used to pass the preview and then abort the whole import at commit. An ambiguous
+  `05/11/2023` was silently read as May 11. Dates are now read year first
+  (`2023-11-15`, optionally with a time), and as slashed day/month only when the order
+  is clear (`15/11/2023` and `11/15/2023`). Anything else is a row error in the
+  preview, and so is an in-service date before the acquired date.
 - **An invited person joins the organization instead of being asked to set one up.**
   The invitation was remembered only by the browser session that followed the email
   link, so signing up at the site directly, confirming the email address in another

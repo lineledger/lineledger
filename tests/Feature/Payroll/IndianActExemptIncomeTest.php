@@ -114,7 +114,7 @@ it('reports CPP and pensionable earnings on exempt income when coverage was elec
 
     expect($slip['box14'])->toBe(0)
         ->and($slip['other']['71'] ?? 0)->toBe(200000)
-        ->and($slip['box16'])->toBe(11099)          // (200000 − 350000/26) × 5.95%
+        ->and($slip['box16'])->toBe(11099)          // (200000 − 13461) × 5.95%
         ->and($slip['box26'])->toBe(200000);
 });
 
