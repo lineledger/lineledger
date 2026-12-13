@@ -88,7 +88,7 @@ new class extends Component {
     <flux:heading>{{ __('Authorized applications') }}</flux:heading>
     <flux:subheading>
         {{ __('Apps you have connected to your account over OAuth — for example an AI assistant (MCP) connector. Revoke one to sign it out immediately.') }}
-        <a href="{{ route('docs.api') }}" class="underline" wire:navigate>{{ __('Learn about connections') }}</a>.
+        <a href="{{ route('docs.mcp') }}" class="underline" wire:navigate>{{ __('Learn about connections') }}</a>.
     </flux:subheading>
 
     <div class="mt-6 flex flex-col w-full mx-auto space-y-6 text-sm">

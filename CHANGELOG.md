@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Connecting an AI assistant is easier to find.** The MCP documentation moves off
+  the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
+  with your own organizations' server URLs, ready to copy, and steps for adding
+  LineLedger to Claude (Explore → Plugins → Add → Add custom connector), Claude Code
+  and other assistants. The organization's edit page gets a **Connect an AI
+  assistant** box under AI features with the same URL and a copy button. The
+  write-enabled URL appears only once AI assistant writes are on, and while AI
+  features are off the box says assistants can't connect. The URLs are always built
+  on `APP_URL`'s host. The API page now covers only the REST API and links to the
+  new page.
+
 ### Fixed
 
 - **A typed date goes in the way it reads.** A date field had no upper bound, so
