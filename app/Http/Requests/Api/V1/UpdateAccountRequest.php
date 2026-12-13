@@ -51,6 +51,11 @@ class UpdateAccountRequest extends FormRequest
                 'nullable', 'integer',
                 Rule::exists('tax_codes', 'id')->where('company_id', $company->id),
             ],
+            // A second default tax (e.g. QST beside GST); both prefill a line.
+            'default_secondary_tax_code_id' => [
+                'nullable', 'integer', 'different:default_tax_code_id',
+                Rule::exists('tax_codes', 'id')->where('company_id', $company->id),
+            ],
             'currency_code' => ['nullable', 'string', Rule::in($this->enabledForeignCurrencyCodes($company))],
             'is_active' => ['sometimes', 'boolean'],
         ];
