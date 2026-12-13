@@ -353,11 +353,15 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
                     <flux:table.cell variant="strong">{{ __('July 1, 2026') }}</flux:table.cell>
                     <flux:table.cell>{{ __('British Columbia’s lowest rate raised (prorated); Newfoundland and Labrador’s basic personal amount increased; PEI’s new bracket on income over $200,000 (123rd edition).') }}</flux:table.cell>
                 </flux:table.row>
+                <flux:table.row>
+                    <flux:table.cell variant="strong">{{ __('January 1, 2027') }}</flux:table.cell>
+                    <flux:table.cell>{{ __('Base CPP rate cut from 4.95% to 4.75% (5.75% in all); CPP YMPE $76,700 and EI maximum $70,800; indexed brackets and amounts, except in British Columbia, which paused indexing; Quebec’s brackets and amounts from Revenu Québec’s 2027 tables (124th edition).') }}</flux:table.cell>
+                </flux:table.row>
             </flux:table.rows>
         </flux:table>
 
         <x-docs.callout type="note">
-            {{ __('Quebec’s provincial income-tax brackets come from Revenu Québec (TP-1015) rather than the CRA. A few minor adjustments are intentionally left out. Ontario’s low-income tax reduction and Alberta’s supplemental tax credit are not applied, so a little extra is withheld, which the employee recovers when they file. Manitoba’s basic personal amount is not phased out for incomes between $200,000 and $400,000, so a very high earner there may have slightly too little withheld. British Columbia’s low-income tax reduction is applied. A pay run uses the latest table on or before its pay date, but never a table from an earlier year: the CRA issues new tables every January 1, so a pay run dated January 1, 2027 or later can’t be calculated or posted until the 2027 tables are added to the app — the pay run says so instead of withholding at 2026 rates. Update the app before your first pay run of a new year. Pay dates before January 1, 2025 cannot be calculated at all.') }}
+            {{ __('Quebec’s provincial income-tax brackets come from Revenu Québec (TP-1015) rather than the CRA. A few minor adjustments are intentionally left out. Ontario’s low-income tax reduction and Alberta’s supplemental tax credit are not applied, so a little extra is withheld, which the employee recovers when they file. Manitoba’s basic personal amount is not phased out for incomes between $200,000 and $400,000, so a very high earner there may have slightly too little withheld. British Columbia’s low-income tax reduction is applied. A pay run uses the latest table on or before its pay date, but never a table from an earlier year: the CRA issues new tables every January 1, so a pay run dated January 1, 2028 or later can’t be calculated or posted until the 2028 tables are added to the app — the pay run says so instead of withholding at 2027 rates. Update the app before your first pay run of a new year. Pay dates before January 1, 2025 cannot be calculated at all.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Quebec ───────────────────────── --}}

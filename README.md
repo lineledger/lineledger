@@ -683,14 +683,19 @@ Canadian payroll math is driven by two data files, each keyed by the table's
 
 CRA publishes a new **T4127 "Payroll Deductions Formulas"** every January (and
 occasionally a July revision); Quebec's pieces come from the T4127 plus Revenu
-Québec. As shipped, the **2025** and **2026** tables are loaded (both the January and
-the July editions — four effective-date periods in all), so each new year (once the
-next edition is published) you must:
+Québec. As shipped, the **2025**, **2026** and **2027** tables are loaded (the January
+and July editions of 2025 and 2026, and the January 2027 edition — five
+effective-date periods in all), so each new year (once the next edition is published)
+you must:
 
-1. Get the new T4127 edition from CRA.
-2. **Append** one entry keyed by its effective date (e.g. `'2027-01-01' => [...]`)
+1. Get the new T4127 edition from CRA, and Revenu Québec's TP-1015.G-V, TP-1015.F-V
+   and TP-1015.TI-V for Quebec.
+2. **Append** one entry keyed by its effective date (e.g. `'2028-01-01' => [...]`)
    to the federal file and to every province you support. Do **not** edit prior
-   years — old pay runs must still recompute identically.
+   years — old pay runs must still recompute identically. From 2027, each bracket
+   also carries the published constant (`[up_to_cents, rate, k_cents]`, from T4127
+   Table 8.1 and Revenu Québec's rate table), so withholding matches CRA's and Revenu
+   Québec's formulas to the cent.
 3. Run the verification commands (below) and spot-check a pay run against CRA's
    [Payroll Deductions Online Calculator](https://www.canada.ca/en/revenue-agency/services/e-services/digital-services-businesses/payroll-deductions-online-calculator.html).
 
@@ -699,7 +704,8 @@ table (and ideally in CI / on deploy):
 
 ```bash
 php artisan payroll:verify-constants       # re-derives CPP/CPP2/EI + QPP/QPP2/EI-QC/QPIP
-                                           # maxima from rate × ceiling; must match published maxima
+                                           # maxima from rate × ceiling; must match published maxima;
+                                           # each published bracket constant within $1 of the derived one
 php artisan payroll:verify-calculations    # runs the engine against its CRA PDOC reference
                                            # matrix; must match to the cent (exits non-zero on any miss)
 php artisan payroll:verify-slip-templates  # official T4 / T4A / RL-1 PDF templates still import,
