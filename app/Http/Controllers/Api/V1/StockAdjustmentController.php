@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Inventory\SaveStockAdjustment;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreStockAdjustmentRequest;
 use App\Http\Requests\Api\V1\UpdateStockAdjustmentRequest;
@@ -23,12 +24,7 @@ class StockAdjustmentController extends ApiController
     {
         $query = StockAdjustment::query()->with('lines');
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'date_column' => 'adjustment_date',
-            'search' => ['adjustment_no', 'notes'],
-            'sortable' => ['adjustment_date', 'adjustment_no', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('stock-adjustments'));
 
         return StockAdjustmentResource::collection($this->paginateApi($query, $request));
     }

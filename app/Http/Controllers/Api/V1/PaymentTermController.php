@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\MasterData\SavePaymentTerm;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StorePaymentTermRequest;
 use App\Http\Requests\Api\V1\UpdatePaymentTermRequest;
@@ -21,12 +22,7 @@ class PaymentTermController extends ApiController
     {
         $query = PaymentTerm::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'search' => ['name'],
-            'sortable' => ['name', 'days', 'id'],
-            'default_sort' => ['days', 'asc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('payment-terms'));
 
         return PaymentTermResource::collection($this->paginateApi($query, $request));
     }

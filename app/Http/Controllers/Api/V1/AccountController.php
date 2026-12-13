@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Accounting\SaveAccount;
 use App\Enums\Activity;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreAccountRequest;
 use App\Http\Requests\Api\V1\UpdateAccountRequest;
@@ -23,14 +24,15 @@ class AccountController extends ApiController
     {
         $query = Account::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'search' => ['code', 'name'],
-            // Sorting by balance would give away the order of balances the
-            // key's creator may not see.
-            'sortable' => ApiViewer::canViewBalances(Activity::Accounts) ? ['code', 'name', 'balance_cents', 'id'] : ['code', 'name', 'id'],
-            'default_sort' => ['code', 'asc'],
-        ]);
+        $config = ListConfig::for('accounts');
+
+        // Sorting by balance would give away the order of balances the
+        // key's creator may not see; without View balance it is ignored.
+        if (! ApiViewer::canViewBalances(Activity::Accounts)) {
+            $config['sortable'] = array_values(array_diff($config['sortable'], ['balance_cents']));
+        }
+
+        $this->applyApiListFilters($query, $request, $config);
 
         return AccountResource::collection($this->paginateApi($query, $request));
     }

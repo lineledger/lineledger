@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Assets\SaveAsset;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreAssetRequest;
 use App\Http\Requests\Api\V1\UpdateAssetRequest;
@@ -20,12 +21,7 @@ class AssetController extends ApiController
     {
         $query = Asset::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'acquired_date',
-            'search' => ['asset_no', 'name', 'serial_number', 'location'],
-            'sortable' => ['acquired_date', 'asset_no', 'name', 'cost_cents', 'id'],
-            'default_sort' => ['id', 'desc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('assets'));
 
         return AssetResource::collection($this->paginateApi($query, $request));
     }

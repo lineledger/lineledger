@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Purchasing\SaveBill;
 use App\Enums\BillStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreBillRequest;
 use App\Http\Requests\Api\V1\UpdateBillRequest;
@@ -24,11 +25,7 @@ class BillController extends ApiController
     {
         $query = Bill::query()->with('lines');
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'bill_date',
-            'search' => ['bill_no', 'vendor_reference', 'memo'],
-            'sortable' => ['bill_date', 'due_date', 'bill_no', 'total_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('bills'));
 
         if ($request->filled('bill_type')) {
             $query->where('bill_type', $request->string('bill_type'));

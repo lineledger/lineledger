@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Actions\Sales\FulfillSalesOrder;
 use App\Actions\Sales\SaveSalesOrder;
 use App\Enums\SalesOrderStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\FulfillSalesOrderRequest;
 use App\Http\Requests\Api\V1\StoreSalesOrderRequest;
@@ -31,11 +32,7 @@ class SalesOrderController extends ApiController
     {
         $query = SalesOrder::query()->with(self::WITH);
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'order_date',
-            'search' => ['order_no', 'memo'],
-            'sortable' => ['order_date', 'expected_date', 'order_no', 'total_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('sales-orders'));
 
         return SalesOrderResource::collection($this->paginateApi($query, $request));
     }

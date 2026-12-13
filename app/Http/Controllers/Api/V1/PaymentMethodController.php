@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\MasterData\SavePaymentMethod;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StorePaymentMethodRequest;
 use App\Http\Requests\Api\V1\UpdatePaymentMethodRequest;
@@ -21,12 +22,7 @@ class PaymentMethodController extends ApiController
     {
         $query = PaymentMethod::query();
 
-        $this->applyApiListFilters($query, $request, [
-            'status_column' => null,
-            'search' => ['name'],
-            'sortable' => ['name', 'id'],
-            'default_sort' => ['name', 'asc'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('payment-methods'));
 
         return PaymentMethodResource::collection($this->paginateApi($query, $request));
     }

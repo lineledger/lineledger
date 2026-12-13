@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\Sales\SaveReceipt;
 use App\Enums\ReceiptStatus;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\StoreReceiptRequest;
 use App\Http\Requests\Api\V1\UpdateReceiptRequest;
@@ -24,11 +25,7 @@ class ReceiptController extends ApiController
     {
         $query = CustomerReceipt::query()->with(ReceiptResource::RELATIONS);
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'receipt_date',
-            'search' => ['receipt_no', 'reference', 'memo'],
-            'sortable' => ['receipt_date', 'receipt_no', 'amount_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('receipts'));
 
         return ReceiptResource::collection($this->paginateApi($query, $request));
     }

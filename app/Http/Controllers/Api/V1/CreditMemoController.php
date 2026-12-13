@@ -6,6 +6,7 @@ use App\Actions\Sales\RecordCustomerRefund;
 use App\Actions\Sales\SaveCreditMemo;
 use App\Enums\CreditMemoStatus;
 use App\Enums\RefundMethod;
+use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
 use App\Http\Requests\Api\V1\RefundCreditMemoRequest;
 use App\Http\Requests\Api\V1\StoreCreditMemoRequest;
@@ -29,11 +30,7 @@ class CreditMemoController extends ApiController
     {
         $query = CreditMemo::query()->with('lines');
 
-        $this->applyApiListFilters($query, $request, [
-            'date_column' => 'credit_memo_date',
-            'search' => ['credit_memo_no', 'memo'],
-            'sortable' => ['credit_memo_date', 'credit_memo_no', 'total_cents', 'id'],
-        ]);
+        $this->applyApiListFilters($query, $request, ListConfig::for('credit-memos'));
 
         return CreditMemoResource::collection($this->paginateApi($query, $request));
     }
