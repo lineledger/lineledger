@@ -16,7 +16,7 @@
         "concurrently": "^10.1.0",
         "laravel-vite-plugin": "^3.2.1",
         "tailwindcss": "^4.3.5",
-        "vite": "^8.4.1"
+        "vite": "^8.4.2"
     },
     "optionalDependencies": {
         "@rollup/rollup-linux-x64-gnu": "4.69.3",
