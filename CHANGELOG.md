@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Payroll for 2027.** The CRA's January 2027 payroll formulas (T4127, 124th edition)
+  and Revenu Québec's 2027 tables (TP-1015.G-V, TP-1015.F-V and TP-1015.TI-V) are
+  loaded, so pay runs dated in 2027 calculate and post instead of being refused. The
+  base CPP rate drops from 4.95% to 4.75% (5.75% in all) on maximum pensionable
+  earnings of $76,700, with CPP2 up to $87,400; EI is 1.64% on up to $70,800. Federal
+  and provincial brackets and amounts are indexed, except in British Columbia, which
+  paused indexing for 2027 to 2030 and now applies its 5.60% lowest rate all year.
+  Newfoundland and Labrador's basic personal amount is $15,495, Saskatchewan's
+  $21,411 and PEI's top rate 20%. In Quebec, QPP stays 6.30%, Quebec EI is 1.29% and
+  QPIP 0.430% on up to $106,000; Quebec's brackets are $56,055, $112,105 and
+  $136,410, the basic personal amount $19,549 and the deduction for workers $1,495.
+- **2027 withholding matches CRA's and Revenu Québec's formulas to the cent.** The 2027
+  tables carry the bracket constants as CRA and Revenu Québec publish them, rounded to
+  whole dollars, instead of working them out from the bracket edges, which left some
+  pay a few cents off the official result. `payroll:verify-constants` checks each
+  published constant against the bracket edges. Earlier years calculate as before.
+- **More 2027 reference cases in the Calculation check:** the province-by-frequency
+  grid, the Quebec grid, the annual CPP, CPP2 and EI maximums, income-tax cases worked
+  by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
+  which the engine now matches to the cent ($494.88 and $504.76 a pay).
+
 ### Fixed
 
 - **A typed date goes in the way it reads.** A date field had no upper bound, so
