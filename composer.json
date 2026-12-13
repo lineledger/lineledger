@@ -122,6 +122,11 @@
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
+        },
+        "audit": {
+            "ignore": {
+                "GHSA-w76r-cf73-c2vx": "TCPDF SSRF: it follows redirects only when it fetches a remote resource, and LineLedger never gives TCPDF a URL (cheques draw text with core fonts; FPDI imports PDF bytes from memory). The fix is TCPDF 7, a new engine that setasign/fpdi 2.6 cannot drive, which breaks T4 slips, PDF merging, report packages and UK statutory accounts. Stay on 6.11.x until FPDI supports TCPDF 7."
+            }
         }
     },
     "minimum-stability": "stable",

@@ -7,6 +7,24 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * The twelve month columns are created in a loop in their migration, which
+ * Larastan cannot read, so they are declared here. month_1 is the first month
+ * of the fiscal year, not calendar January.
+ *
+ * @property int $month_1_cents
+ * @property int $month_2_cents
+ * @property int $month_3_cents
+ * @property int $month_4_cents
+ * @property int $month_5_cents
+ * @property int $month_6_cents
+ * @property int $month_7_cents
+ * @property int $month_8_cents
+ * @property int $month_9_cents
+ * @property int $month_10_cents
+ * @property int $month_11_cents
+ * @property int $month_12_cents
+ */
 #[Fillable([
     'budget_id', 'company_id', 'account_id',
     'month_1_cents', 'month_2_cents', 'month_3_cents', 'month_4_cents',
