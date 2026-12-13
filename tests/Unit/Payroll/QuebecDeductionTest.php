@@ -44,7 +44,7 @@ function qcEarnings(int $cents): EarningsBreakdown
 it('computes QPP at the Quebec 6.40% rate into the QPP fields, not CPP', function () {
     $r = qcEngine()->compute(qcContext(), qcEarnings(200000), YtdTotals::none());
 
-    // (200000 − 350000/26) × 6.40% = 11938 cents.
+    // (200000 − 13461) × 6.40% = 11938 cents.
     expect($r->qppEmployeeCents)->toBe(11938)
         ->and($r->qppEmployerCents)->toBe(11938)
         ->and($r->cppEmployeeCents)->toBe(0)

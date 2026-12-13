@@ -50,14 +50,17 @@ class PayrollVerificationDataset
     /**
      * Per-frequency grid point: the representative per-period gross plus the
      * exact employee CPP and EI it produces (province-independent; income ≈ $60–65k/yr).
+     * The CPP/QPP comments subtract the per-period basic exemption as T4127
+     * Chapter 1 has it: $3,500 / P with the third decimal dropped, so 6730
+     * (weekly), 13461 (biweekly), 14583 (semi-monthly) and 29166 (monthly) cents.
      *
      * @var array<string, array{gross: int, cpp: int, ei: int}>
      */
     private const GRID = [
-        'weekly' => ['gross' => 125000, 'cpp' => 7037, 'ei' => 2050],       // (125000 − 350000/52) × 5.95%
-        'biweekly' => ['gross' => 250000, 'cpp' => 14074, 'ei' => 4100],    // (250000 − 350000/26) × 5.95%
-        'semi_monthly' => ['gross' => 250000, 'cpp' => 14007, 'ei' => 4100], // (250000 − 350000/24) × 5.95%
-        'monthly' => ['gross' => 500000, 'cpp' => 28015, 'ei' => 8200],     // (500000 − 350000/12) × 5.95%
+        'weekly' => ['gross' => 125000, 'cpp' => 7037, 'ei' => 2050],       // (125000 − 6730) × 5.95%
+        'biweekly' => ['gross' => 250000, 'cpp' => 14074, 'ei' => 4100],    // (250000 − 13461) × 5.95%
+        'semi_monthly' => ['gross' => 250000, 'cpp' => 14007, 'ei' => 4100], // (250000 − 14583) × 5.95%
+        'monthly' => ['gross' => 500000, 'cpp' => 28015, 'ei' => 8200],     // (500000 − 29166) × 5.95%
     ];
 
     /**
@@ -68,10 +71,10 @@ class PayrollVerificationDataset
      * @var array<string, array{gross: int, qpp: int, ei: int, qpip: int}>
      */
     private const QUEBEC_GRID = [
-        'weekly' => ['gross' => 125000, 'qpp' => 7569, 'ei' => 1638, 'qpip' => 618],        // (125000 − 350000/52) × 6.40%
-        'biweekly' => ['gross' => 250000, 'qpp' => 15138, 'ei' => 3275, 'qpip' => 1235],    // (250000 − 350000/26) × 6.40%
-        'semi_monthly' => ['gross' => 250000, 'qpp' => 15067, 'ei' => 3275, 'qpip' => 1235], // (250000 − 350000/24) × 6.40%
-        'monthly' => ['gross' => 500000, 'qpp' => 30133, 'ei' => 6550, 'qpip' => 2470],     // (500000 − 350000/12) × 6.40%
+        'weekly' => ['gross' => 125000, 'qpp' => 7569, 'ei' => 1638, 'qpip' => 618],        // (125000 − 6730) × 6.40%
+        'biweekly' => ['gross' => 250000, 'qpp' => 15138, 'ei' => 3275, 'qpip' => 1235],    // (250000 − 13461) × 6.40%
+        'semi_monthly' => ['gross' => 250000, 'qpp' => 15067, 'ei' => 3275, 'qpip' => 1235], // (250000 − 14583) × 6.40%
+        'monthly' => ['gross' => 500000, 'qpp' => 30133, 'ei' => 6550, 'qpip' => 2470],     // (500000 − 29166) × 6.40%
     ];
 
     // ── 2026 (T4127 122nd/123rd editions) ────────────────────────────────────
@@ -101,10 +104,10 @@ class PayrollVerificationDataset
      * @var array<string, array{gross: int, cpp: int, ei: int}>
      */
     private const GRID_2026 = [
-        'weekly' => ['gross' => 125000, 'cpp' => 7037, 'ei' => 2038],       // (125000 − 350000/52) × 5.95%; 125000 × 1.63%
-        'biweekly' => ['gross' => 250000, 'cpp' => 14074, 'ei' => 4075],    // (250000 − 350000/26) × 5.95%
-        'semi_monthly' => ['gross' => 250000, 'cpp' => 14007, 'ei' => 4075], // (250000 − 350000/24) × 5.95%
-        'monthly' => ['gross' => 500000, 'cpp' => 28015, 'ei' => 8150],     // (500000 − 350000/12) × 5.95%
+        'weekly' => ['gross' => 125000, 'cpp' => 7037, 'ei' => 2038],       // (125000 − 6730) × 5.95%; 125000 × 1.63%
+        'biweekly' => ['gross' => 250000, 'cpp' => 14074, 'ei' => 4075],    // (250000 − 13461) × 5.95%
+        'semi_monthly' => ['gross' => 250000, 'cpp' => 14007, 'ei' => 4075], // (250000 − 14583) × 5.95%
+        'monthly' => ['gross' => 500000, 'cpp' => 28015, 'ei' => 8150],     // (500000 − 29166) × 5.95%
     ];
 
     /**
@@ -114,10 +117,10 @@ class PayrollVerificationDataset
      * @var array<string, array{gross: int, qpp: int, ei: int, qpip: int}>
      */
     private const QUEBEC_GRID_2026 = [
-        'weekly' => ['gross' => 125000, 'qpp' => 7451, 'ei' => 1625, 'qpip' => 538],        // (125000 − 350000/52) × 6.30%
-        'biweekly' => ['gross' => 250000, 'qpp' => 14902, 'ei' => 3250, 'qpip' => 1075],    // (250000 − 350000/26) × 6.30%
-        'semi_monthly' => ['gross' => 250000, 'qpp' => 14831, 'ei' => 3250, 'qpip' => 1075], // (250000 − 350000/24) × 6.30%
-        'monthly' => ['gross' => 500000, 'qpp' => 29663, 'ei' => 6500, 'qpip' => 2150],     // (500000 − 350000/12) × 6.30%
+        'weekly' => ['gross' => 125000, 'qpp' => 7451, 'ei' => 1625, 'qpip' => 538],        // (125000 − 6730) × 6.30%
+        'biweekly' => ['gross' => 250000, 'qpp' => 14902, 'ei' => 3250, 'qpip' => 1075],    // (250000 − 13461) × 6.30%
+        'semi_monthly' => ['gross' => 250000, 'qpp' => 14831, 'ei' => 3250, 'qpip' => 1075], // (250000 − 14583) × 6.30%
+        'monthly' => ['gross' => 500000, 'qpp' => 29663, 'ei' => 6500, 'qpip' => 2150],     // (500000 − 29166) × 6.30%
     ];
 
     // ── 2027 (T4127 124th edition; Revenu Québec TP-1015 2027-01) ───────────
@@ -146,10 +149,10 @@ class PayrollVerificationDataset
      * @var array<string, array{gross: int, cpp: int, ei: int}>
      */
     private const GRID_2027 = [
-        'weekly' => ['gross' => 130000, 'cpp' => 7088, 'ei' => 2132],       // (130000 − 350000/52) × 5.75%; 130000 × 1.64%
-        'biweekly' => ['gross' => 250000, 'cpp' => 13601, 'ei' => 4100],    // (250000 − 350000/26) × 5.75%
-        'semi_monthly' => ['gross' => 250000, 'cpp' => 13536, 'ei' => 4100], // (250000 − 350000/24) × 5.75%
-        'monthly' => ['gross' => 500000, 'cpp' => 27073, 'ei' => 8200],     // (500000 − 350000/12) × 5.75%
+        'weekly' => ['gross' => 130000, 'cpp' => 7088, 'ei' => 2132],       // (130000 − 6730) × 5.75%; 130000 × 1.64%
+        'biweekly' => ['gross' => 250000, 'cpp' => 13601, 'ei' => 4100],    // (250000 − 13461) × 5.75%
+        'semi_monthly' => ['gross' => 250000, 'cpp' => 13536, 'ei' => 4100], // (250000 − 14583) × 5.75%
+        'monthly' => ['gross' => 500000, 'cpp' => 27073, 'ei' => 8200],     // (500000 − 29166) × 5.75%
     ];
 
     /**
@@ -159,10 +162,10 @@ class PayrollVerificationDataset
      * @var array<string, array{gross: int, qpp: int, ei: int, qpip: int}>
      */
     private const QUEBEC_GRID_2027 = [
-        'weekly' => ['gross' => 125000, 'qpp' => 7451, 'ei' => 1613, 'qpip' => 538],        // (125000 − 350000/52) × 6.30%; 125000 × 1.29%
-        'biweekly' => ['gross' => 250000, 'qpp' => 14902, 'ei' => 3225, 'qpip' => 1075],    // (250000 − 350000/26) × 6.30%
-        'semi_monthly' => ['gross' => 250000, 'qpp' => 14831, 'ei' => 3225, 'qpip' => 1075], // (250000 − 350000/24) × 6.30%
-        'monthly' => ['gross' => 500000, 'qpp' => 29663, 'ei' => 6450, 'qpip' => 2150],     // (500000 − 350000/12) × 6.30%
+        'weekly' => ['gross' => 125000, 'qpp' => 7451, 'ei' => 1613, 'qpip' => 538],        // (125000 − 6730) × 6.30%; 125000 × 1.29%
+        'biweekly' => ['gross' => 250000, 'qpp' => 14902, 'ei' => 3225, 'qpip' => 1075],    // (250000 − 13461) × 6.30%
+        'semi_monthly' => ['gross' => 250000, 'qpp' => 14831, 'ei' => 3225, 'qpip' => 1075], // (250000 − 14583) × 6.30%
+        'monthly' => ['gross' => 500000, 'qpp' => 29663, 'ei' => 6450, 'qpip' => 2150],     // (500000 − 29166) × 6.30%
     ];
 
     /**
@@ -210,7 +213,7 @@ class PayrollVerificationDataset
             federalClaimCents: $federalClaim,
             provincialClaimCents: $provincialClaim,
             ytd: YtdTotals::none(),
-            expectedCppEmployeeCents: 8124,      // (150000 − 350000/26) × 5.95%
+            expectedCppEmployeeCents: 8124,      // (150000 − 13461) × 5.95%
             expectedCpp2EmployeeCents: 0,
             expectedEiEmployeeCents: 2445,       // 150000 × 1.63%
             expectedFederalTaxCents: $federalTax,
@@ -342,7 +345,7 @@ class PayrollVerificationDataset
                 federalClaimCents: self::FED_BPA,
                 provincialClaimCents: 2232300,
                 ytd: YtdTotals::none(),
-                expectedCppEmployeeCents: 11099,      // (200000 − 350000/26) × 5.95%
+                expectedCppEmployeeCents: 11099,      // (200000 − 13461) × 5.95%
                 expectedCpp2EmployeeCents: 0,
                 expectedEiEmployeeCents: 3280,        // 200000 × 1.64%
                 expectedFederalTaxCents: 17689,       // formula (T4127 Option 1)
@@ -374,7 +377,7 @@ class PayrollVerificationDataset
                 federalClaimCents: self::FED_BPA,
                 provincialClaimCents: 2232300,
                 ytd: YtdTotals::none(),
-                expectedCppEmployeeCents: 790,        // (20000 − 350000/52) × 5.95%
+                expectedCppEmployeeCents: 790,        // (20000 − 6730) × 5.95%
                 expectedCpp2EmployeeCents: 0,
                 expectedEiEmployeeCents: 328,         // 20000 × 1.64%
                 expectedFederalTaxCents: 0,           // annual ≈ $10.4k < $16,129 BPA
@@ -576,7 +579,7 @@ class PayrollVerificationDataset
                 federalClaimCents: self::FED_BPA_2026,
                 provincialClaimCents: 1500000,
                 ytd: YtdTotals::none(),
-                expectedCppEmployeeCents: 117265,   // (2000000 − 350000/12) × 5.95%, uncapped this period
+                expectedCppEmployeeCents: 117265,   // (2000000 − 29166) × 5.95%, uncapped this period
                 expectedCpp2EmployeeCents: 0,
                 expectedEiEmployeeCents: 32600,     // 2000000 × 1.63%
                 expectedFederalTaxCents: null,
@@ -594,7 +597,7 @@ class PayrollVerificationDataset
                 federalClaimCents: self::FED_BPA_2026,
                 provincialClaimCents: 1500000,
                 ytd: YtdTotals::none(),
-                expectedCppEmployeeCents: 8124,     // (150000 − 350000/26) × 5.95%
+                expectedCppEmployeeCents: 8124,     // (150000 − 13461) × 5.95%
                 expectedCpp2EmployeeCents: 0,
                 expectedEiEmployeeCents: 2445,      // 150000 × 1.63%
                 expectedFederalTaxCents: null,

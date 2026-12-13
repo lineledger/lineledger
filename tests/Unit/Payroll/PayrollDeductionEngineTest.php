@@ -47,7 +47,7 @@ function flatEarnings(int $cents): EarningsBreakdown
 it('computes CPP, base/enhanced split and employer match for a biweekly cheque', function () {
     $r = payrollEngine()->compute(employeeContext('AB'), flatEarnings(200000), YtdTotals::none());
 
-    // (200000 − 350000/26) × 5.95% = 11099 cents.
+    // (200000 − 13461) × 5.95% = 11099 cents.
     expect($r->cppEmployeeCents)->toBe(11099)
         ->and($r->cppEmployerCents)->toBe(11099)
         ->and($r->cpp2EmployeeCents)->toBe(0)
