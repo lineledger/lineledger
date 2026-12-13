@@ -83,7 +83,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checked against the spec by the test suite (`GuideExamplesTest`): every `curl` must
   name a documented operation with a body its schema accepts, and every response and
   error shown must match. `TODOS.md` records the changes held back for an API v2.
-
 - **Connecting an AI assistant is easier to find.** The MCP documentation moves off
   the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
   with your own organizations' server URLs, ready to copy, and steps for adding
