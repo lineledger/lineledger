@@ -55,6 +55,9 @@ new #[Title('Asset')] class extends Component {
 
     public string $salvage_value = '0.00';
 
+    /** Depreciation already in the books before the asset was registered. */
+    public string $prior_depreciation = '0.00';
+
     public ?int $useful_life_months = null;
 
     public bool $auto_depreciate = false;
@@ -100,6 +103,7 @@ new #[Title('Asset')] class extends Component {
             $this->in_service_date = $asset->in_service_date?->toDateString() ?? '';
             $this->cost = Money::fromCents((int) $asset->cost_cents)->toDecimalString();
             $this->salvage_value = Money::fromCents((int) $asset->salvage_value_cents)->toDecimalString();
+            $this->prior_depreciation = Money::fromCents((int) $asset->prior_depreciation_cents)->toDecimalString();
             $this->useful_life_months = $asset->useful_life_months;
             $this->auto_depreciate = (bool) $asset->auto_depreciate;
             $this->status = $asset->status->value;
@@ -181,6 +185,18 @@ new #[Title('Asset')] class extends Component {
             'in_service_date' => ['nullable', Rule::requiredIf(fn () => $this->auto_depreciate), 'date'],
             'cost' => ['required', 'string', new MoneyString],
             'salvage_value' => ['required', 'string', new MoneyString],
+            'prior_depreciation' => ['required', 'string', new MoneyString, function (string $attribute, mixed $value, \Closure $fail): void {
+                try {
+                    $prior = Money::fromString((string) $value)->cents;
+                    $base = Money::fromString($this->cost)->cents - Money::fromString($this->salvage_value)->cents;
+                } catch (\Throwable) {
+                    return;
+                }
+
+                if ($prior < 0 || $prior > max(0, $base)) {
+                    $fail(__('Depreciation already recorded cannot be more than the cost less the salvage value.'));
+                }
+            }],
             'useful_life_months' => ['nullable', Rule::requiredIf(fn () => $this->auto_depreciate), 'integer', 'min:1', 'max:1200'],
             'auto_depreciate' => ['boolean'],
             'status' => ['required', 'string', Rule::in(array_column(AssetStatus::cases(), 'value'))],
@@ -209,6 +225,7 @@ new #[Title('Asset')] class extends Component {
             'in_service_date' => $validated['in_service_date'] ?: null,
             'cost_cents' => Money::fromString($validated['cost'])->cents,
             'salvage_value_cents' => Money::fromString($validated['salvage_value'])->cents,
+            'prior_depreciation_cents' => Money::fromString($validated['prior_depreciation'])->cents,
             'useful_life_months' => $validated['useful_life_months'],
             'auto_depreciate' => $validated['auto_depreciate'],
             'status' => $validated['status'],
@@ -242,6 +259,7 @@ new #[Title('Asset')] class extends Component {
             $inService = CarbonImmutable::parse($this->in_service_date);
             $cost = Money::fromString($this->cost)->cents;
             $salvage = Money::fromString($this->salvage_value)->cents;
+            $prior = Money::fromString($this->prior_depreciation)->cents;
             $disposedAt = $this->disposed_at !== '' && in_array($this->status, ['disposed', 'sold', 'lost'], true)
                 ? CarbonImmutable::parse($this->disposed_at)->toDateString()
                 : null;
@@ -257,6 +275,7 @@ new #[Title('Asset')] class extends Component {
             'useful_life_months' => $this->useful_life_months,
             'cost_cents' => $cost,
             'salvage_value_cents' => $salvage,
+            'prior_depreciation_cents' => $prior,
             'auto_depreciate' => true,
             'accumulated_depreciation_account_id' => $this->accumulated_depreciation_account_id,
             'depreciation_expense_account_id' => $this->depreciation_expense_account_id,
@@ -389,6 +408,14 @@ new #[Title('Asset')] class extends Component {
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <flux:input type="number" min="1" wire:model.live="useful_life_months" :label="__('Useful life (months)')" data-test="asset-useful-life-input" />
                 <flux:input wire:model="salvage_value" :label="__('Salvage value')" data-test="asset-salvage-input" />
+                <div class="md:col-span-2">
+                    <flux:input
+                        wire:model.live.blur="prior_depreciation"
+                        :label="__('Depreciation already recorded')"
+                        :description:trailing="__('Depreciation already in your books before you added the asset here: carried over from another system, or the full cost if you expensed it when you bought it. It covers the earliest months, so automatic depreciation never books it again. Nothing is posted.')"
+                        data-test="asset-prior-depreciation-input"
+                    />
+                </div>
             </div>
             @php
                 $autoDepreciationReady = $in_service_date !== ''

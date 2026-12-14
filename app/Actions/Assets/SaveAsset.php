@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  *   serial_number: ?string  location: ?string
  *   acquired_date: string   in_service_date: ?string
  *   cost_cents: int  salvage_value_cents: ?int  useful_life_months: ?int
+ *   prior_depreciation_cents: ?int (depreciation already in the books before
+ *       the asset was registered; register-only, kept when the key is absent)
  *   auto_depreciate: ?bool (default false; opts into generated monthly drafts)
  *   status: ?string (AssetStatus, default in-service)
  *   disposed_at: ?string  disposal_notes: ?string
@@ -69,6 +71,10 @@ final class SaveAsset
 
             if (array_key_exists('is_active', $data)) {
                 $attributes['is_active'] = (bool) $data['is_active'];
+            }
+
+            if (array_key_exists('prior_depreciation_cents', $data)) {
+                $attributes['prior_depreciation_cents'] = (int) ($data['prior_depreciation_cents'] ?? 0);
             }
 
             if (array_key_exists('auto_depreciate', $data)) {

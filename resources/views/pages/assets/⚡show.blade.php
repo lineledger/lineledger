@@ -103,10 +103,14 @@ new #[Title('Asset')] class extends Component {
     /**
      * The straight-line schedule merged with what the generator has produced:
      * one pass over DepreciationSchedule::for() against the asset's pivot rows
-     * (with their journal entries) keyed by period. Returns the per-month rows
-     * plus the accumulated total of months whose entry is posted and not voided.
+     * (with their journal entries) keyed by period. Returns the per-month rows,
+     * the depreciation recorded before the asset was registered, and the
+     * accumulated total: that prior depreciation plus months whose entry is
+     * posted and not voided. A month the prior depreciation fully covers is
+     * 'prior'; with automatic depreciation off, a month nothing has been
+     * booked for is only 'projected'.
      *
-     * @return array{rows: list<array{period: \Carbon\CarbonImmutable, amount_cents: int, cumulative_cents: int, status: string, journal_entry_id: ?int}>, accumulated_cents: int}
+     * @return array{rows: list<array{period: \Carbon\CarbonImmutable, amount_cents: int, prior_cents: int, cumulative_cents: int, status: string, journal_entry_id: ?int}>, prior_cents: int, accumulated_cents: int}
      */
     #[Computed]
     public function depreciationData(): array
@@ -118,7 +122,9 @@ new #[Title('Asset')] class extends Component {
             ->get()
             ->keyBy(fn ($entry) => $entry->period->format('Y-m-d'));
 
-        $accumulated = (int) $entries
+        $prior = (int) $this->asset->prior_depreciation_cents;
+
+        $accumulated = $prior + (int) $entries
             ->filter(fn ($entry) => $entry->journalEntry !== null
                 && $entry->journalEntry->isPosted()
                 && ! $entry->journalEntry->isVoided())
@@ -131,6 +137,8 @@ new #[Title('Asset')] class extends Component {
                 $journalEntry?->isVoided() === true => 'voided',
                 $journalEntry?->isPosted() === true => 'posted',
                 $journalEntry !== null => 'draft',
+                $row['amount_cents'] === 0 && $row['prior_cents'] > 0 => 'prior',
+                ! $this->asset->auto_depreciate => 'projected',
                 $this->company->isLockedFor($row['period']->endOfMonth()->startOfDay()) => 'locked',
                 default => 'pending',
             };
@@ -138,7 +146,7 @@ new #[Title('Asset')] class extends Component {
             return $row + ['status' => $status, 'journal_entry_id' => $journalEntry?->id];
         }, $schedule);
 
-        return ['rows' => $rows, 'accumulated_cents' => $accumulated];
+        return ['rows' => $rows, 'prior_cents' => $prior, 'accumulated_cents' => $accumulated];
     }
 }; ?>
 
@@ -283,11 +291,18 @@ new #[Title('Asset')] class extends Component {
                     @endif
                 </div>
                 <dl class="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                    <dt class="text-muted-foreground">{{ __('Accumulated (as generated)') }}</dt>
-                    <dd class="font-mono">{{ number_format($dep['accumulated_cents'] / 100, 2) }}</dd>
+                    @if ($dep['prior_cents'] > 0)
+                        <dt class="text-muted-foreground">{{ __('Recorded before it was added') }}</dt>
+                        <dd class="font-mono" data-test="asset-prior-depreciation">{{ number_format($dep['prior_cents'] / 100, 2) }}</dd>
+                    @endif
+                    <dt class="text-muted-foreground">{{ __('Accumulated depreciation') }}</dt>
+                    <dd class="font-mono" data-test="asset-accumulated-depreciation">{{ number_format($dep['accumulated_cents'] / 100, 2) }}</dd>
                     <dt class="text-muted-foreground">{{ __('Net book value') }}</dt>
-                    <dd class="font-mono">{{ number_format(($asset->cost_cents - $dep['accumulated_cents']) / 100, 2) }}</dd>
+                    <dd class="font-mono" data-test="asset-net-book-value">{{ number_format(($asset->cost_cents - $dep['accumulated_cents']) / 100, 2) }}</dd>
                 </dl>
+                @if (! $asset->auto_depreciate && $asset->remainingDepreciableCents() > 0)
+                    <flux:text class="mb-3 text-sm">{{ __('Automatic depreciation is off, so this schedule is a projection: no journal entries are created from it.') }}</flux:text>
+                @endif
                 @if ($dep['rows'] !== [])
                     <div class="overflow-x-auto rounded-lg border border-border">
                         <table class="w-full text-sm" data-test="asset-depreciation-schedule">
@@ -303,13 +318,15 @@ new #[Title('Asset')] class extends Component {
                                 @foreach ($dep['rows'] as $row)
                                     <tr wire:key="dep-{{ $row['period']->format('Y-m') }}" data-test="asset-depreciation-row">
                                         <td class="px-4 py-2 whitespace-nowrap">{{ $row['period']->format('F Y') }}</td>
-                                        <td class="px-4 py-2 text-right font-mono">{{ number_format($row['amount_cents'] / 100, 2) }}</td>
+                                        <td class="px-4 py-2 text-right font-mono">{{ number_format(($row['status'] === 'prior' ? $row['prior_cents'] : $row['amount_cents']) / 100, 2) }}</td>
                                         <td class="px-4 py-2">
                                             @switch($row['status'])
                                                 @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
                                                 @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                                                 @case('voided') <flux:badge color="red">{{ __('Voided') }}</flux:badge> @break
                                                 @case('locked') <flux:badge color="zinc">{{ __('Locked — record manually') }}</flux:badge> @break
+                                                @case('prior') <flux:badge color="zinc">{{ __('Recorded before') }}</flux:badge> @break
+                                                @case('projected') <flux:badge color="zinc" variant="outline">{{ __('Projected') }}</flux:badge> @break
                                                 @default <flux:badge color="zinc" variant="outline">{{ __('Pending') }}</flux:badge>
                                             @endswitch
                                         </td>
