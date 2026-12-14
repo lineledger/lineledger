@@ -370,7 +370,7 @@ new #[Title('Customer statement')] class extends Component {
         );
 
         Flux::modal('statement-email')->close();
-        Flux::toast(variant: 'success', text: __('Statement sent to :email.', ['email' => implode(', ', $to)]));
+        Flux::toast(variant: 'success', text: __('Statement queued for delivery to :email.', ['email' => implode(', ', $to)]));
     }
 }; ?>
 

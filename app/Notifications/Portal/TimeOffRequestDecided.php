@@ -7,16 +7,16 @@ use App\Enums\TimeOffRequestStatus;
 use App\Models\Company;
 use App\Models\TimeOffRequest;
 use App\Support\Http\CanonicalUrl;
+use App\Support\Mail\CustomerMailSender;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Str;
 
 /**
  * Tells the employee their time-off request was approved, denied, or
- * cancelled. Branded as the employing company and sent from the platform's
- * no-reply mailbox — same pattern as {@see EmployeePortalLoginLinkNotification}.
+ * cancelled. Branded as the employing company and sent from
+ * {@see CustomerMailSender} — same pattern as {@see EmployeePortalLoginLinkNotification}.
  */
 class TimeOffRequestDecided extends Notification implements CustomerFacingNotification, ShouldQueue
 {
@@ -43,7 +43,7 @@ class TimeOffRequestDecided extends Notification implements CustomerFacingNotifi
     public function toMail(object $notifiable): MailMessage
     {
         $name = $this->company->brand_name ?: $this->company->name;
-        $fromAddress = 'no-reply@'.Str::after(config('mail.from.address'), '@');
+        $fromAddress = CustomerMailSender::fromAddress();
 
         $outcome = match ($this->request->status) {
             TimeOffRequestStatus::Approved => __('was approved'),

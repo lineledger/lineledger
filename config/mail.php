@@ -118,4 +118,20 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | No-reply address for mail sent in a company's name
+    |--------------------------------------------------------------------------
+    |
+    | Invoices, statements, reminders, report emails and portal messages go
+    | out under the company's name with Reply-To pointing at the company. They
+    | are sent From the global address above unless this is set. Set it only
+    | when the provider accepts it as a sender (Resend and SES verify a whole
+    | domain); an SMTP login usually owns one mailbox and refuses any other.
+    | Ignored while /admin/mail holds saved settings (App\Support\MailSettings).
+    |
+    */
+
+    'no_reply_address' => env('MAIL_NO_REPLY_ADDRESS'),
+
 ];

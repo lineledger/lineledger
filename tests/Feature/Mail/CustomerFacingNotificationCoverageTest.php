@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\File;
 
 /** Mail to members, site admins and the operator: never held. */
 const ACCOUNT_AND_OPS_NOTIFICATIONS = [
+    'App\Notifications\Admin\QueuedMailTestNotification',
     'App\Notifications\Companies\CompanyInvitation',
     'App\Notifications\Companies\StripeConnectionBrokenNotification',
     'App\Notifications\Deadlines\DeadlineDigestNotification',
