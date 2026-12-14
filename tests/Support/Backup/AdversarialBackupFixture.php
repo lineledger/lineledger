@@ -5,6 +5,8 @@ namespace Tests\Support\Backup;
 use App\Actions\Accounting\SaveAccount;
 use App\Actions\Inventory\SaveStockAdjustment;
 use App\Actions\MasterData\SaveTaxAgency;
+use App\Actions\Purchasing\SaveBill;
+use App\Actions\Purchasing\SaveExpense;
 use App\Actions\Sales\SaveInvoice;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
@@ -37,6 +39,7 @@ use App\Models\TaxReturn;
 use App\Models\TaxReturnLine;
 use App\Models\User;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Posting\ExpensePoster;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\Tax\FlatRateFigures;
@@ -70,7 +73,10 @@ use Illuminate\Support\Facades\Storage;
  *  - files (logos, an invoice attachment, an inbox document, and an attachment
  *    whose record no longer exists);
  *  - the tables backups once left out (budgets, the bank feed);
- *  - soft-deleted rows and a hidden column (the employee portal password).
+ *  - soft-deleted rows and a hidden column (the employee portal password);
+ *  - business use of mixed-use expenses: the company setting (settings JSON),
+ *    an account's percent, and expense and bill lines that keep the receipt
+ *    beside the share they book.
  *
  * Each call to the methods the seeder doesn't make goes through the same
  * actions and posters the app uses, where one exists.
@@ -96,6 +102,7 @@ final class AdversarialBackupFixture
             self::flatRateScheme($company, $owner, $ctx);
             self::bankFeedAndBudgets($company, $owner, $ctx);
             self::softDeletesAndHiddenColumns($company, $ctx);
+            self::businessUse($company, $ctx);
         } finally {
             Auth::logout();
             app()->forgetInstance('current_company');
@@ -219,6 +226,44 @@ final class AdversarialBackupFixture
         app(InvoicePoster::class)->post($mistake);
 
         app(TransactionDeleter::class)->delete($mistake->fresh(), 'Entered on the wrong customer');
+    }
+
+    /**
+     * Business use of mixed-use expenses: decimal percents and the receipt
+     * amounts on a posted expense line and a draft bill line.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function businessUse(Company $company, array $ctx): void
+    {
+        // Fresh: earlier steps wrote other keys of the settings JSON.
+        $company->refresh()->setBusinessUseTracking(true);
+        $ctx['expense']->forceFill(['business_use_percent' => '60'])->save();
+
+        $expense = app(SaveExpense::class)->handle([
+            'payment_account_id' => $ctx['bank']->id,
+            'expense_date' => now()->toDateString(),
+            'payee_name' => 'Backup Phone Co',
+            'lines' => [[
+                'account_id' => $ctx['expense']->id,
+                'description' => 'Home phone',
+                'amount_cents' => 10000,
+                'business_use_percent' => '60',
+            ]],
+        ]);
+        app(ExpensePoster::class)->post($expense);
+
+        app(SaveBill::class)->handle([
+            'contact_id' => $ctx['vendor']->id,
+            'bill_date' => now()->toDateString(),
+            'lines' => [[
+                'account_id' => $ctx['expense']->id,
+                'description' => 'Home office electricity',
+                'quantity' => '2',
+                'unit_price_cents' => 4500,
+                'business_use_percent' => '33.33',
+            ]],
+        ]);
     }
 
     /**

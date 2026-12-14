@@ -56,6 +56,9 @@ class ChequeResource extends JsonResource
                 'secondary_tax_code_id' => $line->secondary_tax_code_id,
                 'tax_cents' => (int) $line->tax_cents,
                 'secondary_tax_cents' => (int) $line->secondary_tax_cents,
+                // Mixed-use expense: the share booked, and the receipt's amount it came from.
+                'business_use_percent' => $line->business_use_percent,
+                'full_amount_cents' => $line->full_amount_cents !== null ? (int) $line->full_amount_cents : null,
             ])->all(),
         ];
     }

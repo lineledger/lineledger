@@ -51,6 +51,9 @@ class BillResource extends JsonResource
                 'line_tax_cents' => (int) $line->line_tax_cents,
                 'secondary_tax_cents' => (int) $line->secondary_tax_cents,
                 'line_total_cents' => (int) $line->line_total_cents,
+                // Mixed-use expense: the share booked, and the receipt's subtotal it came from.
+                'business_use_percent' => $line->business_use_percent,
+                'full_amount_cents' => $line->full_amount_cents !== null ? (int) $line->full_amount_cents : null,
             ])->all(),
         ];
     }

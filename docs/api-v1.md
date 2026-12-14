@@ -407,6 +407,21 @@ Four more cheque rules, enforced by the same code path the web form uses:
   the response back if you rely on the tax.
 - **`cheque_no` is required and may repeat.** See [§2.2](#22-document-numbers).
 
+### Business use (mixed-use expenses)
+
+A bill, reimbursement or cheque line coded to an **Expense** account may carry
+`business_use_percent` (above 0, at most 100), for a cost that is only partly
+business, such as a home phone used 60% for work. Send the figures as they appear
+on the receipt (the amount, or quantity × price). The line keeps that pre-tax
+amount as `full_amount_cents` and books only the share: its `amount_cents` (cheques)
+or `line_subtotal_cents` (bills), each tax, and so the input tax credit and the
+amount paid or owed are all that share. The personal share is not booked
+anywhere. A percent on any other kind of account, or on a bill line for an
+inventory item, is a `422`. Omit it, or send `null` or `100`, and the line is
+wholly business. Accounts expose and accept a default `business_use_percent`; the
+web app pre-fills it on lines, but the API never applies it for you, so send it on
+each line that needs it.
+
 Three consequences worth designing around:
 
 - **Plain `DELETE` is not idempotent in the usual sense.** On a posted document it

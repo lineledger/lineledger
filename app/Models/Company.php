@@ -900,6 +900,30 @@ class Company extends Model
     }
 
     /**
+     * Whether this company records the business share of mixed-use expenses
+     * (a home phone used 60% for work): Expense accounts carry a default
+     * Business use %, and purchase lines book only that share of the receipt.
+     * Off by default. It governs what the forms show and pre-fill; a line that
+     * already carries a percent keeps it either way.
+     */
+    public function tracksBusinessUse(): bool
+    {
+        return (bool) data_get($this->settings, 'expenses.business_use', false);
+    }
+
+    /**
+     * Persist the business-use setting, merging into the existing `settings`
+     * JSON without disturbing other keys.
+     */
+    public function setBusinessUseTracking(bool $enabled): void
+    {
+        $settings = $this->settings ?? [];
+        $settings['expenses'] = array_merge($settings['expenses'] ?? [], ['business_use' => $enabled]);
+
+        $this->forceFill(['settings' => $settings])->save();
+    }
+
+    /**
      * Whether this company is a registered Canadian charity — and so can issue
      * official donation receipts and file the T3010. Requires the charity org
      * type, a Canadian jurisdiction, and a CRA registration number on file.

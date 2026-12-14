@@ -60,6 +60,8 @@ class UpdateBillRequest extends FormRequest
             'lines.*.item_id' => ['nullable', 'integer', $inCompany('items')],
             'lines.*.tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
+            // Mixed-use expense: the business share of the line's receipt (Expense accounts only).
+            'lines.*.business_use_percent' => ['nullable', 'numeric', 'gt:0', 'max:100'],
         ];
     }
 }

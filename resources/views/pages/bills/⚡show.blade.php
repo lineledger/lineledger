@@ -300,7 +300,10 @@ new #[Title('Bill')] class extends Component {
             <tbody class="divide-y divide-border">
                 @foreach ($bill->lines as $line)
                     <tr>
-                        <td class="px-4 py-2">{{ $line->description }}</td>
+                        <td class="px-4 py-2">
+                            {{ $line->description }}
+                            <x-business-use-note :percent="$line->business_use_percent" :receipt-cents="$line->full_amount_cents" />
+                        </td>
                         <td class="px-4 py-2 text-muted-foreground">{{ optional($line->account)->code }} — {{ optional($line->account)->name }}</td>
                         <td class="px-4 py-2 text-right">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
