@@ -44,7 +44,7 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
             <li>{{ __('Open Sales → Sales orders, then select New sales order in the top-right corner.') }}</li>
             <li>{{ __('Choose the Customer. Start typing to search, or type a name that is not on the list to add the customer on the spot — the record is created when you save the order, and its default terms and tax code are applied to the order.') }}</li>
             <li>{{ __('The Order # fills in with the next free number in your sequence and the Date defaults to today. You can change either — an order number must be unique within the organization, so a number that is already in use is rejected when you save. Set an Expected date for delivery.') }}</li>
-            <li>{{ __('Optionally choose Terms and a Sales rep, and fill in a Customer PO # and the shipping fields: Ship date, Ship via, FOB, and Tracking #. Sales rep only appears when the Employees feature is on, and it lists your active employees.') }}</li>
+            <li>{{ __('Optionally choose Terms and a Sales rep, and fill in a Customer PO #, Contract signed with (printed as “Contract with” next to the P.O. number), and the shipping fields: Ship date, Ship via, FOB, and Tracking #. Sales rep only appears when the Employees feature is on, and it lists your active employees.') }}</li>
             <li>{{ __('Add a Memo for yourself, or a Customer message — the message is shown to the customer on the printed sales order.') }}</li>
             <li>{{ __('On each line, pick an Item or choose an Account directly, type a Description, and enter the Qty and Unit price. Picking an item fills in its income account, description, unit price, and default tax codes for you. Add a Service date or a Disc % if you need them, and under Tax tick up to two codes — for example GST plus a provincial tax. Class and Location columns appear only if you have turned those dimensions on. The Amount column updates as you type.') }}</li>
             <li>{{ __('Select Add line for more than one thing on the order — pressing Tab from the last cell of the last line adds one too — then select Save sales order.') }}</li>
@@ -112,11 +112,11 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
             {{ __('The draft is a starting point, not a copy of the whole order. It is dated today, numbered with your next invoice number, and its due date comes from the terms (or matches the invoice date if there are none). From the order it takes:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Header — the Customer, the Terms, and the Memo.') }}</li>
+            <li>{{ __('Header — the Customer, the Terms, the Customer PO #, Contract signed with, and the Memo.') }}</li>
             <li>{{ __('Each line — the Item, the Account, the Description, the quantity you entered under Invoice now, the Unit price, and the first Tax code.') }}</li>
         </ul>
         <flux:text>
-            {{ __('It does not carry the Sales rep, the Customer PO #, the Customer message, or the shipping fields, and on each line it drops the second tax code, the Disc %, the Service date, and the Class and Location.') }}
+            {{ __('It does not carry the Sales rep, the Customer message, or the shipping fields, and on each line it drops the second tax code, the Disc %, the Service date, and the Class and Location.') }}
         </flux:text>
 
         <x-docs.callout type="warning" heading="{{ __('Re-enter these on the draft before you post') }}">
