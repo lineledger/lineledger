@@ -116,3 +116,20 @@ it('forbids writes with a read-only key', function () {
     $this->postJson('/api/v1/assets', assetPayload(), ['Authorization' => "Bearer {$readPlain}"])
         ->assertStatus(403);
 });
+
+it('records depreciation already in the books, and keeps it when an update leaves it out', function () {
+    $id = $this->postJson('/api/v1/assets', assetPayload(['cost_cents' => 35000, 'prior_depreciation_cents' => 35000]), assetAuthHeader())
+        ->assertStatus(201)
+        ->assertJsonPath('data.prior_depreciation_cents', 35000)
+        ->json('data.id');
+
+    $this->patchJson("/api/v1/assets/{$id}", assetPayload(['cost_cents' => 35000, 'name' => 'Laptop']), assetAuthHeader())
+        ->assertStatus(200)
+        ->assertJsonPath('data.prior_depreciation_cents', 35000);
+});
+
+it('refuses more depreciation already recorded than the cost less salvage', function () {
+    $this->postJson('/api/v1/assets', assetPayload(['cost_cents' => 35000, 'salvage_value_cents' => 5000, 'prior_depreciation_cents' => 30001]), assetAuthHeader())
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['prior_depreciation_cents']);
+});

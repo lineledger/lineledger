@@ -31,6 +31,7 @@ class AssetResource extends JsonResource
             'in_service_date' => optional($this->in_service_date)->toDateString(),
             'cost_cents' => (int) $this->cost_cents,
             'salvage_value_cents' => (int) $this->salvage_value_cents,
+            'prior_depreciation_cents' => (int) $this->prior_depreciation_cents,
             'useful_life_months' => $this->useful_life_months,
             'status' => $this->status?->value,
             'disposed_at' => optional($this->disposed_at)->toDateString(),

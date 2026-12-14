@@ -19,6 +19,8 @@ use App\Services\Migration\ImportResult;
  */
 class FixedAssetsCompanyImporter implements CompanyCsvImporter
 {
+    use AdaptsWizardImportResult;
+
     public function __construct(protected FixedAssetsImporter $importer) {}
 
     public function templateHeaders(): array
@@ -33,12 +35,18 @@ class FixedAssetsCompanyImporter implements CompanyCsvImporter
 
     public function previewForCompany(string $csvPath, Company $company): ImportResult
     {
-        return $this->importer->preview($csvPath, $this->context($company));
+        return $this->forWorkspaceModal(
+            $this->importer->preview($csvPath, $this->context($company)),
+            fn (array $row): string => "{$row['asset_no']} — {$row['name']}",
+        );
     }
 
     public function commitForCompany(string $csvPath, Company $company): ImportResult
     {
-        return $this->importer->commit($csvPath, $this->context($company));
+        return $this->forWorkspaceModal(
+            $this->importer->commit($csvPath, $this->context($company)),
+            fn (array $row): string => "{$row['asset_no']} — {$row['name']}",
+        );
     }
 
     protected function context(Company $company): ImportContext

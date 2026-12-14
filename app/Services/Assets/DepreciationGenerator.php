@@ -30,8 +30,10 @@ use Illuminate\Support\Facades\Log;
  * Skip rules: months that haven't ended yet (company-timezone today), months
  * whose end falls on or before the lock date (permanently — record those
  * manually), months from the disposal month onward, and months already
- * covered by a pivot row. Voided entries keep their pivot rows, so voided
- * months never regenerate; deleted drafts cascade their rows away and do.
+ * covered by a pivot row or by depreciation recorded before the asset was
+ * registered (see {@see DepreciationSchedule}). Voided entries keep their
+ * pivot rows, so voided months never regenerate; deleted drafts cascade their
+ * rows away and do.
  */
 class DepreciationGenerator
 {
@@ -174,7 +176,8 @@ class DepreciationGenerator
                 continue;
             }
 
-            // A zero month (base rounds to 0¢) has nothing to post; leave it
+            // A zero month (base rounds to 0¢, or depreciation recorded before
+            // the asset was registered covers it) has nothing to post; leave it
             // uncovered so the schedule still totals via the final month.
             if ((int) $row['amount_cents'] === 0) {
                 continue;

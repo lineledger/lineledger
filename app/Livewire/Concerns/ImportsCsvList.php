@@ -10,6 +10,7 @@ use Flux\Flux;
 use Illuminate\Validation\Rules\File;
 use Livewire\Attributes\Computed;
 use Livewire\WithFileUploads;
+use RuntimeException;
 
 /**
  * Shared "Download template + upload → preview → commit" CSV import behaviour
@@ -61,9 +62,13 @@ trait ImportsCsvList
     {
         $this->validate($this->importRules());
 
-        $this->applyImportResult(
-            $this->csvImporter()->previewForCompany($this->importFile->getRealPath(), $this->company),
-        );
+        try {
+            $this->applyImportResult(
+                $this->csvImporter()->previewForCompany($this->importFile->getRealPath(), $this->company),
+            );
+        } catch (RuntimeException $e) {
+            $this->showUnreadableFile($e);
+        }
     }
 
     #[Requires(null, PermissionAction::Create)]
@@ -75,7 +80,13 @@ trait ImportsCsvList
 
         // Re-validate the file before writing and refuse a partial import: if any
         // row is invalid we surface the errors and create nothing.
-        $preview = $importer->previewForCompany($this->importFile->getRealPath(), $this->company);
+        try {
+            $preview = $importer->previewForCompany($this->importFile->getRealPath(), $this->company);
+        } catch (RuntimeException $e) {
+            $this->showUnreadableFile($e);
+
+            return;
+        }
 
         if ($preview->hasErrors()) {
             $this->applyImportResult($preview);
@@ -115,6 +126,18 @@ trait ImportsCsvList
         return collect($this->importPreviewRows ?? [])
             ->where('action', 'create')
             ->count();
+    }
+
+    /**
+     * A file the parser can't read at all (empty, or a required column missing)
+     * throws rather than returning row errors; show it as a file-level error
+     * in the dialog instead of letting it surface as a server error.
+     */
+    protected function showUnreadableFile(RuntimeException $e): void
+    {
+        $this->importPreviewRows = null;
+        $this->importErrors = [['row' => 0, 'message' => $e->getMessage()]];
+        $this->importSummary = [];
     }
 
     protected function applyImportResult(ImportResult $result): void

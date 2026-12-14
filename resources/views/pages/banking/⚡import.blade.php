@@ -6,10 +6,12 @@ use App\Enums\AccountSubtype;
 use App\Enums\BankStatementFormat;
 use App\Enums\BankStatementImportStatus;
 use App\Enums\BillType;
+use App\Enums\PermissionAction;
 use App\Enums\StatementLineMatchStatus;
 use App\Enums\StatementSuggestionSource;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Jobs\ProcessBankStatementImport;
+use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\ManagesStatementLineContacts;
 use App\Livewire\Concerns\ManagesStatementLineTax;
 use App\Models\Account;
@@ -23,6 +25,7 @@ use App\Services\AttachmentService;
 use App\Services\Banking\Import\BankRuleEngine;
 use App\Services\Banking\Import\OpenBillMatcher;
 use App\Services\Banking\Import\StatementImportCommitter;
+use App\Services\Banking\Import\StatementImportUndoer;
 use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Classification\CategorySuggester;
 use App\Services\EditLocks\EditLockManager;
@@ -33,6 +36,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -66,6 +70,18 @@ new #[Title('Import statement')] class extends Component {
 
     /** Set by the commit guard for the modal. */
     public int $unconfirmedCount = 0;
+
+    /** The committed import the Undo import dialog is about; set server-side. */
+    #[Locked]
+    public ?int $undoImportId = null;
+
+    /** @var list<string> Why the import in the Undo dialog can't be undone. */
+    #[Locked]
+    public array $undoBlockers = [];
+
+    /** How many transactions undoing it would delete. */
+    #[Locked]
+    public int $undoTransactionCount = 0;
 
     public function mount(Company $company): void
     {
@@ -127,6 +143,74 @@ new #[Title('Import statement')] class extends Component {
             ->where('is_active', true)
             ->orderBy('code')
             ->get(['id', 'code', 'name']);
+    }
+
+    /**
+     * The account's recent committed imports, newest first, for Undo import.
+     *
+     * @return \Illuminate\Support\Collection<int, BankStatementImport>
+     */
+    #[Computed]
+    public function pastImports()
+    {
+        if (! $this->account_id) {
+            return collect();
+        }
+
+        return BankStatementImport::query()
+            ->where('account_id', $this->account_id)
+            ->where('status', BankStatementImportStatus::Committed->value)
+            ->withCount('lines')
+            ->latest('id')
+            ->limit(10)
+            ->get();
+    }
+
+    #[Requires(null, PermissionAction::Delete)]
+    public function prepareUndo(int $importId): void
+    {
+        $import = BankStatementImport::query()
+            ->where('status', BankStatementImportStatus::Committed->value)
+            ->findOrFail($importId);
+
+        $undoer = app(StatementImportUndoer::class);
+
+        $this->undoImportId = $import->id;
+        $this->undoBlockers = $undoer->blockers($import);
+        $this->undoTransactionCount = count($undoer->createdDocuments($import));
+
+        Flux::modal('undo-import')->show();
+    }
+
+    #[Requires(null, PermissionAction::Delete)]
+    public function undoImport(): void
+    {
+        $import = $this->undoImportId !== null
+            ? BankStatementImport::query()->find($this->undoImportId)
+            : null;
+
+        if ($import === null) {
+            Flux::modal('undo-import')->close();
+
+            return;
+        }
+
+        try {
+            $deleted = app(StatementImportUndoer::class)->undo($import, Auth::user());
+        } catch (\RuntimeException $e) {
+            $this->undoBlockers = [$e->getMessage()];
+
+            return;
+        }
+
+        $this->reset('undoImportId', 'undoBlockers', 'undoTransactionCount');
+        unset($this->pastImports);
+        Flux::modal('undo-import')->close();
+        Flux::toast(variant: 'success', text: trans_choice(
+            '{0} Import undone.|{1} Import undone: :count transaction deleted.|[2,*] Import undone: :count transactions deleted.',
+            $deleted,
+            ['count' => $deleted],
+        ));
     }
 
     #[Computed]
@@ -244,6 +328,30 @@ new #[Title('Import statement')] class extends Component {
     protected function defaultMappingFromProbe(BankStatementImport $import): array
     {
         $headers = $import->parse_meta['headers'] ?? [];
+        $suggested = $import->parse_meta['suggested_mapping'] ?? null;
+
+        // A credit card file whose columns were found but whose sign wasn't:
+        // start from what was detected, and remember the answer by default so
+        // the question is asked once per bank's file layout.
+        if (is_array($suggested)) {
+            if ($this->profileName === '') {
+                $this->saveProfile = true;
+                $this->profileName = __(':account CSV', ['account' => (string) $import->account?->name]);
+            }
+
+            return [
+                'amountMode' => $suggested['amountMode'] ?? 'single',
+                'dateColumn' => $suggested['dateColumn'] ?? ($headers[0] ?? ''),
+                'descriptionColumn' => $suggested['descriptionColumns'][0] ?? '',
+                'amountColumn' => $suggested['amountColumn'] ?? '',
+                'debitColumn' => $suggested['debitColumn'] ?? '',
+                'creditColumn' => $suggested['creditColumn'] ?? '',
+                'balanceColumn' => $suggested['balanceColumn'] ?? '',
+                'dateFormat' => $suggested['dateFormat'] ?? 'Y-m-d',
+                'decimalSeparator' => $suggested['decimalSeparator'] ?? '.',
+                'flipSign' => ($suggested['flipSign'] ?? false) ? '1' : '0',
+            ];
+        }
 
         return [
             'amountMode' => 'single',
@@ -279,6 +387,19 @@ new #[Title('Import statement')] class extends Component {
             'decimalSeparator' => $this->mapping['decimalSeparator'] ?: '.',
             'flipSign' => (bool) ($this->mapping['flipSign'] ?? false),
         ];
+
+        // Keep what the detector found that the form doesn't show (a cheque
+        // number column, further description columns) while the user keeps
+        // its description column.
+        $suggested = $import->parse_meta['suggested_mapping'] ?? null;
+
+        if (is_array($suggested)) {
+            $mapping['checkNumberColumn'] = $suggested['checkNumberColumn'] ?? null;
+
+            if (($suggested['descriptionColumns'][0] ?? null) === ($mapping['descriptionColumns'][0] ?? null)) {
+                $mapping['descriptionColumns'] = array_values((array) $suggested['descriptionColumns']);
+            }
+        }
 
         if ($this->saveProfile && trim($this->profileName) !== '') {
             BankImportProfile::create([
@@ -1033,6 +1154,62 @@ new #[Title('Import statement')] class extends Component {
                 {{ __('Upload & analyze') }}
             </flux:button>
         </div>
+
+        @if ($this->pastImports->isNotEmpty())
+            <div class="mt-6 max-w-2xl rounded-lg border border-border bg-card p-6" data-test="past-imports">
+                <flux:heading>{{ __('Imported statements') }}</flux:heading>
+                <flux:subheading>{{ __('Imported the wrong file, or with the wrong signs? Undo an import to delete every transaction it added and import the file again.') }}</flux:subheading>
+                <table class="mt-4 w-full text-sm">
+                    <tbody>
+                        @foreach ($this->pastImports as $past)
+                            <tr class="border-t border-border" wire:key="past-import-{{ $past->id }}">
+                                <td class="py-2 pe-3">{{ $past->original_filename }}</td>
+                                <td class="py-2 pe-3 text-muted-foreground whitespace-nowrap">
+                                    @if ($past->statement_begin_date && $past->statement_end_date)
+                                        {{ $past->statement_begin_date->toDateString() }} – {{ $past->statement_end_date->toDateString() }}
+                                    @endif
+                                </td>
+                                <td class="py-2 pe-3 text-muted-foreground whitespace-nowrap">{{ trans_choice('{1} :count line|[0,*] :count lines', $past->lines_count, ['count' => $past->lines_count]) }}</td>
+                                <td class="py-2 text-end">
+                                    @callable($this, 'prepareUndo')
+                                    <flux:button size="sm" variant="ghost" icon="arrow-uturn-left" wire:click="prepareUndo({{ $past->id }})" data-test="undo-import-{{ $past->id }}">{{ __('Undo import') }}</flux:button>
+                                    @endcallable
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        <flux:modal name="undo-import" class="max-w-lg" data-test="undo-import-modal">
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Undo this import?') }}</flux:heading>
+                    <flux:subheading>
+                        {{ trans_choice('{0} Its matches to transactions already in your books are removed from the reconciliation, and the import is deleted so you can import the file again.|{1} The :count transaction it added is deleted, its matches to transactions already in your books are removed from the reconciliation, and the import is deleted so you can import the file again.|[2,*] The :count transactions it added are deleted, its matches to transactions already in your books are removed from the reconciliation, and the import is deleted so you can import the file again.', $undoTransactionCount, ['count' => $undoTransactionCount]) }}
+                    </flux:subheading>
+                </div>
+
+                @if ($undoBlockers !== [])
+                    <flux:callout variant="danger" icon="exclamation-triangle" data-test="undo-import-blockers">
+                        <flux:callout.heading>{{ __('This import can’t be undone yet') }}</flux:callout.heading>
+                        <flux:callout.text>
+                            <ul class="list-disc ps-5">
+                                @foreach ($undoBlockers as $blocker)
+                                    <li>{{ $blocker }}</li>
+                                @endforeach
+                            </ul>
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
+                <div class="flex justify-end gap-2">
+                    <flux:modal.close><flux:button variant="ghost">{{ __('Cancel') }}</flux:button></flux:modal.close>
+                    <flux:button variant="danger" wire:click="undoImport" :disabled="$undoBlockers !== []" data-test="undo-import-confirm">{{ __('Undo import') }}</flux:button>
+                </div>
+            </div>
+        </flux:modal>
     @elseif ($import->status->isProcessing())
         {{-- Parsing / matching --}}
         <div class="max-w-2xl space-y-4 rounded-lg border border-border bg-card p-6" wire:poll.1500ms="tick">
@@ -1109,7 +1286,32 @@ new #[Title('Import statement')] class extends Component {
                 </flux:select>
             </div>
 
-            @if (($mapping['amountMode'] ?? 'single') === 'single')
+            @if (($mapping['amountMode'] ?? 'single') === 'single' && ($import->parse_meta['confirm_card_sign'] ?? false))
+                @php $sampleRows = array_slice($import->parse_meta['sample_rows'] ?? [], 0, 5); @endphp
+                <div class="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/40" data-test="card-sign-question">
+                    <flux:heading>{{ __('How does this file show card charges?') }}</flux:heading>
+                    <flux:text>{{ __('Card exports differ, and nothing in the file says which way it goes. Check a purchase in the rows below.') }}</flux:text>
+
+                    @if ($sampleRows !== [] && ($mapping['amountColumn'] ?? '') !== '')
+                        <table class="w-full text-sm">
+                            <tbody>
+                                @foreach ($sampleRows as $sample)
+                                    <tr class="border-t border-amber-200/60 dark:border-amber-900/60">
+                                        <td class="py-1 pe-3 text-muted-foreground">{{ $sample[$mapping['dateColumn'] ?? ''] ?? '' }}</td>
+                                        <td class="py-1 pe-3">{{ $sample[$mapping['descriptionColumn'] ?? ''] ?? '' }}</td>
+                                        <td class="py-1 text-end font-mono">{{ $sample[$mapping['amountColumn']] ?? '' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    @endif
+
+                    <flux:radio.group wire:model="mapping.flipSign">
+                        <flux:radio value="1" :label="__('Charges are positive, payments are negative')" :description="__('AMEX and most card exports')" data-test="card-sign-charges-positive" />
+                        <flux:radio value="0" :label="__('Charges are negative, payments are positive')" data-test="card-sign-charges-negative" />
+                    </flux:radio.group>
+                </div>
+            @elseif (($mapping['amountMode'] ?? 'single') === 'single')
                 <flux:checkbox wire:model="mapping.flipSign" :label="__('This column is positive for withdrawals (flip the sign)')" />
             @endif
 
