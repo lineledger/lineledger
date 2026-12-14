@@ -147,6 +147,12 @@ class FixedAssetsImporter implements Importer
                 continue;
             }
 
+            if ($accumDepCents < 0 || $accumDepCents > max(0, $costCents - $salvageCents)) {
+                $errors[] = ['row' => $rowNum, 'message' => 'accumulated_depreciation_to_date must be between zero and cost less salvage_value.'];
+
+                continue;
+            }
+
             $assetAccountId = $accountByCode[$row['asset_account_code']] ?? null;
             if (! $assetAccountId) {
                 $errors[] = ['row' => $rowNum, 'message' => "Asset account code '{$row['asset_account_code']}' not found."];
@@ -243,6 +249,9 @@ class FixedAssetsImporter implements Importer
                         'in_service_date' => $a['in_service_date']?->toDateString(),
                         'cost_cents' => $costCents,
                         'salvage_value_cents' => $a['salvage'],
+                        // Already credited to accumulated depreciation below, so the
+                        // schedule treats its earliest months as booked.
+                        'prior_depreciation_cents' => $accumCents,
                         'useful_life_months' => $row['useful_life_months'] ? (int) $row['useful_life_months'] : null,
                         'status' => AssetStatus::InService,
                         'is_active' => true,

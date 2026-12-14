@@ -111,7 +111,7 @@ it('renders the depreciation card with statuses and net book value', function ()
     Livewire::test('pages::assets.show', ['company' => $this->company, 'asset' => $asset->fresh()])
         ->assertSeeHtml('data-test="asset-depreciation-schedule"')
         ->assertSee('Auto-depreciation on')
-        ->assertSee('Accumulated (as generated)')
+        ->assertSee('Accumulated depreciation')
         ->assertSee('Net book value')
         ->assertSee('3,500.00') // 360000¢ cost − 10000¢ posted
         ->assertSee('Locked — record manually')
@@ -201,4 +201,66 @@ it('predicts exactly the months the generator drafts', function () {
     // Once drafted, the edit form no longer warns about those months.
     Livewire::test('pages::assets.form', ['company' => $this->company, 'asset' => $asset->fresh()])
         ->assertDontSeeHtml('data-test="asset-catch-up-warning"');
+});
+
+it('saves depreciation already recorded and never drafts it again', function () {
+    historicalAssetForm($this)
+        ->set('prior_depreciation', '2500.00')
+        ->set('auto_depreciate', true)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $asset = Asset::query()->where('name', 'Carried-over truck')->firstOrFail();
+
+    expect($asset->prior_depreciation_cents)->toBe(250000);
+
+    // 100.00 a month from November 2023: 2,500.00 covers the first 25 months,
+    // so only December 2025 through April 2026 are drafted.
+    $created = app(DepreciationGenerator::class)->generateDue($this->company, CarbonImmutable::parse('2026-05-24'));
+
+    expect($created)->toHaveCount(5)
+        ->and($created->first()->entry_date->toDateString())->toBe('2025-12-31');
+});
+
+it('refuses more depreciation already recorded than the cost less salvage', function () {
+    historicalAssetForm($this)
+        ->set('salvage_value', '1000.00')
+        ->set('prior_depreciation', '5000.01')
+        ->call('save')
+        ->assertHasErrors(['prior_depreciation']);
+});
+
+it('shows a fully expensed asset as recorded before, with nothing left to book', function () {
+    $asset = Asset::factory()->create([
+        'asset_account_id' => $this->fixedAssetAccount->id,
+        'in_service_date' => '2023-11-15',
+        'cost_cents' => 35000,
+        'salvage_value_cents' => 0,
+        'prior_depreciation_cents' => 35000,
+        'useful_life_months' => 60,
+        'auto_depreciate' => false,
+    ]);
+
+    Livewire::test('pages::assets.show', ['company' => $this->company, 'asset' => $asset->fresh()])
+        ->assertSeeHtml('data-test="asset-prior-depreciation"')
+        ->assertSeeInOrder(['Accumulated depreciation', '350.00', 'Net book value', '0.00'])
+        ->assertSee('Recorded before')
+        ->assertDontSee('Pending')
+        ->assertDontSee('Projected');
+});
+
+it('labels the schedule a projection when automatic depreciation is off', function () {
+    $asset = Asset::factory()->create([
+        'asset_account_id' => $this->fixedAssetAccount->id,
+        'in_service_date' => '2023-11-15',
+        'cost_cents' => 35000,
+        'salvage_value_cents' => 0,
+        'useful_life_months' => 60,
+        'auto_depreciate' => false,
+    ]);
+
+    Livewire::test('pages::assets.show', ['company' => $this->company, 'asset' => $asset->fresh()])
+        ->assertSee('this schedule is a projection')
+        ->assertSee('Projected')
+        ->assertDontSee('Pending');
 });

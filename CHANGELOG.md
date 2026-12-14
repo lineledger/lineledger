@@ -114,6 +114,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   grid, the Quebec grid, the annual CPP, CPP2 and EI maximums, income-tax cases worked
   by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
   which the engine now matches to the cent ($494.88 and $504.76 a pay).
+- **Undo a statement import.** **Banking → Import statement** lists an account's
+  imported statements with **Undo import**. Undoing one deletes every transaction it
+  added (journal entries, expenses, bill payments, transfers; each leaves its usual
+  deleted-transaction record), unticks its matches to transactions already in the
+  books, and removes the import so the same file can be imported again. It refuses,
+  and says why, while any of those transactions can't be deleted, falls in a closed
+  period, or sits on a completed reconciliation.
+- **Depreciation already recorded on a fixed asset.** The asset form takes the
+  depreciation already in the books before the asset was added (carried over from
+  another system, or the whole cost when it was expensed on purchase), and the API
+  takes it as `prior_depreciation_cents`. It covers the schedule's earliest months,
+  so automatic depreciation never books it again, and the Depreciation card counts it
+  in **Accumulated depreciation** and **Net book value**. Nothing is posted. The
+  fixed-asset CSV import fills it from `accumulated_depreciation_to_date`.
+
+### Changed
+
+- **Credit card CSV imports ask how the file signs charges.** A card statement with
+  one amount column now stops at the mapping step with the columns already filled in
+  and asks whether charges are positive (AMEX and most card exports) or negative,
+  pre-choosing the answer from the file and remembering it for that layout. Before,
+  such files were taken as positive-for-money-in, so every AMEX charge was booked as
+  a payment.
+- **A fixed asset's schedule says when it is only a projection.** With automatic
+  depreciation off, its months show **Projected** rather than **Pending**, and months
+  covered by depreciation already recorded show **Recorded before**.
 
 ### Fixed
 
@@ -131,6 +157,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through the queue** (the way an invoice goes out), a warning when queued email is
   waiting with no queue worker running, and a list of emails that failed in the last
   24 hours with the mail server's error.
+- **The fixed-asset and inventory CSV imports in Opening balances no longer fail with
+  a server error.** Their preview rows lacked what the import dialog shows, so every
+  preview crashed. A file saved by Excel as CSV UTF-8 (with a byte-order mark) also
+  read its first column as missing, and a file missing a required column now shows
+  that as an error in the dialog.
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
   Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the

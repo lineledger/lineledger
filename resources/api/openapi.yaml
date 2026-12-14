@@ -3796,6 +3796,7 @@ components:
         in_service_date: { type: [string, "null"], format: date }
         cost_cents: { type: integer }
         salvage_value_cents: { type: integer }
+        prior_depreciation_cents: { type: integer, description: "Depreciation already in the books before the asset was registered. Covers the schedule's earliest months; register-only, never posted." }
         useful_life_months: { type: [integer, "null"] }
         status: { type: string, enum: [in-service, disposed, sold, lost] }
         disposed_at: { type: [string, "null"], format: date }
@@ -3824,6 +3825,7 @@ components:
         in_service_date: { type: [string, "null"], format: date }
         cost_cents: { type: integer, minimum: 0, maximum: 999999999999 }
         salvage_value_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999 }
+        prior_depreciation_cents: { type: [integer, "null"], minimum: 0, description: "Depreciation already in the books before the asset was registered; at most cost_cents − salvage_value_cents. Register-only, never posted. Left unchanged when omitted on update." }
         useful_life_months: { type: [integer, "null"], minimum: 1, maximum: 1200 }
         status: { type: string, enum: [in-service, disposed, sold, lost] }
         disposed_at: { type: [string, "null"], format: date, description: "Required when status is disposed, sold or lost." }

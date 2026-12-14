@@ -553,6 +553,20 @@ it('imports fixed assets with cost & accumulated depreciation posting to OBE', f
 
     expect((int) $assetAcct->balance_cents)->toBe(4500000);
     expect((int) $accumAcct->balance_cents)->toBe(-1800000); // contra-asset under fixed_asset subtype, debit-normal; credited = negative.
+
+    // The register knows the carried-over depreciation, so the schedule won't book it again.
+    expect(Asset::withoutGlobalScopes()->where('company_id', $this->company->id)->value('prior_depreciation_cents'))->toBe(1800000);
+});
+
+it('refuses accumulated depreciation above the cost less salvage', function () {
+    $assetAcct = Account::withoutGlobalScopes()->where('company_id', $this->company->id)->where('code', '1500')->first();
+
+    $result = app(FixedAssetsImporter::class)->preview(makeCsv(
+        ['asset_no', 'name', 'asset_account_code', 'acquired_date', 'cost', 'salvage_value', 'accumulated_depreciation_to_date'],
+        [['FA-1', 'Laptop', $assetAcct->code, '2023-11-15', '350.00', '50.00', '300.01']],
+    ), $this->ctx);
+
+    expect($result->errors[0]['message'])->toBe('accumulated_depreciation_to_date must be between zero and cost less salvage_value.');
 });
 
 /**

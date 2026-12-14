@@ -2,9 +2,11 @@
 
 namespace App\Services\Banking\Import;
 
+use App\Enums\AccountSubtype;
 use App\Enums\BankStatementImportStatus;
 use App\Enums\SensitiveFeature;
 use App\Enums\StatementLineMatchStatus;
+use App\Models\Account;
 use App\Models\BankImportProfile;
 use App\Models\BankStatementImport;
 use App\Models\BankStatementLine;
@@ -13,6 +15,8 @@ use App\Services\Banking\Import\Contracts\StatementIntelligence;
 use App\Services\Banking\Import\DTO\ColumnMapping;
 use App\Services\Banking\Import\DTO\ParsedStatement;
 use App\Services\Banking\Import\DTO\ParseOptions;
+use App\Services\Banking\Import\DTO\StatementProbe;
+use App\Services\Banking\Import\Support\AmountParser;
 use App\Services\Banking\Import\Support\StatementFingerprint;
 use App\Support\Security\SensitiveFeatureGate;
 use App\Support\Storage\TemporaryLocalFile;
@@ -25,6 +29,13 @@ use Throwable;
  * a request). For tabular formats it resolves a column mapping in priority order:
  * an explicit mapping (the wizard) → a saved profile (by header signature) → the
  * deterministic detector → otherwise it pauses at NeedsMapping for the user.
+ *
+ * A credit card statement with one signed amount column also pauses, with the
+ * detected mapping filled in: nothing in such a file says whether its charges
+ * are positive (AMEX, most card exports) or negative, and guessing wrong books
+ * every charge as a payment. A running balance doesn't settle it for a card:
+ * most show the amount owed, which rises with each charge, so the detector's
+ * balance check (written for bank accounts) reads it backwards.
  */
 class StatementImportProcessor
 {
@@ -67,8 +78,8 @@ class StatementImportProcessor
         if ($format->needsColumnMapping() && $mapping === null) {
             $probe = $parser->sniff($path, $format);
 
-            $mapping = $this->profileMapping($import, $probe->headerSignature)
-                ?? $probe->detectedMapping;
+            $profileMapping = $this->profileMapping($import, $probe->headerSignature);
+            $mapping = $profileMapping ?? $probe->detectedMapping;
 
             // Last resort before asking the user: let the optional AI layer infer the
             // mapping from a sample. The full file is still parsed deterministically.
@@ -88,6 +99,12 @@ class StatementImportProcessor
                         'ai_unavailable' => $useAi && $this->intelligence->lastError() !== null,
                     ],
                 ])->save();
+
+                return;
+            }
+
+            if ($profileMapping === null && $this->cardSignIsUnknown($import, $mapping)) {
+                $this->askForCardSign($import, $probe, $mapping);
 
                 return;
             }
@@ -177,6 +194,56 @@ class StatementImportProcessor
                 'match_status' => StatementLineMatchStatus::Unmatched->value,
             ]);
         }
+    }
+
+    /**
+     * Whether the mapping leaves the sign of a credit card's amounts to a
+     * guess: one signed column. Separate charge and payment columns don't.
+     */
+    private function cardSignIsUnknown(BankStatementImport $import, ColumnMapping $mapping): bool
+    {
+        return $mapping->amountMode !== 'debit_credit'
+            && Account::query()
+                ->whereKey($import->account_id)
+                ->where('subtype', AccountSubtype::CreditCard->value)
+                ->exists();
+    }
+
+    /**
+     * Pause at NeedsMapping with the detected mapping as the suggestion and the
+     * sign pre-chosen from the sample: a card statement is mostly charges, so
+     * when most amounts are positive the file counts charges as positive and
+     * the column is flipped (positive is money into the account here).
+     */
+    private function askForCardSign(BankStatementImport $import, StatementProbe $probe, ColumnMapping $mapping): void
+    {
+        $positive = 0;
+        $negative = 0;
+
+        foreach ($probe->sampleRows as $row) {
+            $cents = AmountParser::toCents($row[$mapping->amountColumn] ?? null, $mapping->decimalSeparator);
+
+            if ($cents > 0) {
+                $positive++;
+            } elseif ($cents < 0) {
+                $negative++;
+            }
+        }
+
+        $suggested = $mapping->toArray();
+        $suggested['flipSign'] = $positive >= $negative;
+
+        $import->forceFill([
+            'status' => BankStatementImportStatus::NeedsMapping->value,
+            'parse_meta' => [
+                'headers' => $probe->headers,
+                'sample_rows' => $probe->sampleRows,
+                'header_signature' => $probe->headerSignature,
+                'ai_unavailable' => false,
+                'suggested_mapping' => $suggested,
+                'confirm_card_sign' => true,
+            ],
+        ])->save();
     }
 
     private function profileMapping(BankStatementImport $import, ?string $headerSignature): ?ColumnMapping
