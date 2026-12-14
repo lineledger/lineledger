@@ -115,6 +115,7 @@ class InvoicePdfRenderer
             'style' => $style,
             'taxSummary' => $this->taxSummary($invoice),
             'paidHomeTotalCents' => $invoice->paidHomeTotalCents(),
+            'paidReceivedHomeCents' => $invoice->paidReceivedHomeCents(),
         ];
     }
 
