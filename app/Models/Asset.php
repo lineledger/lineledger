@@ -18,12 +18,13 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 /**
  * @property ?CarbonInterface $in_service_date
  * @property ?CarbonInterface $disposed_at
+ * @property int $prior_depreciation_cents
  */
 #[Fillable([
     'company_id', 'asset_no', 'name', 'description', 'asset_category_id',
     'asset_account_id', 'accumulated_depreciation_account_id', 'depreciation_expense_account_id',
     'serial_number', 'location',
-    'acquired_date', 'in_service_date', 'cost_cents', 'salvage_value_cents',
+    'acquired_date', 'in_service_date', 'cost_cents', 'salvage_value_cents', 'prior_depreciation_cents',
     'useful_life_months', 'auto_depreciate', 'status', 'disposed_at', 'disposal_notes',
     'source_type', 'source_id', 'notes', 'is_active',
 ])]
@@ -107,11 +108,21 @@ class Asset extends Model
     }
 
     /**
+     * The depreciable base still to depreciate here: cost − salvage − the
+     * depreciation already recorded before the asset was registered.
+     */
+    public function remainingDepreciableCents(): int
+    {
+        return max(0, $this->netCostCents() - (int) $this->prior_depreciation_cents);
+    }
+
+    /**
      * Whether the asset's configuration supports automatic monthly book
      * depreciation: opted in, with an in-service date, a useful life of at
-     * least one month, both depreciation accounts, and a positive depreciable
-     * base. Liveness (is_active) is filtered by the generator's query — a
-     * disposed asset can still back-fill months before its disposal month.
+     * least one month, both depreciation accounts, and some depreciable base
+     * left after the depreciation recorded before it was registered. Liveness
+     * (is_active) is filtered by the generator's query — a disposed asset can
+     * still back-fill months before its disposal month.
      */
     public function isAutoDepreciable(): bool
     {
@@ -120,7 +131,7 @@ class Asset extends Model
             && (int) $this->useful_life_months >= 1
             && $this->accumulated_depreciation_account_id !== null
             && $this->depreciation_expense_account_id !== null
-            && $this->netCostCents() > 0;
+            && $this->remainingDepreciableCents() > 0;
     }
 
     /**
@@ -135,6 +146,7 @@ class Asset extends Model
             'status' => AssetStatus::class,
             'cost_cents' => 'integer',
             'salvage_value_cents' => 'integer',
+            'prior_depreciation_cents' => 'integer',
             'useful_life_months' => 'integer',
             'auto_depreciate' => 'boolean',
             'is_active' => 'boolean',

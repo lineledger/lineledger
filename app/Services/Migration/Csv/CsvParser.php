@@ -24,10 +24,17 @@ class CsvParser
         }
 
         try {
-            $headerRow = fgetcsv($handle);
+            $headerRow = fgetcsv($handle, escape: '');
 
             if ($headerRow === false) {
                 throw new RuntimeException('CSV file is empty.');
+            }
+
+            // Excel's "CSV UTF-8" starts the file with a byte-order mark, which
+            // would otherwise glue itself to the first header ("\u{FEFF}asset_no")
+            // and make that column look missing. Strip the exact 3-byte sequence.
+            if (isset($headerRow[0]) && str_starts_with((string) $headerRow[0], "\u{FEFF}")) {
+                $headerRow[0] = substr((string) $headerRow[0], 3);
             }
 
             $headers = array_map(fn ($h) => strtolower(trim((string) $h)), $headerRow);
@@ -48,7 +55,7 @@ class CsvParser
 
             $rows = [];
 
-            while (($cells = fgetcsv($handle)) !== false) {
+            while (($cells = fgetcsv($handle, escape: '')) !== false) {
                 if ($cells === [null] || $cells === false) {
                     continue;
                 }

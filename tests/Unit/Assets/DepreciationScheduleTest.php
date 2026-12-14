@@ -63,3 +63,24 @@ it('is empty when the math is ineligible', function () {
         ->and(DepreciationSchedule::for(scheduleAsset(['salvage_value_cents' => 100000])))->toBe([])
         ->and(DepreciationSchedule::for(scheduleAsset(['salvage_value_cents' => 150000])))->toBe([]);
 });
+
+it('covers the earliest months with depreciation recorded before the asset was registered', function () {
+    // 2777/month; 6000 covers two full months and 446¢ of the third.
+    $rows = DepreciationSchedule::for(scheduleAsset(['prior_depreciation_cents' => 6000]));
+
+    expect($rows[0]['amount_cents'])->toBe(0)
+        ->and($rows[0]['prior_cents'])->toBe(2777)
+        ->and($rows[1]['amount_cents'])->toBe(0)
+        ->and($rows[2]['prior_cents'])->toBe(446)
+        ->and($rows[2]['amount_cents'])->toBe(2331)
+        ->and($rows[3]['prior_cents'])->toBe(0)
+        ->and(array_sum(array_column($rows, 'amount_cents')))->toBe(94000)
+        ->and($rows[35]['cumulative_cents'])->toBe(100000);
+});
+
+it('leaves nothing to book when the whole base was recorded before', function () {
+    $rows = DepreciationSchedule::for(scheduleAsset(['prior_depreciation_cents' => 100000]));
+
+    expect(array_sum(array_column($rows, 'amount_cents')))->toBe(0)
+        ->and(array_sum(array_column($rows, 'prior_cents')))->toBe(100000);
+});

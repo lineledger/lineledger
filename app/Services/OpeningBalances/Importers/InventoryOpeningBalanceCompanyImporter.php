@@ -18,6 +18,8 @@ use App\Services\Migration\ImportResult;
  */
 class InventoryOpeningBalanceCompanyImporter implements CompanyCsvImporter
 {
+    use AdaptsWizardImportResult;
+
     public function __construct(protected InventoryOpeningBalanceImporter $importer) {}
 
     public function templateHeaders(): array
@@ -32,12 +34,18 @@ class InventoryOpeningBalanceCompanyImporter implements CompanyCsvImporter
 
     public function previewForCompany(string $csvPath, Company $company): ImportResult
     {
-        return $this->importer->preview($csvPath, $this->context($company));
+        return $this->forWorkspaceModal(
+            $this->importer->preview($csvPath, $this->context($company)),
+            fn (array $row): string => "{$row['sku']} — {$row['item']}",
+        );
     }
 
     public function commitForCompany(string $csvPath, Company $company): ImportResult
     {
-        return $this->importer->commit($csvPath, $this->context($company));
+        return $this->forWorkspaceModal(
+            $this->importer->commit($csvPath, $this->context($company)),
+            fn (array $row): string => "{$row['sku']} — {$row['item']}",
+        );
     }
 
     protected function context(Company $company): ImportContext

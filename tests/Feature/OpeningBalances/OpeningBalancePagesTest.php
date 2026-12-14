@@ -3,11 +3,13 @@
 use App\Enums\CompanyRole;
 use App\Enums\InvoiceStatus;
 use App\Models\Account;
+use App\Models\Asset;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Models\Invoice;
+use App\Models\Item;
 use App\Models\JournalEntry;
 use App\Models\OpeningBalanceState;
 use App\Models\User;
@@ -290,6 +292,56 @@ it('imports a trial balance CSV through the page and applies it', function () {
     $entry = JournalEntry::withoutGlobalScopes()->find($state->journal_entry_id);
     expect($entry->totalDebitsCents())->toBe(143000);
     expect($entry->isBalanced())->toBeTrue();
+});
+
+it('imports a fixed-asset CSV that Excel saved with a byte-order mark', function () {
+    $company = ($this->companyAs)(CompanyRole::Owner);
+    OpeningBalanceState::create(['company_id' => $company->id, 'as_of_date' => '2026-06-30']);
+
+    $csv = "\u{FEFF}asset_no,name,asset_account_code,acquired_date,in_service_date,cost\nFA-1,Laptop,1500,2023-11-15,2023-11-15,350.00\n";
+
+    Livewire::test('pages::opening-balances.index', ['company' => $company])
+        ->call('openExtraImport', 'fixed_assets')
+        ->set('importFile', UploadedFile::fake()->createWithContent('assets.csv', $csv))
+        ->call('previewImport')
+        ->assertSet('importErrors', [])
+        ->call('runImport')
+        ->assertSet('importErrors', []);
+
+    expect(Asset::query()->where('asset_no', 'FA-1')->value('cost_cents'))->toBe(35000);
+});
+
+it('imports opening inventory quantities through the workspace dialog', function () {
+    $company = ($this->companyAs)(CompanyRole::Owner);
+    OpeningBalanceState::create(['company_id' => $company->id, 'as_of_date' => '2026-06-30']);
+    Item::factory()->tracked()->create(['company_id' => $company->id, 'sku' => 'WIDGET-1', 'name' => 'Widget']);
+
+    Livewire::test('pages::opening-balances.index', ['company' => $company])
+        ->call('openExtraImport', 'inventory')
+        ->set('importFile', UploadedFile::fake()->createWithContent('stock.csv', "sku,qty_on_hand,unit_cost\nWIDGET-1,4,2.50\n"))
+        ->call('previewImport')
+        ->assertSet('importErrors', [])
+        ->assertSee('WIDGET-1 — Widget')
+        ->call('runImport')
+        ->assertSet('importErrors', [])
+        ->assertSet('importPreviewRows', null);
+});
+
+it('shows a CSV missing a required column as an error, not a server error', function () {
+    $company = ($this->companyAs)(CompanyRole::Owner);
+    OpeningBalanceState::create(['company_id' => $company->id, 'as_of_date' => '2026-06-30']);
+
+    $csv = "Asset Number,name,asset_account_code,acquired_date,cost\nFA-1,Laptop,1500,2023-11-15,350.00\n";
+
+    Livewire::test('pages::opening-balances.index', ['company' => $company])
+        ->call('openExtraImport', 'fixed_assets')
+        ->set('importFile', UploadedFile::fake()->createWithContent('assets.csv', $csv))
+        ->call('previewImport')
+        ->assertSet('importErrors', [['row' => 0, 'message' => 'CSV is missing required column(s): asset_no']])
+        ->call('runImport')
+        ->assertSet('importErrors', [['row' => 0, 'message' => 'CSV is missing required column(s): asset_no']]);
+
+    expect(Asset::query()->count())->toBe(0);
 });
 
 it('streams a CSV template for every workspace step', function () {
