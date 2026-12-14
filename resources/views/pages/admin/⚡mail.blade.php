@@ -1,9 +1,12 @@
 <?php
 
+use App\Notifications\Admin\QueuedMailTestNotification;
+use App\Support\Mail\MailQueueHealth;
 use App\Support\MailSettings;
 use Flux\Flux;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -82,7 +85,32 @@ new #[Title('Site Admin — Email')] class extends Component {
             return;
         }
 
-        Flux::toast(variant: 'success', text: __('Test email sent to :email.', ['email' => $email]));
+        Flux::toast(variant: 'success', text: __('Test email sent to :email. This proves the SMTP settings; invoices and statements also need the queue worker, so send a test through the queue too.', ['email' => $email]));
+    }
+
+    /**
+     * Queue a test the way an invoice goes out: through the worker, From the
+     * address customer mail uses. The direct test above can pass while this fails.
+     */
+    public function sendQueuedTest(): void
+    {
+        $email = (string) auth()->user()?->email;
+
+        if (! MailSettings::configured()) {
+            Flux::toast(variant: 'warning', text: __('Email isn\'t set up yet, so a test message would only be written to the log. Save your SMTP settings first.'));
+
+            return;
+        }
+
+        try {
+            Notification::route('mail', $email)->notify(new QueuedMailTestNotification);
+        } catch (Throwable $e) {
+            Flux::toast(variant: 'danger', text: __('The test email could not be sent: :error', ['error' => Str::limit($e->getMessage(), 300)]));
+
+            return;
+        }
+
+        Flux::toast(variant: 'success', text: __('Queued a test email to :email. If it doesn\'t arrive in a minute or two, check the warnings on this page.', ['email' => $email]));
     }
 
     public function forget(): void
@@ -102,6 +130,18 @@ new #[Title('Site Admin — Email')] class extends Component {
             MailSettings::configured() => 'environment',
             default => 'unconfigured',
         };
+    }
+
+    /** Jobs on the mail queue no worker has picked up, or null when that can't be told. */
+    public function stuckJobCount(): ?int
+    {
+        return MailQueueHealth::stuckJobCount();
+    }
+
+    /** @return list<array{job: string, failed_at: string, error: string}> */
+    public function recentMailFailures(): array
+    {
+        return MailQueueHealth::recentMailFailures();
     }
 
     public function savedHost(): string
@@ -153,6 +193,27 @@ new #[Title('Site Admin — Email')] class extends Component {
             </flux:callout>
         @endif
 
+        @if (($stuck = $this->stuckJobCount()) > 0)
+            <flux:callout variant="warning" icon="clock" data-test="mail-queue-stuck">
+                <flux:callout.heading>{{ trans_choice(':count queued email or job is waiting|:count queued emails or jobs are waiting', $stuck, ['count' => $stuck]) }}</flux:callout.heading>
+                <flux:callout.text>{{ __('The queue worker doesn\'t appear to be running, so invoices, statements, reminders and portal emails aren\'t being sent. The test email below doesn\'t use the queue, so it can still arrive. Start the worker (php artisan queue:work) and the waiting emails go out.') }}</flux:callout.text>
+            </flux:callout>
+        @endif
+
+        @if (($failures = $this->recentMailFailures()) !== [])
+            <flux:callout variant="danger" icon="exclamation-circle" data-test="mail-queue-failures">
+                <flux:callout.heading>{{ __('Emails failed in the last 24 hours') }}</flux:callout.heading>
+                <flux:callout.text>
+                    <ul class="list-disc space-y-1 ps-5">
+                        @foreach ($failures as $failure)
+                            <li><span class="font-medium">{{ $failure['job'] }}</span> · {{ $failure['failed_at'] }} — <span class="break-all">{{ $failure['error'] }}</span></li>
+                        @endforeach
+                    </ul>
+                </flux:callout.text>
+                <flux:callout.text>{{ __('Once the cause is fixed, php artisan queue:retry all sends them again.') }}</flux:callout.text>
+            </flux:callout>
+        @endif
+
         <form wire:submit="save" class="space-y-4">
             <div class="grid gap-4 sm:grid-cols-[1fr_8rem]">
                 <flux:input wire:model="host" :label="__('SMTP server')" placeholder="smtp.example.com" data-test="mail-host" />
@@ -183,6 +244,7 @@ new #[Title('Site Admin — Email')] class extends Component {
             <div class="flex flex-wrap items-center gap-3">
                 <flux:button type="submit" variant="primary" data-test="mail-save">{{ __('Save') }}</flux:button>
                 <flux:button type="button" wire:click="sendTest" data-test="mail-send-test">{{ __('Send a test email to me') }}</flux:button>
+                <flux:button type="button" wire:click="sendQueuedTest" data-test="mail-send-queued-test">{{ __('Send a test through the queue') }}</flux:button>
                 @if ($this->status() === 'saved')
                     <flux:button type="button" variant="ghost" wire:click="forget"
                         wire:confirm="{{ __('Remove the settings saved here? Email goes back to the server\'s settings, if it has any.') }}"

@@ -8,16 +8,16 @@ use App\Models\Invoice;
 use App\Services\Reporting\InvoicePdfRenderer;
 use App\Support\DocumentNumbers;
 use App\Support\Locales;
+use App\Support\Mail\CustomerMailSender;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Str;
 
 /**
  * Emails an invoice to a customer with a one-click "View & pay" magic link and
- * the invoice PDF attached. Sent from the platform's verified address (so DKIM/SPF
- * align) but shown under the company's name, with Reply-To pointed at the company
+ * the invoice PDF attached. Sent from the installation's address
+ * ({@see CustomerMailSender}) but shown under the company's name, with Reply-To pointed at the company
  * so customer replies reach them. The message body is editable per send. The PDF
  * is rendered at delivery time so the queued job stays small.
  */
@@ -69,13 +69,12 @@ class InvoiceSharedNotification extends Notification implements CustomerFacingNo
         $amount = DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number($this->invoice->total_cents / 100, 2)).' '.$this->company->currency_code;
         $renderer = app(InvoicePdfRenderer::class);
 
-        // Send from a no-reply mailbox on the platform's verified domain so the
-        // envelope still aligns with DKIM/SPF — Resend verifies the whole domain,
-        // not individual mailboxes. We can't send *as* the company's own address
-        // (that domain isn't verified with our sender), so the company is surfaced
-        // through the display name and Reply-To instead, and the From is a no-reply
-        // nobody is expected to write back to.
-        $fromAddress = 'no-reply@'.Str::after(config('mail.from.address'), '@');
+        // We can't send *as* the company's own address (that domain isn't one
+        // this installation may send for), so the From is the installation's
+        // own address — the configured one, or MAIL_NO_REPLY_ADDRESS where the
+        // provider verifies a whole domain — and the company is surfaced
+        // through the display name and Reply-To instead.
+        $fromAddress = CustomerMailSender::fromAddress();
 
         $mail = (new MailMessage)
             ->subject(__('Invoice :no from :company', ['no' => $this->invoice->invoice_no, 'company' => $companyName]))

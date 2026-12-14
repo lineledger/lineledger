@@ -1,10 +1,21 @@
 <?php
 
+use App\Jobs\SendPaymentRemindersForCompany;
 use App\Models\SiteSetting;
 use App\Models\User;
+use App\Notifications\Admin\QueuedMailTestNotification;
+use App\Notifications\Sales\InvoiceSharedNotification;
+use App\Support\Mail\CustomerMailSender;
+use App\Support\Mail\MailQueueHealth;
 use App\Support\MailSettings;
+use Carbon\CarbonInterface;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 /**
@@ -227,4 +238,129 @@ it('sends a site admin without two-factor authentication to turn it on before se
         ->assertSee('data-test="mail-banner-enable-2fa"', false)
         ->assertSee(route('security.edit'), false)
         ->assertDontSee('data-test="mail-banner-set-up"', false);
+});
+
+/*
+ * Invoices and statements are queued and were sent From a made-up no-reply@ on
+ * the configured domain, so the direct test passed while an SMTP login that owns
+ * one mailbox refused every invoice in the worker, and the page that sent it
+ * still said "sent". Customer mail now uses the configured address, and
+ * /admin/mail tests the queued path and shows what is stuck or failing.
+ */
+it('sends customer mail from the configured address unless a no-reply address is set', function () {
+    config(['mail.from.address' => 'books@example.com', 'mail.no_reply_address' => null]);
+    expect(CustomerMailSender::fromAddress())->toBe('books@example.com');
+
+    config(['mail.no_reply_address' => '  ']);
+    expect(CustomerMailSender::fromAddress())->toBe('books@example.com');
+
+    config(['mail.no_reply_address' => 'no-reply@example.com']);
+    expect(CustomerMailSender::fromAddress())->toBe('no-reply@example.com');
+});
+
+it('sends customer mail from the address saved at /admin/mail, over an environment no-reply address', function () {
+    config(['mail.no_reply_address' => 'no-reply@platform.test']);
+    MailSettings::save([
+        'host' => 'smtp.example.com', 'port' => 587, 'username' => 'books@example.com', 'password' => 'x',
+        'from_address' => 'books@example.com', 'from_name' => 'Books',
+    ]);
+
+    MailSettings::apply();
+
+    expect(CustomerMailSender::fromAddress())->toBe('books@example.com');
+});
+
+it('queues a test email from the customer-mail address', function () {
+    Notification::fake();
+    config(['mail.from.address' => 'books@example.com', 'mail.no_reply_address' => null]);
+    $this->actingAs(mailSettingsAdmin());
+
+    Livewire::test('pages::admin.mail')->call('sendQueuedTest');
+
+    Notification::assertSentOnDemand(
+        QueuedMailTestNotification::class,
+        function (QueuedMailTestNotification $notification, array $channels, AnonymousNotifiable $notifiable): bool {
+            return $notifiable->routeNotificationFor('mail') === 'admin@example.com'
+                && $notification->toMail($notifiable)->from[0] === 'books@example.com';
+        },
+    );
+    expect(new QueuedMailTestNotification)->toBeInstanceOf(ShouldQueue::class);
+});
+
+it('does not queue a test email when there is no mail server', function () {
+    Notification::fake();
+    withoutMailServer();
+    $this->actingAs(mailSettingsAdmin());
+
+    Livewire::test('pages::admin.mail')->call('sendQueuedTest');
+
+    Notification::assertNothingSent();
+});
+
+function queueMailJob(int $secondsAgo, ?int $reservedAt = null, string $queue = 'default'): void
+{
+    DB::table('jobs')->insert([
+        'queue' => $queue,
+        'payload' => '{}',
+        'attempts' => 0,
+        'reserved_at' => $reservedAt,
+        'available_at' => now()->subSeconds($secondsAgo)->getTimestamp(),
+        'created_at' => now()->subSeconds($secondsAgo)->getTimestamp(),
+    ]);
+}
+
+it('warns when queued mail is waiting with no worker to send it', function () {
+    config(['queue.default' => 'database']);
+    $this->actingAs(mailSettingsAdmin());
+
+    queueMailJob(30); // just queued: a worker may be about to take it
+    queueMailJob(MailQueueHealth::STUCK_AFTER_SECONDS + 60, reservedAt: now()->getTimestamp()); // a worker has it
+    queueMailJob(MailQueueHealth::STUCK_AFTER_SECONDS + 60, queue: 'heavy'); // not the mail queue
+
+    expect(MailQueueHealth::stuckJobCount())->toBe(0);
+    Livewire::test('pages::admin.mail')->assertDontSeeHtml('data-test="mail-queue-stuck"');
+
+    queueMailJob(MailQueueHealth::STUCK_AFTER_SECONDS + 60);
+
+    expect(MailQueueHealth::stuckJobCount())->toBe(1);
+    Livewire::test('pages::admin.mail')->assertSeeHtml('data-test="mail-queue-stuck"');
+});
+
+it('cannot tell whether mail is stuck on a queue that is not the database', function () {
+    config(['queue.default' => 'sync']);
+
+    expect(MailQueueHealth::stuckJobCount())->toBeNull();
+});
+
+function failQueuedJob(string $displayName, string $error, ?CarbonInterface $at = null): void
+{
+    DB::table('failed_jobs')->insert([
+        'uuid' => (string) Str::uuid(),
+        'connection' => 'database',
+        'queue' => 'default',
+        'payload' => json_encode(['displayName' => $displayName]),
+        'exception' => $error."\n#0 /app/vendor/stack.php(1): trace",
+        'failed_at' => ($at ?? now())->toDateTimeString(),
+    ]);
+}
+
+it('lists emails that failed in the worker, with the error', function () {
+    $this->actingAs(mailSettingsAdmin());
+
+    Livewire::test('pages::admin.mail')->assertDontSeeHtml('data-test="mail-queue-failures"');
+
+    failQueuedJob(InvoiceSharedNotification::class, 'Symfony\Component\Mailer\Exception\TransportException: 553 5.7.1 Sender address rejected: not owned by user');
+    failQueuedJob(SendPaymentRemindersForCompany::class, 'RuntimeException: not a mail job');
+    failQueuedJob(InvoiceSharedNotification::class, 'TransportException: too old', now()->subDays(2));
+
+    $failures = MailQueueHealth::recentMailFailures();
+
+    expect($failures)->toHaveCount(1)
+        ->and($failures[0]['job'])->toBe('InvoiceSharedNotification')
+        ->and($failures[0]['error'])->toContain('553 5.7.1 Sender address rejected')
+        ->and($failures[0]['error'])->not->toContain('#0');
+
+    Livewire::test('pages::admin.mail')
+        ->assertSeeHtml('data-test="mail-queue-failures"')
+        ->assertSee('Sender address rejected');
 });

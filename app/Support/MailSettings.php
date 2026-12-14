@@ -146,6 +146,9 @@ final class MailSettings
                 'mail.mailers.smtp.password' => $saved['password'],
                 'mail.from.address' => $saved['from_address'],
                 'mail.from.name' => $saved['from_name'],
+                // The SMTP login saved here owns from_address, not an
+                // environment no-reply mailbox: send customer mail from it too.
+                'mail.no_reply_address' => null,
                 self::FALLBACK_FLAG => false,
             ]);
 

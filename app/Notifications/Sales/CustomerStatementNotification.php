@@ -10,12 +10,12 @@ use App\Services\Reporting\CustomerStatementPdfRenderer;
 use App\Services\Reporting\OpenDocumentAgingBuilder;
 use App\Support\DocumentNumbers;
 use App\Support\Locales;
+use App\Support\Mail\CustomerMailSender;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Str;
 
 /**
  * Emails a customer statement with a magic link to the live portal statement
@@ -100,10 +100,9 @@ class CustomerStatementNotification extends Notification implements CustomerFaci
 
         $renderer = app(CustomerStatementPdfRenderer::class);
 
-        // Send from a no-reply mailbox on the platform's verified domain so the
-        // envelope still aligns with DKIM/SPF; the company is surfaced through
-        // the display name and Reply-To (see InvoiceSharedNotification).
-        $fromAddress = 'no-reply@'.Str::after(config('mail.from.address'), '@');
+        // Sent from the installation's own address; the company is surfaced
+        // through the display name and Reply-To (see InvoiceSharedNotification).
+        $fromAddress = CustomerMailSender::fromAddress();
 
         $mail = (new MailMessage)
             ->subject(__('Statement from :company', ['company' => $companyName]))

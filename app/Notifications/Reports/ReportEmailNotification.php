@@ -7,13 +7,13 @@ use App\Models\Company;
 use App\Models\User;
 use App\Services\Reporting\Render\ReportRenderer;
 use App\Support\Locales;
+use App\Support\Mail\CustomerMailSender;
 use Closure;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Str;
 
 /**
  * Emails a report with its PDF (and optionally Excel) attached. Carries only
@@ -78,10 +78,10 @@ class ReportEmailNotification extends Notification implements CustomerFacingNoti
         $senderName = $this->senderName ?: $companyName;
         $renderer = app(ReportRenderer::class);
 
-        // Same rationale as InvoiceSharedNotification: send from a no-reply
-        // mailbox on the platform's verified domain so DKIM/SPF align, and
-        // surface the company through the display name and Reply-To.
-        $fromAddress = 'no-reply@'.Str::after(config('mail.from.address'), '@');
+        // Same rationale as InvoiceSharedNotification: send from the
+        // installation's own address and surface the company through the
+        // display name and Reply-To.
+        $fromAddress = CustomerMailSender::fromAddress();
 
         $subject = $this->subjectLine
             ?? __(':report from :company', ['report' => $this->reportLabel, 'company' => $companyName]);
