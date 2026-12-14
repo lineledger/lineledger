@@ -66,6 +66,7 @@
             </td>
             <td style="width: 45%;">
                 <h1 class="title">{{ __('SALES ORDER') }}</h1>
+                @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::UnderTitle])
                 <table class="meta">
                     <tr>
                         <th>{{ __('Date') }}</th>
@@ -107,12 +108,18 @@
             <th>{{ __('Terms') }}</th>
             <th>{{ __('Expected') }}</th>
             <th>{{ __('P.O. #') }}</th>
+            @if (filled($salesOrder->contract_contact))
+                <th>{{ __('Contract with') }}</th>
+            @endif
             <th>{{ __('Rep') }}</th>
         </tr>
         <tr>
             <td>{{ optional($salesOrder->terms)->name ?? '—' }}</td>
             <td>{{ \App\Support\Locales::formatDate($salesOrder->expected_date, $dateFormat) }}</td>
             <td>{{ $salesOrder->customer_po ?: '—' }}</td>
+            @if (filled($salesOrder->contract_contact))
+                <td>{{ $salesOrder->contract_contact }}</td>
+            @endif
             <td>{{ optional($salesOrder->salesRep)->display_name ?? '—' }}</td>
         </tr>
     </table>
@@ -194,14 +201,7 @@
     </table>
 
     <div class="footer">
-        @include('pdf.partials.registration-numbers')
-        @php
-            $provincialTaxNumber = $company->provincialTaxNumber();
-            $provincialTaxLabel = $company->provincialTaxLabel();
-        @endphp
-        @if ($settings->show_tax_number && filled($provincialTaxNumber))
-            <div class="taxno">{{ __(':tax No.', ['tax' => $provincialTaxLabel]) }} {{ $provincialTaxNumber }}</div>
-        @endif
+        @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::Footer])
         @if (filled($salesOrder->customer_message))
             <div class="message">{{ $salesOrder->customer_message }}</div>
         @endif

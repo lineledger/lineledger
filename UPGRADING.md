@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.4` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.5` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -32,7 +32,7 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.4 add none). Each
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.5 add none). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
@@ -51,6 +51,95 @@ newest first.
   or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
+
+## 1.5.4 → 1.5.5
+
+Released 2026-12-13. An Income or Expense account can carry two default tax codes (GST
+and QST in Quebec), invoices can be numbered with a fixed suffix such as the year,
+sales documents gain a **Contract signed with** field and a choice of where
+registration numbers print, and a paid foreign-currency invoice prints the
+home-currency total it was recorded at. Dismissed Inbox items can be restored or
+deleted with their files, invited people join their organization instead of being
+asked to set one up, and Laravel and other dependencies move past new security
+advisories. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` and Laravel 13 are the same as in 1.5.4; Laravel moves to 13.46.0 for six
+security advisories, with the other dependency updates listed in `CHANGELOG.md`. TCPDF
+stays on 6.11.4: `composer.json` ignores its one SSRF advisory, which needs a URL that
+LineLedger never gives it, because the fix (TCPDF 7) can't print T4 slips or merged
+PDFs yet. `docker-compose.yml`, `backup.sh` and `restore.sh` are unchanged. **Three
+migrations, no new backfills, and no new app settings.**
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.5` in the filenames.
+
+### What happens
+
+- **The migrations** add columns that stay empty or at their defaults until someone
+  uses the new features: `accounts.default_secondary_tax_code_id`,
+  `contract_contact` on `invoices`, `estimates` and `sales_orders`, and
+  `number_suffix`, `show_contract_contact` and `tax_number_position` on
+  `invoice_settings`. Nothing is backfilled.
+- **Documents print as before.** Registration numbers stay at the bottom of the page
+  until someone picks **Under the document title** under Settings → Invoices → Tax &
+  footer, and invoice numbering is unchanged until someone sets a suffix under
+  Numbering. One thing appears on its own: a foreign-currency invoice that is paid in
+  full now prints, in grey under Balance Due, the home-currency total it was recorded
+  at.
+- **Accounts keep their one default tax code.** A second one applies only once someone
+  adds it in Chart of Accounts. Expense and reimbursement lines now pick up an
+  account's default tax code, as bills and cheques already did.
+- **Fulfilling a sales order carries its Customer PO #** to the invoice it creates,
+  along with any contract contact.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.5 (or stay on 1.5, which moves to 1.5.5 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.5.4 `docker-compose.yml` is the 1.5.5 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.5 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.5 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.5`. Settings → Invoices shows **Where registration
+numbers print** under Tax & footer and a **Numbering** section, and the Inbox has
+**Active** and **Dismissed** views.
+
+### Rolling back
+
+The schema changes are added columns, which 1.5.4 ignores, so you can deploy 1.5.4
+again (`LINELEDGER_VERSION=1.5.4`, or `v1.5.4`) without a restore. What 1.5.4 does
+with the new data:
+
+- **An invoice-number suffix is ignored, and numbering goes wrong.** 1.5.4 counts on
+  from the last digits of the latest invoice number, so after `877/027` it offers
+  `877/028`. An organization that set a suffix should type its invoice numbers by
+  hand until it returns to 1.5.5.
+- **The rest is kept but not used.** An account's second default tax code no longer
+  fills in on lines, contract contacts neither show nor print, registration numbers
+  print at the bottom of the page again, and paid foreign invoices stop printing the
+  home total. All of it is back when you return to 1.5.5.
+- **Inbox.** Dismissed items stay hidden, with no Dismissed view to restore them from.
+  Deleted items and their files are gone either way.
 
 ## 1.5.3 → 1.5.4
 

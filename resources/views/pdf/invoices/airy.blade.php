@@ -147,6 +147,7 @@
     </table>
 
     <h1 class="title">{{ __('INVOICE') }}</h1>
+    @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::UnderTitle, 'align' => 'left'])
 
     <table class="full top">
         <tr>
@@ -176,6 +177,9 @@
                     @endif
                     @if (filled($invoice->customer_po))
                         <tr><td class="k label">{{ __('P.O. #') }}</td><td>{{ $invoice->customer_po }}</td></tr>
+                    @endif
+                    @if (filled($invoice->contract_contact))
+                        <tr><td class="k label">{{ __('Contract with') }}</td><td>{{ $invoice->contract_contact }}</td></tr>
                     @endif
                     @if ($invoice->salesRep)
                         <tr><td class="k label">{{ __('Rep') }}</td><td>{{ $invoice->salesRep->display_name }}</td></tr>
@@ -261,9 +265,11 @@
                         <div class="instructions">{{ $settings->payment_instructions }}</div>
                     </div>
                 @endif
-                <div class="regs">
-                    @include('pdf.invoices.partials.tax-numbers')
-                </div>
+                @if ($settings->registrationNumberPosition() === \App\Enums\RegistrationNumberPosition::Footer)
+                    <div class="regs">
+                        @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::Footer])
+                    </div>
+                @endif
             </td>
             <td style="width: 50%;">
                 {{-- The breakdown only when there is something between the lines
@@ -292,6 +298,14 @@
                         <td class="k">{{ __('Balance Due') }}</td>
                         <td class="v">{{ \App\Support\DocumentNumbers::withSymbol($money((int) $invoice->balanceCents()), $currencySymbol) }}</td>
                     </tr>
+                    {{-- A paid foreign-currency invoice also shows, in grey, the
+                         home-currency total it was recorded at. --}}
+                    @if (($paidHomeTotalCents ?? null) !== null)
+                        <tr class="home-total" style="color: #6b7280; font-size: 9.5px;">
+                            <td class="k">{{ __('Recorded in :currency', ['currency' => $company->currency_code]) }}</td>
+                            <td class="v">{{ \App\Support\DocumentNumbers::withSymbol($money($paidHomeTotalCents), \App\Support\Currency::symbol($company->currency_code)) }}</td>
+                        </tr>
+                    @endif
                 </table>
             </td>
         </tr>

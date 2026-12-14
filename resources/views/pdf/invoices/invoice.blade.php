@@ -99,6 +99,7 @@
             </td>
             <td style="width: 45%;">
                 <h1 class="title">{{ __('INVOICE') }}</h1>
+                @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::UnderTitle])
                 <table class="meta">
                     <tr>
                         <th>{{ __('Date') }}</th>
@@ -140,12 +141,18 @@
             <th>{{ __('Terms') }}</th>
             <th>{{ __('Due Date') }}</th>
             <th>{{ __('P.O. #') }}</th>
+            @if (filled($invoice->contract_contact))
+                <th>{{ __('Contract with') }}</th>
+            @endif
             <th>{{ __('Rep') }}</th>
         </tr>
         <tr>
             <td>{{ optional($invoice->terms)->name ?? '—' }}</td>
             <td>{{ \App\Support\Locales::formatDate($invoice->due_date, $dateFormat) }}</td>
             <td>{{ $invoice->customer_po ?: '—' }}</td>
+            @if (filled($invoice->contract_contact))
+                <td>{{ $invoice->contract_contact }}</td>
+            @endif
             <td>{{ optional($invoice->salesRep)->display_name ?? '—' }}</td>
         </tr>
     </table>
@@ -257,12 +264,20 @@
                 <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($invoice->balanceCents() / 100, 2), $currencySymbol) }}</td>
             </tr>
         @endif
+        {{-- A paid foreign-currency invoice also shows, in grey, the home-currency
+             total it was recorded at (Invoice::paidHomeTotalCents()). --}}
+        @if (($paidHomeTotalCents ?? null) !== null)
+            <tr class="home-total muted" style="font-size: 9px;">
+                <td>{{ __('Recorded in :currency', ['currency' => $company->currency_code]) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::withSymbol(\App\Support\DocumentNumbers::number($paidHomeTotalCents / 100, 2), \App\Support\Currency::symbol($company->currency_code)) }}</td>
+            </tr>
+        @endif
     </table>
 
     @include('pdf.invoices.partials.payment-schedule')
 
     <div class="footer">
-        @include('pdf.invoices.partials.tax-numbers')
+        @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::Footer])
         @if (filled($invoice->customer_message))
             <div class="message">{{ $invoice->customer_message }}</div>
         @endif

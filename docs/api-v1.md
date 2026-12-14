@@ -6,7 +6,7 @@ drive documents through the general ledger, read-only reports, and a sync feed.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
-> machine-readable OpenAPI 3.2 spec (version `1.5.4`), served **unauthenticated** at
+> machine-readable OpenAPI 3.2 spec (version `1.5.5`), served **unauthenticated** at
 > **`GET /api/v1/openapi.json`** (source: `resources/api/openapi.yaml`). It covers
 > every resource in [§3](#3-the-resource-map). Point your client generator at that;
 > read this to understand how the API behaves.
@@ -85,6 +85,20 @@ status code. The spec got stricter and more complete:
   documents its `blockers`; and an item's `income_account_id` is documented as
   nullable — it's still required when you create or update an item, but an item
   stored without one (an import, or older data) returns `null`.
+
+## What's new in 1.5.5 for integrators
+
+- **Accounts take a second default tax code.** Accounts accept and report
+  `default_secondary_tax_code_id` beside `default_tax_code_id` (for example QST
+  beside GST). It must differ from the first, and when an account ends up with no
+  `default_tax_code_id` the second code moves into that slot.
+- **Invoices carry `contract_contact`.** Who at the customer the contract was signed
+  with (up to 100 characters), printed beside the P.O. number. Leaving it out of an
+  update clears it.
+- **Invoice numbers can carry a fixed suffix.** An invoice created without
+  `invoice_no` is numbered like one from the form: when the organization sets a
+  suffix under Settings → Invoices → Numbering, the number is a counter followed by
+  that suffix (`877/027`).
 
 ## What's new in 1.5.4 for integrators
 

@@ -102,6 +102,8 @@ final class FulfillSalesOrder
                 'invoice_date' => $company->currentDateTime()->toDateString(),
                 'due_date' => null, // SaveInvoice derives from terms_id, else invoice_date
                 'terms_id' => $salesOrder->terms_id,
+                'customer_po' => $salesOrder->customer_po,
+                'contract_contact' => $salesOrder->contract_contact,
                 'memo' => $salesOrder->memo,
                 'lines' => $invoiceLines,
             ]);

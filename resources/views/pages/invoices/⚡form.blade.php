@@ -76,6 +76,8 @@ new #[Title('Invoice')] class extends Component
 
     public string $customer_po = '';
 
+    public string $contract_contact = '';
+
     public string $ship_date = '';
 
     public string $ship_via = '';
@@ -166,6 +168,7 @@ new #[Title('Invoice')] class extends Component
             $this->form_style_id = $invoice->form_style_id;
             $this->sales_rep_id = $invoice->sales_rep_id;
             $this->customer_po = $invoice->customer_po ?? '';
+            $this->contract_contact = $invoice->contract_contact ?? '';
             $this->ship_date = $invoice->ship_date?->toDateString() ?? '';
             $this->ship_via = $invoice->ship_via ?? '';
             $this->fob = $invoice->fob ?? '';
@@ -198,7 +201,7 @@ new #[Title('Invoice')] class extends Component
         } else {
             $this->invoice_date = $this->company->currentDateTime()->toDateString();
             $this->due_date = $this->company->currentDateTime()->addDays(30)->toDateString();
-            $this->invoice_no = app(DocumentNumberGenerator::class)->next($company, Invoice::class, 'invoice_no', 'INV');
+            $this->invoice_no = app(DocumentNumberGenerator::class)->nextInvoiceNumber($company);
             $this->form_style_id = FormStyle::query()
                 ->where('is_default', true)
                 ->where('is_active', true)
@@ -220,6 +223,7 @@ new #[Title('Invoice')] class extends Component
         'template' => 'show_template',
         'sales_rep' => 'show_sales_rep',
         'customer_po' => 'show_customer_po',
+        'contract_contact' => 'show_contract_contact',
         'ship_date' => 'show_ship_date',
         'ship_via' => 'show_ship_via',
         'fob' => 'show_fob',
@@ -817,6 +821,7 @@ new #[Title('Invoice')] class extends Component
             'form_style_id' => ['nullable', 'integer', Rule::exists('form_styles', 'id')->where('company_id', $companyId)],
             'sales_rep_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_employee', true)],
             'customer_po' => ['nullable', 'string', 'max:100'],
+            'contract_contact' => ['nullable', 'string', 'max:100'],
             'ship_date' => ['nullable', 'date'],
             'ship_via' => ['nullable', 'string', 'max:255'],
             'fob' => ['nullable', 'string', 'max:255'],
@@ -853,6 +858,7 @@ new #[Title('Invoice')] class extends Component
             'fob' => $validated['fob'] ?: null,
             'tracking_no' => $validated['tracking_no'] ?: null,
             'customer_po' => $validated['customer_po'] ?: null,
+            'contract_contact' => filled($validated['contract_contact']) ? trim($validated['contract_contact']) : null,
             'terms_id' => $validated['terms_id'] ?: null,
             'form_style_id' => $validated['form_style_id'] ?: null,
             'memo' => $validated['memo'] ?: null,
@@ -1175,6 +1181,7 @@ new #[Title('Invoice')] class extends Component
                         <flux:menu.checkbox wire:model.live="fieldVisibility.sales_rep" keep-open>{{ __('Sales rep') }}</flux:menu.checkbox>
                     @endif
                     <flux:menu.checkbox wire:model.live="fieldVisibility.customer_po" keep-open>{{ __('Customer PO #') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.contract_contact" keep-open>{{ __('Contract signed with') }}</flux:menu.checkbox>
                     <flux:menu.checkbox wire:model.live="fieldVisibility.ship_date" keep-open>{{ __('Ship date') }}</flux:menu.checkbox>
                     <flux:menu.checkbox wire:model.live="fieldVisibility.ship_via" keep-open>{{ __('Ship via') }}</flux:menu.checkbox>
                     <flux:menu.checkbox wire:model.live="fieldVisibility.fob" keep-open>{{ __('FOB') }}</flux:menu.checkbox>
@@ -1264,6 +1271,11 @@ new #[Title('Invoice')] class extends Component
 
             @if ($fieldVisibility['customer_po'])
                 <flux:input wire:model="customer_po" :label="__('Customer PO #')" data-test="invoice-customer-po" />
+            @endif
+            {{-- Also shown whenever the invoice already has one (e.g. carried
+                 from an estimate), so it is never printed without being seen. --}}
+            @if ($fieldVisibility['contract_contact'] || filled($contract_contact))
+                <flux:input wire:model="contract_contact" :label="__('Contract signed with')" maxlength="100" data-test="invoice-contract-contact" />
             @endif
             @if ($fieldVisibility['ship_date'])
                 <flux:input type="date" wire:model="ship_date" :label="__('Ship date')" data-test="invoice-ship-date" />
