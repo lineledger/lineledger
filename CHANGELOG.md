@@ -7,8 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.5] - 2026-12-13
+
+**Highlights.** An Income or Expense account can carry two default tax codes (GST and
+QST in Quebec), invoices can be numbered with a fixed suffix such as the year, sales
+documents gain a **Contract signed with** field and a choice of where registration
+numbers print, and a paid foreign-currency invoice prints the home-currency total it
+was recorded at. Dismissed Inbox items can be restored or deleted with their files,
+invited people join their organization instead of being asked to set one up, and
+date fields stop taking six-digit years. Laravel 13.46 and the other dependency
+updates fix new security advisories. Three migrations, no backfills and no new app
+settings. See `UPGRADING.md`.
+
 ### Added
 
+- **Invoices can be numbered with a fixed suffix** (#376). **Settings → Invoices →
+  Numbering** offers **Counter with a fixed suffix**: new invoices get a counter
+  followed by text the organization sets, such as the year (876/026). Changing the
+  suffix to /027 continues the counter (877/027) instead of restarting it, and
+  invoices already issued keep their numbers. The invoice form, the API, the MCP
+  tools and recurring invoices all number this way; a deleted number is never reused,
+  and numbers in other formats are ignored. With no suffix set, the default,
+  numbering is unchanged.
+- **Choose where registration numbers print** (#379). **Settings → Invoices → Tax &
+  footer** has **Where registration numbers print**: **At the bottom of the page**,
+  as before and still the default, or **Under the document title**. It applies to
+  invoices, estimates, sales orders, credit memos, receipts and statements, which now
+  share one block for the GST/HST and provincial numbers.
+- **Contract signed with** (#379). Estimates, sales orders and invoices take an
+  optional **Contract signed with** (up to 100 characters), printed as "Contract
+  with" next to the P.O. number. It carries from an estimate to the invoice or sales
+  order it becomes, and from a sales order to its invoice. On the invoice form it is
+  in the **Fields** menu, and an invoice that already has one always shows it. The
+  invoice API and the MCP `get-invoice` tool include it as `contract_contact`.
+  Fulfilling a sales order now also carries its **Customer PO #** to the invoice.
+- **A paid foreign-currency invoice prints its home total** (#379). Under **Balance
+  Due**, in grey, it shows the home-currency total the invoice was recorded at
+  ("Recorded in CAD"), in both invoice layouts. Issued and partly paid invoices print
+  only the document currency, as before.
 - **An account can carry two default tax codes.** In **Chart of Accounts**, an Income
   or Expense account now takes up to two **Default tax codes** (for example GST and
   QST in Quebec), and picking the account on a line fills in both, each applied
@@ -38,6 +74,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Dismissed Inbox items can be restored or deleted with their files** (#378).
+  Dismissing hid an item for good: there was no list of dismissed items and no way
+  to delete the file it held, which stayed in storage and in the Attachment index.
+  The Inbox now switches between **Active** and **Dismissed**. **Restore** puts a
+  dismissed item back (Promoted if it became a document, otherwise Needs review), and
+  **Delete** removes an item and its file for good, after you confirm, on any row that
+  has finished reading and never became a document. An item that became a bill or
+  expense keeps its file until that transaction is deleted. In the **Attachment
+  index**, an Inbox file now reads Inbox with its file name, marked "(dismissed)"
+  when it is, and links to its review page or the Inbox. No migration.
 - **A typed date goes in the way it reads.** A date field had no upper bound, so
   Chrome's year segment took up to six digits. Typing 20231115 left the field empty,
   and typing a US-order 11152023 into a year-first field made it 111520-02-03, which
@@ -2765,7 +2811,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.4...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.5...HEAD
+[1.5.5]: https://github.com/lineledger/lineledger/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/lineledger/lineledger/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/lineledger/lineledger/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/lineledger/lineledger/compare/v1.5.1...v1.5.2
