@@ -297,6 +297,31 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
             <a class="underline" href="{{ route('docs.banking') }}" wire:navigate>{{ __('Banking → Import a bank statement') }}</a>{{ __('.') }}
         </x-docs.callout>
 
+        {{-- ───────────────────────── Mixed-use expenses ───────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Mixed-use expenses (business use %)') }}</flux:heading>
+        <flux:text>
+            {{ __('Some costs are only partly business: a home phone or internet line used 60% for work, or a share of the electricity in a home office. A sole proprietor or an employee being reimbursed claims only that share. Switch on Business use of expenses in the Features section of the organization settings, and LineLedger records the full receipt but books only the business share.') }}
+        </flux:text>
+
+        <p><strong>{{ __('To set it up and use it:') }}</strong></p>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('In Accounting → Chart of Accounts, edit the expense account (Telephone & Internet, say) and enter its Business use %. Only Expense accounts have the field; blank means 100%.') }}</li>
+            <li>{{ __('On an expense, bill, cheque, or employee reimbursement, pick that account on a line. The Business % column fills in from the account, and you can change it for that line.') }}</li>
+            <li>{{ __('Enter the receipt as it reads: the full amount and, if you type them, the full taxes. Under the percent the line shows the share it books, and its Total, the tax rows, and the document total are the business share.') }}</li>
+        </ol>
+
+        <flux:text>
+            {{ __('Everything posts at the business share: the expense, the input tax credits (GST/HST, and QST in Quebec, are claimed only on the business share), and the amount paid from the bank or owed to the vendor or employee. The personal share is not booked anywhere — it is not a business expense, so it does not go to an owner’s draw either. The line keeps the receipt amount, so the document, its print, and the journal entry’s memo all show the split, for example “60% business use of 100.00”.') }}
+        </flux:text>
+
+        <x-docs.callout type="warning" heading="{{ __('Business use is not the same as a deduction limit') }}">
+            {{ __('Use the percent only for the personal share of a cost. Meals and entertainment that are 50% deductible are still 100% business expenses in your books: leave them at 100% and let your accountant make the adjustment on the tax return.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="note">
+            {{ __('A cost paid from the business bank account at a business-use share posts only that share, so the bank account will not match the statement for that payment. Business use suits costs paid personally and claimed back — through a Shareholder Loan, a reimbursement, or a card that is not the business’s.') }}
+        </x-docs.callout>
+
         {{-- ───────────────────────── Vendor credits ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Vendor credits') }}</flux:heading>
         <flux:text>

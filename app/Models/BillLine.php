@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct', 'tax_code_id', 'secondary_tax_code_id', 'secondary_tax_cents', 'secondary_tax_override_cents',
     'line_subtotal_cents', 'line_tax_cents', 'tax_override_cents', 'line_total_cents', 'line_order',
     'class_id', 'location_id', 'fund_id',
+    'business_use_percent', 'full_amount_cents',
 ])]
 class BillLine extends Model
 {
@@ -100,6 +101,8 @@ class BillLine extends Model
             'secondary_tax_cents' => 'integer',
             'secondary_tax_override_cents' => 'integer',
             'line_total_cents' => 'integer',
+            'business_use_percent' => 'decimal:2',
+            'full_amount_cents' => 'integer',
         ];
     }
 }

@@ -495,7 +495,7 @@ class ChequePoster
                 'descriptions' => [],
             ];
             $grouped[$key]['cents'] += $cents;
-            $grouped[$key]['descriptions'][] = $line->description;
+            $grouped[$key]['descriptions'][] = $this->lineDescription($line);
         }
 
         return array_values($grouped);
