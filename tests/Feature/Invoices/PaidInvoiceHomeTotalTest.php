@@ -19,12 +19,13 @@ use App\Services\Reporting\InvoicePdfRenderer;
 
 /*
  * A paid foreign-currency invoice prints, in grey under its totals, the
- * home-currency total it was recorded at; an invoice the customer still has to
- * pay prints only the amounts in its own currency.
+ * home-currency total it was recorded at and what its payments brought in at
+ * their own rates; an invoice the customer still has to pay prints only the
+ * amounts in its own currency.
  *
  * The invoice is 1,000.00 USD at 1.40 (1,400.00 CAD recorded); the payment
  * arrives at 1.35, so the bank receives 1,350.00 CAD and the difference is a
- * realized loss. The PDF shows the recorded 1,400.00.
+ * realized loss. The PDF shows both figures and no rate.
  */
 
 beforeEach(function () {
@@ -85,29 +86,54 @@ afterEach(function () {
 
 $layouts = fn () => collect(InvoiceLayout::cases())->mapWithKeys(fn (InvoiceLayout $l) => [$l->value => [$l]])->all();
 
-it('prints the recorded home-currency total on a paid foreign invoice in the :dataset layout', function (InvoiceLayout $layout) {
+it('prints the recorded and received home-currency totals on a paid foreign invoice in the :dataset layout', function (InvoiceLayout $layout) {
     $invoice = ($this->pay)(($this->postedInvoice)($this->usCustomer), 100_000);
 
     expect($invoice->status)->toBe(InvoiceStatus::Paid)
-        ->and($invoice->paidHomeTotalCents())->toBe(140_000);
+        ->and($invoice->paidHomeTotalCents())->toBe(140_000)
+        ->and($invoice->paidReceivedHomeCents())->toBe(135_000);
 
-    expect(($this->html)($invoice, $layout))
+    $html = ($this->html)($invoice, $layout);
+
+    expect($html)
         ->toContain('Recorded in CAD')
         ->toContain('1,400.00')
-        // What the bank received at the payment's own rate is not the recorded figure.
-        ->not->toContain('1,350.00')
-        // No exchange rate is printed.
-        ->not->toContain('1.40');
+        ->toContain('Received in CAD')
+        ->toContain('1,350.00')
+        // No exchange rate and no gain/loss line is printed.
+        ->not->toContain('1.40')
+        ->not->toContain('1.35')
+        ->not->toContain('xchange');
+    expect(strpos($html, 'Recorded in CAD'))->toBeLessThan(strpos($html, 'Received in CAD'));
 })->with($layouts);
+
+it('adds up payments received at different rates', function () {
+    $invoice = ($this->postedInvoice)($this->usCustomer);
+    ($this->pay)($invoice, 40_000, '1.35');      // 540.00 CAD
+    $invoice = ($this->pay)($invoice, 60_000, '1.50'); // 900.00 CAD
+
+    expect($invoice->status)->toBe(InvoiceStatus::Paid)
+        ->and($invoice->paidReceivedHomeCents())->toBe(144_000)
+        ->and(($this->html)($invoice, InvoiceLayout::Classic))->toContain('1,440.00');
+});
+
+it('prints no received figure when a credit settled part of the invoice', function () {
+    $invoice = ($this->pay)(($this->postedInvoice)($this->usCustomer), 100_000);
+    $invoice->forceFill(['reconciled_cents' => 100])->save();
+
+    expect($invoice->fresh()->paidHomeTotalCents())->toBe(140_000)
+        ->and($invoice->fresh()->paidReceivedHomeCents())->toBeNull();
+});
 
 it('prints only the document currency on a foreign invoice not yet paid in full, in the :dataset layout', function (InvoiceLayout $layout) {
     $issued = ($this->postedInvoice)($this->usCustomer);
-    expect(($this->html)($issued, $layout))->not->toContain('Recorded in');
+    expect(($this->html)($issued, $layout))->not->toContain('Recorded in')->not->toContain('Received in');
 
     $partial = ($this->pay)(($this->postedInvoice)($this->usCustomer), 40_000);
     expect($partial->status)->toBe(InvoiceStatus::Partial)
         ->and($partial->paidHomeTotalCents())->toBeNull()
-        ->and(($this->html)($partial, $layout))->not->toContain('Recorded in');
+        ->and($partial->paidReceivedHomeCents())->toBeNull()
+        ->and(($this->html)($partial, $layout))->not->toContain('Recorded in')->not->toContain('Received in');
 })->with($layouts);
 
 it('prints no home-currency line on a paid home-currency invoice', function () {
@@ -115,5 +141,6 @@ it('prints no home-currency line on a paid home-currency invoice', function () {
 
     expect($invoice->status)->toBe(InvoiceStatus::Paid)
         ->and($invoice->paidHomeTotalCents())->toBeNull()
-        ->and(($this->html)($invoice, InvoiceLayout::Classic))->not->toContain('Recorded in');
+        ->and($invoice->paidReceivedHomeCents())->toBeNull()
+        ->and(($this->html)($invoice, InvoiceLayout::Classic))->not->toContain('Recorded in')->not->toContain('Received in');
 });
