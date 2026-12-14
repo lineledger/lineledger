@@ -4,11 +4,11 @@ namespace App\Notifications\Portal;
 
 use App\Contracts\CustomerFacingNotification;
 use App\Models\Company;
+use App\Support\Mail\CustomerMailSender;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Str;
 
 /**
  * Sent to the address an employee used to sign in to the pay portal with, when
@@ -40,7 +40,7 @@ class PortalEmailChangedNotification extends Notification implements CustomerFac
 
         return (new MailMessage)
             ->subject(__('Your :company pay portal email address was changed', ['company' => $name]))
-            ->from('no-reply@'.Str::after(config('mail.from.address'), '@'), $name)
+            ->from(CustomerMailSender::fromAddress(), $name)
             ->markdown('emails.portal-email-changed', ['companyName' => $name]);
     }
 }

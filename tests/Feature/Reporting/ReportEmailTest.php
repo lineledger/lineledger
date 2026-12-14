@@ -84,7 +84,7 @@ it('renders the PDF and optional Excel attachments at delivery time', function (
     expect(substr($mail->rawAttachments[0]['data'], 0, 4))->toBe('%PDF');
     expect($mail->rawAttachments[1]['name'])->toEndWith('.xlsx');
 
-    expect($mail->from[0])->toStartWith('no-reply@');
+    expect($mail->from[0])->toBe(config('mail.from.address'));
     expect($mail->replyTo[0])->toBe(['sender@example.com', 'Sender Name']);
     expect($mail->subject)->toContain('Income Statement');
 });

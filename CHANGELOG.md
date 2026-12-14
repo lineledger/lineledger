@@ -117,6 +117,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Invoice and statement emails now arrive through SMTP set up at Admin → Email.**
+  Mail sent in an organization's name (invoices, statements, payment reminders,
+  report emails, pay-portal messages) went out From a made-up `no-reply@` on the
+  configured domain. Most SMTP logins own a single mailbox and refused or silently
+  dropped those messages in the queue worker, while the test email, sent from the
+  configured address, arrived. That mail now comes From the configured address, still
+  under the organization's name with Reply-To pointing at it. **Operators sending
+  through Resend or SES who want the old no-reply From set `MAIL_NO_REPLY_ADDRESS`**
+  (for example `no-reply@books.example.com`).
+- **Sending an invoice or statement no longer says "sent" when it was only queued.**
+  The message reads **queued for delivery**, and **Admin → Email** gains **Send a test
+  through the queue** (the way an invoice goes out), a warning when queued email is
+  waiting with no queue worker running, and a list of emails that failed in the last
+  24 hours with the mail server's error.
+
 - **The interactive API reference on Documentation → API renders again.** It loaded
   Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the
   page's plain script tag ran nothing and the reference stayed blank. The page now loads

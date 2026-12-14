@@ -267,7 +267,7 @@ new #[Title('Invoice')] class extends Component {
         $action->handle($this->company, $this->invoice, $to, (string) $this->sendMessage, $cc, $bcc, bypassOptIn: true);
 
         Flux::modal('send-invoice')->close();
-        Flux::toast(variant: 'success', text: __('Invoice sent to :email.', ['email' => implode(', ', $to)]));
+        Flux::toast(variant: 'success', text: __('Invoice queued for delivery to :email.', ['email' => implode(', ', $to)]));
     }
 
     #[Requires(null, PermissionAction::Delete)]

@@ -9,17 +9,17 @@ use App\Models\InvoiceReminderLog;
 use App\Services\Reporting\InvoicePdfRenderer;
 use App\Support\DocumentNumbers;
 use App\Support\Locales;
+use App\Support\Mail\CustomerMailSender;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Str;
 
 /**
  * An automated payment reminder for an outstanding invoice, with the tier's
  * subject/body and a one-click "view & pay" magic link plus the PDF. Mirrors
- * {@see InvoiceSharedNotification}'s company-branded delivery (platform no-reply
+ * {@see InvoiceSharedNotification}'s company-branded delivery (installation
  * From, company Reply-To) so reminders read as the company's own.
  */
 class InvoiceReminderNotification extends Notification implements CustomerFacingNotification, ShouldQueue
@@ -86,7 +86,7 @@ class InvoiceReminderNotification extends Notification implements CustomerFacing
         $amount = DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number($this->invoice->balanceCents() / 100, 2)).' '.$this->company->currency_code;
         $renderer = app(InvoicePdfRenderer::class);
 
-        $fromAddress = 'no-reply@'.Str::after(config('mail.from.address'), '@');
+        $fromAddress = CustomerMailSender::fromAddress();
 
         $mail = (new MailMessage)
             ->subject($this->subject)

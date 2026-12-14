@@ -94,7 +94,9 @@ it('carries CC and BCC recipients through to the notification', function () {
     );
 });
 
-it('emails from a no-reply address and drops the platform branding', function () {
+it('emails from the configured address and drops the platform branding', function () {
+    config(['mail.from.address' => 'books@platform.test', 'mail.no_reply_address' => null]);
+
     $this->mock(InvoicePdfRenderer::class, function ($mock) {
         $mock->shouldReceive('raw')->andReturn('%PDF-1.4 fake');
         $mock->shouldReceive('filename')->andReturn('invoice.pdf');
@@ -111,7 +113,9 @@ it('emails from a no-reply address and drops the platform branding', function ()
 
     $mail = $notification->toMail(new AnonymousNotifiable);
 
-    expect($mail->from[0])->toStartWith('no-reply@')
+    // The SMTP login owns the configured address; a made-up no-reply@ on its
+    // domain was refused or dropped by providers that accepted the test email.
+    expect($mail->from[0])->toBe('books@platform.test')
         ->and($mail->replyTo[0][0])->toBe('billing@acme.test')
         ->and($mail->viewData['actionUrl'])->toBe('https://books.test/pay/'.$this->company->slug.'/login/tok');
 
@@ -223,4 +227,24 @@ it('shows the customer their own invoice but 404s on another', function () {
     $this->actingAs($other, 'customer');
     Livewire::test('pages::portal.invoice', ['company' => $this->company, 'invoice' => $this->invoice])
         ->assertStatus(404);
+});
+
+it('emails from the operator\'s no-reply address when one is set', function () {
+    config(['mail.from.address' => 'books@platform.test', 'mail.no_reply_address' => 'no-reply@platform.test']);
+    $this->mock(InvoicePdfRenderer::class, function ($mock) {
+        $mock->shouldReceive('raw')->andReturn('%PDF-1.4 fake');
+        $mock->shouldReceive('filename')->andReturn('invoice.pdf');
+    });
+
+    $mail = (new InvoiceSharedNotification(
+        invoice: $this->invoice,
+        company: $this->company,
+        payUrl: 'https://books.test/pay',
+        message: 'Attached.',
+        replyToAddress: 'billing@acme.test',
+        senderName: 'Acme Billing',
+    ))->toMail(new AnonymousNotifiable);
+
+    expect($mail->from)->toBe(['no-reply@platform.test', 'Acme Billing'])
+        ->and($mail->replyTo[0][0])->toBe('billing@acme.test');
 });
