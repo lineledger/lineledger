@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\DB;
  *   fob:              ?string
  *   tracking_no:      ?string
  *   customer_po:      ?string
+ *   contract_contact: ?string  (who at the customer the contract was signed with)
  *   terms_id:         ?int
  *   memo:             ?string
  *   customer_message: ?string
@@ -66,6 +67,7 @@ final class SaveSalesOrder
                 'fob' => $data['fob'] ?? null,
                 'tracking_no' => $data['tracking_no'] ?? null,
                 'customer_po' => $data['customer_po'] ?? null,
+                'contract_contact' => $data['contract_contact'] ?? null,
                 'terms_id' => $data['terms_id'] ?? null,
                 'memo' => $data['memo'] ?? null,
                 'customer_message' => $data['customer_message'] ?? null,

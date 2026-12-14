@@ -167,7 +167,10 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
         {{-- ───────────────────────── Dismissing items ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Dismiss items you do not need') }}</flux:heading>
         <flux:text>
-            {{ __('Not every document belongs in your books — duplicates, junk, a receipt you have already entered another way, or a Promoted row you have finished with. Select Dismiss on its row to clear it from the queue. Dismissing does not delete anything from your accounting; it simply hides the item so the review queue only shows work that still needs doing. There is no list of dismissed items and no undo in the app, so if you dismiss the wrong document, upload it again.') }}
+            {{ __('Not every document belongs in your books — duplicates, junk, a receipt you have already entered another way, or a Promoted row you have finished with. Select Dismiss on its row to clear it from the queue. Dismissing deletes nothing, neither from your accounting nor the file itself: it moves the item to the Dismissed view, so the Active view only shows work that still needs doing.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Switch the list from Active to Dismissed to see what you have dismissed. Restore puts an item back where it was: Promoted if it became a document, otherwise Needs review. Delete removes an item and its file for good once you confirm, and the file leaves the Attachment index with it. Delete appears on any row that has finished reading and never became a document, in either view. A promoted item has no Delete button, because its file now belongs to the bill or expense it became: delete that transaction to remove the file.') }}
         </flux:text>
 
         {{-- ──────────────────────── Where promoted items go ──────────────────────── --}}

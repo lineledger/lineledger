@@ -47,6 +47,7 @@ class InvoiceResource extends JsonResource
             'home_total_cents' => $this->home_total_cents !== null ? (int) $this->home_total_cents : null,
             'memo' => $this->memo,
             'customer_po' => $this->customer_po,
+            'contract_contact' => $this->contract_contact,
             'posted_at' => optional($this->posted_at)->toIso8601String(),
             'journal_entry_id' => $this->journal_entry_id,
             'lines' => $this->lines->values()->map(fn ($line, int $index) => [

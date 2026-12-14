@@ -104,12 +104,17 @@ class InvoicePdfRenderer
 
         $style = $this->style($company, $invoice);
 
+        if (! $invoice->relationLoaded('company')) {
+            $invoice->setRelation('company', $company);
+        }
+
         return [
             'company' => $company,
             'invoice' => $invoice,
             'settings' => $company->invoiceSettingsOrNew(),
             'style' => $style,
             'taxSummary' => $this->taxSummary($invoice),
+            'paidHomeTotalCents' => $invoice->paidHomeTotalCents(),
         ];
     }
 

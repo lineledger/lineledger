@@ -5,6 +5,8 @@ namespace App\Services\Posting;
 use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\DeletedTransaction;
+use App\Models\Invoice;
+use App\Models\InvoiceSetting;
 use App\Models\PayrollCheque;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -71,6 +73,112 @@ class DocumentNumberGenerator
 
             return $free;
         });
+    }
+
+    /**
+     * The next invoice number for the company: a counter followed by the fixed
+     * suffix set in Settings → Invoices, or, with no suffix set, the default
+     * numbering that continues the last invoice number in its own format.
+     */
+    public function nextInvoiceNumber(Company $company): string
+    {
+        $suffix = self::invoiceNumberSuffix($company);
+
+        return $suffix === null
+            ? $this->next($company, Invoice::class, 'invoice_no', 'INV')
+            : $this->nextWithSuffix($company, Invoice::class, 'invoice_no', $suffix);
+    }
+
+    /** The company's invoice-number suffix, or null for the default numbering. */
+    public static function invoiceNumberSuffix(Company $company): ?string
+    {
+        $suffix = InvoiceSetting::withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->value('number_suffix');
+
+        return filled($suffix) ? (string) $suffix : null;
+    }
+
+    /**
+     * A counter followed by a fixed suffix the user changes by hand, such as a
+     * year: "876/026", then "877/027" once the suffix becomes "/027".
+     *
+     * The counter continues across suffixes. It counts on from the highest
+     * number of the same shape (digits, then the suffix with any digits in it
+     * free to differ), so "876/026" carries on into "/027", while numbers in
+     * other formats ("INV-000012", "27/001" against a "-26" suffix) are ignored.
+     *
+     * @param  class-string<Model>  $modelClass
+     */
+    public function nextWithSuffix(Company $company, string $modelClass, string $column, string $suffix): string
+    {
+        return DB::transaction(function () use ($company, $modelClass, $column, $suffix) {
+            // Same row lock as next(): two invoices created at once queue here.
+            $modelClass::query()
+                ->withoutGlobalScopes()
+                ->where('company_id', $company->id)
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->first();
+
+            $counter = $this->highestCounterWithSuffix($company, $modelClass, $column, $suffix);
+
+            $next = $counter === null ? 1 : $counter['value'] + 1;
+            $width = $counter === null ? 3 : $counter['width'];
+
+            $deleted = $this->deletedNumbers($company, $modelClass);
+
+            for ($probe = 0; $probe < self::MAX_PROBES; $probe++, $next++) {
+                $candidate = str_pad((string) $next, $width, '0', STR_PAD_LEFT).$suffix;
+
+                if (! in_array($candidate, $deleted, true) && ! $this->isTaken($company, $modelClass, $column, $candidate)) {
+                    return $candidate;
+                }
+            }
+
+            throw new RuntimeException(
+                "Could not generate a free {$column} for this company — the numbers before {$suffix} are all taken. Enter one manually.",
+            );
+        });
+    }
+
+    /**
+     * The highest counter among numbers shaped like "<digits><suffix>", where any
+     * digit run inside the suffix may differ, with the width it was written at.
+     * Deleted numbers count too: auto-numbering never hands one out again.
+     *
+     * @param  class-string<Model>  $modelClass
+     * @return array{value: int, width: int}|null
+     */
+    protected function highestCounterWithSuffix(Company $company, string $modelClass, string $column, string $suffix): ?array
+    {
+        $pattern = '/^(\d+)'.implode('\d+', array_map(
+            fn (string $part): string => preg_quote($part, '/'),
+            preg_split('/\d+/', $suffix) ?: [$suffix],
+        )).'$/';
+
+        $numbers = $modelClass::query()
+            ->withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->whereNotNull($column)
+            ->pluck($column)
+            ->merge($this->deletedNumbers($company, $modelClass));
+
+        $highest = null;
+
+        foreach ($numbers as $number) {
+            if (! preg_match($pattern, (string) $number, $m)) {
+                continue;
+            }
+
+            $value = (int) $m[1];
+
+            if ($highest === null || $value > $highest['value']) {
+                $highest = ['value' => $value, 'width' => strlen($m[1])];
+            }
+        }
+
+        return $highest;
     }
 
     /**

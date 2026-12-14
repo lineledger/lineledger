@@ -159,6 +159,10 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
             caption="{{ __('A posted USD invoice. The Total is in the customer’s currency; the Home equivalent row shows the CAD value and the rate locked onto the invoice when it posted.') }}"
         />
 
+        <flux:text>
+            {{ __('A printed or emailed foreign invoice shows only the customer’s currency while money is still owing. Once it is paid in full, a grey Recorded in line under Balance Due adds the home-currency total it was posted at, for example Recorded in CAD, in both invoice layouts.') }}
+        </flux:text>
+
         <x-docs.callout type="note">
             {{ __('A foreign invoice debits the receivable control account for that currency (in home amounts) and credits revenue, with sales tax broken out; a foreign bill credits the matching payable control account and debits the expense. A cheque or expense from a foreign account credits that account and debits the expense lines; a deposit into a foreign account debits it and credits each line’s source. Because each currency has its own control accounts, you can always see what is owed to and by you in each currency.') }}
         </x-docs.callout>

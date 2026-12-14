@@ -137,10 +137,11 @@ new #[Title('Sales Order')] class extends Component {
                 <flux:badge :color="$this->status->color()">{{ $this->status->label() }}</flux:badge>
             </div>
 
-            @if ($salesOrder->salesRep || $salesOrder->customer_po || $salesOrder->ship_date || $salesOrder->ship_via || $salesOrder->fob || $salesOrder->tracking_no)
+            @if ($salesOrder->salesRep || $salesOrder->customer_po || $salesOrder->contract_contact || $salesOrder->ship_date || $salesOrder->ship_via || $salesOrder->fob || $salesOrder->tracking_no)
                 <div class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground" data-test="sales-order-meta">
                     @if ($salesOrder->salesRep)<div>{{ __('Sales rep') }}: {{ $salesOrder->salesRep->display_name }}</div>@endif
                     @if ($salesOrder->customer_po)<div>{{ __('PO #') }}: {{ $salesOrder->customer_po }}</div>@endif
+                    @if ($salesOrder->contract_contact)<div>{{ __('Contract signed with') }}: {{ $salesOrder->contract_contact }}</div>@endif
                     @if ($salesOrder->ship_date)<div>{{ __('Ship date') }}: {{ $salesOrder->ship_date->toDateString() }}</div>@endif
                     @if ($salesOrder->ship_via)<div>{{ __('Ship via') }}: {{ $salesOrder->ship_via }}</div>@endif
                     @if ($salesOrder->fob)<div>{{ __('FOB') }}: {{ $salesOrder->fob }}</div>@endif

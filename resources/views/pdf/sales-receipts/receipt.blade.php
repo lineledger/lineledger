@@ -60,6 +60,7 @@
             </td>
             <td style="width: 45%;">
                 <h1 class="title">{{ __('SALES RECEIPT') }}</h1>
+                @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::UnderTitle])
                 <div class="paid">{{ __('PAID') }}</div>
                 <table class="meta">
                     <tr>
@@ -139,14 +140,7 @@
     </table>
 
     <div class="footer">
-        @include('pdf.partials.registration-numbers')
-        @php
-            $provincialTaxNumber = $company->provincialTaxNumber();
-            $provincialTaxLabel = $company->provincialTaxLabel();
-        @endphp
-        @if ($settings->show_tax_number && filled($provincialTaxNumber))
-            <div class="taxno">{{ __(':tax No.', ['tax' => $provincialTaxLabel]) }} {{ $provincialTaxNumber }}</div>
-        @endif
+        @include('pdf.partials.sales-registration-numbers', ['at' => \App\Enums\RegistrationNumberPosition::Footer])
         @if (filled($receipt->memo))
             <div class="message">{{ $receipt->memo }}</div>
         @endif

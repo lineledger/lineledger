@@ -37,6 +37,7 @@ final class ConvertEstimateToInvoice
                 'customer_message' => $estimate->customer_message,
                 'sales_rep_id' => $estimate->sales_rep_id,
                 'customer_po' => $estimate->customer_po,
+                'contract_contact' => $estimate->contract_contact,
                 'lines' => $estimate->lines->map(fn ($line): array => [
                     'item_id' => $line->item_id,
                     'account_id' => $line->account_id,

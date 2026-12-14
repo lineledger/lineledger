@@ -92,7 +92,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         <flux:heading size="lg" class="mt-8">{{ __('Base URL & spec') }}</flux:heading>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>{{ url('/api/v1') }}</code></pre>
         <flux:text>
-            {{ __('The full machine-readable OpenAPI spec (version 1.5.4, covering every resource) is available without a key at') }}
+            {{ __('The full machine-readable OpenAPI spec (version 1.5.5, covering every resource) is available without a key at') }}
             <a href="{{ url('/api/v1/openapi.json') }}" class="underline" target="_blank" rel="noopener">{{ url('/api/v1/openapi.json') }}</a>{{ __('.') }}
             {{ __('Import it into Postman, Insomnia, or your code generator. The interactive reference at the bottom of this page is generated from it.') }}
         </flux:text>
@@ -168,7 +168,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Reports') }} — {{ __('GET /reports/trial-balance, profit-and-loss, balance-sheet, cash-flow, general-ledger, ar-aging, ap-aging and sales-tax, with the same figures as the app and the AI assistant, and GET /invoice-lines. A new read-only reports:read scope covers them.') }}</li>
         </ul>
         <flux:text>
-            {{ __('The integration guide (docs/api-v1.md in the source) has the details, and what changed for integrators in every release from 1.3.0 to 1.5.4.') }}
+            {{ __('The integration guide (docs/api-v1.md in the source) has the details, and what changed for integrators in every release from 1.3.0 to 1.5.5.') }}
         </flux:text>
 
         {{-- ─────────────── What's new in 1.2.0 for integrators ─────────────── --}}

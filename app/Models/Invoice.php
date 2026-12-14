@@ -30,7 +30,7 @@ use Illuminate\Support\Carbon;
     'document_discount_cents', 'document_discount_pct',
     'currency_code', 'fx_rate', 'home_total_cents',
     'amount_paid_cents', 'reconciled_cents', 'memo', 'is_opening_balance',
-    'customer_po', 'ship_date', 'ship_via', 'fob', 'tracking_no', 'customer_message',
+    'customer_po', 'contract_contact', 'ship_date', 'ship_via', 'fob', 'tracking_no', 'customer_message',
     'posted_at', 'posted_by_user_id',
     'voided_at', 'voided_by_user_id', 'journal_entry_id', 'recurring_document_id', 'member_id',
     'form_style_id', 'reminders_enabled',
@@ -181,6 +181,23 @@ class Invoice extends Model
     {
         return $this->currency_code !== null
             && ! $this->company->isHomeCurrency($this->currency_code);
+    }
+
+    /**
+     * The home-currency total this invoice was posted at, for printing on a
+     * paid foreign-currency invoice: the figure that went to revenue and
+     * receivables at the invoice's rate, not what the payment brought in at
+     * its own rate (the difference is booked as a realized FX gain or loss).
+     * Null for a home-currency invoice, or one not yet paid in full, so the
+     * invoice the customer still has to pay shows only what they owe.
+     */
+    public function paidHomeTotalCents(): ?int
+    {
+        if ($this->status !== InvoiceStatus::Paid || $this->home_total_cents === null) {
+            return null;
+        }
+
+        return $this->isForeignCurrency() ? (int) $this->home_total_cents : null;
     }
 
     public function isOpen(): bool

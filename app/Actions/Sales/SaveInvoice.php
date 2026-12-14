@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\DB;
  *   fob:              ?string
  *   tracking_no:      ?string
  *   customer_po:      ?string
+ *   contract_contact: ?string  (who at the customer the contract was signed with)
  *   terms_id:         ?int
  *   form_style_id:    ?int     (sales-form template used when rendering the PDF)
  *   memo:             ?string
@@ -77,6 +78,7 @@ final class SaveInvoice
                 'fob' => $data['fob'] ?? null,
                 'tracking_no' => $data['tracking_no'] ?? null,
                 'customer_po' => $data['customer_po'] ?? null,
+                'contract_contact' => $data['contract_contact'] ?? null,
                 'terms_id' => $data['terms_id'] ?? null,
                 'form_style_id' => $data['form_style_id'] ?? null,
                 'memo' => $data['memo'] ?? null,
@@ -111,7 +113,7 @@ final class SaveInvoice
             } else {
                 $invoice = Invoice::create($header + [
                     'invoice_no' => $data['invoice_no']
-                        ?? $this->numbers->next($company, Invoice::class, 'invoice_no', 'INV'),
+                        ?? $this->numbers->nextInvoiceNumber($company),
                     // Set only at creation so a later edit can't wipe the link.
                     'sales_order_id' => $data['sales_order_id'] ?? null,
                     'status' => InvoiceStatus::Draft,

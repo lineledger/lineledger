@@ -147,6 +147,7 @@ class GetInvoiceTool extends Tool
                 'terms' => $invoice->terms?->name,
                 'sales_rep' => $invoice->salesRep?->display_name,
                 'customer_po' => $invoice->customer_po,
+                'contract_contact' => $invoice->contract_contact,
                 'sales_order' => $invoice->salesOrder?->order_no,
                 'currency' => $currency,
                 'fx_rate' => $foreign ? DocumentLinePresenter::trimDecimal($invoice->fx_rate) : null,
@@ -199,6 +200,7 @@ class GetInvoiceTool extends Tool
             $detail['invoice']['terms'] !== null ? "Terms {$detail['invoice']['terms']}" : null,
             'Rep: '.($detail['invoice']['sales_rep'] ?? 'no rep'),
             $detail['invoice']['customer_po'] ? "Customer PO {$detail['invoice']['customer_po']}" : null,
+            $detail['invoice']['contract_contact'] ? "Contract signed with {$detail['invoice']['contract_contact']}" : null,
             $detail['invoice']['sales_order'] ? "Sales order {$detail['invoice']['sales_order']}" : null,
         ]);
         $out[] = implode(' · ', $header);

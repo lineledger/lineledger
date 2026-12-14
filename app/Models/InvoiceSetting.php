@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Enums\CustomerStatementType;
+use App\Enums\RegistrationNumberPosition;
 use App\Support\Reporting\StatementColumns;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -14,10 +15,12 @@ use Illuminate\Database\Eloquent\Model;
  * means the StatementColumns defaults.
  *
  * @property array<string, list<string>>|null $statement_columns
+ * @property RegistrationNumberPosition|null $tax_number_position
  */
 #[Fillable([
     'company_id',
     'default_sales_account_id',
+    'number_suffix',
     'show_logo',
     'show_company_info',
     'show_company_name',
@@ -27,6 +30,7 @@ use Illuminate\Database\Eloquent\Model;
     'show_company_email',
     'show_company_website',
     'show_tax_number',
+    'tax_number_position',
     'show_item_column',
     'show_qty_column',
     'show_tax_column',
@@ -34,6 +38,7 @@ use Illuminate\Database\Eloquent\Model;
     'show_template',
     'show_sales_rep',
     'show_customer_po',
+    'show_contract_contact',
     'show_ship_date',
     'show_ship_via',
     'show_fob',
@@ -79,6 +84,15 @@ class InvoiceSetting extends Model
     }
 
     /**
+     * Where the sales documents print the registration numbers; the footer
+     * when nothing is saved.
+     */
+    public function registrationNumberPosition(): RegistrationNumberPosition
+    {
+        return $this->tax_number_position ?? RegistrationNumberPosition::Footer;
+    }
+
+    /**
      * Default values for a company that has never customised its invoice.
      *
      * @return array<string, bool|string|null>
@@ -87,6 +101,7 @@ class InvoiceSetting extends Model
     {
         return [
             'default_sales_account_id' => null,
+            'number_suffix' => null,
             'show_logo' => true,
             'show_company_info' => true,
             'show_company_name' => true,
@@ -96,6 +111,7 @@ class InvoiceSetting extends Model
             'show_company_email' => false,
             'show_company_website' => false,
             'show_tax_number' => true,
+            'tax_number_position' => RegistrationNumberPosition::Footer->value,
             'show_item_column' => true,
             'show_qty_column' => true,
             // Hidden by default — owners re-show these from the invoice Fields menu.
@@ -104,6 +120,7 @@ class InvoiceSetting extends Model
             'show_template' => true,
             'show_sales_rep' => true,
             'show_customer_po' => false,
+            'show_contract_contact' => false,
             'show_ship_date' => false,
             'show_ship_via' => false,
             'show_fob' => false,
@@ -175,6 +192,7 @@ class InvoiceSetting extends Model
             'show_company_email' => 'boolean',
             'show_company_website' => 'boolean',
             'show_tax_number' => 'boolean',
+            'tax_number_position' => RegistrationNumberPosition::class,
             'show_item_column' => 'boolean',
             'show_qty_column' => 'boolean',
             'show_tax_column' => 'boolean',
@@ -192,6 +210,7 @@ class InvoiceSetting extends Model
             'show_template' => 'boolean',
             'show_sales_rep' => 'boolean',
             'show_customer_po' => 'boolean',
+            'show_contract_contact' => 'boolean',
             'show_ship_date' => 'boolean',
             'show_ship_via' => 'boolean',
             'show_fob' => 'boolean',
