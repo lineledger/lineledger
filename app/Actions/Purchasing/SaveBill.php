@@ -14,6 +14,7 @@ use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Tax\BusinessUseShare;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -39,11 +40,17 @@ use Illuminate\Support\Facades\DB;
  *     item_id: ?int, account_id: int, description: ?string,
  *     quantity: string|int|float, unit_price_cents: int,
  *     line_discount_cents: ?int, line_discount_pct: ?string, tax_code_id: ?int,
- *     tax_override_cents: ?int, class_id: ?int, location_id: ?int
+ *     tax_override_cents: ?int, business_use_percent: string|int|float|null,
+ *     class_id: ?int, location_id: ?int
  *   }>
  *
  * tax_override_cents, when non-null, is the exact tax the user typed and wins
  * over the tax code's computed amount.
+ *
+ * business_use_percent, when set below 100 (Expense accounts, no inventory
+ * item), makes quantity × price − discount and the taxes receipt figures: the
+ * line keeps the receipt's subtotal in full_amount_cents and stores only the
+ * business share of the subtotal and of each tax (see {@see BusinessUseShare}).
  */
 final class SaveBill
 {
@@ -157,6 +164,15 @@ final class SaveBill
                 $secondaryOverride = $secondaryTaxCode !== null && isset($line['secondary_tax_override_cents']) ? (int) $line['secondary_tax_override_cents'] : null;
                 $secondaryTaxCents = $secondaryOverride !== null ? (int) $secondaryOverride : $totals['secondary_tax_cents'];
 
+                // Everything so far is what the bill says; book the business share.
+                // An inventory item's cost is the stock's, not a mixed-use expense.
+                $percent = BusinessUseShare::normalize($line['business_use_percent'] ?? null);
+                BusinessUseShare::assertAccount($percent, $line['account_id']);
+                BusinessUseShare::assertNotStockItem($percent, $line['item_id'] ?? null);
+                $subtotalCents = BusinessUseShare::of($totals['subtotal_cents'], $percent);
+                $taxCents = BusinessUseShare::of($taxCents, $percent);
+                $secondaryTaxCents = BusinessUseShare::of($secondaryTaxCents, $percent);
+
                 $bill->lines()->create([
                     'item_id' => $line['item_id'] ?? null,
                     'purchase_order_line_id' => $line['purchase_order_line_id'] ?? null,
@@ -168,12 +184,14 @@ final class SaveBill
                     'line_discount_pct' => $line['line_discount_pct'] ?? null,
                     'tax_code_id' => $taxCode?->id,
                     'secondary_tax_code_id' => $secondaryTaxCode?->id,
-                    'line_subtotal_cents' => $totals['subtotal_cents'],
+                    'line_subtotal_cents' => $subtotalCents,
+                    'business_use_percent' => $percent,
+                    'full_amount_cents' => $percent !== null ? $totals['subtotal_cents'] : null,
                     'line_tax_cents' => $taxCents,
                     'tax_override_cents' => $override !== null ? (int) $override : null,
                     'secondary_tax_cents' => $secondaryTaxCents,
                     'secondary_tax_override_cents' => $secondaryOverride !== null ? (int) $secondaryOverride : null,
-                    'line_total_cents' => $totals['subtotal_cents'] + $taxCents + $secondaryTaxCents,
+                    'line_total_cents' => $subtotalCents + $taxCents + $secondaryTaxCents,
                     'line_order' => $index,
                     'class_id' => $line['class_id'] ?? null,
                     'location_id' => $line['location_id'] ?? null,

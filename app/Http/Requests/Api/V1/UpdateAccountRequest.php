@@ -56,6 +56,8 @@ class UpdateAccountRequest extends FormRequest
                 'nullable', 'integer', 'different:default_tax_code_id',
                 Rule::exists('tax_codes', 'id')->where('company_id', $company->id),
             ],
+            // Expense accounts only: the business share of a mixed-use cost (1–100).
+            'business_use_percent' => ['nullable', 'numeric', 'gt:0', 'max:100'],
             'currency_code' => ['nullable', 'string', Rule::in($this->enabledForeignCurrencyCodes($company))],
             'is_active' => ['sometimes', 'boolean'],
         ];

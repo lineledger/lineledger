@@ -11,6 +11,7 @@ use App\Services\Posting\CustomerRefundGuard;
 use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\ControlAccountRoles;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Tax\BusinessUseShare;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -36,7 +37,8 @@ use Illuminate\Support\Facades\DB;
  *   lines: array<int, array{
  *     account_id: int, contact_id: ?int, description: ?string, amount_cents: int,
  *     tax_code_id: ?int, tax_override_cents: ?int, secondary_tax_code_id: ?int,
- *     secondary_tax_override_cents: ?int, class_id: ?int, location_id: ?int
+ *     secondary_tax_override_cents: ?int, business_use_percent: string|int|float|null,
+ *     class_id: ?int, location_id: ?int
  *   }>
  *
  * contact_id is the customer (Accounts Receivable line) or vendor (Accounts
@@ -45,6 +47,11 @@ use Illuminate\Support\Facades\DB;
  *
  * tax_override_cents, when non-null, is the exact tax the user typed and wins
  * over the tax code's computed amount.
+ *
+ * business_use_percent, when set below 100 (Expense accounts only), makes the
+ * amount and taxes receipt figures: the line keeps the receipt's pre-tax amount
+ * in full_amount_cents and stores only the business share of the amount and of
+ * each tax (see {@see BusinessUseShare}).
  *
  * Every tax key is ignored on a line coded to an AR/AP control account: that
  * balance already includes the tax its originating invoice or bill recorded, so
@@ -144,11 +151,21 @@ final class SaveCheque
                     ? (int) $secondaryOverride
                     : ($secondaryTaxCode ? $secondaryTaxCode->taxFor($amountCents) : 0);
 
+                // Everything so far is what the receipt says; book the business share.
+                $percent = BusinessUseShare::normalize($line['business_use_percent'] ?? null);
+                BusinessUseShare::assertAccount($percent, $line['account_id']);
+                $fullAmountCents = $percent !== null ? $amountCents : null;
+                $amountCents = BusinessUseShare::of($amountCents, $percent);
+                $taxCents = BusinessUseShare::of($taxCents, $percent);
+                $secondaryTaxCents = BusinessUseShare::of($secondaryTaxCents, $percent);
+
                 $cheque->lines()->create([
                     'account_id' => $line['account_id'],
                     'contact_id' => $line['contact_id'] ?? null,
                     'description' => $line['description'] ?? null,
                     'amount_cents' => $amountCents,
+                    'business_use_percent' => $percent,
+                    'full_amount_cents' => $fullAmountCents,
                     'tax_code_id' => $taxCode?->id,
                     'tax_cents' => $taxCents,
                     'tax_override_cents' => $override !== null ? (int) $override : null,

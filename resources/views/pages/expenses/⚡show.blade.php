@@ -207,7 +207,10 @@ new #[Title('Expense')] class extends Component {
                 @foreach ($expense->lines as $line)
                     <tr>
                         <td class="px-4 py-2">{{ optional($line->account)->code }} — {{ optional($line->account)->name }}</td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ $line->description }}</td>
+                        <td class="px-4 py-2 text-muted-foreground">
+                            {{ $line->description }}
+                            <x-business-use-note :percent="$line->business_use_percent" :receipt-cents="$line->full_amount_cents" />
+                        </td>
                         <td class="px-4 py-2 text-muted-foreground">
                             {{ optional($line->taxCode)->label() }}
                             @if ($line->secondaryTaxCode)

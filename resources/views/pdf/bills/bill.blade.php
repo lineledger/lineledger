@@ -139,7 +139,12 @@
                     @if ($settings->show_item_column)
                         <td>{{ optional($line->item)->name }}</td>
                     @endif
-                    <td>{{ $line->description }}</td>
+                    <td>
+                        {{ $line->description }}
+                        @if ($line->business_use_percent !== null && $line->full_amount_cents !== null)
+                            <div style="font-size: 85%; color: #555;">{{ __(':percent% business use of :amount', ['percent' => \App\Support\Tax\BusinessUseShare::label((string) $line->business_use_percent), 'amount' => \App\Support\DocumentNumbers::number($line->full_amount_cents / 100, 2)]) }}</div>
+                        @endif
+                    </td>
                     @if ($settings->show_tax_column)
                         <td>{{ optional($line->taxCode)->label() }}</td>
                     @endif

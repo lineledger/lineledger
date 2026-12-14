@@ -262,7 +262,10 @@ new #[Title('Cheque')] class extends Component {
                                 <span class="mt-0.5 block text-xs text-muted-foreground" data-test="cheque-line-contact">{{ $line->contact->display_name }}</span>
                             @endif
                         </td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ $line->description }}</td>
+                        <td class="px-4 py-2 text-muted-foreground">
+                            {{ $line->description }}
+                            <x-business-use-note :percent="$line->business_use_percent" :receipt-cents="$line->full_amount_cents" />
+                        </td>
                         <td class="px-4 py-2 text-muted-foreground">
                             {{ optional($line->taxCode)->label() }}
                             @if ($line->secondaryTaxCode)

@@ -114,6 +114,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   grid, the Quebec grid, the annual CPP, CPP2 and EI maximums, income-tax cases worked
   by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
   which the engine now matches to the cent ($494.88 and $504.76 a pay).
+- **Business use of mixed-use expenses.** For a cost that is only partly business,
+  such as a home phone used 60% for work. Switch on **Business use of expenses** in
+  the organization's Features, then give an Expense account a **Business use %** in
+  the Chart of Accounts. Expenses, bills, cheques and employee reimbursements then
+  fill in that percent on the line; you can change it per line. The line keeps the
+  full receipt but books only the business share, of the amount and of each tax, so
+  GST/HST and QST input tax credits are prorated too. The personal share is not
+  booked. The document, its print and the journal memo show the split. The API takes
+  and returns `business_use_percent` on accounts and on bill and cheque lines.
 - **Undo a statement import.** **Banking → Import statement** lists an account's
   imported statements with **Undo import**. Undoing one deletes every transaction it
   added (journal entries, expenses, bill payments, transfers; each leaves its usual

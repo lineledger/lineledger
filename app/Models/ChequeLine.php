@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'cheque_id', 'account_id', 'contact_id', 'description',
     'amount_cents', 'tax_code_id', 'secondary_tax_code_id', 'secondary_tax_cents', 'secondary_tax_override_cents', 'tax_cents', 'tax_override_cents', 'line_order',
     'class_id', 'location_id', 'fund_id',
+    'business_use_percent', 'full_amount_cents',
 ])]
 class ChequeLine extends Model
 {
@@ -86,6 +87,8 @@ class ChequeLine extends Model
             'tax_override_cents' => 'integer',
             'secondary_tax_cents' => 'integer',
             'secondary_tax_override_cents' => 'integer',
+            'business_use_percent' => 'decimal:2',
+            'full_amount_cents' => 'integer',
         ];
     }
 }

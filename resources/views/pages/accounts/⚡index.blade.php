@@ -25,6 +25,7 @@ use App\Services\Migration\Importers\ChartOfAccountsImporter;
 use App\Services\Reporting\ReportCalculator;
 use App\Support\Gifi\GifiCatalog;
 use App\Support\Money;
+use App\Support\Tax\BusinessUseShare;
 use App\Support\Access\CurrentViewer;
 use Flux\Flux;
 use Illuminate\Support\Facades\DB;
@@ -82,6 +83,12 @@ new #[Title('Chart of Accounts')] class extends Component {
      * @var array<int, int>
      */
     public array $form_default_tax_code_ids = [];
+
+    /**
+     * Business use % of an Expense account (mixed-use costs), shown while the
+     * company tracks business use. Blank means 100%.
+     */
+    public string $form_business_use_percent = '';
 
     public ?string $form_currency_code = null;
 
@@ -181,6 +188,7 @@ new #[Title('Chart of Accounts')] class extends Component {
         $this->form_cash_flow_activity = $account->cash_flow_activity?->value;
         $this->form_gifi_code = $account->gifi_code;
         $this->form_default_tax_code_ids = array_values(array_filter([$account->default_tax_code_id, $account->default_secondary_tax_code_id]));
+        $this->form_business_use_percent = $account->business_use_percent !== null ? BusinessUseShare::label($account->business_use_percent) : '';
         $this->form_currency_code = $account->currency_code;
         $this->form_is_active = $account->is_active;
         $this->form_use_in_transfers = (bool) $account->use_in_transfers;
@@ -210,6 +218,11 @@ new #[Title('Chart of Accounts')] class extends Component {
         // The default tax code only applies to Income / Expense accounts.
         if (! in_array($type, [AccountType::Income, AccountType::Expense], true)) {
             $this->form_default_tax_code_ids = [];
+        }
+
+        // Business use only applies to Expense accounts.
+        if ($type !== AccountType::Expense) {
+            $this->form_business_use_percent = '';
         }
     }
 
@@ -249,6 +262,7 @@ new #[Title('Chart of Accounts')] class extends Component {
                 'integer', 'distinct',
                 Rule::exists('tax_codes', 'id')->where('company_id', $this->company->id),
             ],
+            'form_business_use_percent' => ['nullable', 'numeric', 'gt:0', 'max:100'],
             'form_currency_code' => ['nullable', 'string', Rule::in($this->currencyOptions->all())],
             'form_is_active' => ['boolean'],
             'form_use_in_transfers' => ['boolean'],
@@ -289,6 +303,9 @@ new #[Title('Chart of Accounts')] class extends Component {
                     'cash_flow_activity' => $validated['form_cash_flow_activity'] ?: null,
                     'default_tax_code_id' => $taxCodeIds[0] ?? null,
                     'default_secondary_tax_code_id' => $taxCodeIds[1] ?? null,
+                    // Sent only while the field shows, so switching business use
+                    // off in settings never clears a percent on save.
+                    ...($this->showBusinessUseField ? ['business_use_percent' => ($validated['form_business_use_percent'] ?? '') !== '' ? $validated['form_business_use_percent'] : null] : []),
                     ...($this->company->supports(JurisdictionCapability::GifiCodeMapping) ? ['gifi_code' => $validated['form_gifi_code'] ?: null] : []),
                     ...($this->company->isMulticurrencyEnabled() ? ['currency_code' => $validated['form_currency_code'] ?: null] : []),
                     'is_active' => $validated['form_is_active'],
@@ -756,6 +773,17 @@ new #[Title('Chart of Accounts')] class extends Component {
     }
 
     /**
+     * The Business use % field shows for Expense accounts while the company
+     * tracks business use of mixed-use expenses.
+     */
+    #[Computed]
+    public function showBusinessUseField(): bool
+    {
+        return $this->company->tracksBusinessUse()
+            && AccountSubtype::tryFrom($this->form_subtype)?->type() === AccountType::Expense;
+    }
+
+    /**
      * The default tax code select only shows for Income / Expense accounts.
      */
     #[Computed]
@@ -938,7 +966,7 @@ new #[Title('Chart of Accounts')] class extends Component {
         $this->reset([
             'form_code', 'form_name', 'form_subtype',
             'form_parent_id', 'form_description', 'form_cash_flow_activity',
-            'form_gifi_code', 'form_default_tax_code_ids', 'form_currency_code',
+            'form_gifi_code', 'form_default_tax_code_ids', 'form_business_use_percent', 'form_currency_code',
             'form_is_active', 'form_use_in_transfers', 'form_use_for_expenses', 'editingId',
             'form_opening_balance', 'form_opening_balance_as_of',
         ]);
@@ -1075,6 +1103,9 @@ new #[Title('Chart of Accounts')] class extends Component {
                                         @endif
                                         @if ($company->mapsGifiCodes() && $account->gifi_code)
                                             <flux:badge color="sky" size="sm" class="ms-2" title="{{ __('GIFI line') }}">{{ __('GIFI') }} {{ $account->gifi_code }}</flux:badge>
+                                        @endif
+                                        @if ($account->business_use_percent !== null && $company->tracksBusinessUse())
+                                            <flux:badge color="amber" size="sm" class="ms-2" title="{{ __('Business use %') }}" data-test="account-business-use-badge">{{ __(':percent% business', ['percent' => BusinessUseShare::label($account->business_use_percent)]) }}</flux:badge>
                                         @endif
                                     </td>
                                     @if ($showSubtypeColumn)
@@ -1231,6 +1262,20 @@ new #[Title('Chart of Accounts')] class extends Component {
                     <flux:description>{{ __('Pre-selected on transaction lines posting to this account. Pick up to two (e.g. GST and QST) — each is applied separately on the line.') }}</flux:description>
                     <flux:error name="form_default_tax_code_ids" />
                 </flux:field>
+            @endif
+
+            @if ($this->showBusinessUseField)
+                <flux:input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max="100"
+                    wire:model="form_business_use_percent"
+                    :label="__('Business use %')"
+                    :description="__('For a mixed-use cost, such as a home phone used 60% for work. Lines posting here book only this share of the receipt, and claim only this share of its sales tax. Blank means 100%.')"
+                    placeholder="100"
+                    data-test="account-business-use-input"
+                />
             @endif
 
             @if ($this->showCurrencyField)
