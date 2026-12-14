@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\DB;
  * @property ReceiptStatus|null $status
  * @property Carbon|null $receipt_date
  * @property string|null $currency_code
+ * @property string|null $fx_rate
  * @property int|null $home_amount_cents
  * @property int|null $paid_on_invoice_id
  * @property int|null $payment_item_id

@@ -3342,10 +3342,41 @@ components:
         memo: { type: [string, "null"] }
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
-        lines: { type: array, items: { $ref: '#/components/schemas/DocumentLine' } }
+        lines: { type: array, items: { $ref: '#/components/schemas/BillLine' } }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
+    BillLine:
+      type: object
+      description: A line on a bill or reimbursement. Always a standard line, so it carries no line_type.
+      properties:
+        id: { type: integer }
+        item_id: { type: [integer, "null"] }
+        account_id: { type: integer }
+        description: { type: [string, "null"] }
+        quantity: { type: string, description: "Decimal quantity as a string." }
+        unit_price_cents: { type: integer }
+        tax_code_id: { type: [integer, "null"] }
+        secondary_tax_code_id: { type: [integer, "null"] }
+        line_subtotal_cents: { type: integer }
+        line_tax_cents: { type: integer }
+        secondary_tax_cents: { type: integer }
+        line_total_cents: { type: integer }
+        business_use_percent: { type: [string, "null"], description: "Mixed-use expense: the business share this line books, e.g. \"60.00\". Null when the whole line is business. line_subtotal_cents and the tax amounts are then that share of the bill's figures." }
+        full_amount_cents: { type: [integer, "null"], description: "With business_use_percent: the line's subtotal as billed (quantity × price, less any discount), before the share. Null otherwise." }
+    BillLineInput:
+      type: object
+      description: A line on a bill or reimbursement. Between 1 and 1000 lines per bill.
+      required: [quantity, unit_price_cents, account_id]
+      properties:
+        description: { type: [string, "null"], maxLength: 1000 }
+        quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000." }
+        unit_price_cents: { type: integer, minimum: 0, maximum: 999999999999 }
+        account_id: { type: integer }
+        item_id: { type: [integer, "null"] }
+        tax_code_id: { type: [integer, "null"] }
+        secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        business_use_percent: { type: [number, string, "null"], description: "Mixed-use expense (e.g. a home phone used 60% for work): above 0 and at most 100. The line books only this share of its subtotal and of each tax, so the input tax credit and the amount owed are prorated too. Expense accounts only, and not on an inventory item (422 otherwise). Null, omitted or 100 books the whole line." }
     BillInput:
       type: object
       required: [contact_id, bill_date, lines]
@@ -3360,7 +3391,7 @@ components:
         terms_id: { type: [integer, "null"] }
         memo: { type: [string, "null"] }
         fx_rate: { type: [string, number, "null"], description: "Only for a vendor in a foreign currency: the bill's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this bill alone and never changes the organization's exchange rates. Left out or null on create, the bill takes the rate on file for bill_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when bill_date changes; sent on update, it replaces the saved rate and a posted bill is reposted at it. 422 on a home-currency bill, and 422 for a different rate while posted payments are applied to the bill (they clear it at its rate)." }
-        lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/DocumentLineInput' } }
+        lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/BillLineInput' } }
 
     # ---- Bill payments --------------------------------------------------
     BillPayment:
@@ -3432,6 +3463,8 @@ components:
         secondary_tax_code_id: { type: [integer, "null"] }
         tax_cents: { type: integer }
         secondary_tax_cents: { type: integer }
+        business_use_percent: { type: [string, "null"], description: "Mixed-use expense: the business share this line books, e.g. \"60.00\". Null when the whole line is business. amount_cents and the tax amounts are then that share of the receipt's figures." }
+        full_amount_cents: { type: [integer, "null"], description: "With business_use_percent: the receipt's pre-tax amount, before the share. Null otherwise." }
     ChequeLineInput:
       type: object
       description: >
@@ -3451,6 +3484,7 @@ components:
         amount_cents: { type: integer, minimum: 0, maximum: 999999999999 }
         tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
         secondary_tax_code_id: { type: [integer, "null"], description: "Ignored on an AR / AP control-account line." }
+        business_use_percent: { type: [number, string, "null"], description: "Mixed-use expense (e.g. a home phone used 60% for work): above 0 and at most 100. amount_cents is the receipt's; the line books only this share of it and of each tax. Expense accounts only (422 otherwise). Null, omitted or 100 books the whole line." }
     Cheque:
       type: object
       properties:
@@ -3665,6 +3699,7 @@ components:
         parent_id: { type: [integer, "null"] }
         default_tax_code_id: { type: [integer, "null"] }
         default_secondary_tax_code_id: { type: [integer, "null"], description: "A second default tax (e.g. QST beside GST). Never set without default_tax_code_id." }
+        business_use_percent: { type: [string, "null"], description: "Expense accounts: the business share of a mixed-use cost, e.g. \"60.00\", pre-filled on purchase lines in the app. Null for 100%." }
         description: { type: [string, "null"] }
         cash_flow_activity: { type: [string, "null"], enum: [operating, investing, financing, null] }
         is_system: { type: boolean, description: "System accounts (control accounts) can be renamed but not otherwise changed or deleted." }
@@ -3712,6 +3747,7 @@ components:
         cash_flow_activity: { type: [string, "null"], enum: [operating, investing, financing, null], description: "Section of the cash-flow statement this account reports under." }
         default_tax_code_id: { type: [integer, "null"], description: "Tax code pre-selected when this account is chosen on a line." }
         default_secondary_tax_code_id: { type: [integer, "null"], description: "A second tax code pre-selected beside default_tax_code_id (e.g. QST beside GST); must differ from it. When the account ends up with no default_tax_code_id, this code moves into that slot." }
+        business_use_percent: { type: [number, string, "null"], description: "Expense accounts only: the business share of a mixed-use cost (above 0, at most 100), pre-filled on expense, bill, cheque and reimbursement lines in the app. Null or 100 clears it; it is cleared on any other type of account." }
         currency_code: { type: [string, "null"], description: "Three-letter code of one of the company's enabled foreign currencies (case-insensitive). Null or omitted means the home currency." }
         is_active: { type: boolean }
 

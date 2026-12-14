@@ -709,6 +709,12 @@ parameters:
 			path: app/Listeners/Security/SecurityLogListener.php
 
 		-
+			message: '#^Trait App\\Livewire\\Concerns\\AppliesBusinessUse is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/AppliesBusinessUse.php
+
+		-
 			message: '#^Trait App\\Livewire\\Concerns\\ComputesSalesLines is used zero times and is not analysed\.$#'
 			identifier: trait.unused
 			count: 1
@@ -1985,12 +1991,6 @@ parameters:
 			identifier: identical.alwaysFalse
 			count: 1
 			path: app/Services/Posting/PayrollChequePoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\CustomerReceipt\:\:\$fx_rate\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/ReceiptPoster.php
 
 		-
 			message: '#^Using nullsafe property access "\?\-\>fx_rate" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'

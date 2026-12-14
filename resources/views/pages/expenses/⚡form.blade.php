@@ -4,6 +4,7 @@ use App\Actions\Purchasing\SaveExpense;
 use App\Enums\AccountSubtype;
 use App\Enums\ExpenseStatus;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Livewire\Concerns\AppliesBusinessUse;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
@@ -36,6 +37,7 @@ use App\Support\Access\RecordRedirect;
 
 new #[Title('Expense')] class extends Component
 {
+    use AppliesBusinessUse;
     use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
@@ -61,7 +63,7 @@ new #[Title('Expense')] class extends Component
     public string $memo = '';
 
     /**
-     * @var array<int, array{account_id: ?int, description: string, amount: string, tax_code_id: ?int, secondary_tax_code_id: ?int, tax_code_ids: array<int, int>, tax_overrides: array<array-key, string>, class_id: ?int, location_id: ?int, auto_tax_cents: int, auto_secondary_tax_cents: int, tax_cents: int, secondary_tax_cents: int, total: int}>
+     * @var array<int, array{account_id: ?int, description: string, amount: string, tax_code_id: ?int, secondary_tax_code_id: ?int, tax_code_ids: array<int, int>, tax_overrides: array<array-key, string>, business_use_percent: string, business_cents: int, class_id: ?int, location_id: ?int, auto_tax_cents: int, auto_secondary_tax_cents: int, tax_cents: int, secondary_tax_cents: int, total: int}>
      */
     public array $lines = [];
 
@@ -120,7 +122,10 @@ new #[Title('Expense')] class extends Component
             $this->lines = $expense->lines->map(fn ($l) => [
                 'account_id' => $l->account_id,
                 'description' => $l->description ?? '',
-                'amount' => Money::fromCents((int) $l->amount_cents)->toDecimalString(),
+                // A business-use line shows its receipt; the share is recomputed.
+                'amount' => Money::fromCents((int) ($l->business_use_percent !== null && $l->full_amount_cents !== null ? $l->full_amount_cents : $l->amount_cents))->toDecimalString(),
+                'business_use_percent' => self::businessUseInput($l->business_use_percent),
+                'business_cents' => (int) $l->amount_cents,
                 'tax_code_id' => $l->tax_code_id,
                 'secondary_tax_code_id' => $l->secondary_tax_code_id,
                 'tax_code_ids' => array_values(array_filter([$l->tax_code_id, $l->secondary_tax_code_id])),
@@ -188,7 +193,7 @@ new #[Title('Expense')] class extends Component
     protected function emptyLine(): array
     {
         return [
-            'account_id' => null, 'description' => '', 'amount' => '0.00',
+            'account_id' => null, 'description' => '', 'amount' => '0.00', 'business_use_percent' => '', 'business_cents' => 0,
             'tax_code_id' => null, 'secondary_tax_code_id' => null, 'tax_code_ids' => [], 'tax_overrides' => [], 'class_id' => null, 'location_id' => null,
             'auto_tax_cents' => 0, 'auto_secondary_tax_cents' => 0, 'tax_cents' => 0, 'secondary_tax_cents' => 0, 'total' => 0,
         ];
@@ -235,6 +240,11 @@ new #[Title('Expense')] class extends Component
             [$this->lines[$i]['tax_code_id'], $this->lines[$i]['secondary_tax_code_id']] = TaxCode::accountDefaultsForPurchases($value);
         }
 
+        // The account's Business use % comes with it (mixed-use expenses).
+        if (str_ends_with($key, '.account_id')) {
+            $this->applyBusinessUseDefault($i, $value);
+        }
+
         $this->recalcLine($i);
     }
 
@@ -267,11 +277,17 @@ new #[Title('Expense')] class extends Component
         $taxCents = LineTaxOverrides::cents($overrides, $line['tax_code_id']) ?? $autoTax;
         $secondaryTaxCents = LineTaxOverrides::cents($overrides, $line['secondary_tax_code_id'] ?? null) ?? $secondaryTax;
 
+        // The inputs are the receipt; the line books its business share.
+        $business = $this->businessShareOf($i, $amount);
+        $taxCents = $this->businessShareOf($i, $taxCents);
+        $secondaryTaxCents = $this->businessShareOf($i, $secondaryTaxCents);
+
         $this->lines[$i]['auto_tax_cents'] = $autoTax;
         $this->lines[$i]['auto_secondary_tax_cents'] = $secondaryTax;
+        $this->lines[$i]['business_cents'] = $business;
         $this->lines[$i]['tax_cents'] = $taxCents;
         $this->lines[$i]['secondary_tax_cents'] = $secondaryTaxCents;
-        $this->lines[$i]['total'] = $amount + $taxCents + $secondaryTaxCents;
+        $this->lines[$i]['total'] = $business + $taxCents + $secondaryTaxCents;
     }
 
     public function saveDraft(): void
@@ -360,6 +376,7 @@ new #[Title('Expense')] class extends Component
             'lines.*.tax_overrides.*' => ['nullable', 'string', new MoneyString],
             'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
             'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
+            ...$this->businessUseRules(),
             ...AttachmentService::uploadRules(),
             ...$this->exchangeRateRules(),
         ], [
@@ -385,6 +402,7 @@ new #[Title('Expense')] class extends Component
                 'tax_code_id' => $line['tax_code_id'] ?? null,
                 'secondary_tax_code_id' => $line['secondary_tax_code_id'] ?? null,
                 ...LineTaxOverrides::toSlots($line['tax_overrides'] ?? [], $line['tax_code_id'] ?? null, $line['secondary_tax_code_id'] ?? null),
+                'business_use_percent' => $this->businessUseForSave($line),
                 'class_id' => $line['class_id'] ?? null,
                 'location_id' => $line['location_id'] ?? null,
             ], $validated['lines']),
@@ -630,6 +648,9 @@ new #[Title('Expense')] class extends Component
                         <th class="relative px-2 py-2 text-left w-72" data-col="account" data-col-min="120" wire:ignore.self>{{ __('Account') }}<x-col-resize-handle /></th>
                         <th class="px-2 py-2 text-left" data-col-flex>{{ __('Description') }}</th>
                         <th class="relative px-2 py-2 text-right w-28" data-col="amount" data-col-min="88" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Amount') }}</th>
+                        @if ($this->showsBusinessUse())
+                            <th class="relative px-2 py-2 text-right w-24" data-col="business-use" data-col-min="72" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Business %') }}</th>
+                        @endif
                         <th class="relative px-2 py-2 text-left w-32" data-col="tax" data-col-min="128" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Tax') }}</th>
                         @if ($this->tracksClasses)
                             <th class="relative px-2 py-2 text-left w-32" data-col="class" data-col-min="80" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Class') }}</th>
@@ -657,6 +678,12 @@ new #[Title('Expense')] class extends Component
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Amount') }}</span>
                                 <x-amount-input model="lines.{{ $i }}.amount" class="lg:text-right" data-test="line-amount" />
                             </td>
+                            @if ($this->showsBusinessUse())
+                                <td class="block px-2 py-1 lg:table-cell lg:py-2">
+                                    <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Business %') }}</span>
+                                    <x-business-use-cell :index="$i" :line="$line" :receipt-cents="Money::tryFromString((string) $line['amount'])?->cents ?? 0" :business-cents="$line['business_cents'] ?? 0" />
+                                </td>
+                            @endif
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Tax') }}</span>
                                 <x-line-tax-cell
@@ -704,13 +731,13 @@ new #[Title('Expense')] class extends Component
                 <tfoot class="hidden bg-muted lg:table-footer-group">
                     @foreach ($this->taxBreakdown as $taxRow)
                         <tr data-test="expense-tax-row">
-                            <td colspan="{{ 4 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
+                            <td colspan="{{ 4 + $this->dimensionColumns + (int) $this->showsBusinessUse() }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
                             <td class="px-2 py-2 text-right font-mono">{{ number_format($taxRow['tax_cents'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @endforeach
                     <tr class="text-base">
-                        <td colspan="{{ 4 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
+                        <td colspan="{{ 4 + $this->dimensionColumns + (int) $this->showsBusinessUse() }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
                         <td class="px-2 py-2 text-right font-mono font-semibold" data-test="expense-total">{{ number_format($this->totalCents() / 100, 2) }}</td>
                         <td></td>
                     </tr>

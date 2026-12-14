@@ -9,6 +9,7 @@ use App\Models\Expense;
 use App\Models\TaxCode;
 use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Tax\BusinessUseShare;
 use App\Support\Tax\InclusiveTaxSplit;
 use Illuminate\Support\Facades\DB;
 
@@ -35,7 +36,7 @@ use Illuminate\Support\Facades\DB;
  *     account_id: int, description: ?string, amount_cents: int,
  *     tax_code_id: ?int, tax_override_cents: ?int,
  *     secondary_tax_code_id: ?int, secondary_tax_override_cents: ?int,
- *     amount_includes_tax: ?bool,
+ *     amount_includes_tax: ?bool, business_use_percent: string|int|float|null,
  *     class_id: ?int, location_id: ?int, fund_id: ?int
  *   }>
  *
@@ -47,6 +48,12 @@ use Illuminate\Support\Facades\DB;
  * {@see InclusiveTaxSplit} and the taxes are stored as explicit overrides, so the
  * expense re-edits with the same cents and posts with its payment leg equal to
  * the gross. Explicit overrides still win (they are subtracted from the gross).
+ *
+ * business_use_percent, when set below 100 (Expense accounts only), makes every
+ * figure above a RECEIPT figure: the line keeps the receipt's pre-tax amount in
+ * full_amount_cents and its typed taxes as overrides, and stores only the
+ * business share of the amount and of each tax, so the expense, its input tax
+ * credit and the payment leg all post at that share. See {@see BusinessUseShare}.
  */
 final class SaveExpense
 {
@@ -138,10 +145,20 @@ final class SaveExpense
                         : ($secondaryTaxCode ? $secondaryTaxCode->taxFor($amountCents) : 0);
                 }
 
+                // Everything so far is what the receipt says; book the business share.
+                $percent = BusinessUseShare::normalize($line['business_use_percent'] ?? null);
+                BusinessUseShare::assertAccount($percent, $line['account_id']);
+                $fullAmountCents = $percent !== null ? $amountCents : null;
+                $amountCents = BusinessUseShare::of($amountCents, $percent);
+                $taxCents = BusinessUseShare::of($taxCents, $percent);
+                $secondaryTaxCents = BusinessUseShare::of($secondaryTaxCents, $percent);
+
                 $expense->lines()->create([
                     'account_id' => $line['account_id'],
                     'description' => $line['description'] ?? null,
                     'amount_cents' => $amountCents,
+                    'business_use_percent' => $percent,
+                    'full_amount_cents' => $fullAmountCents,
                     'tax_code_id' => $taxCode?->id,
                     'tax_cents' => $taxCents,
                     'tax_override_cents' => $override !== null ? (int) $override : null,

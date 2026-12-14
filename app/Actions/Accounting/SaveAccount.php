@@ -3,11 +3,13 @@
 namespace App\Actions\Accounting;
 
 use App\Enums\AccountSubtype;
+use App\Enums\AccountType;
 use App\Enums\CashFlowActivity;
 use App\Enums\JurisdictionCapability;
 use App\Models\Account;
 use App\Support\Gifi\GifiCatalog;
 use App\Support\Reporting\CashFlowBucket;
+use App\Support\Tax\BusinessUseShare;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,6 +30,9 @@ use Illuminate\Support\Facades\DB;
  *                                 falsy values clear it)
  *   default_secondary_tax_code_id: ?int (a second default, e.g. QST beside GST;
  *                                 promoted to the first slot when that is empty)
+ *   business_use_percent: string|int|float|null (Expense accounts only: the share
+ *                                 of a mixed-use cost that is business, pre-filled
+ *                                 on purchase lines; blank or 100 clears it)
  *   parent_id:          ?int
  *   description:        ?string
  *   is_active:          ?bool
@@ -90,6 +95,18 @@ final class SaveAccount
 
                 $attributes['default_tax_code_id'] = $ids[0] ?? null;
                 $attributes['default_secondary_tax_code_id'] = $ids[1] ?? null;
+            }
+
+            // Business use % (mixed-use expenses). Kept only on an Expense
+            // account; any other type has it cleared, retyped away included.
+            $effectiveType = $typeLocked ? $account->type : $subtype->type();
+
+            if (array_key_exists('business_use_percent', $data)) {
+                $attributes['business_use_percent'] = BusinessUseShare::normalize($data['business_use_percent']);
+            }
+
+            if ($effectiveType !== AccountType::Expense) {
+                $attributes['business_use_percent'] = null;
             }
 
             if (! $typeLocked) {

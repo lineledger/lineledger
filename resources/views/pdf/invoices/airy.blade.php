@@ -299,12 +299,19 @@
                         <td class="v">{{ \App\Support\DocumentNumbers::withSymbol($money((int) $invoice->balanceCents()), $currencySymbol) }}</td>
                     </tr>
                     {{-- A paid foreign-currency invoice also shows, in grey, the
-                         home-currency total it was recorded at. --}}
+                         home-currency total it was recorded at and what its
+                         payments brought in at their own rates. --}}
                     @if (($paidHomeTotalCents ?? null) !== null)
                         <tr class="home-total" style="color: #6b7280; font-size: 9.5px;">
                             <td class="k">{{ __('Recorded in :currency', ['currency' => $company->currency_code]) }}</td>
                             <td class="v">{{ \App\Support\DocumentNumbers::withSymbol($money($paidHomeTotalCents), \App\Support\Currency::symbol($company->currency_code)) }}</td>
                         </tr>
+                        @if (($paidReceivedHomeCents ?? null) !== null)
+                            <tr class="home-received" style="color: #6b7280; font-size: 9.5px;">
+                                <td class="k">{{ __('Received in :currency', ['currency' => $company->currency_code]) }}</td>
+                                <td class="v">{{ \App\Support\DocumentNumbers::withSymbol($money($paidReceivedHomeCents), \App\Support\Currency::symbol($company->currency_code)) }}</td>
+                            </tr>
+                        @endif
                     @endif
                 </table>
             </td>
