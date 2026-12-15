@@ -168,7 +168,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Reports') }} — {{ __('GET /reports/trial-balance, profit-and-loss, balance-sheet, cash-flow, general-ledger, ar-aging, ap-aging and sales-tax, with the same figures as the app and the AI assistant, and GET /invoice-lines. A new read-only reports:read scope covers them.') }}</li>
         </ul>
         <flux:text>
-            {{ __('The integration guide (docs/api-v1.md in the source) has the details, and what changed for integrators in every release from 1.3.0 to 1.5.5.') }}
+            {{ __('The integration guide (docs/api-v1.md in the source) has the details, and what changed for integrators in every release from 1.3.0 to 1.5.6.') }}
         </flux:text>
 
         {{-- ─────────────── What's new in 1.2.0 for integrators ─────────────── --}}
