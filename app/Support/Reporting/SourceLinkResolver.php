@@ -3,22 +3,32 @@
 namespace App\Support\Reporting;
 
 use App\Models\BankReconciliation;
+use App\Models\BankStatementImport;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\CreditMemo;
+use App\Models\CurrencyRevaluation;
 use App\Models\CustomerReceipt;
 use App\Models\Deposit;
+use App\Models\Donation;
 use App\Models\Expense;
+use App\Models\Grant;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\OpeningBalanceState;
+use App\Models\PayrollCheque;
+use App\Models\PayrollRemittance;
+use App\Models\PayRun;
+use App\Models\SalesReceipt;
+use App\Models\StockAdjustment;
 use App\Models\TaxReturn;
 use App\Models\TaxReturnPayment;
 use App\Models\Transfer;
 use App\Models\VendorCredit;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 
 /**
  * Resolves the originating document behind a journal entry to a viewable URL —
@@ -127,6 +137,43 @@ class SourceLinkResolver
         return $entry->source_type === null
             ? __('Journal entry')
             : class_basename($entry->source_type);
+    }
+
+    /**
+     * What created an entry, in the reader's words: the Type column and filter
+     * of the journal list. An entry with no source was typed in by hand, unless
+     * it reverses another one.
+     */
+    public static function typeLabel(?string $sourceType, bool $reverses = false): string
+    {
+        return match ($sourceType) {
+            null => $reverses ? __('Reversal') : __('Manual entry'),
+            Invoice::class => __('Invoice'),
+            SalesReceipt::class => __('Sales receipt'),
+            CustomerReceipt::class => __('Receipt'),
+            CreditMemo::class => __('Credit memo'),
+            Bill::class => __('Bill'),
+            BillPayment::class => __('Bill payment'),
+            VendorCredit::class => __('Vendor credit'),
+            Expense::class => __('Expense'),
+            Cheque::class => __('Cheque'),
+            Deposit::class => __('Deposit'),
+            Transfer::class => __('Transfer'),
+            BankReconciliation::class => __('Bank reconciliation'),
+            BankStatementImport::class => __('Bank transaction'),
+            PayRun::class => __('Pay run'),
+            PayrollCheque::class => __('Payroll cheque'),
+            PayrollRemittance::class => __('Payroll remittance'),
+            TaxReturn::class => __('Tax return'),
+            TaxReturnPayment::class => __('Tax return payment'),
+            StockAdjustment::class => __('Stock adjustment'),
+            CurrencyRevaluation::class => __('Currency revaluation'),
+            Donation::class => __('Donation'),
+            Grant::class => __('Grant'),
+            OpeningBalanceState::class => __('Opening balances'),
+            'qbd_import' => __('QuickBooks import'),
+            default => Str::headline(class_basename($sourceType)),
+        };
     }
 
     private function reconciliationUrl(JournalEntry $entry, Company $company): ?string

@@ -15,9 +15,9 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
+use App\Livewire\Concerns\RemembersGridColumns;
 use App\Models\Account;
 use App\Models\Company;
-use App\Models\GridPreference;
 use App\Models\TaxCode;
 use App\Rules\MoneyString;
 use App\Rules\ValidAccountParent;
@@ -47,6 +47,7 @@ new #[Title('Chart of Accounts')] class extends Component {
     }
 
     use HoldsEditLock;
+    use RemembersGridColumns;
     use WithFileUploads;
 
     /** Toggleable grid columns, in display order. Code + Name are always shown. */
@@ -102,9 +103,6 @@ new #[Title('Chart of Accounts')] class extends Component {
 
     public string $form_opening_balance_as_of = '';
 
-    /** @var array<int, string> */
-    public array $visibleColumns = ['subtype', 'balance'];
-
     /** Locked: only openMerge() sets it, after checking the record is this organization's. */
     #[Locked]
     public ?int $mergingId = null;
@@ -129,37 +127,22 @@ new #[Title('Chart of Accounts')] class extends Component {
     {
         $this->company = $company;
 
-        // Restore this user's saved column choices (per user + company); no
-        // row means the defaults apply. Unknown values are dropped so a stale
-        // row can never render a column the page no longer offers.
-        $saved = auth()->id()
-            ? GridPreference::withoutGlobalScopes()
-                ->where('company_id', $company->id)
-                ->where('user_id', auth()->id())
-                ->where('grid_key', 'chart_of_accounts')
-                ->value('visible_columns')
-            : null;
-
-        if (is_array($saved)) {
-            $this->visibleColumns = array_values(array_intersect(self::GRID_COLUMNS, $saved));
-        }
+        $this->restoreGridColumns();
     }
 
-    public function updatedVisibleColumns(): void
+    protected function gridKey(): string
     {
-        $this->visibleColumns = array_values(array_intersect(self::GRID_COLUMNS, $this->visibleColumns));
+        return 'chart_of_accounts';
+    }
 
-        if (auth()->id() === null) {
-            return;
-        }
+    protected function gridColumns(): array
+    {
+        return self::GRID_COLUMNS;
+    }
 
-        GridPreference::withoutGlobalScopes()->updateOrCreate([
-            'company_id' => $this->company->id,
-            'user_id' => auth()->id(),
-            'grid_key' => 'chart_of_accounts',
-        ], [
-            'visible_columns' => $this->visibleColumns,
-        ]);
+    protected function defaultGridColumns(): array
+    {
+        return ['subtype', 'balance'];
     }
 
     public function openCreate(): void

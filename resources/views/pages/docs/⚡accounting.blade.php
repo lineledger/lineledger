@@ -169,14 +169,24 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
         {{-- ───────────────────────── Journal entries ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Journal entries') }}</flux:heading>
         <flux:text>
-            {{ __('A journal entry is a raw double-entry transaction — debits on one side, credits on the other. Use one for adjustments that do not fit the invoice, bill, or payment forms: depreciation, accruals, reclassifying an amount between accounts, and year-end closing entries. Open Accounting → Journal to see every posting to your general ledger. Search by entry number or memo, and use the status filter to show All, Drafts, Posted, or Voided entries.') }}
+            {{ __('A journal entry is a raw double-entry transaction — debits on one side, credits on the other. Use one for adjustments that do not fit the invoice, bill, or payment forms: depreciation, accruals, reclassifying an amount between accounts, and year-end closing entries. Open Accounting → Journal to see every posting to your general ledger.') }}
         </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/accounting/journal-list.png') }}"
-            alt="{{ __('The Journal Entries list with the search box and status filter above dated, numbered rows showing memo, amount, and a Posted or Draft badge') }}"
+            alt="{{ __('The Journal Entries list with the search box and the Period, Start, End, Account, Type, Posted by, and Status filters above numbered rows showing date, type, memo, who posted the entry, amount, and a Posted badge') }}"
             caption="{{ __('The Journal Entries list. Every transaction in the app — invoices, bills, payments, transfers — appears here as a numbered entry with a Draft, Posted, or Voided badge.') }}"
         />
+
+        <flux:text>
+            {{ __('Narrow the list by Period or by your own Start and End dates, by Account, by Type (what created the entry: an invoice, a bill, a manual entry), by who posted it, and by Status. The search box takes an entry number, a memo, an amount, or a date. Each filter in use shows as a tag above the list; select it to remove that filter, or select Clear all. Select the Date, Entry #, or Posted on heading to sort by it.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Turn on Show lines to see each entry’s accounts with their debits and credits under it, like the General Ledger. Columns lets you add Name, Accounts, Posted on, Voided by, and Voided on, or hide what you do not need; your choice is remembered for this organization. Download saves every entry that matches your filters, with every column, as CSV or Excel: one row per entry, or one row per line while Show lines is on.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Posted by is the person who first posted the entry. Later edits are in the entry’s audit trail. An entry posted through the API or by a schedule has no person to show, so Posted by is a dash; choose No user recorded in the filter to find those.') }}
+        </flux:text>
 
         <p><strong>{{ __('To create a journal entry:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">

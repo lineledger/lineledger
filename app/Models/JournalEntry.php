@@ -90,6 +90,25 @@ class JournalEntry extends Model
     }
 
     /**
+     * Whoever first posted the entry. Null for one posted with nobody signed
+     * in (the API, a scheduled job); a later repost doesn't change it.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function postedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'posted_by_user_id');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function voidedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'voided_by_user_id');
+    }
+
+    /**
      * @return BelongsTo<RecurringJournalEntry, $this>
      */
     public function recurringJournalEntry(): BelongsTo

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Filters, columns and downloads on the Journal Entries list.** Narrow the journal by
+  period or your own start and end dates, account, type (what created the entry), who
+  posted it and status. Each filter in use shows as a tag you can remove, and filters and
+  sorting stay in the address, so a view can be bookmarked. **Columns** adds the name,
+  accounts, posted date and who voided an entry and when, and is remembered per user and
+  organization. **Show lines** lists each entry's accounts with debits and credits, like
+  the General Ledger. **Download** saves every matching entry as CSV or Excel, for members
+  who may print. Members who can't open pay runs still see payroll entries as "Payroll",
+  with no accounts or lines.
+
 - **Single sign-on for self-hosted installs (#343).** People can log in through your own
   identity provider: Microsoft Entra ID, Keycloak, Authentik or any other that speaks
   OpenID Connect. It is off until you set `SSO_ENABLED=true`; the provider is then set up

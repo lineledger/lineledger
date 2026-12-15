@@ -142,6 +142,7 @@ it('checks a permission in every property hook that writes on a view-level page'
     $exempt = [
         'pages::opening-balances.', // an owner-only route
         'pages::accounts.index::updatedVisibleColumns', // the viewer's own columns
+        'pages::journal.index::updatedVisibleColumns', // the viewer's own columns
         'pages::insights.index::updatedShowOnDashboard', // the viewer's own setting
     ];
     $unchecked = [];

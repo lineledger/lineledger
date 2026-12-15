@@ -19,6 +19,18 @@ final class ReportCopy
             __('Operating Activities'),
             __('Investing Activities'),
             __('Financing Activities'),
+
+            // App\Support\Reporting\ReportDatePresets::options() — "Custom" and "All" are used directly
+            __('This Month'),
+            __('This Month-to-date'),
+            __('This Fiscal Quarter'),
+            __('This Fiscal Quarter-to-date'),
+            __('This Fiscal Year'),
+            __('This Fiscal Year-to-date'),
+            __('Last Month'),
+            __('Last Fiscal Quarter'),
+            __('Last Fiscal Year'),
+            __('Last Fiscal Year-to-date'),
         ];
     }
 }
