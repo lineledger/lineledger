@@ -4,6 +4,8 @@ use App\Models\Company;
 use App\Models\Expense;
 use App\Models\PaymentMethod;
 use App\Support\Contacts\ContactLinkResolver;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -31,10 +33,7 @@ new #[Title('Expenses')] class extends Component {
     {
         return Expense::query()
             ->with('paymentAccount', 'paymentMethod', 'payee')
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('reference', 'like', '%'.$this->search.'%')
-                    ->orWhere('payee_name', 'like', '%'.$this->search.'%');
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::expenses()))
             ->when($this->methodFilter, fn ($q) => $q->where('payment_method_id', $this->methodFilter))
             ->orderByDesc('expense_date')
             ->orderByDesc('id')

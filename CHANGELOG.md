@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Global search finds amounts, dates and more.** The ⌘K search box now finds a
+  document by its amount (`4405.44`, `$4,405.44`, or `4405` for anything in that
+  dollar), including a line's amount, and by its date (`2026-10-27`, or `2026-10`
+  for the month). Several words must all match, so `fortis 2026-10` finds Fortis's
+  October cheques. It also searches the bank or payment account, the linked
+  contact, references and line descriptions, and now covers expenses, sales
+  receipts, estimates, sales orders, purchase orders, vendor credits, transfers and
+  payroll cheques. Each row shows the date, who it is for, the bank account or memo,
+  a translated status and the amount. A document's number or an exact amount comes
+  up as a **Best match** on top; ↑/↓ and Enter move through and open results; and
+  **View all** opens the list page filtered the same way, since the list pages'
+  own search boxes now search the same fields. A journal entry that a document
+  posted only matches on its entry number, so it no longer repeats the document.
+
 - **Business use of mixed-use expenses.** For a cost that is only partly business,
   such as a home phone used 60% for work. Switch on **Business use of expenses** in
   the organization's Features, then give an Expense account a **Business use %** in

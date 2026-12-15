@@ -2,6 +2,8 @@
 
 use App\Models\Bill;
 use App\Models\Company;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -30,10 +32,7 @@ new #[Title('Reimbursements')] class extends Component {
             ->reimbursement()
             ->with('contact')
             ->when($this->statusFilter !== 'all', fn ($q) => $q->where('status', $this->statusFilter))
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('bill_no', 'like', '%'.$this->search.'%')
-                    ->orWhereHas('contact', fn ($c) => $c->where('display_name', 'like', '%'.$this->search.'%'));
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::bills()))
             ->orderByDesc('bill_date')
             ->orderByDesc('id')
             ->paginate(25);

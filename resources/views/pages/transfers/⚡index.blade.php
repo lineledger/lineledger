@@ -2,6 +2,8 @@
 
 use App\Models\Company;
 use App\Models\Transfer;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -25,9 +27,7 @@ new #[Title('Transfers')] class extends Component {
     {
         return Transfer::query()
             ->with('fromAccount', 'toAccount')
-            ->when($this->search !== '', fn ($q) => $q->where(fn ($w) => $w
-                ->where('transfer_no', 'like', '%'.$this->search.'%')
-                ->orWhere('memo', 'like', '%'.$this->search.'%')))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::transfers()))
             ->orderByDesc('transfer_date')
             ->orderByDesc('id')
             ->paginate(25);

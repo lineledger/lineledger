@@ -1467,14 +1467,9 @@ parameters:
 		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
-			count: 5
-			path: app/Services/GlobalSearch.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\BillType\:\:Reimbursement will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
 			count: 1
 			path: app/Services/GlobalSearch.php
+
 
 		-
 			message: '#^Call to function is_array\(\) with string\|null will always evaluate to false\.$#'

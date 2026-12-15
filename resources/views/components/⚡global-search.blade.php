@@ -2,6 +2,7 @@
 
 use App\Models\Company;
 use App\Services\GlobalSearch;
+use App\Support\GlobalSearchResults;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
@@ -23,16 +24,16 @@ new class extends Component {
     }
 
     /**
-     * @return array<string, \Illuminate\Support\Collection<int, \App\Support\GlobalSearchResult>>
+     * Best matches, then each group, for the search box (GlobalSearch::lookup()).
      */
     #[Computed]
-    public function results(): array
+    public function results(): GlobalSearchResults
     {
         if ($this->company === null) {
-            return [];
+            return GlobalSearchResults::empty();
         }
 
-        return app(GlobalSearch::class)->search($this->query);
+        return app(GlobalSearch::class)->lookup($this->query);
     }
 
     public function clear(): void
@@ -78,53 +79,80 @@ new class extends Component {
             x-on:keydown.window.ctrl.k.prevent="$flux.modal('global-search').show()"
             x-on:close="$wire.clear()"
         >
-            <div class="space-y-4">
+            {{-- ↑/↓ move through the results, Enter opens the highlighted one;
+                 the top result is highlighted as soon as results arrive. --}}
+            <div
+                class="space-y-4"
+                x-data="{
+                    active: 0,
+                    count() { return this.$refs.results.querySelectorAll('[data-test=global-search-result]').length },
+                    move(step) {
+                        const count = this.count();
+                        if (count === 0) return;
+                        this.active = (this.active + step + count) % count;
+                        this.$refs.results.querySelector(`[data-index='${this.active}']`)?.scrollIntoView({ block: 'nearest' });
+                    },
+                    open() { this.$refs.results.querySelector(`[data-index='${this.active}']`)?.click() },
+                }"
+                x-on:keydown.down.prevent="move(1)"
+                x-on:keydown.up.prevent="move(-1)"
+                x-on:keydown.enter.prevent="open()"
+            >
                 <flux:input
                     wire:model.live.debounce.250ms="query"
+                    x-on:input="active = 0"
                     icon="magnifying-glass"
-                    :placeholder="__('Search invoices, bills, contacts…')"
+                    :placeholder="__('Search numbers, names, amounts, dates…')"
                     autofocus
                     data-test="global-search-input"
                 />
 
-                <div class="max-h-[60vh] overflow-y-auto" data-test="global-search-results">
-                    @php $hasResults = collect($this->results)->some(fn ($rows) => $rows->isNotEmpty()); @endphp
+                <div class="max-h-[60vh] overflow-y-auto" role="listbox" x-ref="results" data-test="global-search-results">
+                    @php
+                        $results = $this->results;
+                        $i = 0;
+                    @endphp
 
-                    @if ($hasResults)
-                        @foreach ($this->results as $group => $rows)
+                    @if (! $results->isEmpty())
+                        @if ($results->bestMatches->isNotEmpty())
+                            <div class="mb-4" data-test="global-search-best-match">
+                                <flux:subheading class="px-2 text-xs uppercase tracking-wide">
+                                    {{ \App\Services\GlobalSearch::groupLabel('best_match') }}
+                                </flux:subheading>
+
+                                <ul class="mt-1 divide-y divide-border">
+                                    {{-- The index is taken outside the tag: a component
+                                         attribute expression is evaluated twice. --}}
+                                    @foreach ($results->bestMatches as $row)
+                                        @php($index = $i++)
+                                        <x-global-search.row :row="$row" :index="$index" :show-type="true" />
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @endif
+
+                        @foreach ($results->groups as $group => $rows)
                             @if ($rows->isNotEmpty())
-                                <div class="mb-4">
-                                    <flux:subheading class="px-2 text-xs uppercase tracking-wide">
-                                        {{ \App\Services\GlobalSearch::groupLabel($group) }}
-                                    </flux:subheading>
+                                <div class="mb-4" data-test="global-search-group-{{ $group }}">
+                                    <div class="flex items-baseline justify-between gap-2 px-2">
+                                        <flux:subheading class="text-xs uppercase tracking-wide">
+                                            {{ \App\Services\GlobalSearch::groupLabel($group) }}
+                                        </flux:subheading>
+                                        @isset($results->viewAll[$group])
+                                            <a
+                                                href="{{ $results->viewAll[$group] }}"
+                                                wire:navigate
+                                                x-on:click="$flux.modal('global-search').close()"
+                                                class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                                                data-test="global-search-view-all"
+                                            >{{ __('View all') }} →</a>
+                                        @endisset
+                                    </div>
 
                                     <ul class="mt-1 divide-y divide-border">
                                         @foreach ($rows as $row)
-                                            <li>
-                                                <a
-                                                    href="{{ $row->url }}"
-                                                    wire:navigate
-                                                    x-on:click="$flux.modal('global-search').close()"
-                                                    class="flex items-center justify-between gap-3 rounded px-2 py-2 hover:bg-muted"
-                                                    data-test="global-search-result"
-                                                >
-                                                    <div class="min-w-0">
-                                                        <div class="truncate font-mono text-sm">{{ $row->label }}</div>
-                                                        @if ($row->secondary)
-                                                            <div class="truncate text-xs text-muted-foreground">{{ $row->secondary }}</div>
-                                                        @endif
-                                                    </div>
-
-                                                    <div class="flex shrink-0 items-center gap-3 text-xs">
-                                                        @if ($row->meta)
-                                                            <flux:badge size="sm" color="zinc">{{ $row->meta }}</flux:badge>
-                                                        @endif
-                                                        @if ($row->amountCents !== null)
-                                                            <span class="font-mono text-sm tabular-nums">{{ number_format($row->amountCents / 100, 2) }}</span>
-                                                        @endif
-                                                    </div>
-                                                </a>
-                                            </li>
+                                            @php($index = $i++)
+                                            <x-global-search.row :row="$row" :index="$index" />
                                         @endforeach
                                     </ul>
                                 </div>

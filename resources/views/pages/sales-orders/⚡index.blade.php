@@ -4,6 +4,8 @@ use App\Enums\InvoiceStatus;
 use App\Enums\SalesOrderStatus;
 use App\Models\Company;
 use App\Models\SalesOrder;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -31,10 +33,7 @@ new #[Title('Sales Orders')] class extends Component {
         return SalesOrder::query()
             ->with(['contact', 'lines.invoiceLines.invoice'])
             ->when($this->statusFilter !== 'all', fn ($q) => $this->applyStatusFilter($q, $this->statusFilter))
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('order_no', 'like', '%'.$this->search.'%')
-                    ->orWhereHas('contact', fn ($c) => $c->where('display_name', 'like', '%'.$this->search.'%'));
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::salesOrders()))
             ->orderByDesc('order_date')
             ->orderByDesc('id')
             ->paginate(25);
