@@ -5,6 +5,7 @@ namespace App\Support\Invitations;
 use App\Models\CompanyInvitation;
 use App\Models\User;
 use App\Support\SiteSettings;
+use App\Support\Sso\SsoSettings;
 use Illuminate\Support\Str;
 
 /**
@@ -30,7 +31,7 @@ final class InvitationEntry
             ->exists();
 
         return route(
-            ! $hasAccount && SiteSettings::registrationsEnabled() ? 'register' : 'login',
+            ! $hasAccount && SiteSettings::registrationsEnabled() && ! SsoSettings::only() ? 'register' : 'login',
             ['invitation' => $invitation->code],
         );
     }

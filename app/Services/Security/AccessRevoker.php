@@ -134,7 +134,7 @@ class AccessRevoker
      * away every other way in that doesn't need the new password: drop every
      * session and the remember-me token, revoke OAuth (Passport) tokens with
      * their refresh tokens and any authorization or device code still pending,
-     * and delete the passkeys.
+     * delete the passkeys and disconnect single sign-on.
      *
      * Without this, someone could register a person's address before they do,
      * keep a session, passkey or MCP connection open, and share in whatever
@@ -162,6 +162,10 @@ class AccessRevoker
         }
 
         $passkeys = $user->passkeys()->delete();
+
+        // Whoever set the account up may have connected an identity of their own.
+        $user->ssoIdentity()->delete();
+        $user->unsetRelation('ssoIdentity');
 
         return ['passkeys' => $passkeys, 'oauth_tokens' => $oauthTokens];
     }

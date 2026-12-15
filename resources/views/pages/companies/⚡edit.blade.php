@@ -22,12 +22,12 @@ use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\SecurityLogRecorder;
 use App\Support\CompanyPermissions;
 use App\Support\Currency;
+use App\Support\Security\IdentityConfirmation;
 use App\Support\Storage\StorageDisks;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -648,7 +648,7 @@ new class extends Component
             [
                 'lockDate' => ['nullable', 'date'],
                 'lockMode' => ['required', Rule::enum(PeriodLockMode::class)],
-                'lockPassword' => ['required', 'string'],
+                'lockPassword' => [Rule::requiredIf(! IdentityConfirmation::usesProvider(Auth::user())), 'string'],
             ],
             attributes: [
                 'lockDate' => __('lock date'),
@@ -657,9 +657,9 @@ new class extends Component
             ],
         );
 
-        if (! Hash::check($validated['lockPassword'], (string) Auth::user()->password)) {
+        if (! IdentityConfirmation::passes(Auth::user(), $this->lockPassword)) {
             throw ValidationException::withMessages([
-                'lockPassword' => __('The password is incorrect.'),
+                'lockPassword' => IdentityConfirmation::refusal(Auth::user()),
             ]);
         }
 
@@ -1566,13 +1566,7 @@ new class extends Component
                         @endforeach
                     </flux:radio.group>
 
-                    <flux:input
-                        type="password"
-                        wire:model="lockPassword"
-                        :label="__('Your account password')"
-                        autocomplete="current-password"
-                        data-test="lock-period-password"
-                    />
+                    <x-identity-confirmation model="lockPassword" :label="__('Your account password')" test-id="lock-period-password" />
                 </div>
 
                 <div class="flex justify-end space-x-2 rtl:space-x-reverse">

@@ -13,6 +13,8 @@
             </flux:callout>
         @endif
 
+        <x-sso-button />
+
         <form method="POST" action="{{ route('register.store') }}" class="flex flex-col gap-6">
             @csrf
             <!-- Name -->

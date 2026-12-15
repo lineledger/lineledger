@@ -21,7 +21,9 @@ use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureUserHasCompany;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleIdempotencyKey;
+use App\Http\Middleware\IgnoreRememberMe;
 use App\Http\Middleware\RecordRequestStart;
+use App\Http\Middleware\RefuseLocalLogin;
 use App\Http\Middleware\RejectEditLockedRecords;
 use App\Http\Middleware\RequireTwoFactorConfirmation;
 use App\Http\Middleware\ResolvePortalCompany;
@@ -85,6 +87,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // an edit form may compare against later saves (edit locks).
         $middleware->web(prepend: [
             RecordRequestStart::class,
+            // Before anything looks up who is signed in.
+            IgnoreRememberMe::class,
         ]);
 
         $middleware->web(append: [
@@ -99,6 +103,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // link). Inert unless Turnstile keys are configured; see
             // config/turnstile.php for which routes it covers.
             VerifyTurnstile::class,
+            // With SSO_ONLY, single sign-on is the only way in.
+            RefuseLocalLogin::class,
         ]);
 
         $middleware->alias([

@@ -16,6 +16,7 @@ use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureSectionAccess;
 use App\Http\Middleware\EnsureSectionEnabled;
 use App\Http\Middleware\EnsureSiteAdmin;
+use App\Http\Middleware\EnsureSsoEnabled;
 use App\Http\Middleware\RequireTwoFactorForFeature;
 use App\Http\Middleware\ResolvePortalCompany;
 use App\Listeners\Security\SecurityLogListener;
@@ -158,7 +159,8 @@ class AppServiceProvider extends ServiceProvider
         //    guard (persistent by default) resolves the session's Contact (see
         //    bootstrap/app.php), then the audience is checked;
         //  - the site-admin portal;
-        //  - a confirmed email address, where the page asks for one.
+        //  - a confirmed email address, where the page asks for one;
+        //  - single sign-on being switched on, for its admin page.
         // BindCurrentCompanyHook then checks the company each component carries.
         Livewire::addPersistentMiddleware([
             ResolvePortalCompany::class,
@@ -169,6 +171,7 @@ class AppServiceProvider extends ServiceProvider
             EnforceTwoFactor::class,
             EnsureSiteAdmin::class,
             EnsureEmailIsVerified::class,
+            EnsureSsoEnabled::class,
         ]);
 
         // Mail views escape what they print for HTML only; this escapes it for

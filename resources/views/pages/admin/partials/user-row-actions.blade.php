@@ -23,12 +23,24 @@
         @endunless
         {{-- @end-chisel-email-verification --}}
 
-        <flux:menu.item
-            icon="key"
-            wire:click="sendPasswordReset({{ $user->id }})"
-            wire:confirm="{{ __('Email a password reset link to :email?', ['email' => $user->email]) }}"
-            data-test="send-password-reset"
-        >{{ __('Send password reset') }}</flux:menu.item>
+        {{-- Nobody can use a reset link while single sign-on is the only way in. --}}
+        @unless (\App\Support\Sso\SsoSettings::only())
+            <flux:menu.item
+                icon="key"
+                wire:click="sendPasswordReset({{ $user->id }})"
+                wire:confirm="{{ __('Email a password reset link to :email?', ['email' => $user->email]) }}"
+                data-test="send-password-reset"
+            >{{ __('Send password reset') }}</flux:menu.item>
+        @endunless
+
+        @if (\App\Support\Sso\SsoSettings::enabled() && $user->ssoIdentity)
+            <flux:menu.item
+                icon="link-slash"
+                wire:click="disconnectSso({{ $user->id }})"
+                wire:confirm="{{ __('Disconnect single sign-on for :name? They are signed out everywhere and lose their passkeys and connected apps. Do this if the wrong person was connected, or :name was set up again at the provider. If their email address now belongs to someone else, don\'t: change this account\'s address instead, or the new person will be given this account.', ['name' => $user->name]) }}"
+                data-test="disconnect-sso"
+            >{{ __('Disconnect single sign-on') }}</flux:menu.item>
+        @endif
 
         @if ($user->hasEnabledTwoFactorAuthentication())
             <flux:menu.item

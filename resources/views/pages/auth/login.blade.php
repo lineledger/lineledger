@@ -1,9 +1,17 @@
 <x-layouts::auth :title="__('Log in')">
+    @php($ssoOnly = \App\Support\Sso\SsoSettings::only())
     <div class="flex flex-col gap-6">
-        <x-auth-header :title="__('Log in to your account')" :description="__('Enter your email and password below to log in')" />
+        <x-auth-header
+            :title="__('Log in to your account')"
+            :description="$ssoOnly
+                ? __('Use your :provider account to log in', ['provider' => \App\Support\Sso\SsoSettings::label()])
+                : __('Enter your email and password below to log in')"
+        />
 
         <!-- Session Status -->
         <x-auth-session-status class="text-center" :status="session('status')" />
+
+        <x-sso-error />
 
         @php($invitation = \App\Support\Invitations\InvitationEntry::fromQuery())
         @if ($invitation)
@@ -13,6 +21,9 @@
             </flux:callout>
         @endif
 
+        <x-sso-button />
+
+        @unless ($ssoOnly)
         <x-passkey-verify />
 
         <form method="POST" action="{{ route('login.store') }}" class="flex flex-col gap-6">
@@ -61,7 +72,17 @@
             </div>
         </form>
 
-        @if (\App\Support\SiteSettings::registrationsEnabled())
+        @endunless
+
+        @error('email')
+            @if ($ssoOnly)
+                <flux:callout variant="danger" icon="exclamation-triangle">
+                    <flux:callout.text>{{ $message }}</flux:callout.text>
+                </flux:callout>
+            @endif
+        @enderror
+
+        @if (\App\Support\SiteSettings::registrationsEnabled() && ! $ssoOnly)
             <div class="space-x-1 text-sm text-center rtl:space-x-reverse text-muted-foreground">
                 <span>{{ __('Don\'t have an account?') }}</span>
                 <flux:link :href="route('register', array_filter(['invitation' => $invitation?->code]))" wire:navigate>{{ __('Sign up') }}</flux:link>

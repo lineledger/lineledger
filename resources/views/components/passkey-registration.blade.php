@@ -1,3 +1,5 @@
+@php($usesProvider = \App\Support\Security\IdentityConfirmation::usesProvider(auth()->user()))
+
 @assets
 @vite('resources/js/passkeys.js')
 @endassets
@@ -220,8 +222,20 @@
 
         <div
             class="relative w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-6 shadow-xl"
-            @keydown.enter.prevent="confirmPassword()"
+            @unless ($usesProvider) @keydown.enter.prevent="confirmPassword()" @endunless
         >
+            @if ($usesProvider)
+                {{-- No password to enter: confirm in another tab, then register() asks again. --}}
+                <div class="space-y-4">
+                    <flux:heading size="lg">{{ __('Confirm it\'s you') }}</flux:heading>
+                    <x-identity-confirmation model="passkeyConfirmation" />
+                </div>
+
+                <div class="mt-6 flex gap-3 justify-end">
+                    <flux:button variant="ghost" x-on:click="closePasswordPrompt()">{{ __('Cancel') }}</flux:button>
+                    <flux:button variant="primary" x-on:click="closePasswordPrompt(); register()">{{ __('Continue') }}</flux:button>
+                </div>
+            @else
             <div class="space-y-2">
                 <flux:heading size="lg">{{ __('Confirm your password') }}</flux:heading>
                 <flux:text>{{ __('For your security, please confirm your password before registering a passkey.') }}</flux:text>
@@ -256,6 +270,7 @@
                     <span x-show="passwordLoading" x-cloak>{{ __('Confirming...') }}</span>
                 </flux:button>
             </div>
+            @endif
         </div>
     </div>
 </div>
