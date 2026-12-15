@@ -18,12 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the General Ledger. **Download** saves every matching entry as CSV or Excel, for members
   who may print. Members who can't open pay runs still see payroll entries as "Payroll",
   with no accounts or lines.
+- **A default invoice email message per customer.** The customer form's **Payment & billing**
+  tab has a **Default message on invoice emails**. It pre-fills the message when you send that
+  customer an invoice and goes out with their recurring invoices. Left blank, the default
+  message in Settings → Invoices is used, as before. Sub-customers have their own too. The
+  API reads and writes it as `invoice_email_message` on contacts. One migration.
 
 ### Changed
 
 - **Account descriptions on hover in the Chart of Accounts.** Hovering over an account's
   name shows its description, or "View ledger" when it has none. Clicking the name still
   opens the ledger.
+
+### Fixed
+
+- **Built-in invoice email text follows the customer's language.** With no default message set,
+  the text was in the sender's language while the rest of the email was in the customer's.
 
 ## [1.5.6] - 2026-12-14
 

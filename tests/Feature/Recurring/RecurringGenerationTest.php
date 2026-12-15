@@ -10,6 +10,7 @@ use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
+use App\Models\InvoiceSetting;
 use App\Models\JournalEntry;
 use App\Models\RecurringDocument;
 use App\Models\TaxCode;
@@ -295,6 +296,20 @@ it('auto-posts and emails the customer when set to post and email', function () 
 
     Notification::assertSentOnDemandTimes(InvoiceSharedNotification::class, 1);
 });
+
+it('emails the customer\'s own default message, else the organization\'s', function (?string $own, string $expected) {
+    Notification::fake();
+    InvoiceSetting::create(['company_id' => $this->company->id, 'email_default_message' => 'From the organization.']);
+    $this->customer->update(['email' => 'buyer@acme.test', 'invoice_emails_enabled' => true, 'invoice_email_message' => $own]);
+
+    makeInvoiceSchedule(['automation_mode' => 'post_and_email']);
+    runGenerate();
+
+    Notification::assertSentOnDemand(InvoiceSharedNotification::class, fn ($n) => $n->message === $expected);
+})->with([
+    'own message' => ['Just for Acme.', 'Just for Acme.'],
+    'no message' => [null, 'From the organization.'],
+]);
 
 it('posts but does not email when the customer has no email', function () {
     Notification::fake();

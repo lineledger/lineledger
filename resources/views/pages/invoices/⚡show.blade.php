@@ -120,8 +120,7 @@ new #[Title('Invoice')] class extends Component {
         $settings = $company->invoiceSettingsOrNew();
         $this->sendToEmail = (string) ($this->invoice->contact->email ?? '');
         $this->sendCcSelf = (bool) $settings->email_cc_self;
-        $this->sendMessage = (string) ($settings->email_default_message
-            ?? __('Please find your invoice attached. You can view and pay it online using the button below.'));
+        $this->sendMessage = $company->invoiceEmailMessageFor($this->invoice->contact);
 
         $this->loadMilestones();
     }

@@ -48,3 +48,25 @@ it('forbids vendor writes with a purchases:read key', function () {
     $this->getJson('/api/v1/vendors', ['Authorization' => "Bearer {$ro}"])->assertStatus(200);
     $this->postJson('/api/v1/vendors', ['display_name' => 'X'], ['Authorization' => "Bearer {$ro}"])->assertStatus(403);
 });
+
+it('reads and writes a customer\'s default invoice email message, keeping it when left out', function () {
+    $id = $this->postJson('/api/v1/customers', ['display_name' => 'Acme'], $this->h)
+        ->assertStatus(201)
+        ->assertJsonPath('data.invoice_email_message', null)
+        ->json('data.id');
+
+    $this->patchJson("/api/v1/customers/{$id}", ['display_name' => 'Acme', 'invoice_email_message' => 'Just for Acme.'], $this->h)
+        ->assertStatus(200)
+        ->assertJsonPath('data.invoice_email_message', 'Just for Acme.');
+
+    $this->patchJson("/api/v1/customers/{$id}", ['display_name' => 'Acme Inc'], $this->h)->assertStatus(200);
+    $this->getJson("/api/v1/customers/{$id}", $this->h)->assertJsonPath('data.invoice_email_message', 'Just for Acme.');
+
+    $this->patchJson("/api/v1/customers/{$id}", ['display_name' => 'Acme Inc', 'invoice_email_message' => null], $this->h)
+        ->assertStatus(200)
+        ->assertJsonPath('data.invoice_email_message', null);
+
+    $this->postJson('/api/v1/customers', ['display_name' => 'Wordy', 'invoice_email_message' => str_repeat('a', 2001)], $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['invoice_email_message']);
+});
