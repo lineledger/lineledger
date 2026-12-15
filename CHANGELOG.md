@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.6] - 2026-12-14
+
+**Highlights.** Global search finds documents by amount, date, account, contact and
+line description, and covers every kind of document. Mixed-use expenses can book only
+their business share, with GST/HST and QST input tax credits prorated. A statement
+import can be undone, a fixed asset takes the depreciation already recorded before it
+was added, and credit card CSV imports ask how the file signs charges. Invoice and
+statement emails now go out From the configured address, so SMTP logins stop refusing
+them, and the Opening balances fixed-asset and inventory imports no longer fail. Two
+migrations, no backfills, and one new optional setting, `MAIL_NO_REPLY_ADDRESS`. See
+`UPGRADING.md`.
+
 ### Added
 
 - **Global search finds amounts, dates and more.** The ⌘K search box now finds a
@@ -2885,7 +2897,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.5...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.6...HEAD
+[1.5.6]: https://github.com/lineledger/lineledger/compare/v1.5.5...v1.5.6
 [1.5.5]: https://github.com/lineledger/lineledger/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/lineledger/lineledger/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/lineledger/lineledger/compare/v1.5.2...v1.5.3
