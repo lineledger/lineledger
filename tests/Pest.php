@@ -3,6 +3,7 @@
 use App\Actions\Payroll\SaveEmployeePayrollProfile;
 use App\Actions\Payroll\SavePayRun;
 use App\Actions\Sales\SaveInvoice;
+use App\Actions\Sso\ConnectSsoIdentity;
 use App\Contracts\CompanyAccess;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
@@ -42,6 +43,7 @@ use App\Support\Access\Grant;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
+use App\Support\Sso\OidcUser;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
@@ -53,6 +55,7 @@ use PHPUnit\Framework\ExpectationFailedException;
 use Symfony\Component\Mailer\SentMessage;
 use Tests\Support\Access\ReadOnlyCompanies;
 use Tests\Support\OpenApi\ValidateAgainstOpenApi;
+use Tests\Support\Sso\FakeOidcProvider;
 use Tests\TestCase;
 
 /*
@@ -900,4 +903,18 @@ function assertApiProblem(TestResponse $response, ProblemType $type, int $status
         'detail' => $detail,
         'message' => $detail,
     ] + $extensions);
+}
+
+/**
+ * An account connected to FakeOidcProvider's identity with $subject — for the
+ * single sign-on tests.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function connectedSsoUser(array $attributes = [], string $subject = 'subject-1'): User
+{
+    $user = User::factory()->create($attributes);
+    app(ConnectSsoIdentity::class)->handle($user, new OidcUser(FakeOidcProvider::ISSUER, FakeOidcProvider::CLIENT_ID, $subject), 'test');
+
+    return $user;
 }

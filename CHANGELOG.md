@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Single sign-on for self-hosted installs (#343).** People can log in through your own
+  identity provider: Microsoft Entra ID, Keycloak, Authentik or any other that speaks
+  OpenID Connect. It is off until you set `SSO_ENABLED=true`; the provider is then set up
+  under Site Admin → Single sign-on, with its secret encrypted. Someone new gets an account
+  without a password and sees no books until an owner invites them (this can be turned off).
+  An existing account is connected by its verified email address, or by its owner under
+  Settings → Security; a site admin's only by its owner. LineLedger's two-factor
+  authentication still applies. `SSO_ONLY=true` refuses passwords, passkeys and sign-up.
+  Where LineLedger asks for a password, people without one confirm with the provider
+  instead. The README has the steps for each provider. Run the migrations: a new
+  `user_identities` table (not included in organization backups), and `users.password`
+  becomes nullable.
+
 - **The REST API's OpenAPI spec is now an enforced contract.** Every request and
   response in the API test suite is checked against the served spec
   (`GET /api/v1/openapi.json`), so the document can no longer drift from what the

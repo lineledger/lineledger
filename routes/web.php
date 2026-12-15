@@ -674,6 +674,8 @@ Route::post('csp-report', CspReportController::class)
     ->middleware('throttle:csp-report')
     ->name('csp-report');
 
+require __DIR__.'/sso.php';
+
 require __DIR__.'/settings.php';
 
 require __DIR__.'/admin.php';

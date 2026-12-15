@@ -104,6 +104,19 @@ new #[Title('Documentation — Site administration')] class extends Component {}
             {{ __('Email sets the mail server LineLedger sends invitations, password resets, reminders and alerts through. A line at the top says what it uses now: the SMTP server saved on this page, the server’s own settings from its environment, or nothing yet, in which case messages are only written to the log. Enter the SMTP server, Port, Username, Password, Send from address and Send from name, select Save, then Send a test email to me to check it arrives. Settings saved here take precedence over the environment; leave Password blank to keep the saved one, and Remove saved settings goes back to the server’s settings.') }}
         </flux:text>
 
+        {{-- ───────────────────────── Single sign-on ───────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Single sign-on') }}</flux:heading>
+        <flux:text>
+            {{ __('Single sign-on lets people log in through your organization’s own identity provider, such as Microsoft Entra ID, Keycloak or Authentik. The page is in the portal only once SSO_ENABLED=true is set in the server’s .env, and asks for a fresh two-factor code when you open it. Register LineLedger with your provider using the Redirect address shown there, enter the Provider name, Issuer address, Client ID and Client secret, select Save, then Test connection. The README in the repository has the steps for each provider.') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('Create accounts gives someone new an account the first time they log in. They see no organization’s books until an owner invites them. Turned off, they are told to ask for an account.') }}</li>
+            <li>{{ __('Trust email addresses connects people to the account with the same address even when the provider doesn’t say it is verified. Turn it on only if nobody but your own administrators can change an address at the provider.') }}</li>
+        </ul>
+        <flux:text>
+            {{ __('Anyone can connect their own account under Settings → Security, and a site admin’s account is only ever connected that way. Two-factor authentication still applies after single sign-on. With SSO_ONLY=true in .env, passwords, passkeys, sign-up and password resets are refused; connect your own account first, and set it back to false if the provider is ever down. Disconnect single sign-on, in an account’s row menu on the Users page, is for when the wrong person was connected. If someone’s email address passes to a new person, change the address of the old account instead: disconnecting it would give the new person that account.') }}
+        </flux:text>
+
         {{-- ───────────────────────── Users ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Users') }}</flux:heading>
         <flux:text>

@@ -558,6 +558,7 @@ you need the full set of knobs; the keys below are the ones that turn the featur
 | **Per-organization AI switch** | On by default, with no key to set: each organization has **Allow AI features** on its edit page. Turned off, every AI row above does nothing for that organization whatever its own switches say, and both MCP servers (the read-only Business Q&A one and agentic writes) answer it with 403. Its opt-ins, API keys and OAuth connections are kept for when it is turned back on, and the REST API is unaffected | `companies.settings` (`ai.enabled`) |
 | **Edit locks** (one member edits a record at a time) | On by default; `EDIT_LOCKS_ENABLED=false` switches it off. Tune with `EDIT_LOCKS_TTL_SECONDS` (lease length, 120 — keep it above 60, since hidden tabs renew about once a minute), `EDIT_LOCKS_HEARTBEAT_SECONDS` (30), `EDIT_LOCKS_IDLE_MINUTES` (15) and `EDIT_LOCKS_PRUNE_AFTER_DAYS` (7). None of these are in `.env.example`; add the ones you change | `config/edit_locks.php` |
 | **Deleted-organization grace period** | On by default: an organization its owner deletes is hidden at once and permanently erased by `companies:purge-deleted` after `COMPANY_PURGE_AFTER_DAYS` (30). A site admin can restore it until then. Not in `.env.example`; add it if you change it | `config/companies.php` |
+| **Single sign-on** (OpenID Connect) | `SSO_ENABLED=true`, then **Site Admin → Single sign-on**; `SSO_ONLY=true` turns passwords off. See [Single sign-on](#single-sign-on-openid-connect) | `config/sso.php` |
 | **In-app support tickets** | On by default; `SUPPORT_ENABLED=false` drops the Support entry from both account menus and 404s `/support`. Tickets already raised are kept and stay readable in the admin portal | `config/support.php` |
 | **Bot challenge on auth forms** | `TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` (see the [Environment](#environment) table); `TURNSTILE_ENABLED=false` kills it regardless of keys | `config/turnstile.php` |
 | **Content-Security-Policy** | Always emitted by `SecurityHeaders`; `CSP_MODE` picks `report-only` (default — observe, don't block), `enforce`, or `off` (the escape hatch for a self-host with customized assets). `CSP_REPORTING` / `CSP_REPORT_SAMPLE` control the `POST /csp-report` violation log in `storage/logs/csp.log` | `config/security.php` |
@@ -581,6 +582,75 @@ you need the full set of knobs; the keys below are the ones that turn the featur
 > reject — set `RQ_TRANSMITTER_NUMBER`, `RQ_PREPARER_NUMBER`,
 > `RQ_AUTHORIZATION_NUMBER`, `RQ_RL1_SLIP_TYPE` before you file. See
 > `config/payroll.php`.
+
+### Single sign-on (OpenID Connect)
+
+A self-hosted install can let people log in through your own identity provider:
+Microsoft Entra ID, Keycloak, Authentik, or any other that speaks OpenID Connect and
+publishes a discovery document. It is **off by default**, and there is one provider per
+install.
+
+1. Set `SSO_ENABLED=true` in `.env` and reload the configuration (recreate the
+   containers on Docker, redeploy on Forge).
+2. Open **Site Admin → Single sign-on** and copy the **Redirect address**
+   (`<APP_URL>/auth/sso/callback`).
+3. Register LineLedger with your provider as a confidential web application, with that
+   redirect address, using the notes below.
+4. Enter the provider's name, issuer address, client ID and client secret, **Save**, and
+   **Test connection**.
+5. Connect your own account under **Settings → Security**. This also proves the client ID
+   and secret.
+
+| Provider | Issuer address | Set on the provider |
+| --- | --- | --- |
+| **Microsoft Entra ID** | `https://login.microsoftonline.com/<tenant ID>/v2.0`. The shared `common` and `organizations` addresses are refused | App registrations → New registration, *this organizational directory only*, platform **Web**. Create a client secret under Certificates & secrets and copy its **Value**. Under Token configuration → Add optional claim → **ID**, add `email` and `auth_time` |
+| **Keycloak** | `https://<host>/realms/<realm>` | An OpenID Connect client with **Client authentication** on and **Standard flow** enabled. The secret is on its Credentials tab |
+| **Authentik** | `https://<host>/application/o/<application slug>/`, with the default *different issuer for each provider* mode | An OAuth2/OpenID provider, client type **Confidential**. Choose a **Signing Key**: without one Authentik signs with the client secret, which LineLedger refuses |
+
+**Who gets in as whom.** Once an account is connected, the provider's own ID for the person
+decides, whatever their email address becomes. The first time:
+
+- **An account with the same email address** is connected automatically if the provider says
+  the address is verified, the account's own address is verified, and it isn't a site
+  admin's. Otherwise the person logs in the usual way and connects it under
+  **Settings → Security**. Entra ID never says an address is verified, and Authentik says it
+  isn't unless you change its email scope. **Trust email addresses** accepts them anyway.
+  Turn it on only where nobody but your administrators can set an address: anyone who can
+  could log in as someone else.
+- **Nobody with that address** gets a new account with no password, and sees no
+  organization's books until an owner invites them. This ignores the *New registrations*
+  switch. Turn off **Create accounts** to refuse them instead.
+
+**If an address is later given to a new person, change the address on the old account** under
+**Site Admin → Users** before they log in. Don't disconnect it: an unconnected account is
+connected to whoever logs in with its address, so the new person would get the old one's
+account. **Disconnect single sign-on** is for when the wrong person was connected, or the same
+person was set up again at the provider. It also signs them out everywhere and removes their
+passkeys and connected apps.
+
+Changing the issuer address or client ID undoes every connection. People are connected again
+by their address or under **Settings → Security**, site admins only the second way.
+
+**Two-factor** in LineLedger still applies after the provider's own, and the site admin
+portal still requires it.
+
+**Where LineLedger asks for a password** (closing the books, deleting an account, some
+settings), a person without one confirms with the provider instead. That needs the provider
+to say when they last entered their credentials, in an `auth_time` claim. Keycloak does;
+Entra ID needs the optional claim above. With a provider that never sends it, people can log
+in but not confirm, so they need a LineLedger password or a passkey for those places.
+
+**Single sign-on only.** `SSO_ONLY=true` refuses password and passkey logins, sign-up and
+password resets, and ignores earlier "remember me" cookies. It has no effect until a provider
+is set up. Connect people **before** you turn it on, every site admin included, because
+afterwards they can't log in with a password to connect themselves; the single sign-on page
+shows how many accounts aren't connected yet. If the provider goes down, or somebody is
+stuck, set it back to `false`. Removing someone at the provider stops their next login, not a session that is
+already open: use **Disable account** for that, which also revokes their API keys.
+
+A provider on `http://` is accepted only while `APP_URL` is `http://` too. When something
+goes wrong, the person sees a short message and the reason is in `storage/logs` and under
+**Site Admin → Security** (`sso_failed`).
 
 ## Scheduled jobs
 

@@ -15,10 +15,12 @@ use App\Http\Responses\TwoFactorLoginResponse;
 use App\Http\Responses\VerifyEmailResponse;
 use App\Models\User;
 use App\Support\Security\EmailVerification;
+use App\Support\Security\IdentityConfirmation;
 use App\Support\SiteSettings;
 use Illuminate\Auth\Middleware\RedirectIfAuthenticated;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -96,6 +98,10 @@ class FortifyServiceProvider extends ServiceProvider
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::createUsersUsing(CreateNewUser::class);
+        // Somebody who confirms with the identity provider can't use an old
+        // password instead, by posting the form they aren't shown.
+        Fortify::confirmPasswordsUsing(fn (User $user, ?string $password): bool => ! IdentityConfirmation::usesProvider($user)
+            && Hash::check((string) $password, (string) $user->password));
         $this->configureLoginPipeline();
     }
 
@@ -169,6 +175,9 @@ class FortifyServiceProvider extends ServiceProvider
                 Limit::perMinute(10)->by('account|'.$email),
             ];
         });
+
+        // Trips to the identity provider. Roomy: a whole office may share an IP.
+        RateLimiter::for('sso', fn (Request $request) => Limit::perMinute(60)->by('sso|'.$request->ip()));
 
         RateLimiter::for('passkeys', function (Request $request) {
             $credentialId = $request->input('credential.id');

@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable as FortifyRedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\TwoFactorAuthenticatable;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Drop-in replacement for Fortify's login-pipeline 2FA gate that honours
@@ -30,12 +31,21 @@ class RedirectIfTwoFactorAuthenticatable extends FortifyRedirectIfTwoFactorAuthe
     {
         $user = $this->validateCredentials($request);
 
-        if (! $this->requiresTwoFactorChallenge($user)) {
-            return $next($request);
-        }
+        return $this->challenge($request, $user) ?? $next($request);
+    }
 
-        if (app(TrustedDeviceManager::class)->hasTrustedDevice($user, $request)) {
-            return $next($request);
+    /**
+     * Where to send someone who has proven who they are (a password, or single
+     * sign-on) for their two-factor code, or null when none is asked: they have
+     * no two-factor, or this device is remembered.
+     *
+     * @param  mixed  $user
+     */
+    public function challenge(Request $request, $user): ?Response
+    {
+        if (! $this->requiresTwoFactorChallenge($user)
+            || app(TrustedDeviceManager::class)->hasTrustedDevice($user, $request)) {
+            return null;
         }
 
         return $this->twoFactorChallengeResponse($request, $user);

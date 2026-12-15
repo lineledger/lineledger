@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
@@ -123,6 +124,25 @@ class User extends Authenticatable implements HasLocalePreference, MustVerifyEma
     public function isDisabled(): bool
     {
         return $this->disabled_at !== null;
+    }
+
+    /**
+     * Whether the account has a LineLedger password. One created by single
+     * sign-on has none until its owner sets one with a password reset.
+     */
+    public function hasPassword(): bool
+    {
+        return filled($this->password);
+    }
+
+    /**
+     * Who the user is at the installation's identity provider (single sign-on).
+     *
+     * @return HasOne<UserIdentity, $this>
+     */
+    public function ssoIdentity(): HasOne
+    {
+        return $this->hasOne(UserIdentity::class);
     }
 
     /**

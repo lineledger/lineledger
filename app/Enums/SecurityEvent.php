@@ -25,6 +25,14 @@ enum SecurityEvent: string
     // ReclaimAccountOnPasswordReset.
     case AccountReclaimed = 'account_reclaimed';
 
+    // Single sign-on: an account was connected to its owner's identity at the
+    // provider (`how` says by whom: settings, email or created), or
+    // disconnected; or a trip to the provider didn't go through, with why under
+    // `detail`.
+    case SsoConnected = 'sso_connected';
+    case SsoDisconnected = 'sso_disconnected';
+    case SsoFailed = 'sso_failed';
+
     case TwoFactorEnabled = 'two_factor_enabled';
     case TwoFactorDisabled = 'two_factor_disabled';
     case TwoFactorChallenged = 'two_factor_challenged';
@@ -82,6 +90,10 @@ enum SecurityEvent: string
     case UserEnabled = 'user_enabled';
     case UserUpdatedByAdmin = 'user_updated_by_admin';
 
+    // A site admin set up, changed or removed the single sign-on provider. What
+    // changed is in the metadata, never the client secret.
+    case SsoSettingsChanged = 'sso_settings_changed';
+
     // Company lifecycle: from the site admin portal, from an owner deleting
     // their own organization (CompanyDeleted, with the scheduled purge_at), and
     // from companies:purge-deleted (CompanyPurged, no user, actor "scheduler").
@@ -99,7 +111,7 @@ enum SecurityEvent: string
     public function isPlatform(): bool
     {
         return in_array($this, [
-            self::UserDisabled, self::UserEnabled, self::UserUpdatedByAdmin,
+            self::UserDisabled, self::UserEnabled, self::UserUpdatedByAdmin, self::SsoSettingsChanged,
             self::CompanyDeleted, self::CompanyRestored, self::CompanyPurged,
         ], true);
     }
@@ -115,7 +127,8 @@ enum SecurityEvent: string
             self::OtherDeviceLoggedOut, self::SessionRevoked, self::PasswordChanged, self::PasswordResetRequested,
             self::PasswordReset, self::EmailVerified, self::AccountReclaimed, self::TwoFactorEnabled,
             self::TwoFactorDisabled, self::TwoFactorChallenged, self::TwoFactorPassed, self::TwoFactorFailed,
-            self::RecoveryCodeUsed, self::McpConnectionRevoked,
+            self::RecoveryCodeUsed, self::McpConnectionRevoked, self::SsoConnected, self::SsoDisconnected,
+            self::SsoFailed,
         ], true);
     }
 }

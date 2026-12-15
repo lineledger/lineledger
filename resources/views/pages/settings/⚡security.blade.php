@@ -1,14 +1,25 @@
 <?php
 
 use App\Concerns\PasswordValidationRules;
+use App\Actions\Sso\DisconnectSsoIdentity;
 use App\Enums\SecurityEvent;
+use App\Exceptions\Sso\SsoException;
 use App\Services\Audit\SecurityLogRecorder;
 use App\Services\Security\TrustedDeviceManager;
+use App\Services\Sso\OidcClient;
+use App\Support\Http\CanonicalUrl;
+use App\Support\Security\IdentityConfirmation;
+use App\Support\Security\StepUp;
+use App\Support\Sso\SsoAttempt;
+use App\Support\Sso\SsoPurpose;
+use App\Support\Sso\SsoSettings;
 use App\Support\UserAgentSummary;
 use Flux\Flux;
+use Illuminate\Auth\Events\OtherDeviceLogout;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
 use Laravel\Fortify\Features;
@@ -105,6 +116,10 @@ new #[Title('Security settings')] class extends Component {
         /* @end-chisel-passkeys */
 
         $this->loadSessions();
+
+        if (session('sso_connected')) {
+            Flux::toast(variant: 'success', text: __('Single sign-on connected. You can log in with :provider from now on.', ['provider' => SsoSettings::label()]));
+        }
     }
 
     /**
@@ -165,13 +180,24 @@ new #[Title('Security settings')] class extends Component {
      */
     public function logoutOtherSessions(): void
     {
-        if (! Hash::check($this->logoutPassword, auth()->user()->password)) {
+        $user = auth()->user();
+
+        if (! IdentityConfirmation::passes($user, $this->logoutPassword)) {
             throw ValidationException::withMessages([
-                'logoutPassword' => __('The provided password is incorrect.'),
+                'logoutPassword' => IdentityConfirmation::refusal($user),
             ]);
         }
 
-        Auth::logoutOtherDevices($this->logoutPassword);
+        $this->resetErrorBag('logoutPassword');
+
+        if (IdentityConfirmation::usesProvider($user)) {
+            // No password to rotate: a new remember-me token and dropping the
+            // rows below are what end the other sessions.
+            $user->forceFill(['remember_token' => Str::random(60)])->save();
+            event(new OtherDeviceLogout('web', $user));
+        } else {
+            Auth::logoutOtherDevices($this->logoutPassword);
+        }
 
         DB::table('sessions')
             ->where('user_id', auth()->id())
@@ -208,6 +234,81 @@ new #[Title('Security settings')] class extends Component {
         $this->reset('current_password', 'password', 'password_confirmation');
 
         Flux::toast(variant: 'success', text: __('Password updated.'));
+    }
+
+    /**
+     * Go to the identity provider to connect this account to whoever signs in
+     * there. A Livewire action rather than a link: a link could be sent to
+     * someone to connect their account to the wrong identity.
+     */
+    public function connectSso(OidcClient $client): void
+    {
+        $provider = SsoSettings::provider();
+
+        abort_if($provider === null, 404);
+
+        if (! SsoSettings::onCanonicalHost(request())) {
+            // The provider returns to APP_URL, where this session doesn't exist.
+            $this->redirect(CanonicalUrl::route('security.edit'));
+
+            return;
+        }
+
+        if ($this->stepUpLapsed()) {
+            return;
+        }
+
+        $attempt = SsoAttempt::start(session()->driver(), SsoPurpose::Link, auth()->id());
+
+        try {
+            $this->redirect($client->authorizationUrl($provider, $attempt));
+        } catch (SsoException $e) {
+            Log::warning('Single sign-on failed', ['purpose' => 'link', 'detail' => $e->detail, 'user_id' => auth()->id()]);
+
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+        }
+    }
+
+    /**
+     * Forget the identity, unless that would leave no way to sign in.
+     */
+    public function disconnectSso(DisconnectSsoIdentity $disconnect): void
+    {
+        abort_unless(SsoSettings::enabled(), 404);
+
+        if ($this->stepUpLapsed()) {
+            return;
+        }
+
+        if (! $this->canDisconnectSso()) {
+            Flux::toast(variant: 'warning', text: __('This is the only way you can log in. Set a password first.'));
+
+            return;
+        }
+
+        $disconnect->handle(auth()->user());
+
+        Flux::toast(variant: 'success', text: __('Single sign-on disconnected.'));
+    }
+
+    public function canDisconnectSso(): bool
+    {
+        return auth()->user()->hasPassword() && ! SsoSettings::only();
+    }
+
+    /**
+     * The page asked for a fresh confirmation when it loaded; its actions don't
+     * pass that gate again, so send the person back through it once it lapses.
+     */
+    private function stepUpLapsed(): bool
+    {
+        if (StepUp::isFresh(auth()->user())) {
+            return false;
+        }
+
+        $this->redirectRoute('security.edit');
+
+        return true;
     }
 
     /* @chisel-passkeys */
@@ -332,7 +433,13 @@ new #[Title('Security settings')] class extends Component {
 
     <flux:heading class="sr-only">{{ __('Security settings') }}</flux:heading>
 
-    <x-pages::settings.layout :heading="__('Update password')" :subheading="__('Ensure your account is using a long, random password to stay secure')">
+    @php($hasPassword = auth()->user()->hasPassword())
+    <x-pages::settings.layout
+        :heading="$hasPassword ? __('Update password') : __('Password')"
+        :subheading="$hasPassword ? __('Ensure your account is using a long, random password to stay secure') : __('Your account has no LineLedger password')"
+    >
+        <x-sso-error />
+
         {{-- @chisel-2fa --}}
         @if ($canManageTwoFactor && ! $twoFactorEnabled && $twoFactorRequiredNotice)
             <flux:callout variant="warning" icon="shield-exclamation" class="mt-6" data-test="two-factor-required-notice">
@@ -344,6 +451,13 @@ new #[Title('Security settings')] class extends Component {
         @endif
         {{-- @end-chisel-2fa --}}
 
+        @unless ($hasPassword)
+            <flux:text class="mt-6" data-test="no-password">
+                {{ \App\Support\Sso\SsoSettings::only()
+                    ? __('You log in with :provider.', ['provider' => \App\Support\Sso\SsoSettings::label()])
+                    : __('To add one, log out and choose "Forgot your password?" on the log-in page.') }}
+            </flux:text>
+        @else
         <form method="POST" wire:submit="updatePassword" class="mt-6 space-y-6">
             <flux:input
                 wire:model="current_password"
@@ -378,6 +492,34 @@ new #[Title('Security settings')] class extends Component {
                 </flux:button>
             </div>
         </form>
+        @endunless
+
+        @if (\App\Support\Sso\SsoSettings::active())
+            @php($ssoIdentity = \App\Support\Sso\SsoSettings::identityOf(auth()->user()))
+            <section class="mt-12" data-test="sso-section">
+                <flux:heading>{{ __('Single sign-on') }}</flux:heading>
+                <flux:subheading>
+                    {{ $ssoIdentity
+                        ? __('You can log in to this account with :provider.', ['provider' => \App\Support\Sso\SsoSettings::label()])
+                        : __('Connect this account to :provider and log in with it.', ['provider' => \App\Support\Sso\SsoSettings::label()]) }}
+                </flux:subheading>
+
+                <div class="mt-4">
+                    @if (! $ssoIdentity)
+                        <flux:button variant="primary" wire:click="connectSso" data-test="sso-connect">{{ __('Connect :provider', ['provider' => \App\Support\Sso\SsoSettings::label()]) }}</flux:button>
+                    @elseif ($this->canDisconnectSso())
+                        <flux:button
+                            variant="danger"
+                            wire:click="disconnectSso"
+                            wire:confirm="{{ __('Disconnect single sign-on? You\'ll log in with your password.') }}"
+                            data-test="sso-disconnect"
+                        >{{ __('Disconnect') }}</flux:button>
+                    @else
+                        <flux:text variant="subtle">{{ __('This is the only way you can log in, so it can\'t be disconnected.') }}</flux:text>
+                    @endif
+                </div>
+            </section>
+        @endif
 
         {{-- @chisel-2fa --}}
         @if ($canManageTwoFactor)
@@ -614,16 +756,10 @@ new #[Title('Security settings')] class extends Component {
         <form wire:submit="logoutOtherSessions" class="space-y-6">
             <div class="space-y-2">
                 <flux:heading size="lg">{{ __('Sign out other sessions') }}</flux:heading>
-                <flux:text>{{ __('Enter your password to sign out of all sessions on your other devices.') }}</flux:text>
+                <flux:text>{{ __('Confirm it\'s you to sign out of all sessions on your other devices.') }}</flux:text>
             </div>
 
-            <flux:input
-                type="password"
-                wire:model="logoutPassword"
-                :label="__('Password')"
-                required
-                autocomplete="current-password"
-            />
+            <x-identity-confirmation model="logoutPassword" />
 
             <div class="flex gap-3 justify-end">
                 <flux:button variant="outline" type="button" x-on:click="$wire.showLogoutOthersModal = false">
