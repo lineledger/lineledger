@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   who may print. Members who can't open pay runs still see payroll entries as "Payroll",
   with no accounts or lines.
 
+### Changed
+
+- **Account descriptions on hover in the Chart of Accounts.** Hovering over an account's
+  name shows its description, or "View ledger" when it has none. Clicking the name still
+  opens the ledger.
+
 ## [1.5.6] - 2026-12-14
 
 **Highlights.** Global search finds documents by amount, date, account, contact and
