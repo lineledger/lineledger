@@ -136,6 +136,37 @@ it('withholds payroll memos and the entry link from the journal list, and its me
     $this->actingAs($this->owner)->get($url)->assertSee('Jane Employee')->assertSee($showById);
 });
 
+it('withholds payroll type, name, accounts and lines from the journal list, its filters and its downloads', function () {
+    $reversal = app(JournalPoster::class)->void($this->entry, null, 'Void of payroll cheque 7 — Jane Employee');
+    $journal = fn (User $viewer, array $query = []) => Livewire::actingAs($viewer)
+        ->withQueryParams($query)->test('pages::journal.index', ['company' => $this->company])
+        ->set('visibleColumns', ['type', 'name', 'accounts', 'memo', 'posted_by', 'status']);
+    $numbers = fn (Testable $page): array => $page->instance()->entries->pluck('entry_no')->all();
+
+    foreach ([false, true] as $lines) {
+        $page = $journal($this->member)->set('showLines', $lines)
+            ->assertSee('PAY-0007')->assertSee('1,234.56')
+            ->assertDontSee('Jane Employee')->assertDontSee('Net pay')->assertDontSee('Payroll cheque')
+            ->assertDontSeeHtml('data-test="journal-line"');
+
+        // The total stays, the account it was charged to doesn't.
+        $expense = $this->expense->displayName();
+        expect(payrollRedactionCsv($page))->toContain('PAY-0007')->toContain('1234.56')->toContain('Payroll')
+            ->not->toContain('Jane Employee')->not->toContain('Net pay')->not->toContain('Payroll cheque')->not->toContain($expense);
+    }
+
+    // Not offered, so asking for it by hand filters nothing.
+    expect($journal($this->member)->instance()->typeOptions)->not->toHaveKey('PayrollCheque')
+        ->and($numbers($journal($this->member, ['type' => 'PayrollCheque'])))->toHaveCount(2)
+        ->and($numbers($journal($this->member, ['type' => 'reversal'])))->toBe([])
+        ->and($numbers($journal($this->member, ['account' => (string) $this->expense->id])))->toBe([]);
+
+    expect($numbers($journal($this->owner, ['type' => 'PayrollCheque'])))->toBe(['PAY-0007'])
+        ->and($numbers($journal($this->owner, ['type' => 'reversal'])))->toBe([$reversal->entry_no])
+        ->and($numbers($journal($this->owner, ['account' => (string) $this->expense->id])))->toHaveCount(2);
+    $journal($this->owner)->assertSee('Jane Employee')->assertSee('Payroll cheque');
+});
+
 it('refuses a payroll entry to a member who cannot open pay runs, on load and on every update', function () {
     $this->actingAs($this->member)->get($this->showUrl)->assertForbidden();
     $this->actingAs($this->owner)->get($this->showUrl)->assertOk()->assertSee('Jane Employee');
