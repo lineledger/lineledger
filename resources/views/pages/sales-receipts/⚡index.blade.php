@@ -2,6 +2,8 @@
 
 use App\Models\Company;
 use App\Models\SalesReceipt;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -25,10 +27,7 @@ new #[Title('Sales receipts')] class extends Component {
     {
         return SalesReceipt::query()
             ->with('contact', 'depositToAccount')
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('sales_receipt_no', 'like', '%'.$this->search.'%')
-                    ->orWhereHas('contact', fn ($c) => $c->where('display_name', 'like', '%'.$this->search.'%'));
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::salesReceipts()))
             ->orderByDesc('receipt_date')
             ->orderByDesc('id')
             ->paginate(25);

@@ -2,6 +2,8 @@
 
 use App\Models\Company;
 use App\Models\TaxReturn;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -29,10 +31,7 @@ new #[Title('Tax returns')] class extends Component {
         return TaxReturn::query()
             ->with('taxAgency')
             ->when($this->statusFilter !== 'all', fn ($q) => $q->where('status', $this->statusFilter))
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('tax_return_no', 'like', '%'.$this->search.'%')
-                    ->orWhereHas('taxAgency', fn ($a) => $a->where('name', 'like', '%'.$this->search.'%'));
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::taxReturns()))
             ->orderByDesc('period_end')
             ->orderByDesc('id')
             ->paginate(25);

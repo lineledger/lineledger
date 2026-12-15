@@ -3,6 +3,8 @@
 use App\Enums\EstimateStatus;
 use App\Models\Company;
 use App\Models\Estimate;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -38,10 +40,7 @@ new #[Title('Estimates')] class extends Component {
                 ->whereDate('expires_on', '<', $today))
             ->when(! in_array($this->statusFilter, ['all', 'expired'], true), fn ($q) => $q
                 ->where('status', $this->statusFilter))
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('estimate_no', 'like', '%'.$this->search.'%')
-                    ->orWhereHas('contact', fn ($c) => $c->where('display_name', 'like', '%'.$this->search.'%'));
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::estimates()))
             ->orderByDesc('estimate_date')
             ->orderByDesc('id')
             ->paginate(25);

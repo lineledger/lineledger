@@ -2,6 +2,8 @@
 
 use App\Models\BillPayment;
 use App\Models\Company;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -26,10 +28,7 @@ new #[Title('Bill payments')] class extends Component
     {
         return BillPayment::query()
             ->with('contact', 'paidFromAccount')
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('payment_no', 'like', '%'.$this->search.'%')
-                    ->orWhereHas('contact', fn ($c) => $c->where('display_name', 'like', '%'.$this->search.'%'));
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::billPayments()))
             ->orderByDesc('payment_date')
             ->orderByDesc('id')
             ->paginate(25);

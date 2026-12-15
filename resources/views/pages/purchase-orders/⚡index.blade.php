@@ -4,6 +4,8 @@ use App\Enums\BillStatus;
 use App\Enums\PurchaseOrderStatus;
 use App\Models\Company;
 use App\Models\PurchaseOrder;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -31,10 +33,7 @@ new #[Title('Purchase Orders')] class extends Component {
         return PurchaseOrder::query()
             ->with(['contact', 'lines.billLines.bill'])
             ->when($this->statusFilter !== 'all', fn ($q) => $this->applyStatusFilter($q, $this->statusFilter))
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('po_no', 'like', '%'.$this->search.'%')
-                    ->orWhereHas('contact', fn ($c) => $c->where('display_name', 'like', '%'.$this->search.'%'));
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::purchaseOrders()))
             ->orderByDesc('po_date')
             ->orderByDesc('id')
             ->paginate(25);
