@@ -4,6 +4,8 @@ use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\PayrollCheque;
 use App\Support\Contacts\ContactLinkResolver;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
@@ -33,10 +35,7 @@ new #[Title('Cheques')] class extends Component {
 
         $expense = Cheque::query()
             ->with('bankAccount', 'payee')
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('cheque_no', 'like', '%'.$this->search.'%')
-                    ->orWhere('payee_name', 'like', '%'.$this->search.'%');
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::cheques()))
             ->get()
             ->map(fn ($c) => [
                 'sort_key' => $c->cheque_date->toDateString().'_'.str_pad((string) $c->id, 10, '0', STR_PAD_LEFT),
@@ -59,10 +58,7 @@ new #[Title('Cheques')] class extends Component {
         $payroll = $this->company->usesPayroll()
             ? PayrollCheque::query()
                 ->with('bankAccount', 'payRun:id,run_no')
-                ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                    $q->where('cheque_no', 'like', '%'.$this->search.'%')
-                        ->orWhere('payee_name', 'like', '%'.$this->search.'%');
-                }))
+                ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::payrollCheques()))
                 ->get()
                 ->map(fn ($c) => [
                     'sort_key' => $c->cheque_date->toDateString().'_'.str_pad((string) $c->id, 10, '0', STR_PAD_LEFT),

@@ -6,7 +6,7 @@ drive documents through the general ledger, read-only reports, and a sync feed.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
-> machine-readable OpenAPI 3.2 spec (version `1.5.5`), served **unauthenticated** at
+> machine-readable OpenAPI 3.2 spec (version `1.5.6`), served **unauthenticated** at
 > **`GET /api/v1/openapi.json`** (source: `resources/api/openapi.yaml`). It covers
 > every resource in [§3](#3-the-resource-map). Point your client generator at that;
 > read this to understand how the API behaves.
@@ -85,6 +85,20 @@ status code. The spec got stricter and more complete:
   documents its `blockers`; and an item's `income_account_id` is documented as
   nullable — it's still required when you create or update an item, but an item
   stored without one (an import, or older data) returns `null`.
+
+## What's new in 1.5.6 for integrators
+
+- **Mixed-use expenses.** Bill and cheque lines on an Expense account accept
+  `business_use_percent` (above 0, at most 100) and book only that share of the
+  line and of each tax; they report the receipt's pre-tax amount as
+  `full_amount_cents`. Accounts accept and report a default `business_use_percent`,
+  which the API never applies for you. The organization's Features switch only
+  hides the field in the web app; the API honours the percent either way. See
+  [Business use](#business-use-mixed-use-expenses).
+- **Fixed assets take `prior_depreciation_cents`.** Depreciation already in the books
+  before the asset was registered, at most `cost_cents − salvage_value_cents`. It
+  covers the schedule's earliest months, so automatic depreciation never books them,
+  and nothing is posted. Omitted on update, it stays as it was.
 
 ## What's new in 1.5.5 for integrators
 
