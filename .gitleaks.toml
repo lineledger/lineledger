@@ -26,4 +26,8 @@ regexes = [
   # ("chosen_key' => 'cash-trend-30d'"); the generic-api-key rule misreads this
   # kebab-case identifier as a credential.
   '''cash-trend-30d''',
+  # A setting named in the in-app docs. In lang/fr.json the English sentence ends
+  # "… passwords off." and its French starts with this, which the generic-api-key
+  # rule misreads as a password.
+  '''^SSO_ENABLED=true$''',
 ]
