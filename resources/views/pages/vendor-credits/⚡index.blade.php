@@ -2,6 +2,8 @@
 
 use App\Models\Company;
 use App\Models\VendorCredit;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -29,10 +31,7 @@ new #[Title('Vendor credits')] class extends Component {
         return VendorCredit::query()
             ->with('contact')
             ->when($this->statusFilter !== 'all', fn ($q) => $q->where('status', $this->statusFilter))
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('vendor_credit_no', 'like', '%'.$this->search.'%')
-                    ->orWhereHas('contact', fn ($c) => $c->where('display_name', 'like', '%'.$this->search.'%'));
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::vendorCredits()))
             ->orderByDesc('vendor_credit_date')
             ->orderByDesc('id')
             ->paginate(25);

@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.5` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.6` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -32,7 +32,7 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.5 add none). Each
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.6 add none). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
@@ -51,6 +51,102 @@ newest first.
   or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
+
+## 1.5.5 → 1.5.6
+
+Released 2026-12-14. Global search finds documents by amount, date, account, contact
+and line description; mixed-use expenses can book only their business share; a
+statement import can be undone; a fixed asset takes the depreciation already recorded
+before it was added; and credit card CSV imports ask how the file signs charges.
+Invoice and statement emails now go out From the configured address, and the Opening
+balances fixed-asset and inventory imports no longer fail. The full list is in
+`CHANGELOG.md`.
+
+PHP `^8.5`, Laravel 13.46 and every other dependency are the same as in 1.5.5.
+`docker-compose.yml`, `backup.sh` and `restore.sh` are unchanged. **Two migrations, no
+new backfills, and one new optional setting, `MAIL_NO_REPLY_ADDRESS`.**
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.6` in the filenames.
+
+**If you send mail through Resend or SES** and want invoices and statements to keep
+coming From a no-reply address, add `MAIL_NO_REPLY_ADDRESS` to `.env` (for example
+`MAIL_NO_REPLY_ADDRESS=no-reply@books.example.com`) before you upgrade. Leave it unset
+on SMTP: an SMTP login usually owns one mailbox and refuses any other sender. It is
+ignored while settings are saved at **Admin → Email**.
+
+### What happens
+
+- **The migrations** add columns that stay empty or at their defaults until someone
+  uses the new features: `assets.prior_depreciation_cents` (0), and
+  `business_use_percent` on `accounts` plus `business_use_percent` and
+  `full_amount_cents` on `expense_lines`, `bill_lines` and `cheque_lines` (null, which
+  means 100%). Nothing is backfilled, and nothing already posted changes.
+- **Mail sent in an organization's name comes From the configured address.**
+  Invoices, statements, payment reminders, report emails and pay-portal messages were
+  sent From a made-up `no-reply@` on the configured domain, which most SMTP logins
+  refused or dropped. They now use `MAIL_FROM_ADDRESS` (or the address saved at
+  **Admin → Email**), still under the organization's name with Reply-To pointing at
+  it, unless `MAIL_NO_REPLY_ADDRESS` is set. Sending now says **queued for delivery**,
+  and **Admin → Email** warns when queued email is waiting with no queue worker.
+- **Business use % is off until an organization turns it on** under Features, and an
+  account has no percent until someone gives it one. Existing lines are untouched.
+- **Credit card CSV imports with one amount column ask how charges are signed** the
+  first time a layout is imported, then remember the answer for that layout.
+
+### Docker
+
+```bash
+./backup.sh
+# Optional, Resend or SES only: add MAIL_NO_REPLY_ADDRESS to .env (see Before you start).
+# In .env, set LINELEDGER_VERSION=1.5.6 (or stay on 1.5, which moves to 1.5.6 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.5.5 `docker-compose.yml` is the 1.5.6 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.6 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.6 and the pre-deploy job runs `app:upgrade`. To set `MAIL_NO_REPLY_ADDRESS`, add it
+to the app's environment variables first.
+
+### Forge / bare metal
+
+Add `MAIL_NO_REPLY_ADDRESS` to `.env` if you want it, deploy with the unchanged deploy
+script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.6`. **Admin → Email** has **Send a test through the
+queue**, and that test arrives. **Banking → Import statement** lists an account's
+imported statements with **Undo import**, and the organization's Features include
+**Business use of expenses**.
+
+### Rolling back
+
+The schema changes are added columns, which 1.5.5 ignores, so you can deploy 1.5.5
+again (`LINELEDGER_VERSION=1.5.5`, or `v1.5.5`) without a restore. What 1.5.5 does with
+the new data:
+
+- **Depreciation already recorded is ignored, so automatic depreciation books it
+  again.** Before going back, turn off **Automatic depreciation** on every asset that has
+  depreciation already recorded, or set a closing date that covers those months; 1.5.5
+  drafts depreciation for every past month it finds uncovered.
+- **Business-use lines keep their posted amounts** (the business share), but 1.5.5
+  shows only that share, not the full receipt or the percent, and saving such a
+  document there rebuilds its lines without the split.
+- **Organization mail goes back to the made-up `no-reply@` sender**, which SMTP logins
+  may refuse again. `MAIL_NO_REPLY_ADDRESS` is ignored.
+- **A statement import undone in 1.5.6 stays undone**; its transactions are deleted,
+  each leaving its deleted-transaction record.
 
 ## 1.5.4 → 1.5.5
 

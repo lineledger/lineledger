@@ -5,6 +5,9 @@ use App\Models\JournalEntry;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\PayrollDetail;
 use App\Support\Access\PermissionSet;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -38,17 +41,24 @@ new #[Title('Journal')] class extends Component {
             ->when($this->statusFilter === 'draft', fn ($q) => $q->where('is_posted', false))
             ->when($this->statusFilter === 'posted', fn ($q) => $q->where('is_posted', true)->whereNull('voided_at'))
             ->when($this->statusFilter === 'voided', fn ($q) => $q->whereNotNull('voided_at'))
-            ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('entry_no', 'like', '%'.$this->search.'%')
-                    ->orWhere(fn ($memo) => $memo
-                        ->where('memo', 'like', '%'.$this->search.'%')
-                        // A memo the viewer can't read can't be searched either
-                        // (a payroll memo names the employee).
-                        ->when(! $this->viewer()->seesPayrollDetail(), fn ($m) => PayrollDetail::withoutPayroll($m)));
-            }))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, $this->searchFields()))
             ->orderByDesc('entry_date')
             ->orderByDesc('id')
             ->paginate(25);
+    }
+
+    /**
+     * What the search looks at. The entry number is always searchable; a memo
+     * the viewer can't read can't be searched either (a payroll memo names
+     * the employee), nor its lines or amounts.
+     */
+    private function searchFields(): SearchFields
+    {
+        $fields = DocumentSearchFields::journalEntries();
+
+        return $this->viewer()->seesPayrollDetail()
+            ? $fields
+            : $fields->withDetailScope(fn ($q) => PayrollDetail::withoutPayroll($q));
     }
 
     private function viewer(): PermissionSet

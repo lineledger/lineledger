@@ -114,6 +114,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   grid, the Quebec grid, the annual CPP, CPP2 and EI maximums, income-tax cases worked
   by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
   which the engine now matches to the cent ($494.88 and $504.76 a pay).
+
+### Fixed
+
+- **The interactive API reference on Documentation → API renders again.** It loaded
+  Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the
+  page's plain script tag ran nothing and the reference stayed blank. The page now loads
+  a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
+  turns Redoc's telemetry off. No migration.
+
+## [1.5.6] - 2026-12-14
+
+**Highlights.** Global search finds documents by amount, date, account, contact and
+line description, and covers every kind of document. Mixed-use expenses can book only
+their business share, with GST/HST and QST input tax credits prorated. A statement
+import can be undone, a fixed asset takes the depreciation already recorded before it
+was added, and credit card CSV imports ask how the file signs charges. Invoice and
+statement emails now go out From the configured address, so SMTP logins stop refusing
+them, and the Opening balances fixed-asset and inventory imports no longer fail. Two
+migrations, no backfills, and one new optional setting, `MAIL_NO_REPLY_ADDRESS`. See
+`UPGRADING.md`.
+
+### Added
+
+- **Global search finds amounts, dates and more.** The ⌘K search box now finds a
+  document by its amount (`4405.44`, `$4,405.44`, or `4405` for anything in that
+  dollar), including a line's amount, and by its date (`2026-10-27`, or `2026-10`
+  for the month). Several words must all match, so `fortis 2026-10` finds Fortis's
+  October cheques. It also searches the bank or payment account, the linked
+  contact, references and line descriptions, and now covers expenses, sales
+  receipts, estimates, sales orders, purchase orders, vendor credits, transfers and
+  payroll cheques. Each row shows the date, who it is for, the bank account or memo,
+  a translated status and the amount. A document's number or an exact amount comes
+  up as a **Best match** on top; ↑/↓ and Enter move through and open results; and
+  **View all** opens the list page filtered the same way, since the list pages'
+  own search boxes now search the same fields. A journal entry that a document
+  posted only matches on its entry number, so it no longer repeats the document.
+
 - **Business use of mixed-use expenses.** For a cost that is only partly business,
   such as a home phone used 60% for work. Switch on **Business use of expenses** in
   the organization's Features, then give an Expense account a **Business use %** in
@@ -171,12 +208,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   preview crashed. A file saved by Excel as CSV UTF-8 (with a byte-order mark) also
   read its first column as missing, and a file missing a required column now shows
   that as an error in the dialog.
-
-- **The interactive API reference on Documentation → API renders again.** It loaded
-  Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the
-  page's plain script tag ran nothing and the reference stayed blank. The page now loads
-  a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
-  turns Redoc's telemetry off. No migration.
 
 ## [1.5.5] - 2026-12-13
 
@@ -2982,7 +3013,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.5...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.6...HEAD
+[1.5.6]: https://github.com/lineledger/lineledger/compare/v1.5.5...v1.5.6
 [1.5.5]: https://github.com/lineledger/lineledger/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/lineledger/lineledger/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/lineledger/lineledger/compare/v1.5.2...v1.5.3

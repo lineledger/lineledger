@@ -2,6 +2,8 @@
 
 use App\Models\Company;
 use App\Models\Deposit;
+use App\Support\Search\DocumentSearchFields;
+use App\Support\Search\SearchTerms;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -25,7 +27,7 @@ new #[Title('Deposits')] class extends Component {
     {
         return Deposit::query()
             ->with('bankAccount')
-            ->when($this->search !== '', fn ($q) => $q->where('deposit_no', 'like', '%'.$this->search.'%'))
+            ->tap(fn ($q) => SearchTerms::parse($this->search)->apply($q, DocumentSearchFields::deposits()))
             ->orderByDesc('deposit_date')
             ->orderByDesc('id')
             ->paginate(25);
