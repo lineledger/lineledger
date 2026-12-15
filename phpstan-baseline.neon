@@ -799,6 +799,12 @@ parameters:
 			path: app/Livewire/Concerns/ManagesStatementLineTax.php
 
 		-
+			message: '#^Trait App\\Livewire\\Concerns\\RemembersGridColumns is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/RemembersGridColumns.php
+
+		-
 			message: '#^Trait App\\Livewire\\Concerns\\ShowsEditLock is used zero times and is not analysed\.$#'
 			identifier: trait.unused
 			count: 1
