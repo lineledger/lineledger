@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.7] - 2026-12-16
+
+**Highlights.** Symfony moves to 8.2.2 for security advisories published on 2026-12-16, so
+upgrade soon. A bank deposit can be applied to a customer's open invoices from the
+statement import or For Review, and For Review finds payments recorded after the import
+instead of counting them twice. Estimates can be emailed to customers, who accept or
+reject them online. Each customer can have their own default email messages, and the
+Journal Entries list has filters, columns and downloads. Three migrations, no backfills
+and no new settings. See `UPGRADING.md`.
+
 ### Added
 
 - **Filters, columns and downloads on the Journal Entries list.** Narrow the journal by
@@ -41,12 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the estimate page has **Columns**. They share the organization's invoice settings, so
   an estimate now starts with the fields your invoices show instead of all of them. With the
   Account column hidden, lines take the default sales account.
-
 - **A log warning when a reverse proxy isn't trusted.** If a proxy reports HTTPS but isn't in
   `TRUSTED_PROXIES`, email verification links give a 403 and file uploads fail, with nothing
   to say why. The log now names the address to add, at most once an hour. On Docker it shows
   in `docker compose logs app`. Nothing is trusted automatically.
-
 - **Apply a bank deposit to a customer's invoices.** Money in on a bank statement can now pay
   open invoices from the import review screen or For Review, the way money out pays bills. When
   one open invoice has the exact amount, or a chosen customer's invoices add up to it, it is
@@ -2977,7 +2985,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.6...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.7...HEAD
+[1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/lineledger/lineledger/compare/v1.5.5...v1.5.6
 [1.5.5]: https://github.com/lineledger/lineledger/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/lineledger/lineledger/compare/v1.5.3...v1.5.4
