@@ -287,6 +287,11 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             {{ __('Recording a receipt debits the bank or undeposited-funds account and credits Accounts Receivable, clearing the invoices it is applied to. Card payments your customers make through the Customer portal arrive here automatically.') }}
         </x-docs.callout>
 
+        <x-docs.callout type="tip" heading="{{ __('Importing bank statements?') }}">
+            {{ __('Record the payment before you import the statement it appears on, and the import will match the two. See') }}
+            <a class="underline" href="{{ route('docs.banking') }}#matching-invoice-payments" wire:navigate>{{ __('Matching a customer’s invoice payment') }}</a>{{ __('.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="tip" heading="{{ __('Credits and partial payments') }}">
             {{ __('If the customer has credit on account — a credit memo or an earlier overpayment — a green panel on the form shows the available credit and what they actually owe once it is taken off. Any part of a receipt you do not apply to an invoice is kept as customer credit, and the form says so before you post. Once you have typed into an Apply cell, or when you reopen a saved receipt, changing the Amount no longer moves money between invoices, so a payment cannot be silently pulled off the invoice it was meant for.') }}
         </x-docs.callout>

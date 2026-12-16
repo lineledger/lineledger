@@ -45,6 +45,9 @@ use Illuminate\Support\Facades\DB;
  * an expense with a tax code is saved tax-inclusive (see SaveExpense's
  * amount_includes_tax), so the payment leg still equals the statement to the cent.
  *
+ * A line that is a possible match to an entry already in the books is refused
+ * until someone confirms or rejects the match ({@see ResolvePossibleMatch}).
+ *
  * The amount is in the bank account's currency. On a foreign-currency account
  * every path books home cents at the transaction date's rate and keeps the
  * foreign amount as the memo, so a line posts the same home value whichever
@@ -81,6 +84,8 @@ final class RecordStatementLine
             if ($line->created_journal_entry_id !== null) {
                 throw new PostingValidationException(__('This transaction has already been added to your books.'));
             }
+
+            $line->ensureNotPossibleMatch();
 
             /** @var Account $account */
             $account = $line->account()->firstOrFail();

@@ -55,6 +55,8 @@ final class SplitStatementLine
             throw new PostingValidationException(__('This line has already been added — undo it before splitting.'));
         }
 
+        $line->ensureNotPossibleMatch();
+
         $splits = array_values($splits);
         $total = array_sum(array_map(fn (array $s): int => (int) $s['amount_cents'], $splits));
         $target = abs((int) $line->amount_cents);

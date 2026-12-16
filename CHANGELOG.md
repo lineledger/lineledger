@@ -47,6 +47,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A possible match left in For Review can be confirmed there.** When a statement import
+  found an entry of the same amount but wasn't sure, and you didn't decide during the import,
+  For Review showed an ordinary line to categorize, and accepting it posted the money a second
+  time. The row now shows the entry, with **Confirm match**, which posts nothing, and **Not a
+  match**. Until you choose, the line can't be accepted, split, bulk-categorized, paired as a
+  transfer or matched to a receipt. Excluding it and including it again keeps the match. The
+  Banking help page now covers matching a customer's invoice payment and undoing an import.
 - **Built-in invoice email text follows the customer's language.** With no default message set,
   the text was in the sender's language while the rest of the email was in the customer's.
 

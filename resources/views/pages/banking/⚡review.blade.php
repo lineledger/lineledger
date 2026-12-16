@@ -5,6 +5,7 @@ use App\Actions\Banking\BulkSetStatementLineStatus;
 use App\Actions\Banking\CreateBankRuleFromLine;
 use App\Actions\Banking\PairStatementTransfer;
 use App\Actions\Banking\RecordStatementLine;
+use App\Actions\Banking\ResolvePossibleMatch;
 use App\Actions\Banking\SplitStatementLine;
 use App\Enums\AccountSubtype;
 use App\Enums\BillType;
@@ -27,6 +28,8 @@ use App\Services\Banking\Import\OpenBillMatcher;
 use App\Services\Banking\TransferPairMatcher;
 use App\Services\Classification\CategorySuggester;
 use App\Services\EditLocks\EditLockManager;
+use App\Support\Access\CurrentViewer;
+use App\Support\Access\PayrollDetail;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Support\Collection;
@@ -84,7 +87,7 @@ new #[Title('For Review')] class extends Component {
 
         return $base
             ->when($this->accountFilter, fn ($q) => $q->where('account_id', $this->accountFilter))
-            ->with(['account:id,code,name', 'suggestedAccount:id,code,name', 'suggestedBill:id,bill_no'])
+            ->with(['account:id,code,name', 'suggestedAccount:id,code,name', 'suggestedBill:id,bill_no', 'matchedJournalLine.journalEntry'])
             ->orderBy('txn_date')
             ->orderBy('id')
             ->get();
@@ -635,6 +638,65 @@ new #[Title('For Review')] class extends Component {
         }
     }
 
+    /**
+     * What a possible match points at, for the row: the entry already in the
+     * books. Null when the line isn't a possible match. A payroll entry reads
+     * "Payroll", with no link, to a member who can't open pay runs.
+     *
+     * @return array{entry_id: int|null, entry_no: string, date: string, memo: string}|null
+     */
+    public function possibleMatch(BankStatementLine $line): ?array
+    {
+        $bookLine = $line->isPossibleMatch() ? $line->matchedJournalLine : null;
+        $entry = $bookLine?->journalEntry;
+
+        if ($bookLine === null || $entry === null) {
+            return null;
+        }
+
+        $hidden = PayrollDetail::hidesEntry($entry, CurrentViewer::permissions($this->company));
+
+        return [
+            'entry_id' => $hidden ? null : (int) $entry->id,
+            'entry_no' => (string) $entry->entry_no,
+            'date' => $entry->entry_date->toDateString(),
+            'memo' => $hidden ? PayrollDetail::label() : (string) ($bookLine->memo ?? $entry->memo),
+        ];
+    }
+
+    #[Requires(null, PermissionAction::Modify)]
+    public function confirmMatch(int $lineId, ResolvePossibleMatch $action): void
+    {
+        $this->resolveMatch($lineId, $action->confirm(...), __('Matched to the entry already in your books.'));
+    }
+
+    #[Requires(null, PermissionAction::Modify)]
+    public function rejectMatch(int $lineId, ResolvePossibleMatch $action): void
+    {
+        $this->resolveMatch($lineId, $action->reject(...), __('Match removed. Choose a category for the transaction.'));
+    }
+
+    /** @param  \Closure(BankStatementLine): void  $resolve */
+    private function resolveMatch(int $lineId, \Closure $resolve, string $done): void
+    {
+        $line = $this->lineForReview($lineId);
+
+        if ($line === null) {
+            return;
+        }
+
+        try {
+            $resolve($line);
+        } catch (PostingValidationException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
+
+        unset($this->rows, $this->billCandidates, $this->transferCandidates);
+        Flux::toast(variant: 'success', text: $done);
+    }
+
     #[Requires(null, PermissionAction::Modify)]
     public function exclude(int $lineId): void
     {
@@ -825,6 +887,7 @@ new #[Title('For Review')] class extends Component {
                 @forelse ($this->rows as $line)
                     @php
                         $suggested = $line->hasUnconfirmedSuggestion();
+                        $possibleMatch = ! $showExcluded && $line->isPossibleMatch();
                         $contactId = $this->lineContactId($line);
                         $contactName = $contactId ? ($this->contactNames[$contactId] ?? null) : null;
                         $contactState = $this->lineContactState($line->id);
@@ -843,7 +906,7 @@ new #[Title('For Review')] class extends Component {
                             default => null,
                         };
                     @endphp
-                    <tr data-test="review-row" wire:key="line-{{ $line->id }}" data-state="{{ $suggested ? 'suggested' : 'unmatched' }}">
+                    <tr data-test="review-row" wire:key="line-{{ $line->id }}" data-state="{{ $possibleMatch ? 'possible-match' : ($suggested ? 'suggested' : 'unmatched') }}">
                         <td class="px-3 py-2"><flux:checkbox wire:model.live="selected" value="{{ $line->id }}" data-test="review-select" /></td>
                         <td class="px-3 py-2 whitespace-nowrap">{{ $line->txn_date?->toDateString() }}</td>
                         <td class="px-3 py-2 text-muted-foreground">{{ $line->account?->code }}</td>
@@ -851,6 +914,26 @@ new #[Title('For Review')] class extends Component {
                         <td class="px-3 py-2 text-right font-mono {{ $line->amount_cents < 0 ? 'text-red-600 dark:text-red-500' : 'text-green-600 dark:text-green-500' }}">
                             {{ number_format($line->amount_cents / 100, 2) }}
                         </td>
+                        @if ($possibleMatch)
+                        {{-- Already in the books, probably: no category until someone says it isn't --}}
+                        @php($match = $this->possibleMatch($line))
+                        <td class="px-3 py-2 align-top" colspan="2" data-test="review-possible-match">
+                            <flux:badge size="sm" color="amber">{{ __('Possible match') }}</flux:badge>
+                            @if ($match)
+                                <div class="mt-1">
+                                    @if ($match['entry_id'] && CurrentViewer::reaches('journal.show'))
+                                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $match['entry_id']]) }}" wire:navigate class="underline">{{ $match['entry_no'] }}</a>
+                                    @else
+                                        {{ $match['entry_no'] }}
+                                    @endif
+                                    <span class="text-muted-foreground">· {{ $match['date'] }}@if ($match['memo'] !== '') · {{ $match['memo'] }}@endif</span>
+                                </div>
+                            @endif
+                            @if ($line->match_reason)
+                                <div class="mt-1 text-xs text-muted-foreground">{{ $line->match_reason }}</div>
+                            @endif
+                        </td>
+                        @else
                         <td class="px-3 py-2 align-top">
                             <x-account-combo model="categories.{{ $line->id }}" options="categories" :live="false" size="sm" class="min-w-[180px]" :placeholder="$categoryPlaceholder" data-test="review-category" />
                             @if ($line->isOutflow() && ! $showExcluded)
@@ -907,11 +990,22 @@ new #[Title('For Review')] class extends Component {
                                 data-test="review-contact"
                             />
                         </td>
+                        @endif
                         <td class="px-3 py-2 align-top">
                             <div class="flex justify-end gap-1">
                                 @if ($showExcluded)
                                     @callable($this, 'includeLine')
                                     <flux:button size="xs" variant="ghost" wire:click="includeLine({{ $line->id }})" data-test="row-include">{{ __('Include') }}</flux:button>
+                                    @endcallable
+                                @elseif ($possibleMatch)
+                                    @callable($this, 'confirmMatch')
+                                    <flux:button size="xs" variant="primary" wire:click="confirmMatch({{ $line->id }})" data-test="review-confirm-match">{{ __('Confirm match') }}</flux:button>
+                                    @endcallable
+                                    @callable($this, 'rejectMatch')
+                                    <flux:button size="xs" variant="ghost" wire:click="rejectMatch({{ $line->id }})" data-test="review-reject-match">{{ __('Not a match') }}</flux:button>
+                                    @endcallable
+                                    @callable($this, 'exclude')
+                                    <flux:button size="xs" variant="ghost" wire:click="exclude({{ $line->id }})" data-test="review-exclude">{{ __('Exclude') }}</flux:button>
                                     @endcallable
                                 @else
                                     @if ($line->isOutflow() && $contactId && ($this->openBillCounts[$contactId] ?? 0) > 0)

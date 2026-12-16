@@ -88,7 +88,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             <li><strong>{{ __('Matched') }}</strong> — {{ __('the line already exists in your books; importing will clear it on the reconciliation. Choose Don’t clear to leave it untouched.') }}</li>
             <li><strong>{{ __('Unmatched') }}</strong> — {{ __('a transaction the file has but your books do not. Pick a category in the Add to… selector and the badge changes to Add — the app posts the line for you when you import — or select Skip to ignore it (the badge reads Ignored, and Undo brings it back). The summary bar counts these picked lines as “to add”. Choosing a vendor records the line as an Expense to that vendor; if the vendor has an open bill for the same amount you can choose Pay bill instead, which records a bill payment — or select Pay bills… to settle several open bills (or a reimbursement owed to an employee) with the one payment; the amounts you apply must add up to the transaction, and a bill may be paid in part. Picking a vendor with a default expense account or tax code fills them in for you; picking one without remembers what you choose as that vendor’s defaults.') }}</li>
             <li><strong>{{ __('Suggested') }}</strong> — {{ __('the app has filled in the category (and vendor, when it knows one) from how you categorized the same payee before, from a bank rule, or from AI, and tells you which. Nothing posts until you Confirm the line. If you try to import with unconfirmed suggestions, the app asks whether to confirm them all or leave them waiting in For Review.') }}</li>
-            <li><strong>{{ __('Possible match') }}</strong> — {{ __('a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip.') }}</li>
+            <li><strong>{{ __('Possible match') }}</strong> — {{ __('a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip. One you leave undecided waits in For Review.') }}</li>
             <li><strong>{{ __('Duplicate') }}</strong> — {{ __('a line that is already accounted for; it is skipped automatically so you never import it twice.') }}</li>
         </ul>
 
@@ -97,6 +97,25 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             alt="{{ __('The import review table showing statement lines with Matched, Add, Possible match, and Duplicate badges, a category picked in the Add to… selector, and the Import & reconcile button') }}"
             caption="{{ __('Step 3 — review. The summary bar counts matched, to-add, suggested, and duplicate lines; Import & reconcile carries them all to the reconciliation screen pre-ticked.') }}"
         />
+
+        <flux:heading size="md" class="mt-6" id="matching-invoice-payments">{{ __('Matching a customer’s invoice payment') }}</flux:heading>
+        <flux:text>
+            {{ __('A bank line can pay a bill, but it can’t be applied to an invoice. Record the customer’s payment first, then let the import match it:') }}
+        </flux:text>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('Open the invoice and select Receive payment. In Deposit to, choose the bank account the money went into.') }}</li>
+            <li>{{ __('If you leave Deposit to on Undeposited Funds, also record the deposit under Banking → Deposits. Until you do, the money is not in the bank account in your books, and the import has nothing to match.') }}</li>
+            <li>{{ __('Import the statement. The line arrives as Matched when the amount is the same and the dates are within a few days, or as a Possible match when they are further apart or several transactions fit.') }}</li>
+        </ol>
+
+        <x-docs.callout type="note" heading="{{ __('If you imported the statement first') }}">
+            {{ __('Matching happens only while a statement is being imported, so a line already in For Review won’t find a payment you record afterward. Record the payment, select Exclude on the line, and tick the payment when you reconcile. Don’t Accept the line to an income account: the sale would be counted twice and the invoice would stay unpaid.') }}
+        </x-docs.callout>
+
+        <flux:heading size="md" class="mt-6">{{ __('Undo a statement import') }}</flux:heading>
+        <flux:text>
+            {{ __('Imported the wrong file, or before recording the payments it should have matched? On the Import statement screen, pick the account and select Undo import beside the statement under Imported statements. Every transaction the import added is deleted, its matches are unticked, and the same file can be imported again. Transactions that were already in your books stay. The app refuses, and says why, when one of those transactions can’t be deleted, falls in a closed period, or is on a completed reconciliation.') }}
+        </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Always do this') }}">
             {{ __('Once a line has a category (and vendor), select the lightning-bolt Always do this button beside it. The app writes a bank rule for that payee — matching on the payee part of the description, so next month’s reference number or date does not matter — and pre-fills it the same way on every future import. The rule appears under Bank rules, where you can rename it, tune the pattern, or turn it off.') }}
@@ -135,13 +154,14 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         {{-- ───────────────────────── For Review ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The For Review feed') }}</flux:heading>
         <flux:text>
-            {{ __('For Review is a standing queue of imported bank transactions, across every account, that are still waiting to be categorized. Any line you left Unmatched or Suggested when you imported a statement waits here until you decide what it is — so you can import now and categorize later. Open the Import statement screen and select Go to For Review at the top.') }}
+            {{ __('For Review is a standing queue of imported bank transactions, across every account, that are still waiting to be categorized. Any line you left Unmatched, Suggested or as a Possible match when you imported a statement waits here until you decide what it is — so you can import now and categorize later. Open the Import statement screen and select Go to For Review at the top.') }}
         </flux:text>
 
         <p><strong>{{ __('To work the For Review feed:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open For Review. Narrow to one account with the Account selector if you like.') }}</li>
             <li>{{ __('For each line, pick a Category, optionally the Vendor it was paid to (money in: the customer) and the tax included in the amount, then select Accept — or Confirm, when the app has pre-filled the line for you — to post it. When the vendor has open bills, a selector under the Category lets you choose Pay bill (one bill for the same amount) instead of Record as expense. To settle several bills, or an employee’s reimbursement, select the document icon in the Actions column — its tooltip reads “Pay one or more open bills with this transaction”.') }}</li>
+            <li>{{ __('A line marked Possible match has the same amount as a transaction already in your books, shown on the row. Select Confirm match when it is the same one: nothing new is posted, and it is ticked on the reconciliation your import opened if that is still in progress. Select Not a match to categorize the line as usual.') }}</li>
             <li>{{ __('Select Split to divide one transaction across several categories, each part with its own tax if needed — the parts must add up to the total before you can save. A split outflow is recorded as an expense to the vendor chosen on the row.') }}</li>
             <li>{{ __('Select Exclude to set aside a line you do not want on the books; flip the Excluded toggle to see excluded lines and Include them again.') }}</li>
             <li>{{ __('Tick several lines and use the bulk bar to Categorize them all at once — optionally to one vendor — or Exclude them.') }}</li>
