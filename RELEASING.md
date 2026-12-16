@@ -17,6 +17,11 @@ How a maintainer cuts a release. `UPGRADING.md` is what operators do about one;
 - **When the release is ready,** a pull request merges `next` into `main` and
   the final `vX.Y.0` is cut there. `next` then carries on as the line after it.
 
+## Rhythm
+
+Usually a minor release about every 4 weeks and a patch release at least every week.
+`README.md` → Releases and roadmap tells users the same; keep the two in step.
+
 ## What a tag publishes
 
 | Tag | GitHub release | Image tags |
@@ -46,7 +51,9 @@ release. So the release flags below matter as much as the tag.
      `docs/api-v1.md`, the comment URL in `docker/digitalocean/droplet/install.sh`,
      the in-app docs (`resources/views/pages/docs/⚡api.blade.php`,
      `⚡self-hosting.blade.php`) and their keys and values in `lang/fr.json`;
-   - `README.md`: every `vX.Y.Z` URL and pin, and the Status paragraph;
+   - `README.md`: every `vX.Y.Z` URL and pin, and the Status section. **Replace** its
+     highlights with this release's; older ones live in the CHANGELOG. For a minor
+     release, also rewrite the "Planned for" list in Releases and roadmap;
    - `CHANGELOG.md`: move `[Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD` and add
      its compare link (`ChangelogTest` checks the order and the links);
    - `UPGRADING.md`: a `## <previous> → X.Y.Z` section, and the overview's tag
@@ -77,6 +84,8 @@ release. So the release flags below matter as much as the tag.
    older line (1.4.7 now that 1.5.0 is out) gets `--latest=false`, or every stable
    Droplet would move back to it.
 7. Merge `main` into `next` by pull request.
+8. Announce it to the [newsletter](https://lineledger.com/newsletter) list: every minor
+   release, and at least one email a month covering the patches since the last one.
 
 ## Cutting a release candidate (`vX.Y.0-rc.N`, from `next`)
 

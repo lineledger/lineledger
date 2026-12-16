@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Idea or feature request
+    url: https://github.com/lineledger/lineledger/discussions/new?category=ideas
+    about: Suggest something in Discussions, where others can add to it.
+  - name: Question or help
+    url: https://github.com/lineledger/lineledger/discussions/new?category=q-a
+    about: Ask about installing, upgrading or using LineLedger.
+  - name: Security problem
+    url: https://github.com/lineledger/lineledger/security/advisories/new
+    about: Report it privately. Please don't open a public issue.
+  - name: Private matter or LineLedger Books account
+    url: https://github.com/lineledger/lineledger/blob/main/SUPPORT.md
+    about: Email hello@lineledger.com. Never post real financial data here.
+  - name: Announcements
+    url: https://lineledger.com/newsletter
+    about: Get new releases and news by email, at least monthly.
