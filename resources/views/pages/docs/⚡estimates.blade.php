@@ -48,7 +48,7 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
             <li>{{ __('On each line, choose the Account the sale belongs to — it is the one thing every line must have. Picking an Item first is a shortcut: it fills the Account, Description, Unit price, and Tax from the item’s defaults, and you can change any of them afterwards. Type a Description, set the Qty (it starts at 1) and the Unit price, and add a Service date, a Disc %, and Class or Location if you use them. The Amount calculates as you type.') }}</li>
             <li>{{ __('In the Tax cell, tick the tax codes that apply. A line takes up to two codes — for a province that charges GST and PST separately — and the totals under the grid show one row per tax code with its rate.') }}</li>
             <li>{{ __('Select Add line for more than one thing on the same quote — or press Tab from the last cell of the last line and a new line appears with the cursor already in it.') }}</li>
-            <li>{{ __('Select Save estimate. The estimate opens so you can review it, print it, or convert it.') }}</li>
+            <li>{{ __('Select Save estimate. The estimate opens so you can review it, send it, print it, or convert it. Save & send does the same and opens the send dialog, filled in; nothing is emailed until you select Send there.') }}</li>
         </ol>
 
         <x-docs.figure
@@ -56,6 +56,10 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
             alt="{{ __('A blank New estimate form: the Estimate #, Date and Expires on already filled in, the Customer still to choose, and one empty line in the grid') }}"
             caption="{{ __('The New estimate form. Account is required on every line; the Expires on date drives whether a pending estimate later shows as Expired.') }}"
         />
+
+        <x-docs.callout type="note" heading="{{ __('Show only the fields you use') }}">
+            {{ __('The Fields menu at the top right of the estimate form hides or shows Terms, Sales rep, Customer PO #, Contract signed with, Memo, and Customer message, and the Item, Qty, Service date, Discount, Tax, Account, Class, and Location columns. Columns does the same for the lines on the estimate’s page. Both use the same settings as invoices and credit memos, for everyone in the organization, so a change here shows there too, and hiding Item, Qty, or Tax also leaves it off the printed and emailed estimate. Hiding a field doesn’t clear what is in it. With Account hidden, a line without one uses the default sales account in Settings → Invoices, or else your first income account.') }}
+        </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Unit price doubles as a calculator') }}">
             {{ __('Type an expression such as 120*8 or 1050+52.50 into the Unit price cell and a small tape shows each step; press Enter, or move to the next cell, to commit the result. It handles + − × ÷ with the usual precedence, and x, × and ÷ all work for multiply and divide. The Qty and Disc % cells take plain numbers.') }}
@@ -84,7 +88,7 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
         {{-- ───────────────────────── Statuses ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Statuses') }}</flux:heading>
         <flux:text>
-            {{ __('An estimate moves through Pending, Accepted, Rejected, and Converted as you and the customer work through it. You set Accepted and Rejected yourself from the Actions menu; Converted is set for you when you convert the estimate.') }}
+            {{ __('An estimate moves through Pending, Accepted, Rejected, and Converted as you and the customer work through it. Accepted and Rejected are set by the customer, through the link in an emailed estimate, or by you from the Actions menu; Converted is set for you when you convert the estimate.') }}
         </flux:text>
 
         <ul class="list-disc ps-6 space-y-1">
@@ -98,10 +102,45 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
             {{ __('Expired is not a status you set. A Pending estimate shows as Expired on its own once the Expires on date has passed. An estimate you have already marked Accepted stays accepted even after that date. Leave Expires on blank and the estimate never expires.') }}
         </x-docs.callout>
 
+        {{-- ───────────────────────── Email an estimate ───────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Email an estimate') }}</flux:heading>
+        <flux:text>
+            {{ __('Send the estimate to the customer from its own page. The email carries the PDF and a View estimate button that opens a page where they can read the estimate and accept or reject it, with no account or sign-in.') }}
+        </flux:text>
+
+        <p><strong>{{ __('To email an estimate:') }}</strong></p>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('Open the estimate.') }}</li>
+            <li>{{ __('Open the Actions menu in the top-right corner and choose Send by email.') }}</li>
+            <li>{{ __('Check To, which starts from the customer’s email address. Separate several addresses with commas, and add CC or BCC if you need them — up to 10 addresses in all.') }}</li>
+            <li>{{ __('Change the Subject and Message if you like. The message starts from the customer’s own, on the Payment & billing tab of the customer form, or else from the one in Settings → Invoices.') }}</li>
+            <li>{{ __('Select Send. The email is queued, and the estimate lists it under Emails with the date, the sender, and the recipients.') }}</li>
+        </ol>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/estimates/send-dialog.png') }}"
+            alt="{{ __('The Send estimate by email dialog with To, CC, BCC, Subject, and Message filled in') }}"
+            caption="{{ __('The send dialog. Replies go to the address set under Settings → Invoices.') }}"
+        />
+
+        <flux:text>
+            {{ __('When the customer answers online they give their name and can add a note. The estimate becomes Accepted or Rejected right away, and the answer appears under Emails with their name, the time, and the total they saw. Whoever sent the estimate is emailed the answer straight away; if they can no longer open estimates, the Owner is emailed instead. The customer can answer once, while the estimate is Pending; to change it after that, use the Actions menu.') }}
+        </flux:text>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/estimates/customer-page.png') }}"
+            alt="{{ __('The customer’s page for an estimate, with the lines, the total, and the Accept estimate and Reject estimate buttons') }}"
+            caption="{{ __('What the customer sees. If you change the estimate while they have it open, they are asked to reload before answering.') }}"
+        />
+
+        <x-docs.callout type="note" heading="{{ __('How long the link works') }}">
+            {{ __('The link opens the estimate until the end of its Expires on date, or for 90 days when it has none. Move the date and links already sent follow it. Anyone with the link can open and answer the estimate, so send it only to people who may. Changing the estimate’s customer, or deleting it, turns its links off.') }}
+        </x-docs.callout>
+
         {{-- ───────────────────── Accept or reject an estimate ──────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Accept or reject an estimate') }}</flux:heading>
         <flux:text>
-            {{ __('When the customer gets back to you, record their answer so the estimate’s status reflects where things stand. These actions only change the status — they never post anything to your books.') }}
+            {{ __('A customer who answers through the link in an emailed estimate sets the status themselves. When they tell you another way, record their answer so the estimate’s status reflects where things stand. Either way only the status changes — nothing is posted to your books.') }}
         </flux:text>
 
         <p><strong>{{ __('To accept or reject an estimate:') }}</strong></p>
@@ -113,12 +152,12 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/estimates/actions-menu.png') }}"
-            alt="{{ __('A Pending estimate’s Actions menu open, showing Convert to sales order, Print, Edit, Accept, Reject, and Delete') }}"
-            caption="{{ __('The Actions menu on a Pending estimate: Convert to sales order, Print, Edit, Accept, Reject, and Delete. On a narrow window, Convert to invoice moves in here too.') }}"
+            alt="{{ __('A Pending estimate’s Actions menu open, showing Convert to sales order, Send by email, Print, Edit, Accept, Reject, and Delete') }}"
+            caption="{{ __('The Actions menu on a Pending estimate: Convert to sales order, Send by email, Print, Edit, Accept, Reject, and Delete. On a narrow window, Convert to invoice moves in here too.') }}"
         />
 
         <x-docs.callout type="note">
-            {{ __('Accept is offered only while the estimate is Pending; Reject is offered while it is Pending or Accepted. Accepting is optional — you can convert a still-Pending estimate straight to an invoice without marking it Accepted first. A Rejected estimate offers only Print, Edit, and Delete. An Expired estimate cannot be converted, but it is still Pending underneath, so you can Accept it — it then shows as Accepted and can be converted — or edit it to push the Expires on date out.') }}
+            {{ __('Accept is offered only while the estimate is Pending; Reject is offered while it is Pending or Accepted. Accepting is optional — you can convert a still-Pending estimate straight to an invoice without marking it Accepted first. A Rejected estimate offers only Send by email, Print, Edit, and Delete. An Expired estimate cannot be converted, but it is still Pending underneath, so you can Accept it — it then shows as Accepted and can be converted — or edit it to push the Expires on date out.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Convert to an invoice ───────────────────────── --}}
@@ -152,10 +191,6 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
 
         {{-- ───────────────────────── Print an estimate ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Print an estimate') }}</flux:heading>
-        <flux:text>
-            {{ __('Estimates are not emailed from inside the app. To send one to a customer, print it to a PDF and attach that to your own email.') }}
-        </flux:text>
-
         <p><strong>{{ __('To print an estimate:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open the estimate.') }}</li>
@@ -178,7 +213,7 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('What an estimate does not do') }}">
-            {{ __('Estimates are not sent by email from the app, do not appear in the Customer portal, and are not available through the API; invoices do all three. To get rid of an estimate, choose Delete from the Actions menu: it never touched your books, so it simply goes, and an invoice or sales order it became stays. Mark it Rejected instead if you would rather keep it on file with its history.') }}
+            {{ __('Estimates do not appear in the Customer portal — an emailed estimate has a page of its own — and are not available through the API. To get rid of an estimate, choose Delete from the Actions menu: it never touched your books, so it simply goes, and an invoice or sales order it became stays. Mark it Rejected instead if you would rather keep it on file with its history.') }}
         </x-docs.callout>
     </x-pages::docs.layout>
 </section>

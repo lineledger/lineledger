@@ -126,6 +126,10 @@ final class RowTransformer
             'location_id' => 'locations',
             'fund_id' => 'funds',
         ],
+        // user_id is remapped by the generic USER_ID_EXACT pass.
+        'estimate_emails' => [
+            'estimate_id' => 'estimates',
+        ],
         'sales_order_lines' => [
             'sales_order_id' => 'sales_orders',
             'item_id' => 'items',
@@ -808,6 +812,8 @@ final class RowTransformer
         ],
         'bank_statement_lines' => [
             ['column' => 'suggested_bill_allocations', 'path' => '*.bill_id', 'table' => 'bills'],
+            ['column' => 'suggested_invoice_allocations', 'path' => '*.invoice_id', 'table' => 'invoices'],
+            ['column' => 'rejected_journal_entry_ids', 'path' => '*', 'table' => 'journal_entries'],
         ],
         'payroll_slip_filing_lines' => [
             // The slip's own copy of the employee, alongside the contact_id column.

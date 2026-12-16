@@ -150,3 +150,30 @@ it('gives a sub-customer an invoice email message of its own, apart from its par
     expect($this->company->invoiceEmailMessageFor($job->fresh()))->toBe('For Job 1.')
         ->and($this->company->invoiceEmailMessageFor($parent->fresh()))->toBe('For Acme.');
 });
+
+it('saves, reloads and clears the default message on estimate emails, when estimates are on', function () {
+    $customer = Contact::create(['display_name' => 'Acme', 'is_customer' => true, 'invoice_email_message' => 'Invoice text.']);
+    $this->company->update(['features_estimates' => true]);
+
+    Livewire::test('pages::customers.index', ['company' => $this->company->fresh()])
+        ->call('openEdit', $customer->id)
+        ->set('formTab', 'billing')
+        ->assertSeeHtml('data-test="customer-estimate-email-message"')
+        ->set('f_estimate_email_message', '  Hi Dana.  ')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->call('openEdit', $customer->id)
+        ->assertSet('f_estimate_email_message', 'Hi Dana.')
+        ->set('f_estimate_email_message', ' ')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($customer->fresh()->estimate_email_message)->toBeNull()
+        ->and($customer->fresh()->invoice_email_message)->toBe('Invoice text.');
+
+    $this->company->update(['features_estimates' => false]);
+    Livewire::test('pages::customers.index', ['company' => $this->company->fresh()])
+        ->call('openEdit', $customer->id)
+        ->set('formTab', 'billing')
+        ->assertDontSeeHtml('data-test="customer-estimate-email-message"');
+});

@@ -62,12 +62,15 @@ final class JsonlTableWriter
      *  - `company_api_keys.token_hash`: the key's secret. A restored key comes
      *    back revoked with a hash nobody holds ({@see RowTransformer}), so the
      *    original hash would only be a liability in the bundle.
+     *  - `estimate_emails.token_hash`: the link in an emailed estimate. It opens
+     *    the original's estimate, never the copy's.
      *
      * @var array<string, array<string, bool>>
      */
     public const HIDDEN_COLUMNS = [
         'contacts' => ['portal_password' => true],
         'company_api_keys' => ['token_hash' => false],
+        'estimate_emails' => ['token_hash' => false],
     ];
 
     /**

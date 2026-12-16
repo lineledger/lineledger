@@ -56,6 +56,7 @@ final class DocumentReferenceRegistry
                 'customer_receipts.from_invoice_id' => self::RESET,
                 // The payment an invoice's Payment line recorded is the invoice's own.
                 'customer_receipts.paid_on_invoice_id' => self::OWNED,
+                'bank_statement_lines.suggested_invoice_allocations' => self::RESET,
             ],
             'sales_receipts' => [
                 'deposit_lines.sales_receipt_id' => self::BLOCKS,
@@ -99,6 +100,7 @@ final class DocumentReferenceRegistry
             'transfers' => [],
             'estimates' => [
                 'estimate_lines.estimate_id' => self::OWNED,
+                'estimate_emails.estimate_id' => self::OWNED,
             ],
             'sales_orders' => [
                 'sales_order_lines.sales_order_id' => self::OWNED,
@@ -137,6 +139,7 @@ final class DocumentReferenceRegistry
                 'journal_entries.reversed_by_entry_id' => self::OWNED,
                 'stock_movements.journal_entry_id' => self::OWNED,
                 'bank_statement_lines.created_journal_entry_id' => self::RESET,
+                'bank_statement_lines.rejected_journal_entry_ids' => self::RESET,
                 'mcp_write_proposals.confirmed_journal_entry_id' => self::RESET,
                 'tax_return_lines.journal_entry_id' => self::BLOCKS,
                 'accounting_audit_logs.journal_entry_id' => self::HISTORY,

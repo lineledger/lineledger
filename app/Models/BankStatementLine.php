@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Actions\Banking\ResolvePossibleMatch;
 use App\Concerns\BelongsToCompany;
 use App\Enums\StatementLineMatchStatus;
 use App\Enums\StatementSuggestionSource;
+use App\Exceptions\Posting\PostingValidationException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,6 +24,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $suggested_contact_id
  * @property int|null $suggested_bill_id
  * @property array<int, array{bill_id: int, amount_cents: int}>|null $suggested_bill_allocations
+ * @property array<int, array{invoice_id: int, amount_cents: int}>|null $suggested_invoice_allocations
+ * @property array<int, int>|null $rejected_journal_entry_ids
  * @property int|null $suggested_tax_code_id
  * @property int|null $suggested_secondary_tax_code_id
  */
@@ -42,11 +46,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'match_confidence',
     'match_reason',
     'matched_journal_line_id',
+    'rejected_journal_entry_ids',
     'created_journal_entry_id',
     'suggested_account_id',
     'suggested_contact_id',
     'suggested_bill_id',
     'suggested_bill_allocations',
+    'suggested_invoice_allocations',
     'suggested_tax_code_id',
     'suggested_secondary_tax_code_id',
     'suggestion_source',
@@ -145,6 +151,33 @@ class BankStatementLine extends Model
     }
 
     /**
+     * The open invoices offered for (or chosen on) this inflow, normalised to
+     * ints; empty when none.
+     *
+     * @return list<array{invoice_id: int, amount_cents: int}>
+     */
+    public function suggestedInvoiceAllocations(): array
+    {
+        $out = [];
+
+        foreach ($this->suggested_invoice_allocations ?? [] as $row) {
+            $out[] = ['invoice_id' => (int) $row['invoice_id'], 'amount_cents' => (int) $row['amount_cents']];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Entries someone said this line is not ({@see ResolvePossibleMatch::reject()}).
+     *
+     * @return list<int>
+     */
+    public function rejectedJournalEntryIds(): array
+    {
+        return array_values(array_map('intval', $this->rejected_journal_entry_ids ?? []));
+    }
+
+    /**
      * @return array{0: int|null, 1: int|null} primary, secondary
      */
     public function suggestedTaxCodeIds(): array
@@ -166,7 +199,7 @@ class BankStatementLine extends Model
     }
 
     /**
-     * A pre-filled category / bill the user has not yet confirmed. Suggestions
+     * A pre-filled category / bill / invoice the user has not yet confirmed. Suggestions
      * are suggest-only: the line stays Unmatched until the user confirms it
      * (match_status = Created), and the committer never posts it before then.
      */
@@ -175,7 +208,8 @@ class BankStatementLine extends Model
         return $this->match_status === StatementLineMatchStatus::Unmatched
             && ($this->suggested_account_id !== null
                 || $this->suggested_bill_id !== null
-                || $this->suggestedBillAllocations() !== []);
+                || $this->suggestedBillAllocations() !== []
+                || $this->suggestedInvoiceAllocations() !== []);
     }
 
     /**
@@ -186,7 +220,42 @@ class BankStatementLine extends Model
         $query->where('match_status', StatementLineMatchStatus::Unmatched->value)
             ->where(fn (Builder $q) => $q->whereNotNull('suggested_account_id')
                 ->orWhereNotNull('suggested_bill_id')
-                ->orWhereNotNull('suggested_bill_allocations'));
+                ->orWhereNotNull('suggested_bill_allocations')
+                ->orWhereNotNull('suggested_invoice_allocations'));
+    }
+
+    /**
+     * A probable match to an entry already in the books that nobody has
+     * confirmed. Recording the line as something new would post the money
+     * twice, so it is confirmed or rejected first
+     * ({@see ResolvePossibleMatch}).
+     */
+    public function isPossibleMatch(): bool
+    {
+        return $this->match_status === StatementLineMatchStatus::Suggested
+            && $this->matched_journal_line_id !== null;
+    }
+
+    /**
+     * @throws PostingValidationException while the line is a possible match
+     */
+    public function ensureNotPossibleMatch(): void
+    {
+        if ($this->isPossibleMatch()) {
+            throw new PostingValidationException(__('This transaction may already be in your books. Confirm the match or choose Not a match first.'));
+        }
+    }
+
+    /**
+     * Leave out possible matches: lines that can be recorded as something new.
+     *
+     * @param  Builder<BankStatementLine>  $query
+     */
+    public function scopeWithoutPossibleMatches(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q
+            ->where('match_status', '!=', StatementLineMatchStatus::Suggested->value)
+            ->orWhereNull('matched_journal_line_id'));
     }
 
     /**
@@ -217,6 +286,8 @@ class BankStatementLine extends Model
             'match_confidence' => 'integer',
             'suggestion_source' => StatementSuggestionSource::class,
             'suggested_bill_allocations' => 'array',
+            'suggested_invoice_allocations' => 'array',
+            'rejected_journal_entry_ids' => 'array',
         ];
     }
 }

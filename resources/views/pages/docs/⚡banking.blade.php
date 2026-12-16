@@ -88,7 +88,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             <li><strong>{{ __('Matched') }}</strong> — {{ __('the line already exists in your books; importing will clear it on the reconciliation. Choose Don’t clear to leave it untouched.') }}</li>
             <li><strong>{{ __('Unmatched') }}</strong> — {{ __('a transaction the file has but your books do not. Pick a category in the Add to… selector and the badge changes to Add — the app posts the line for you when you import — or select Skip to ignore it (the badge reads Ignored, and Undo brings it back). The summary bar counts these picked lines as “to add”. Choosing a vendor records the line as an Expense to that vendor; if the vendor has an open bill for the same amount you can choose Pay bill instead, which records a bill payment — or select Pay bills… to settle several open bills (or a reimbursement owed to an employee) with the one payment; the amounts you apply must add up to the transaction, and a bill may be paid in part. Picking a vendor with a default expense account or tax code fills them in for you; picking one without remembers what you choose as that vendor’s defaults.') }}</li>
             <li><strong>{{ __('Suggested') }}</strong> — {{ __('the app has filled in the category (and vendor, when it knows one) from how you categorized the same payee before, from a bank rule, or from AI, and tells you which. Nothing posts until you Confirm the line. If you try to import with unconfirmed suggestions, the app asks whether to confirm them all or leave them waiting in For Review.') }}</li>
-            <li><strong>{{ __('Possible match') }}</strong> — {{ __('a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip.') }}</li>
+            <li><strong>{{ __('Possible match') }}</strong> — {{ __('a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip. One you leave undecided waits in For Review.') }}</li>
             <li><strong>{{ __('Duplicate') }}</strong> — {{ __('a line that is already accounted for; it is skipped automatically so you never import it twice.') }}</li>
         </ul>
 
@@ -97,6 +97,25 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             alt="{{ __('The import review table showing statement lines with Matched, Add, Possible match, and Duplicate badges, a category picked in the Add to… selector, and the Import & reconcile button') }}"
             caption="{{ __('Step 3 — review. The summary bar counts matched, to-add, suggested, and duplicate lines; Import & reconcile carries them all to the reconciliation screen pre-ticked.') }}"
         />
+
+        <flux:heading size="md" class="mt-6" id="matching-invoice-payments">{{ __('Matching a customer’s invoice payment') }}</flux:heading>
+        <flux:text>
+            {{ __('When money comes in for an invoice, you don’t need to record the payment first. On the import review screen or in For Review:') }}
+        </flux:text>
+        <ol class="list-decimal ps-6 space-y-1">
+            <li>{{ __('Choose the customer on the line. If only one open invoice has that exact amount, the app fills in the customer and the invoice for you.') }}</li>
+            <li>{{ __('Check that the list reads Apply to invoice. To pay several invoices, or part of one, use Apply to invoices (the document icon in For Review) and enter an amount for each. Anything you don’t apply is kept as credit on the customer’s account.') }}</li>
+            <li>{{ __('Select Confirm or Accept. The app records the customer’s payment into that bank account, dated as on the statement, and marks the invoice paid. No category is needed.') }}</li>
+        </ol>
+
+        <x-docs.callout type="note" heading="{{ __('If you already recorded the payment') }}">
+            {{ __('Don’t record it again. A payment recorded before the import arrives as Matched, or as a Possible match when the dates are further apart. One recorded afterward, within a few days of the bank’s date, shows as a Possible match the next time you open For Review. Either way the payment must be in the bank account: if its Deposit to is Undeposited Funds, record the deposit under Banking → Deposits first. Don’t Accept the line to an income account: the sale would be counted twice and the invoice would stay unpaid.') }}
+        </x-docs.callout>
+
+        <flux:heading size="md" class="mt-6">{{ __('Undo a statement import') }}</flux:heading>
+        <flux:text>
+            {{ __('Imported the wrong file, or before recording the payments it should have matched? On the Import statement screen, pick the account and select Undo import beside the statement under Imported statements. Every transaction the import added is deleted, its matches are unticked, and the same file can be imported again. Transactions that were already in your books stay. The app refuses, and says why, when one of those transactions can’t be deleted, falls in a closed period, or is on a completed reconciliation.') }}
+        </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Always do this') }}">
             {{ __('Once a line has a category (and vendor), select the lightning-bolt Always do this button beside it. The app writes a bank rule for that payee — matching on the payee part of the description, so next month’s reference number or date does not matter — and pre-fills it the same way on every future import. The rule appears under Bank rules, where you can rename it, tune the pattern, or turn it off.') }}
@@ -135,13 +154,14 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         {{-- ───────────────────────── For Review ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The For Review feed') }}</flux:heading>
         <flux:text>
-            {{ __('For Review is a standing queue of imported bank transactions, across every account, that are still waiting to be categorized. Any line you left Unmatched or Suggested when you imported a statement waits here until you decide what it is — so you can import now and categorize later. Open the Import statement screen and select Go to For Review at the top.') }}
+            {{ __('For Review is a standing queue of imported bank transactions, across every account, that are still waiting to be categorized. Any line you left Unmatched, Suggested or as a Possible match when you imported a statement waits here until you decide what it is — so you can import now and categorize later. Open the Import statement screen and select Go to For Review at the top.') }}
         </flux:text>
 
         <p><strong>{{ __('To work the For Review feed:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open For Review. Narrow to one account with the Account selector if you like.') }}</li>
-            <li>{{ __('For each line, pick a Category, optionally the Vendor it was paid to (money in: the customer) and the tax included in the amount, then select Accept — or Confirm, when the app has pre-filled the line for you — to post it. When the vendor has open bills, a selector under the Category lets you choose Pay bill (one bill for the same amount) instead of Record as expense. To settle several bills, or an employee’s reimbursement, select the document icon in the Actions column — its tooltip reads “Pay one or more open bills with this transaction”.') }}</li>
+            <li>{{ __('For each line, pick a Category, optionally the Vendor it was paid to (money in: the customer) and the tax included in the amount, then select Accept — or Confirm, when the app has pre-filled the line for you — to post it. When the vendor has open bills, a selector under the Category lets you choose Pay bill (one bill for the same amount) instead of Record as expense. To settle several bills, or an employee’s reimbursement, select the document icon in the Actions column — its tooltip reads “Pay one or more open bills with this transaction”. For money in, choose the customer to apply it to their open invoices instead of a category.') }}</li>
+            <li>{{ __('A line marked Possible match has the same amount as a transaction already in your books, shown on the row. Select Confirm match when it is the same one: nothing new is posted, and it is ticked on the reconciliation your import opened if that is still in progress. Select Not a match to categorize the line as usual.') }}</li>
             <li>{{ __('Select Split to divide one transaction across several categories, each part with its own tax if needed — the parts must add up to the total before you can save. A split outflow is recorded as an expense to the vendor chosen on the row.') }}</li>
             <li>{{ __('Select Exclude to set aside a line you do not want on the books; flip the Excluded toggle to see excluded lines and Include them again.') }}</li>
             <li>{{ __('Tick several lines and use the bulk bar to Categorize them all at once — optionally to one vendor — or Exclude them.') }}</li>
@@ -158,7 +178,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('What Accept does to your books') }}">
-            {{ __('Accepting a line with no vendor or tax posts a balanced journal entry: money in debits the bank account and credits the category you chose; money out debits the category and credits the bank. Accepting an outflow with a vendor or a tax code records an Expense — the statement amount is treated as including the tax, so the tax is split out for your return and the payment still equals the statement to the cent. Choosing Pay bill, or paying several bills from the document icon, records one bill payment applied across the chosen bills (an employee reimbursement posts to Employee Reimbursements Payable). Bulk Categorize never applies tax or pays bills: with a vendor chosen in the bulk bar each outflow is recorded as an Expense to that vendor, while with No vendor — and for money coming in either way — the line posts as a plain journal entry. Every entry is linked back to the import for your audit trail, and the line leaves the queue.') }}
+            {{ __('Accepting a line with no vendor or tax posts a balanced journal entry: money in debits the bank account and credits the category you chose; money out debits the category and credits the bank. Accepting an outflow with a vendor or a tax code records an Expense — the statement amount is treated as including the tax, so the tax is split out for your return and the payment still equals the statement to the cent. Choosing Pay bill, or paying several bills from the document icon, records one bill payment applied across the chosen bills (an employee reimbursement posts to Employee Reimbursements Payable). Applying money in to invoices records a customer payment, which debits the bank account and credits Accounts Receivable. Bulk Categorize never applies tax, pays bills or applies payments to invoices: with a vendor chosen in the bulk bar each outflow is recorded as an Expense to that vendor, while with No vendor — and for money coming in either way — the line posts as a plain journal entry. Every entry is linked back to the import for your audit trail, and the line leaves the queue.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Reconcile ───────────────────────── --}}

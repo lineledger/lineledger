@@ -11,6 +11,7 @@ use App\Models\BankStatementLine;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\Invoice;
 use App\Services\Classification\CategorySuggester;
 use App\Services\Classification\Contracts\TransactionClassifier;
 use App\Services\Classification\Support\DescriptionNormalizer;
@@ -19,7 +20,8 @@ use Illuminate\Support\Collection;
 
 /**
  * Pre-fills a suggested category (`suggested_account_id`), payee
- * (`suggested_contact_id`), open bill (`suggested_bill_id`) and a `match_reason`
+ * (`suggested_contact_id`), open bill (`suggested_bill_id`) or invoices
+ * (`suggested_invoice_allocations`) and a `match_reason`
  * on an import's still-uncategorized lines, in descending order of confidence:
  *
  *   1. the company's explicit bank rules (existing, user-authored);
@@ -27,8 +29,9 @@ use Illuminate\Support\Collection;
  *      exact description, then the same merchant key);
  *   3. an open vendor bill for exactly this amount (vendor-scoped when the
  *      payee is known, else only when unambiguous company-wide);
- *   4. the payee's default expense account, for lines with a payee but no account;
- *   5. an AI guess for merchants with no history (gated, batched).
+ *   4. for money in, an open customer invoice for exactly this amount, by the same rule;
+ *   5. the payee's default expense account, for lines with a payee but no account;
+ *   6. an AI guess for merchants with no history (gated, batched).
  *
  * Each step only fills what is still empty on Unmatched lines, so a
  * higher-priority source is never overwritten and re-running the pipeline is
@@ -40,6 +43,7 @@ final class StatementSuggestionPipeline
         private readonly BankRuleEngine $rules,
         private readonly CategorySuggester $history,
         private readonly OpenBillMatcher $bills,
+        private readonly OpenInvoiceMatcher $invoices,
         private readonly TransactionClassifier $ai,
     ) {}
 
@@ -48,6 +52,7 @@ final class StatementSuggestionPipeline
         $this->rules->apply($import);
         $this->applyHistory($import);
         $this->applyOpenBills($import);
+        $this->applyOpenInvoices($import);
         $this->applyContactDefaults($import);
         $this->applyAi($import);
     }
@@ -128,7 +133,7 @@ final class StatementSuggestionPipeline
                 'suggested_bill_id' => $bill->id,
                 'suggested_contact_id' => $line->suggested_contact_id ?? $bill->contact_id,
                 'suggestion_source' => $line->suggestion_source->value ?? StatementSuggestionSource::OpenBill->value,
-                'match_reason' => trim(($line->match_reason ? $line->match_reason.' ' : '').$reason),
+                'match_reason' => $this->withReason($line, $reason),
             ])->save();
         }
 
@@ -156,7 +161,64 @@ final class StatementSuggestionPipeline
             $line->forceFill([
                 'suggested_bill_allocations' => $allocation,
                 'suggestion_source' => $line->suggestion_source->value ?? StatementSuggestionSource::OpenBill->value,
-                'match_reason' => trim(($line->match_reason ? $line->match_reason.' ' : '').$reason),
+                'match_reason' => $this->withReason($line, $reason),
+            ])->save();
+        }
+    }
+
+    /**
+     * Offer the open invoice(s) money in appears to pay. With a known customer
+     * that is their invoice of this amount, or the set of theirs that adds up
+     * to it; without one, only an invoice that is the single open one for this
+     * amount across every customer, which also names the customer.
+     */
+    private function applyOpenInvoices(BankStatementImport $import): void
+    {
+        $lines = $import->lines()
+            ->where('match_status', StatementLineMatchStatus::Unmatched->value)
+            ->whereNull('suggested_invoice_allocations')
+            ->where('amount_cents', '>', 0)
+            ->get();
+
+        if ($lines->isEmpty()) {
+            return;
+        }
+
+        $offers = $this->invoices->forLines($lines, [], allowCompanyWide: true);
+
+        foreach ($lines as $line) {
+            $candidates = $offers[$line->id] ?? null;
+
+            if ($candidates !== null) {
+                /** @var Invoice $invoice */
+                $invoice = $candidates->first();
+                $allocation = $candidates->count() === 1 ? [$this->invoices->inFull($invoice)] : null;
+                $contactId = (int) $invoice->contact_id;
+                $reason = __('Matches open invoice :no to :customer for the same amount.', [
+                    'no' => $invoice->invoice_no,
+                    'customer' => $invoice->contact->display_name ?? __('customer'),
+                ]);
+            } elseif ($line->suggested_contact_id !== null) {
+                $contactId = (int) $line->suggested_contact_id;
+                $allocation = $this->invoices->allocationFor($line, $contactId);
+                $reason = __('Matches :count open invoices to :customer totalling :amount.', [
+                    'count' => count($allocation ?? []),
+                    'customer' => Contact::withoutGlobalScopes()->find($contactId)->display_name ?? __('customer'),
+                    'amount' => number_format((int) $line->amount_cents / 100, 2),
+                ]);
+            } else {
+                continue;
+            }
+
+            if ($allocation === null) {
+                continue;
+            }
+
+            $line->forceFill([
+                'suggested_invoice_allocations' => $allocation,
+                'suggested_contact_id' => $contactId,
+                'suggestion_source' => $line->suggestion_source->value ?? StatementSuggestionSource::OpenInvoice->value,
+                'match_reason' => $this->withReason($line, $reason),
             ])->save();
         }
     }
@@ -201,6 +263,15 @@ final class StatementSuggestionPipeline
                 $line->forceFill($changes)->save();
             }
         }
+    }
+
+    /**
+     * Add to the reason an earlier layer gave. On a line no layer has touched,
+     * the matcher's "No matching entry" note is replaced, not added to.
+     */
+    private function withReason(BankStatementLine $line, string $reason): string
+    {
+        return $line->suggestion_source === null ? $reason : trim($line->match_reason.' '.$reason);
     }
 
     private function applyAi(BankStatementImport $import): void

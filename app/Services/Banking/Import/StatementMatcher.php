@@ -4,10 +4,8 @@ namespace App\Services\Banking\Import;
 
 use App\Enums\BankStatementImportStatus;
 use App\Enums\StatementLineMatchStatus;
-use App\Models\Account;
 use App\Models\BankStatementImport;
 use App\Models\BankStatementLine;
-use App\Models\JournalLine;
 use App\Services\Banking\AccountCurrencyAmounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +25,10 @@ use Illuminate\Support\Facades\DB;
  */
 class StatementMatcher
 {
-    public function __construct(protected StatementSuggestionPipeline $suggestions) {}
+    public function __construct(
+        protected StatementSuggestionPipeline $suggestions,
+        protected UnclearedBookLines $bookLines,
+    ) {}
 
     /**
      * @return array{matched: int, suggested: int, unmatched: int, duplicate: int}
@@ -39,7 +40,7 @@ class StatementMatcher
         $lines = $import->lines()->orderBy('txn_date')->orderBy('id')->get();
 
         $seenFingerprints = $this->committedFingerprints($import);
-        $available = $this->candidateBookLines($import->account()->firstOrFail());
+        $available = $this->bookLines->byAmount($import->account()->firstOrFail());
 
         $summary = ['matched' => 0, 'suggested' => 0, 'unmatched' => 0, 'duplicate' => 0];
 
@@ -121,46 +122,6 @@ class StatementMatcher
     }
 
     /**
-     * Uncleared, posted, non-voided journal lines on the bank account, grouped by
-     * their signed book-delta in the account's currency for O(1) amount lookups.
-     * The reversal a void posted is left out too: like the voided cheque, it never
-     * reaches the bank. So, on a foreign-currency account, is a line that is zero
-     * in that currency — a revaluation, which moves only the home value, or one
-     * recorded without its foreign amount — since no statement line is it.
-     *
-     * @return array<int, list<array{id: int, date: CarbonImmutable}>> keyed by signed cents
-     */
-    private function candidateBookLines(Account $account): array
-    {
-        $amounts = AccountCurrencyAmounts::for($account);
-
-        $rows = $amounts->withAmounts(JournalLine::query()
-            ->where('account_id', $account->id)
-            ->where('is_posted', true)
-            ->whereNull('cleared_at')
-            ->whereNull('bank_reconciliation_id')
-            ->whereHas('journalEntry', fn ($q) => $q->where('is_posted', true)->whereNull('voided_at'))
-            ->withoutUnsettledVoids())
-            ->get(['id', 'entry_date', 'debit_cents', 'credit_cents']);
-
-        $byAmount = [];
-        foreach ($rows as $row) {
-            $signed = $amounts->signedCents($row);
-
-            if ($amounts->foreign && $signed === 0) {
-                continue;
-            }
-
-            $byAmount[$signed][] = [
-                'id' => (int) $row->id,
-                'date' => CarbonImmutable::parse($row->entry_date),
-            ];
-        }
-
-        return $byAmount;
-    }
-
-    /**
      * Fingerprints already committed for this account — the basis for skipping
      * re-uploaded transactions.
      *
@@ -179,7 +140,7 @@ class StatementMatcher
     }
 
     /**
-     * @param  array<int, list<array{id: int, date: CarbonImmutable}>>  $available
+     * @param  array<int, list<array{id: int, entry_id: int, date: CarbonImmutable}>>  $available
      */
     private function claimExact(array &$available, int $amount, CarbonImmutable $date): ?int
     {
@@ -195,7 +156,7 @@ class StatementMatcher
     }
 
     /**
-     * @param  array<int, list<array{id: int, date: CarbonImmutable}>>  $available
+     * @param  array<int, list<array{id: int, entry_id: int, date: CarbonImmutable}>>  $available
      * @return list<array{id: int, days: int}> candidates within tolerance, nearest first
      */
     private function candidatesByAmountWithinDays(array $available, int $amount, CarbonImmutable $date, int $tolerance): array
@@ -214,7 +175,7 @@ class StatementMatcher
     }
 
     /**
-     * @param  array<int, list<array{id: int, date: CarbonImmutable}>>  $available
+     * @param  array<int, list<array{id: int, entry_id: int, date: CarbonImmutable}>>  $available
      * @return list<array{id: int}>
      */
     private function candidatesByAmount(array $available, int $amount): array
@@ -223,7 +184,7 @@ class StatementMatcher
     }
 
     /**
-     * @param  array<int, list<array{id: int, date: CarbonImmutable}>>  $available
+     * @param  array<int, list<array{id: int, entry_id: int, date: CarbonImmutable}>>  $available
      */
     private function claim(array &$available, int $amount, int $candidateId): int
     {

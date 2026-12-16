@@ -15,6 +15,7 @@ use App\Actions\Banking\RecordStatementLine;
 use App\Actions\Banking\SplitStatementLine;
 use App\Actions\Documents\MatchInboxItemToStatementLine;
 use App\Actions\Purchasing\SaveBill;
+use App\Actions\Sales\SaveInvoice;
 use App\Enums\AccountSubtype;
 use App\Enums\CompanyRole;
 use App\Enums\InboxItemSource;
@@ -31,17 +32,20 @@ use App\Models\Contact;
 use App\Models\Deposit;
 use App\Models\Expense;
 use App\Models\InboxItem;
+use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\TaxCode;
 use App\Models\Transfer;
 use App\Models\User;
+use App\Services\Banking\Import\OpenInvoiceMatcher;
 use App\Services\Banking\Import\StatementImportCommitter;
 use App\Services\Currency\ExchangeRateProvider;
 use App\Services\Currency\ExchangeRateService;
 use App\Services\Currency\MissingExchangeRateException;
 use App\Services\Currency\Providers\NullExchangeRateProvider;
 use App\Services\Posting\BillPoster;
+use App\Services\Posting\InvoicePoster;
 use Carbon\CarbonImmutable;
 use Livewire\Livewire;
 
@@ -347,4 +351,33 @@ it('refuses to post a USD line when no rate is known for its date, rather than g
 
     expect(JournalEntry::query()->count())->toBe(0)
         ->and($line->fresh()->created_journal_entry_id)->toBeNull();
+});
+
+it('applies a USD deposit to a USD invoice, and refuses one in the home currency', function () {
+    $customer = Contact::factory()->create(['is_customer' => true, 'currency_code' => 'USD']);
+    $invoice = function (?string $currency) use ($customer): Invoice {
+        $invoice = app(SaveInvoice::class)->handle([
+            'contact_id' => $customer->id, 'invoice_date' => '2026-03-01', 'due_date' => '2026-03-31', 'currency_code' => $currency,
+            'lines' => [['account_id' => $this->income->id, 'description' => 'Work', 'quantity' => '1', 'unit_price_cents' => 10000]],
+        ]);
+        app(InvoicePoster::class)->post($invoice);
+
+        return $invoice->fresh();
+    };
+    $usd = $invoice('USD');
+    $cad = $invoice('CAD');
+    $line = fn (): BankStatementLine => BankStatementLine::factory()->create([
+        'bank_statement_import_id' => $this->import->id, 'account_id' => $this->usdBank->id,
+        'txn_date' => '2026-03-01', 'amount_cents' => 10000, 'match_status' => 'unmatched', 'suggested_contact_id' => $customer->id,
+    ]);
+    $record = fn (Invoice $invoice) => app(RecordStatementLine::class)->handle($line(), null, $customer->id, invoiceAllocations: [['invoice_id' => $invoice->id, 'amount_cents' => 10000]]);
+
+    expect(app(OpenInvoiceMatcher::class)->allocationFor($line(), $customer->id))->toBe([['invoice_id' => $usd->id, 'amount_cents' => 10000]])
+        ->and(fn () => $record($cad))->toThrow(PostingValidationException::class);
+
+    $bankLeg = $record($usd)->lines->firstWhere('account_id', $this->usdBank->id);
+
+    expect($usd->fresh()->balanceCents())->toBe(0)
+        ->and((int) $bankLeg->debit_cents)->toBe(13500)
+        ->and((int) $bankLeg->foreign_debit_cents)->toBe(10000);
 });

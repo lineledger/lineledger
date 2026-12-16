@@ -218,6 +218,11 @@ it('restores budgets and the bank feed', function () {
     expect(JournalLine::query()->whereHas('journalEntry')->whereKey($matched->matched_journal_line_id)->exists())->toBeTrue()
         ->and($matched->import->profile)->not->toBeNull()
         ->and(Bill::query()->find($suggested->suggested_bill_allocations[0]['bill_id']))->not->toBeNull();
+
+    $offered = BankStatementLine::query()->whereNotNull('suggested_invoice_allocations')->firstOrFail();
+
+    expect(Invoice::query()->find($offered->suggested_invoice_allocations[0]['invoice_id']))->not->toBeNull()
+        ->and(JournalEntry::query()->find($offered->rejected_journal_entry_ids[0]))->not->toBeNull();
 });
 
 it('keeps employee portal passwords and soft-deleted rows', function () {

@@ -71,6 +71,12 @@ final class SaveEstimate
 
             if ($estimate && $estimate->exists) {
                 $estimate->update($header);
+
+                // It is someone else's quote now: the links already emailed to
+                // the previous customer stop opening it.
+                if ($estimate->wasChanged('contact_id')) {
+                    $estimate->emails()->reorder()->update(['token_hash' => null]);
+                }
             } else {
                 $estimate = Estimate::create($header + [
                     'estimate_no' => $data['estimate_no']

@@ -3,6 +3,7 @@
 namespace App\Services\Deletion\Handlers;
 
 use App\Enums\DeletableDocumentType;
+use App\Services\Deletion\BankFeedReferences;
 use App\Services\Deletion\DeletionWork;
 use App\Services\Deletion\InboxPromotion;
 use Illuminate\Database\Eloquent\Model;
@@ -55,23 +56,6 @@ final class BillDeletionHandler extends DocumentDeletionHandler
 
         DB::table('bank_statement_lines')->where('suggested_bill_id', $document->getKey())->update(['suggested_bill_id' => null]);
 
-        $lines = DB::table('bank_statement_lines')
-            ->where('company_id', $document->getAttribute('company_id'))
-            ->whereNotNull('suggested_bill_allocations')
-            ->get(['id', 'suggested_bill_allocations']);
-
-        foreach ($lines as $line) {
-            $allocations = json_decode((string) $line->suggested_bill_allocations, true);
-
-            if (! is_array($allocations)) {
-                continue;
-            }
-
-            $kept = array_values(array_filter($allocations, fn ($a): bool => (int) ($a['bill_id'] ?? 0) !== (int) $document->getKey()));
-
-            if (count($kept) !== count($allocations)) {
-                DB::table('bank_statement_lines')->where('id', $line->id)->update(['suggested_bill_allocations' => $kept === [] ? null : json_encode($kept)]);
-            }
-        }
+        BankFeedReferences::forget((int) $document->getAttribute('company_id'), 'suggested_bill_allocations', 'bill_id', [(int) $document->getKey()]);
     }
 }

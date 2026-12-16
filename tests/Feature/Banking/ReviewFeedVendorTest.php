@@ -380,3 +380,12 @@ it('saves a Record as pick when the browser sends the whole map', function () {
 
     expect($line->fresh()->suggested_bill_id)->toBe($bill->id);
 });
+
+it('shows the suggested bill on the row it would pay', function () {
+    $line = reviewVendorLine(-25200);
+    $vendor = Contact::factory()->vendor()->create();
+    $bill = reviewVendorBill($vendor, 25200);
+    $line->forceFill(['suggested_contact_id' => $vendor->id, 'suggested_bill_id' => $bill->id])->save();
+
+    Livewire::test('pages::banking.review', ['company' => $this->company])->assertSet("lineBill.{$line->id}", $bill->id);
+});

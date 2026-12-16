@@ -15,6 +15,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Services\Banking\Import\OpenBillMatcher;
 use App\Services\Posting\BillPoster;
+use App\Support\Banking\ExactSumSubset;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -181,7 +182,7 @@ it('stays silent when the sum is ambiguous or the vendor has too many open bills
     expect($this->matcher->allocationFor(matcherStatementLine(-5000, $this->vendor->id), $this->vendor->id))->toBeNull();
 
     $busy = Contact::factory()->vendor()->create();
-    foreach (range(1, OpenBillMatcher::MAX_SUBSET_BILLS + 1) as $i) {
+    foreach (range(1, ExactSumSubset::MAX + 1) as $i) {
         openBillForMatcherTest($busy, 100);
     }
 

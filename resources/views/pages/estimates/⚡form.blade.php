@@ -1,8 +1,11 @@
 <?php
 
 use App\Actions\Sales\SaveEstimate;
+use App\Enums\AccountType;
 use App\Enums\EstimateStatus;
+use App\Enums\PermissionAction;
 use App\Enums\SalesDocumentKind;
+use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Models\Account;
@@ -10,6 +13,7 @@ use App\Models\Classification;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Estimate;
+use App\Models\InvoiceSetting;
 use App\Models\Item;
 use App\Models\Location;
 use App\Models\PaymentTerm;
@@ -22,6 +26,7 @@ use App\Support\Tax\LineTaxBreakdown;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -80,6 +85,38 @@ new #[Title('Estimate')] class extends Component
      */
     public array $lines = [];
 
+    /**
+     * Which optional header fields and line columns are shown on this form,
+     * read from and saved to the per-company InvoiceSetting that invoices and
+     * credit memos use, which also decides what the PDF prints.
+     *
+     * @var array<string, bool>
+     */
+    public array $fieldVisibility = [];
+
+    /**
+     * The toggleable fields, keyed by the property name used in $fieldVisibility,
+     * mapped to the InvoiceSetting column that persists them.
+     *
+     * @var array<string, string>
+     */
+    protected const VISIBILITY_MAP = [
+        'terms' => 'show_terms',
+        'sales_rep' => 'show_sales_rep',
+        'customer_po' => 'show_customer_po',
+        'contract_contact' => 'show_contract_contact',
+        'memo' => 'show_memo',
+        'customer_message' => 'show_customer_message',
+        'item_column' => 'show_item_column',
+        'qty_column' => 'show_qty_column',
+        'tax_column' => 'show_tax_column',
+        'service_date_column' => 'show_service_date_column',
+        'account_column' => 'show_account_column',
+        'discount_column' => 'show_discount_column',
+        'class_column' => 'show_class_column',
+        'location_column' => 'show_location_column',
+    ];
+
     protected function editLockRecord(): ?Model
     {
         return $this->estimate;
@@ -88,6 +125,7 @@ new #[Title('Estimate')] class extends Component
     public function mount(Company $company, ?Estimate $estimate = null): void
     {
         $this->company = $company;
+        $this->loadFieldVisibility();
 
         if ($estimate && $estimate->exists) {
             abort_if($estimate->status === EstimateStatus::Converted, 403, 'Converted estimates cannot be edited.');
@@ -130,6 +168,29 @@ new #[Title('Estimate')] class extends Component
             $this->estimate_no = app(DocumentNumberGenerator::class)->next($company, Estimate::class, 'estimate_no', 'EST');
             $this->lines = [$this->emptyLine()];
         }
+    }
+
+    protected function loadFieldVisibility(): void
+    {
+        $settings = $this->company->invoiceSettingsOrNew();
+
+        foreach (self::VISIBILITY_MAP as $key => $column) {
+            $this->fieldVisibility[$key] = (bool) $settings->{$column};
+        }
+    }
+
+    /**
+     * Persist a toggle change immediately so the layout sticks for the company.
+     */
+    public function updatedFieldVisibility(): void
+    {
+        $payload = [];
+
+        foreach (self::VISIBILITY_MAP as $key => $column) {
+            $payload[$column] = (bool) ($this->fieldVisibility[$key] ?? true);
+        }
+
+        InvoiceSetting::updateOrCreate(['company_id' => $this->company->id], $payload);
     }
 
     /**
@@ -290,6 +351,61 @@ new #[Title('Estimate')] class extends Component
 
     public function save(): void
     {
+        $this->persist();
+
+        $this->redirectRoute('estimates.show', ['company' => $this->company->slug, 'estimate' => $this->estimate->id], navigate: true);
+    }
+
+    /**
+     * Save, then open the estimate with its send dialog showing. Nothing is
+     * emailed until Send is clicked there.
+     */
+    #[Requires(null, PermissionAction::Print)]
+    public function saveAndSend(): void
+    {
+        $this->persist();
+
+        session()->flash('send_estimate', $this->estimate->id);
+
+        $this->redirectRoute('estimates.show', ['company' => $this->company->slug, 'estimate' => $this->estimate->id], navigate: true);
+    }
+
+    /**
+     * With the Account column hidden nobody can pick one, so a line without an
+     * account takes the default sales account in invoice settings, or else the
+     * first income account, as on an invoice.
+     */
+    protected function codeLinesWithoutAccount(): void
+    {
+        if (($this->fieldVisibility['account_column'] ?? true)
+            || ! collect($this->lines)->contains(fn (array $line): bool => empty($line['account_id']) && ($line['line_type'] ?? 'standard') !== 'subtotal')) {
+            return;
+        }
+
+        $default = $this->company->invoiceSettingsOrNew()->activeDefaultSalesAccountId()
+            ?? Account::query()
+                ->selectableForItemAccount()
+                ->where('type', AccountType::Income->value)
+                ->where('is_active', true)
+                ->orderBy('code')
+                ->value('id');
+
+        // A Subtotal has no account, and a Discount's comes from its item.
+        foreach ($this->lines as $i => $line) {
+            if (empty($line['account_id']) && ($line['line_type'] ?? 'standard') === 'standard') {
+                $this->lines[$i]['account_id'] = $default;
+            }
+        }
+
+        if (collect($this->lines)->contains(fn (array $line): bool => empty($line['account_id']) && ($line['line_type'] ?? 'standard') !== 'subtotal')) {
+            throw ValidationException::withMessages([
+                'lines' => __('Set a default sales account in invoice settings, or show the Account column to code each line.'),
+            ]);
+        }
+    }
+
+    protected function persist(): void
+    {
         $companyId = $this->company->id;
 
         if ($this->contact_creating) {
@@ -311,6 +427,8 @@ new #[Title('Estimate')] class extends Component
             $this->new_contact_name = '';
             $this->applyContactDefaults();
         }
+
+        $this->codeLinesWithoutAccount();
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_customer', true)],
@@ -371,7 +489,6 @@ new #[Title('Estimate')] class extends Component
         ], $this->estimate);
 
         Flux::toast(variant: 'success', text: __('Estimate saved.'));
-        $this->redirectRoute('estimates.show', ['company' => $this->company->slug, 'estimate' => $this->estimate->id], navigate: true);
     }
 
     #[Computed]
@@ -476,10 +593,39 @@ new #[Title('Estimate')] class extends Component
         return (bool) $this->company->features_employees;
     }
 
+    /**
+     * A dimension column renders only when the company tracks it AND it isn't
+     * hidden from the Fields menu.
+     */
     #[Computed]
-    public function dimensionColumns(): int
+    public function showClassColumn(): bool
     {
-        return (int) $this->tracksClasses + (int) $this->tracksLocations;
+        return $this->tracksClasses && ($this->fieldVisibility['class_column'] ?? true);
+    }
+
+    #[Computed]
+    public function showLocationColumn(): bool
+    {
+        return $this->tracksLocations && ($this->fieldVisibility['location_column'] ?? true);
+    }
+
+    /**
+     * Columns spanned by the totals labels in the footer: every line column
+     * except Amount and the remove button. Description and Unit price are
+     * always shown.
+     */
+    #[Computed]
+    public function lineLeadingColspan(): int
+    {
+        return 2
+            + (int) ($this->fieldVisibility['item_column'] ?? true)
+            + (int) ($this->fieldVisibility['service_date_column'] ?? true)
+            + (int) ($this->fieldVisibility['account_column'] ?? true)
+            + (int) ($this->fieldVisibility['qty_column'] ?? true)
+            + (int) ($this->fieldVisibility['discount_column'] ?? true)
+            + (int) ($this->fieldVisibility['tax_column'] ?? true)
+            + (int) $this->showClassColumn
+            + (int) $this->showLocationColumn;
     }
 
     #[Computed]
@@ -531,7 +677,43 @@ new #[Title('Estimate')] class extends Component
     @if ($editLockBlocked) <x-edit-lock.blocked :lock="$this->editLockView" /> @else
     <x-edit-lock.status :lock="$this->editLockView" />
 
-    <flux:heading size="xl" level="1" class="mb-6">{{ $estimate?->id ? __('Edit estimate') : __('New estimate') }}</flux:heading>
+    <div class="mb-6 flex items-start justify-between gap-4">
+        <flux:heading size="xl" level="1">{{ $estimate?->id ? __('Edit estimate') : __('New estimate') }}</flux:heading>
+
+        <flux:dropdown align="end" data-test="estimate-field-settings">
+            <flux:button variant="ghost" size="sm" icon="adjustments-horizontal" icon:trailing="chevron-down">{{ __('Fields') }}</flux:button>
+
+            <flux:menu>
+                <flux:menu.group :heading="__('Header fields')">
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.terms" keep-open>{{ __('Terms') }}</flux:menu.checkbox>
+                    @if ($this->tracksSalesReps)
+                        <flux:menu.checkbox wire:model.live="fieldVisibility.sales_rep" keep-open>{{ __('Sales rep') }}</flux:menu.checkbox>
+                    @endif
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.customer_po" keep-open>{{ __('Customer PO #') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.contract_contact" keep-open>{{ __('Contract signed with') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.memo" keep-open>{{ __('Memo') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.customer_message" keep-open>{{ __('Customer message') }}</flux:menu.checkbox>
+                </flux:menu.group>
+
+                <flux:menu.separator />
+
+                <flux:menu.group :heading="__('Line columns')">
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.item_column" keep-open>{{ __('Item') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.qty_column" keep-open>{{ __('Qty') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.service_date_column" keep-open>{{ __('Service date') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.discount_column" keep-open>{{ __('Discount') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.tax_column" keep-open>{{ __('Tax') }}</flux:menu.checkbox>
+                    <flux:menu.checkbox wire:model.live="fieldVisibility.account_column" keep-open>{{ __('Account') }}</flux:menu.checkbox>
+                    @if ($this->tracksClasses)
+                        <flux:menu.checkbox wire:model.live="fieldVisibility.class_column" keep-open>{{ __('Class') }}</flux:menu.checkbox>
+                    @endif
+                    @if ($this->tracksLocations)
+                        <flux:menu.checkbox wire:model.live="fieldVisibility.location_column" keep-open>{{ __('Location') }}</flux:menu.checkbox>
+                    @endif
+                </flux:menu.group>
+            </flux:menu>
+        </flux:dropdown>
+    </div>
 
     <form wire:submit="save" class="space-y-6">
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -552,14 +734,16 @@ new #[Title('Estimate')] class extends Component
             <flux:input type="date" wire:model="estimate_date" :label="__('Date')" required data-test="estimate-date-input" />
             <flux:input type="date" wire:model="expires_on" :label="__('Expires on')" data-test="estimate-expires-input" />
 
-            <flux:select wire:model="terms_id" :label="__('Terms')">
-                <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
-                @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
-                @endforeach
-            </flux:select>
+            @if ($fieldVisibility['terms'])
+                <flux:select wire:model="terms_id" :label="__('Terms')">
+                    <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
+                    @foreach ($this->termsOptions as $t)
+                        <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+            @endif
 
-            @if ($this->tracksSalesReps)
+            @if ($this->tracksSalesReps && $fieldVisibility['sales_rep'])
                 <flux:select wire:model="sales_rep_id" :label="__('Sales rep')" data-test="estimate-sales-rep">
                     <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                     @foreach ($this->salesRepOptions as $rep)
@@ -568,12 +752,22 @@ new #[Title('Estimate')] class extends Component
                 </flux:select>
             @endif
 
-            <flux:input wire:model="customer_po" :label="__('Customer PO #')" data-test="estimate-customer-po" />
-            <flux:input wire:model="contract_contact" :label="__('Contract signed with')" maxlength="100" data-test="estimate-contract-contact" />
+            @if ($fieldVisibility['customer_po'])
+                <flux:input wire:model="customer_po" :label="__('Customer PO #')" data-test="estimate-customer-po" />
+            @endif
+            {{-- Also shown whenever the estimate already has one, so it is never
+                 printed without being seen (as on an invoice). --}}
+            @if ($fieldVisibility['contract_contact'] || filled($contract_contact))
+                <flux:input wire:model="contract_contact" :label="__('Contract signed with')" maxlength="100" data-test="estimate-contract-contact" />
+            @endif
         </div>
 
-        <flux:input wire:model="memo" :label="__('Memo')" />
-        <flux:textarea wire:model="customer_message" :label="__('Customer message')" :description="__('Shown to the customer on the printed estimate.')" rows="2" />
+        @if ($fieldVisibility['memo'])
+            <flux:input wire:model="memo" :label="__('Memo')" />
+        @endif
+        @if ($fieldVisibility['customer_message'])
+            <flux:textarea wire:model="customer_message" :label="__('Customer message')" :description="__('Shown to the customer on the printed estimate.')" rows="2" />
+        @endif
 
         <div class="overflow-x-auto rounded-lg border border-border">
             <table
@@ -602,18 +796,30 @@ new #[Title('Estimate')] class extends Component
             >
                 <thead class="hidden bg-muted lg:table-header-group">
                     <tr>
-                        <th class="relative px-2 py-2 text-left w-44" data-col="item" data-col-min="120" wire:ignore.self>{{ __('Item') }}<x-col-resize-handle /></th>
+                        @if ($fieldVisibility['item_column'])
+                            <th class="relative px-2 py-2 text-left w-44" data-col="item" data-col-min="120" wire:ignore.self>{{ __('Item') }}<x-col-resize-handle /></th>
+                        @endif
                         <th class="px-2 py-2 text-left" data-col-flex>{{ __('Description') }}</th>
-                        <th class="relative px-2 py-2 text-left w-36" data-col="service-date" data-col-min="128" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Service date') }}</th>
-                        <th class="relative px-2 py-2 text-left w-64" data-col="account" data-col-min="120" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Account') }}</th>
-                        <th class="relative px-2 py-2 text-right w-20" data-col="qty" data-col-min="56" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Qty') }}</th>
+                        @if ($fieldVisibility['service_date_column'])
+                            <th class="relative px-2 py-2 text-left w-36" data-col="service-date" data-col-min="128" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Service date') }}</th>
+                        @endif
+                        @if ($fieldVisibility['account_column'])
+                            <th class="relative px-2 py-2 text-left w-64" data-col="account" data-col-min="120" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Account') }}</th>
+                        @endif
+                        @if ($fieldVisibility['qty_column'])
+                            <th class="relative px-2 py-2 text-right w-20" data-col="qty" data-col-min="56" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Qty') }}</th>
+                        @endif
                         <th class="relative px-2 py-2 text-right w-28" data-col="unit-price" data-col-min="88" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Unit price') }}</th>
-                        <th class="relative px-2 py-2 text-right w-20" data-col="discount" data-col-min="56" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Disc %') }}</th>
-                        <th class="relative px-2 py-2 text-left w-32" data-col="tax" data-col-min="128" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Tax') }}</th>
-                        @if ($this->tracksClasses)
+                        @if ($fieldVisibility['discount_column'])
+                            <th class="relative px-2 py-2 text-right w-20" data-col="discount" data-col-min="56" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Disc %') }}</th>
+                        @endif
+                        @if ($fieldVisibility['tax_column'])
+                            <th class="relative px-2 py-2 text-left w-32" data-col="tax" data-col-min="128" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Tax') }}</th>
+                        @endif
+                        @if ($this->showClassColumn)
                             <th class="relative px-2 py-2 text-left w-32" data-col="class" data-col-min="80" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Class') }}</th>
                         @endif
-                        @if ($this->tracksLocations)
+                        @if ($this->showLocationColumn)
                             <th class="relative px-2 py-2 text-left w-32" data-col="location" data-col-min="80" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Location') }}</th>
                         @endif
                         <th class="relative px-2 py-2 text-right w-28" data-col="amount" data-col-min="88" wire:ignore.self><x-col-resize-handle edge="start" />{{ __('Amount') }}</th>
@@ -621,63 +827,77 @@ new #[Title('Estimate')] class extends Component
                     </tr>
                 </thead>
                 <tbody class="lg:divide-y lg:divide-border">
-                    <x-account-combo.options key="accounts" :options="$this->accountOptions" />
+                    @if ($fieldVisibility['account_column'])
+                        <x-account-combo.options key="accounts" :options="$this->accountOptions" />
+                    @endif
                     @foreach ($lines as $i => $line)
                         @php($lineType = $line['line_type'] ?? 'standard')
                         <tr wire:key="line-{{ $i }}" data-test="estimate-line-row" data-line-type="{{ $lineType }}" @class(['block border-b border-border p-3 lg:table-row lg:border-0 lg:p-0', 'bg-muted/60' => $lineType === 'subtotal'])>
-                            <td class="block px-2 py-1 lg:table-cell lg:py-2">
-                                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Item') }}</span>
-                                <x-line-item-combo :index="$i" :items="$this->itemOptions" />
-                            </td>
+                            @if ($fieldVisibility['item_column'])
+                                <td class="block px-2 py-1 lg:table-cell lg:py-2">
+                                    <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Item') }}</span>
+                                    <x-line-item-combo :index="$i" :items="$this->itemOptions" />
+                                </td>
+                            @endif
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Description') }}</span>
                                 <flux:input wire:model="lines.{{ $i }}.description" />
                             </td>
-                            <td class="block px-2 py-1 lg:table-cell lg:py-2">
-                                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Service date') }}</span>
-                                <flux:input type="date" wire:model="lines.{{ $i }}.service_date" data-test="line-service-date" />
-                            </td>
-                            <td class="block px-2 py-1 lg:table-cell lg:py-2">
-                                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Account') }}</span>
-                                @if (in_array($lineType, ['standard', 'discount'], true))
-                                    <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="line-account" />
-                                @endif
-                            </td>
-                            <td class="block px-2 py-1 lg:table-cell lg:py-2">
-                                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Qty') }}</span>
-                                @if ($lineType === 'standard')
-                                    <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="line-qty" />
-                                @endif
-                            </td>
+                            @if ($fieldVisibility['service_date_column'])
+                                <td class="block px-2 py-1 lg:table-cell lg:py-2">
+                                    <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Service date') }}</span>
+                                    <flux:input type="date" wire:model="lines.{{ $i }}.service_date" data-test="line-service-date" />
+                                </td>
+                            @endif
+                            @if ($fieldVisibility['account_column'])
+                                <td class="block px-2 py-1 lg:table-cell lg:py-2">
+                                    <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Account') }}</span>
+                                    @if (in_array($lineType, ['standard', 'discount'], true))
+                                        <x-account-combo model="lines.{{ $i }}.account_id" options="accounts" data-test="line-account" />
+                                    @endif
+                                </td>
+                            @endif
+                            @if ($fieldVisibility['qty_column'])
+                                <td class="block px-2 py-1 lg:table-cell lg:py-2">
+                                    <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Qty') }}</span>
+                                    @if ($lineType === 'standard')
+                                        <flux:input wire:model.live="lines.{{ $i }}.quantity" class="lg:text-right" data-test="line-qty" />
+                                    @endif
+                                </td>
+                            @endif
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
                                 <x-sales-line.rate :index="$i" :line="$line" test="line-unit-price" />
                             </td>
-                            <td class="block px-2 py-1 lg:table-cell lg:py-2">
-                                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
-                                @if ($lineType === 'standard')
-                                    <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" data-test="line-discount-pct" />
-                                @endif
-                            </td>
-                            <td class="block px-2 py-1 lg:table-cell lg:py-2">
-                                <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Tax') }}</span>
-                                @php($selectedTaxIds = $line['tax_code_ids'] ?? [])
-                                @if (in_array($lineType, ['standard', 'discount'], true))
-                                <flux:dropdown>
-                                    <flux:button variant="outline" size="sm" icon:trailing="chevron-down" class="w-full justify-between font-normal" data-test="line-tax">
-                                        <span class="truncate">{{ $this->taxCodeOptions->whereIn('id', $selectedTaxIds)->map->label()->implode(', ') ?: __('Select tax') }}</span>
-                                    </flux:button>
-                                    <flux:menu>
-                                        <flux:menu.checkbox.group wire:model.live="lines.{{ $i }}.tax_code_ids">
-                                            @foreach ($this->taxCodeOptions as $opt)
-                                                <flux:menu.checkbox value="{{ $opt->id }}" :disabled="count($selectedTaxIds) === 2 && ! in_array($opt->id, $selectedTaxIds)" keep-open>{{ $opt->label() }}</flux:menu.checkbox>
-                                            @endforeach
-                                        </flux:menu.checkbox.group>
-                                    </flux:menu>
-                                </flux:dropdown>
-                                @endif
-                            </td>
-                            @if ($this->tracksClasses)
+                            @if ($fieldVisibility['discount_column'])
+                                <td class="block px-2 py-1 lg:table-cell lg:py-2">
+                                    <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
+                                    @if ($lineType === 'standard')
+                                        <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" data-test="line-discount-pct" />
+                                    @endif
+                                </td>
+                            @endif
+                            @if ($fieldVisibility['tax_column'])
+                                <td class="block px-2 py-1 lg:table-cell lg:py-2">
+                                    <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Tax') }}</span>
+                                    @php($selectedTaxIds = $line['tax_code_ids'] ?? [])
+                                    @if (in_array($lineType, ['standard', 'discount'], true))
+                                    <flux:dropdown>
+                                        <flux:button variant="outline" size="sm" icon:trailing="chevron-down" class="w-full justify-between font-normal" data-test="line-tax">
+                                            <span class="truncate">{{ $this->taxCodeOptions->whereIn('id', $selectedTaxIds)->map->label()->implode(', ') ?: __('Select tax') }}</span>
+                                        </flux:button>
+                                        <flux:menu>
+                                            <flux:menu.checkbox.group wire:model.live="lines.{{ $i }}.tax_code_ids">
+                                                @foreach ($this->taxCodeOptions as $opt)
+                                                    <flux:menu.checkbox value="{{ $opt->id }}" :disabled="count($selectedTaxIds) === 2 && ! in_array($opt->id, $selectedTaxIds)" keep-open>{{ $opt->label() }}</flux:menu.checkbox>
+                                                @endforeach
+                                            </flux:menu.checkbox.group>
+                                        </flux:menu>
+                                    </flux:dropdown>
+                                    @endif
+                                </td>
+                            @endif
+                            @if ($this->showClassColumn)
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Class') }}</span>
                                     <flux:select wire:model="lines.{{ $i }}.class_id" data-test="line-class">
@@ -688,7 +908,7 @@ new #[Title('Estimate')] class extends Component
                                     </flux:select>
                                 </td>
                             @endif
-                            @if ($this->tracksLocations)
+                            @if ($this->showLocationColumn)
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Location') }}</span>
                                     <flux:select wire:model="lines.{{ $i }}.location_id" data-test="line-location">
@@ -713,25 +933,25 @@ new #[Title('Estimate')] class extends Component
                 </tbody>
                 <tfoot class="hidden bg-muted lg:table-footer-group">
                     <tr>
-                        <td colspan="{{ 8 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
+                        <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
                         <td class="px-2 py-2 text-right font-mono" data-test="estimate-subtotal">{{ number_format($this->totals['subtotal'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
                     @forelse ($this->taxBreakdown as $taxRow)
                         <tr data-test="estimate-tax-row">
-                            <td colspan="{{ 8 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
+                            <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
                             <td class="px-2 py-2 text-right font-mono">{{ number_format($taxRow['tax_cents'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ 8 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
+                            <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
                             <td class="px-2 py-2 text-right font-mono" data-test="estimate-tax">{{ number_format($this->totals['tax'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @endforelse
                     <tr class="text-base">
-                        <td colspan="{{ 8 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
+                        <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
                         <td class="px-2 py-2 text-right font-mono font-semibold" data-test="estimate-total">{{ number_format($this->totals['total'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
@@ -755,7 +975,12 @@ new #[Title('Estimate')] class extends Component
         <div class="flex items-center justify-between">
             <flux:button variant="filled" type="button" icon="plus" wire:click="addLine">{{ __('Add line') }}</flux:button>
 
-            <flux:button variant="primary" type="submit" data-test="save-estimate-button">{{ __('Save estimate') }}</flux:button>
+            <div class="flex flex-wrap justify-end gap-2">
+                @callable($this, 'saveAndSend')
+                <flux:button variant="filled" type="button" icon="paper-airplane" wire:click="saveAndSend" data-test="save-and-send-estimate-button">{{ __('Save & send') }}</flux:button>
+                @endcallable
+                <flux:button variant="primary" type="submit" data-test="save-estimate-button">{{ __('Save estimate') }}</flux:button>
+            </div>
         </div>
     </form>
     @endif

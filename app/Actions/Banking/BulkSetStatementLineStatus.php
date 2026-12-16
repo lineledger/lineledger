@@ -4,12 +4,15 @@ namespace App\Actions\Banking;
 
 use App\Enums\StatementLineMatchStatus;
 use App\Models\BankStatementLine;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Bulk exclude / re-include reviewable bank lines. Pure status updates with no
  * ledger effect: excluding moves reviewable lines to Ignored; including brings
- * Ignored (never-posted) lines back to Unmatched. Both stay within the current
- * company via the global scope.
+ * Ignored (never-posted) lines back to Unmatched, or to a possible match when
+ * the import had found an entry for them. Both stay within the current company
+ * via the global scope.
  */
 final class BulkSetStatementLineStatus
 {
@@ -43,11 +46,18 @@ final class BulkSetStatementLineStatus
             return 0;
         }
 
-        return BankStatementLine::query()
+        $ignored = fn (): Builder => BankStatementLine::query()
             ->where('match_status', StatementLineMatchStatus::Ignored->value)
             ->whereNull('created_journal_entry_id')
-            ->whereIn('id', $ids)
-            ->update(['match_status' => StatementLineMatchStatus::Unmatched->value]);
+            ->whereIn('id', $ids);
+
+        return DB::transaction(function () use ($ignored): int {
+            $possibleMatches = $ignored()
+                ->whereNotNull('matched_journal_line_id')
+                ->update(['match_status' => StatementLineMatchStatus::Suggested->value]);
+
+            return $possibleMatches + $ignored()->update(['match_status' => StatementLineMatchStatus::Unmatched->value]);
+        });
     }
 
     /**

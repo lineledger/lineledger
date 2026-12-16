@@ -9,6 +9,7 @@ use App\Models\BankStatementLine;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Support\Banking\ExactSumSubset;
 use Illuminate\Support\Collection;
 
 /**
@@ -25,9 +26,6 @@ use Illuminate\Support\Collection;
  */
 final class OpenBillMatcher
 {
-    /** Subset search is only attempted when the payee has this many open bills or fewer. */
-    public const MAX_SUBSET_BILLS = 10;
-
     /**
      * Candidate bills for one line, optionally restricted to a payee.
      *
@@ -183,55 +181,11 @@ final class OpenBillMatcher
         }
 
         $bills = $this->openBillsFor($line, $contact);
-        $count = $bills->count();
+        $balances = $bills->map(fn (Bill $bill): int => $bill->balanceCents())->values()->all();
+        $ids = $bills->map(fn (Bill $bill): int => (int) $bill->id)->values()->all();
+        $picked = ExactSumSubset::pick($balances, abs((int) $line->amount_cents));
 
-        if ($count < 2 || $count > self::MAX_SUBSET_BILLS) {
-            return null;
-        }
-
-        $target = abs((int) $line->amount_cents);
-        $balances = $bills->map(fn (Bill $bill): int => $bill->balanceCents())->all();
-        $ids = $bills->map(fn (Bill $bill): int => (int) $bill->id)->all();
-
-        // Oldest due first: take every bill that still fits.
-        $sum = 0;
-        $picked = [];
-        foreach ($balances as $i => $balance) {
-            if ($sum + $balance <= $target) {
-                $sum += $balance;
-                $picked[] = $i;
-            }
-        }
-
-        if ($sum !== $target) {
-            // Otherwise the unique subset that adds up exactly, if there is one.
-            $picked = null;
-            for ($mask = 1; $mask < (1 << $count); $mask++) {
-                $sum = 0;
-                for ($i = 0; $i < $count; $i++) {
-                    if ($mask & (1 << $i)) {
-                        $sum += $balances[$i];
-                    }
-                }
-
-                if ($sum !== $target) {
-                    continue;
-                }
-
-                if ($picked !== null) {
-                    return null; // ambiguous
-                }
-
-                $picked = [];
-                for ($i = 0; $i < $count; $i++) {
-                    if ($mask & (1 << $i)) {
-                        $picked[] = $i;
-                    }
-                }
-            }
-        }
-
-        if ($picked === null || count($picked) < 2) {
+        if ($picked === null) {
             return null;
         }
 
