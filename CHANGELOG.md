@@ -47,6 +47,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to say why. The log now names the address to add, at most once an hour. On Docker it shows
   in `docker compose logs app`. Nothing is trusted automatically.
 
+- **Apply a bank deposit to a customer's invoices.** Money in on a bank statement can now pay
+  open invoices from the import review screen or For Review, the way money out pays bills. When
+  one open invoice has the exact amount, or a chosen customer's invoices add up to it, it is
+  filled in for you; **Apply to invoices** splits a payment across several, pays one in part, or
+  keeps what is left as customer credit. Confirming records the customer payment into that bank
+  account and marks the invoice paid. Undoing the import takes it back. One migration.
+- **For Review finds payments recorded after the import.** Opening For Review checks waiting
+  lines against the books again, so a customer payment, deposit or bill payment you entered
+  after importing the statement shows as a **Possible match** to confirm, instead of a line that
+  would count the money twice. An entry you marked **Not a match** isn't offered again.
+
 ### Changed
 
 - **Account descriptions on hover in the Chart of Accounts.** Hovering over an account's
@@ -62,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   match**. Until you choose, the line can't be accepted, split, bulk-categorized, paired as a
   transfer or matched to a receipt. Excluding it and including it again keeps the match. The
   Banking help page now covers matching a customer's invoice payment and undoing an import.
+- **For Review shows the bill a line is about to pay.** With a bill suggested, the list under the
+  Category read "Record as expense" until you touched it, though accepting paid the bill.
 - **Built-in invoice email text follows the customer's language.** With no default message set,
   the text was in the sender's language while the rest of the email was in the customer's.
 

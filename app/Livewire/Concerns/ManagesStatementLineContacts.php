@@ -184,7 +184,7 @@ trait ManagesStatementLineContacts
         unset($this->lineHint[$lineId], $this->contactNames);
 
         if ($line !== null) {
-            $line->forceFill(['suggested_contact_id' => null, 'suggested_bill_id' => null, 'suggested_bill_allocations' => null])->save();
+            $line->forceFill(['suggested_contact_id' => null, 'suggested_bill_id' => null, 'suggested_bill_allocations' => null, 'suggested_invoice_allocations' => null])->save();
             $this->afterLineContactChanged($line, null);
         }
     }

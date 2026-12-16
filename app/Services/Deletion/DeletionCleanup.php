@@ -131,6 +131,8 @@ final class DeletionCleanup
                 'created_journal_entry_id' => null,
                 'updated_at' => now(),
             ]);
+
+        BankFeedReferences::forget($companyId, 'rejected_journal_entry_ids', null, array_map('intval', $entryIds));
     }
 
     /**

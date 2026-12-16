@@ -12,6 +12,7 @@ use App\Enums\StatementSuggestionSource;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Jobs\ProcessBankStatementImport;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\AppliesStatementLineInvoices;
 use App\Livewire\Concerns\ManagesStatementLineContacts;
 use App\Livewire\Concerns\ManagesStatementLineTax;
 use App\Models\Account;
@@ -42,7 +43,7 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 
 new #[Title('Import statement')] class extends Component {
-    use ManagesStatementLineContacts, ManagesStatementLineTax, WithFileUploads;
+    use AppliesStatementLineInvoices, ManagesStatementLineContacts, ManagesStatementLineTax, WithFileUploads;
 
     public Company $company;
 
@@ -108,7 +109,7 @@ new #[Title('Import statement')] class extends Component {
     {
         LastBankAccount::remember($this->company, $this->account_id);
 
-        $this->reset('importId', 'upload', 'mapping', 'lineCategory', 'lineContact', 'lineBill', 'lineTax', 'editingLines', 'lineHint', 'saveProfile', 'profileName');
+        $this->reset('importId', 'upload', 'mapping', 'lineCategory', 'lineContact', 'lineBill', 'lineInvoice', 'lineTax', 'editingLines', 'lineHint', 'saveProfile', 'profileName');
         $this->resumeLatestImport();
     }
 
@@ -428,7 +429,8 @@ new #[Title('Import statement')] class extends Component {
         foreach ($import->lines as $line) {
             $this->lineCategory[$line->id] = $line->suggested_account_id ?? '';
             $this->seedLineContact($line);
-            $this->lineBill[$line->id] = $line->suggested_bill_id ?? '';
+            $this->lineBill[$line->id] = $line->suggested_bill_id ?? ($line->suggestedBillAllocations() !== [] ? 'allocations' : '');
+            $this->seedLineInvoice($line);
             $this->seedLineTax($line);
         }
     }
@@ -866,6 +868,27 @@ new #[Title('Import statement')] class extends Component {
         return $this->lineFor($lineId);
     }
 
+    protected function statementLineForInvoices(int $lineId): ?BankStatementLine
+    {
+        return $this->lineFor($lineId);
+    }
+
+    /**
+     * @return Collection<int, BankStatementLine>
+     */
+    protected function statementLinesForInvoices(): Collection
+    {
+        return collect($this->import?->lines)
+            ->filter(fn (BankStatementLine $l): bool => $l->created_journal_entry_id === null
+                && in_array($l->match_status, [StatementLineMatchStatus::Unmatched, StatementLineMatchStatus::Created], true))
+            ->values();
+    }
+
+    protected function afterLineInvoicesChanged(): void
+    {
+        unset($this->import);
+    }
+
     protected function statementLineForTax(int $lineId): ?BankStatementLine
     {
         return $this->lineFor($lineId);
@@ -886,8 +909,8 @@ new #[Title('Import statement')] class extends Component {
 
     /**
      * Picking a payee pre-fills an empty category from their default (or most
-     * used) account and looks for an open bill of this amount; both stay
-     * suggestions the row still has to confirm.
+     * used) account and looks for an open bill, or open invoices, of this
+     * amount; all stay suggestions the row still has to confirm.
      */
     protected function afterLineContactChanged(BankStatementLine $line, ?Contact $contact): void
     {
@@ -895,6 +918,7 @@ new #[Title('Import statement')] class extends Component {
 
         if ($contact === null) {
             $this->lineBill[$lineId] = '';
+            $this->offerInvoicesFor($line, null);
             unset($this->lineHint[$lineId], $this->import, $this->billCandidates);
 
             return;
@@ -945,6 +969,7 @@ new #[Title('Import statement')] class extends Component {
 
         $this->lineBill[$lineId] = $offer?->id ?? ($allocation !== null ? 'allocations' : '');
         $line->forceFill(['suggested_bill_id' => $offer?->id, 'suggested_bill_allocations' => $allocation])->save();
+        $this->offerInvoicesFor($line, $contact);
 
         unset($this->import, $this->billCandidates, $this->openBillCounts);
     }
@@ -993,12 +1018,14 @@ new #[Title('Import statement')] class extends Component {
                 'suggested_contact_id' => null,
                 'suggested_bill_id' => null,
                 'suggested_bill_allocations' => null,
+                'suggested_invoice_allocations' => null,
                 'suggested_tax_code_id' => null,
                 'suggested_secondary_tax_code_id' => null,
                 'suggestion_source' => null,
             ])->save();
             $this->lineCategory[$lineId] = '';
             $this->lineBill[$lineId] = '';
+            $this->lineInvoice[$lineId] = '';
             $this->lineTax[$lineId] = [];
             $this->seedLineContact($line);
             unset($this->lineHint[$lineId], $this->editingLines[$lineId], $this->import, $this->billCandidates);
@@ -1097,7 +1124,7 @@ new #[Title('Import statement')] class extends Component {
             $import->delete();
         }
 
-        $this->reset('importId', 'upload', 'mapping', 'lineCategory', 'lineContact', 'lineBill', 'lineTax', 'editingLines', 'lineHint', 'saveProfile', 'profileName');
+        $this->reset('importId', 'upload', 'mapping', 'lineCategory', 'lineContact', 'lineBill', 'lineInvoice', 'lineTax', 'editingLines', 'lineHint', 'saveProfile', 'profileName');
         unset($this->import);
     }
 
@@ -1393,7 +1420,7 @@ new #[Title('Import statement')] class extends Component {
                             $sourceIcon = match ($line->suggestion_source) {
                                 \App\Enums\StatementSuggestionSource::Rule => 'bolt',
                                 \App\Enums\StatementSuggestionSource::History => 'clock',
-                                \App\Enums\StatementSuggestionSource::OpenBill => 'document-text',
+                                \App\Enums\StatementSuggestionSource::OpenBill, \App\Enums\StatementSuggestionSource::OpenInvoice => 'document-text',
                                 \App\Enums\StatementSuggestionSource::ContactDefault => 'user',
                                 \App\Enums\StatementSuggestionSource::Ai => 'sparkles',
                                 default => null,
@@ -1435,7 +1462,10 @@ new #[Title('Import statement')] class extends Component {
                                     {{-- Pre-filled by a rule, history, an open bill, a vendor default or AI: nothing posts until confirmed --}}
                                     <div class="flex flex-wrap items-center gap-2">
                                         <span class="text-xs" data-test="line-summary-{{ $line->id }}">
-                                            @if ($line->suggestedAccount)
+                                            @php($invoiceLabel = $this->invoiceAllocationLabel($line))
+                                            @if ($invoiceLabel)
+                                                {{ $invoiceLabel }}
+                                            @elseif ($line->suggestedAccount)
                                                 {{ $line->suggestedAccount->code }} — {{ $line->suggestedAccount->displayName() }}
                                             @endif
                                             @if ($contactName)
@@ -1510,6 +1540,24 @@ new #[Title('Import statement')] class extends Component {
                                             </flux:select>
                                         @endif
 
+                                        @php($invoiceLabel = $this->invoiceAllocationLabel($line))
+                                        @php($otherInvoices = $this->otherInvoiceCandidates($line))
+                                        @if ($invoiceLabel || $otherInvoices->isNotEmpty())
+                                            <flux:select size="sm" wire:model.live="lineInvoice.{{ $line->id }}" class="min-w-[220px]" data-test="line-apply-invoice-{{ $line->id }}">
+                                                <flux:select.option value="">{{ __('Don’t apply to an invoice') }}</flux:select.option>
+                                                @if ($invoiceLabel)
+                                                    <flux:select.option value="allocations">{{ $invoiceLabel }}</flux:select.option>
+                                                @endif
+                                                @foreach ($otherInvoices as $invoice)
+                                                    <flux:select.option :value="$invoice->id">{{ __('Apply to invoice :no (:amount)', ['no' => $invoice->invoice_no, 'amount' => $this->money($invoice->balanceCents())]) }}</flux:select.option>
+                                                @endforeach
+                                            </flux:select>
+                                        @endif
+
+                                        @if ($line->isInflow() && $contactId && ($this->openInvoiceCounts[$contactId] ?? 0) > 0)
+                                            <flux:button size="xs" variant="ghost" icon="document-text" wire:click="openApplyInvoices({{ $line->id }})" data-test="line-apply-invoices-{{ $line->id }}">{{ __('Apply to invoices…') }}</flux:button>
+                                        @endif
+
                                         @if ($line->isOutflow() && $contactId && ($this->openBillCounts[$contactId] ?? 0) > 0)
                                             <flux:button size="xs" variant="ghost" icon="document-text" wire:click="openPayBills({{ $line->id }})" data-test="line-pay-bills-{{ $line->id }}">{{ __('Pay bills…') }}</flux:button>
                                         @endif
@@ -1561,6 +1609,8 @@ new #[Title('Import statement')] class extends Component {
                 </div>
             </div>
         </flux:modal>
+
+        <x-statement-invoices-modal :rows="$applyInvoicesRows" :target="$applyInvoicesTargetCents" :total="$this->applyInvoicesTotal()" />
 
         <flux:modal name="pay-bills" class="md:w-[680px]" wire:close="cancelPayBills" data-test="pay-bills-modal">
             <div class="space-y-4">

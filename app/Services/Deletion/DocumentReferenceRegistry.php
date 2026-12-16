@@ -54,6 +54,7 @@ final class DocumentReferenceRegistry
                 'time_entries.invoice_id' => self::RESET,
                 'cheques.from_invoice_id' => self::RESET,
                 'customer_receipts.from_invoice_id' => self::RESET,
+                'bank_statement_lines.suggested_invoice_allocations' => self::RESET,
             ],
             'sales_receipts' => [
                 'deposit_lines.sales_receipt_id' => self::BLOCKS,
@@ -136,6 +137,7 @@ final class DocumentReferenceRegistry
                 'journal_entries.reversed_by_entry_id' => self::OWNED,
                 'stock_movements.journal_entry_id' => self::OWNED,
                 'bank_statement_lines.created_journal_entry_id' => self::RESET,
+                'bank_statement_lines.rejected_journal_entry_ids' => self::RESET,
                 'mcp_write_proposals.confirmed_journal_entry_id' => self::RESET,
                 'tax_return_lines.journal_entry_id' => self::BLOCKS,
                 'accounting_audit_logs.journal_entry_id' => self::HISTORY,

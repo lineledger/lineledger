@@ -14,6 +14,7 @@ use App\Enums\StatementLineMatchStatus;
 use App\Enums\StatementSuggestionSource;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\AppliesStatementLineInvoices;
 use App\Livewire\Concerns\ManagesStatementLineContacts;
 use App\Livewire\Concerns\ManagesStatementLineTax;
 use App\Models\Account;
@@ -22,8 +23,10 @@ use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\CustomerReceipt;
 use App\Models\Expense;
 use App\Services\Banking\Import\BankRuleEngine;
+use App\Services\Banking\Import\LateMatchFinder;
 use App\Services\Banking\Import\OpenBillMatcher;
 use App\Services\Banking\TransferPairMatcher;
 use App\Services\Classification\CategorySuggester;
@@ -39,7 +42,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('For Review')] class extends Component {
-    use ManagesStatementLineContacts, ManagesStatementLineTax;
+    use AppliesStatementLineInvoices, ManagesStatementLineContacts, ManagesStatementLineTax;
 
     public Company $company;
 
@@ -68,9 +71,27 @@ new #[Title('For Review')] class extends Component {
     /** @var array<int, array{account_id: ?int, amount: string, tax_code_ids: array<int, int|string>}> */
     public array $splits = [];
 
-    public function mount(Company $company): void
+    public function mount(Company $company, LateMatchFinder $lateMatches): void
     {
         $this->company = $company;
+
+        // Payments and deposits recorded since the import show as possible
+        // matches, instead of lines that would count the money again.
+        $lateMatches->run();
+
+        $this->seedRowChoices();
+    }
+
+    /**
+     * The bill and invoice lists show what each line already holds, which is
+     * what Accept would record.
+     */
+    private function seedRowChoices(): void
+    {
+        foreach ($this->rows as $line) {
+            $this->lineBill[$line->id] = $line->suggested_bill_id ?? ($line->suggestedBillAllocations() !== [] ? 'allocations' : '');
+            $this->seedLineInvoice($line);
+        }
     }
 
     /**
@@ -344,6 +365,24 @@ new #[Title('For Review')] class extends Component {
         return $this->lineForReview($lineId);
     }
 
+    protected function statementLineForInvoices(int $lineId): ?BankStatementLine
+    {
+        return $this->lineForReview($lineId);
+    }
+
+    /**
+     * @return Collection<int, BankStatementLine>
+     */
+    protected function statementLinesForInvoices(): Collection
+    {
+        return $this->showExcluded ? collect() : $this->rows->reject(fn (BankStatementLine $line): bool => $line->isPossibleMatch())->values();
+    }
+
+    protected function afterLineInvoicesChanged(): void
+    {
+        unset($this->rows);
+    }
+
     protected function statementLineForTax(int $lineId): ?BankStatementLine
     {
         return $this->lineForReview($lineId);
@@ -364,7 +403,7 @@ new #[Title('For Review')] class extends Component {
 
     /**
      * Picking a payee pre-fills an empty category from their default (or most
-     * used) account and looks for an open bill of this amount.
+     * used) account and looks for an open bill, or open invoices, of this amount.
      */
     protected function afterLineContactChanged(BankStatementLine $line, ?Contact $contact): void
     {
@@ -372,6 +411,7 @@ new #[Title('For Review')] class extends Component {
 
         if ($contact === null) {
             $this->lineBill[$lineId] = '';
+            $this->offerInvoicesFor($line, null);
             unset($this->lineHint[$lineId], $this->rows, $this->billCandidates);
 
             return;
@@ -420,6 +460,7 @@ new #[Title('For Review')] class extends Component {
 
         $this->lineBill[$lineId] = $offer?->id ?? ($allocation !== null ? 'allocations' : '');
         $line->forceFill(['suggested_bill_id' => $offer?->id, 'suggested_bill_allocations' => $allocation])->save();
+        $this->offerInvoicesFor($line, $contact);
 
         unset($this->rows, $this->billCandidates, $this->openBillCounts);
     }
@@ -501,6 +542,9 @@ new #[Title('For Review')] class extends Component {
     public function updatedShowExcluded(): void
     {
         $this->selected = [];
+        unset($this->rows);
+        $this->seedRowChoices();
+        $this->forgetInvoiceOffers();
     }
 
     public function selectAllVisible(): void
@@ -609,7 +653,9 @@ new #[Title('For Review')] class extends Component {
         $allocations = $billRaw === 'allocations' ? $line->suggestedBillAllocations() : [];
         $billId = ($billRaw === '' || $billRaw === null || $billRaw === 'allocations') ? null : (int) $billRaw;
 
-        if (! $accountId && $billId === null && $allocations === []) {
+        $invoiceAllocations = $line->suggestedInvoiceAllocations();
+
+        if (! $accountId && $billId === null && $allocations === [] && $invoiceAllocations === []) {
             Flux::toast(variant: 'danger', text: __('Choose a category first.'));
 
             return;
@@ -626,11 +672,14 @@ new #[Title('For Review')] class extends Component {
                 taxCodeId: $taxCodeId,
                 secondaryTaxCodeId: $secondaryTaxCodeId,
                 billAllocations: $allocations !== [] ? $allocations : null,
+                invoiceAllocations: $invoiceAllocations !== [] ? $invoiceAllocations : null,
             );
             unset($this->rows, $this->billCandidates, $this->contactNames, $this->openBillCounts, $this->lineHint[$lineId]);
+            $this->forgetInvoiceOffers();
             Flux::toast(variant: 'success', text: match ($entry->source_type) {
                 Expense::class => __('Recorded as an expense.'),
                 BillPayment::class => __('Bill payment recorded.'),
+                CustomerReceipt::class => __('Customer payment recorded.'),
                 default => __('Added to your books.'),
             });
         } catch (\Throwable $e) {
@@ -660,7 +709,7 @@ new #[Title('For Review')] class extends Component {
             'entry_id' => $hidden ? null : (int) $entry->id,
             'entry_no' => (string) $entry->entry_no,
             'date' => $entry->entry_date->toDateString(),
-            'memo' => $hidden ? PayrollDetail::label() : (string) ($bookLine->memo ?? $entry->memo),
+            'memo' => $hidden ? PayrollDetail::label() : (string) ($entry->memo ?? $bookLine->memo),
         ];
     }
 
@@ -694,6 +743,7 @@ new #[Title('For Review')] class extends Component {
         }
 
         unset($this->rows, $this->billCandidates, $this->transferCandidates);
+        $this->forgetInvoiceOffers();
         Flux::toast(variant: 'success', text: $done);
     }
 
@@ -900,7 +950,7 @@ new #[Title('For Review')] class extends Component {
                         $sourceIcon = match ($line->suggestion_source) {
                             \App\Enums\StatementSuggestionSource::Rule => 'bolt',
                             \App\Enums\StatementSuggestionSource::History => 'clock',
-                            \App\Enums\StatementSuggestionSource::OpenBill => 'document-text',
+                            \App\Enums\StatementSuggestionSource::OpenBill, \App\Enums\StatementSuggestionSource::OpenInvoice => 'document-text',
                             \App\Enums\StatementSuggestionSource::ContactDefault => 'user',
                             \App\Enums\StatementSuggestionSource::Ai => 'sparkles',
                             default => null,
@@ -954,7 +1004,8 @@ new #[Title('For Review')] class extends Component {
                             @if ($suggested)
                                 <div class="mt-1 flex items-start gap-1 text-xs text-muted-foreground" data-test="review-reason">
                                     <flux:badge size="sm" color="violet" :icon="$sourceIcon">{{ __('Suggested') }}</flux:badge>
-                                    @if ($line->match_reason)
+                                    {{-- Without a source the reason is the import's "No matching entry" note --}}
+                                    @if ($line->match_reason && $line->suggestion_source)
                                         <span class="max-w-[16rem]">{{ $line->match_reason }}</span>
                                     @endif
                                 </div>
@@ -969,6 +1020,21 @@ new #[Title('For Review')] class extends Component {
                                     @foreach ($candidates ?? [] as $bill)
                                         <flux:select.option :value="$bill->id">
                                             {{ __('Pay bill :no (:amount)', ['no' => $bill->bill_no ?: '#'.$bill->id, 'amount' => number_format($bill->balanceCents() / 100, 2)]) }}
+                                        </flux:select.option>
+                                    @endforeach
+                                </flux:select>
+                            @endif
+                            @php($invoiceLabel = $showExcluded ? null : $this->invoiceAllocationLabel($line))
+                            @php($otherInvoices = $showExcluded ? collect() : $this->otherInvoiceCandidates($line))
+                            @if ($invoiceLabel || $otherInvoices->isNotEmpty())
+                                <flux:select wire:model.live="lineInvoice.{{ $line->id }}" size="sm" class="mt-1 min-w-[180px]" data-test="review-apply-invoice">
+                                    <flux:select.option value="">{{ __('Don’t apply to an invoice') }}</flux:select.option>
+                                    @if ($invoiceLabel)
+                                        <flux:select.option value="allocations">{{ $invoiceLabel }}</flux:select.option>
+                                    @endif
+                                    @foreach ($otherInvoices as $invoice)
+                                        <flux:select.option :value="$invoice->id">
+                                            {{ __('Apply to invoice :no (:amount)', ['no' => $invoice->invoice_no, 'amount' => number_format($invoice->balanceCents() / 100, 2)]) }}
                                         </flux:select.option>
                                     @endforeach
                                 </flux:select>
@@ -1011,6 +1077,11 @@ new #[Title('For Review')] class extends Component {
                                     @if ($line->isOutflow() && $contactId && ($this->openBillCounts[$contactId] ?? 0) > 0)
                                         <flux:tooltip :content="__('Pay one or more open bills with this transaction')">
                                             <flux:button size="xs" variant="ghost" icon="document-text" wire:click="openPayBills({{ $line->id }})" data-test="review-pay-bills" />
+                                        </flux:tooltip>
+                                    @endif
+                                    @if ($line->isInflow() && $contactId && ($this->openInvoiceCounts[$contactId] ?? 0) > 0)
+                                        <flux:tooltip :content="__('Apply this payment to one or more open invoices')">
+                                            <flux:button size="xs" variant="ghost" icon="document-text" wire:click="openApplyInvoices({{ $line->id }})" data-test="review-apply-invoices" />
                                         </flux:tooltip>
                                     @endif
                                     @if ($categoryChosen)
@@ -1105,6 +1176,8 @@ new #[Title('For Review')] class extends Component {
             </div>
         </div>
     </flux:modal>
+
+    <x-statement-invoices-modal :rows="$applyInvoicesRows" :target="$applyInvoicesTargetCents" :total="$this->applyInvoicesTotal()" />
 
     <flux:modal name="pay-bills" class="md:w-[680px]" wire:close="cancelPayBills" data-test="pay-bills-modal">
         <div class="space-y-4">
