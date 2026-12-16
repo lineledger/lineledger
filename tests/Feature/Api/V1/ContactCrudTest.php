@@ -49,6 +49,21 @@ it('forbids vendor writes with a purchases:read key', function () {
     $this->postJson('/api/v1/vendors', ['display_name' => 'X'], ['Authorization' => "Bearer {$ro}"])->assertStatus(403);
 });
 
+it('reads and writes a customer\'s default estimate email message, keeping it when left out', function () {
+    $id = $this->postJson('/api/v1/customers', ['display_name' => 'Acme', 'estimate_email_message' => 'Our quote.'], $this->h)
+        ->assertStatus(201)
+        ->assertJsonPath('data.estimate_email_message', 'Our quote.')
+        ->assertJsonPath('data.invoice_email_message', null)
+        ->json('data.id');
+
+    $this->patchJson("/api/v1/customers/{$id}", ['display_name' => 'Acme Ltd'], $this->h)
+        ->assertStatus(200)
+        ->assertJsonPath('data.estimate_email_message', 'Our quote.');
+
+    $this->patchJson("/api/v1/customers/{$id}", ['display_name' => 'Acme Ltd', 'estimate_email_message' => str_repeat('a', 2001)], $this->h)
+        ->assertStatus(422);
+});
+
 it('reads and writes a customer\'s default invoice email message, keeping it when left out', function () {
     $id = $this->postJson('/api/v1/customers', ['display_name' => 'Acme'], $this->h)
         ->assertStatus(201)

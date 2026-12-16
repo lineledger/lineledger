@@ -33,6 +33,7 @@ new #[Title('Estimates')] class extends Component {
 
         return Estimate::query()
             ->with('contact')
+            ->withExists('emails')
             // "Expired" is derived from a still-Pending quote past its expiry date.
             ->when($this->statusFilter === 'expired', fn ($q) => $q
                 ->where('status', EstimateStatus::Pending->value)
@@ -87,7 +88,7 @@ new #[Title('Estimates')] class extends Component {
                         @case('expired') <flux:badge color="zinc" size="sm">{{ __('Expired') }}</flux:badge> @break
                     @endswitch
                 </div>
-                <div class="mt-1 text-sm text-muted-foreground">{{ optional($est->contact)->display_name }}</div>
+                <div class="mt-1 text-sm text-muted-foreground">{{ optional($est->contact)->display_name }}@if ($est->emails_exists) &middot; {{ __('Emailed') }}@endif</div>
                 <div class="mt-3 flex items-end justify-between gap-2">
                     <div class="text-xs text-muted-foreground">{{ $est->estimate_date->toDateString() }} &middot; {{ __('Expires') }} {{ optional($est->expires_on)->toDateString() ?? '—' }}</div>
                     <div class="text-right">
@@ -129,6 +130,9 @@ new #[Title('Estimates')] class extends Component {
                                 @case('converted') <flux:badge color="green">{{ __('Converted') }}</flux:badge> @break
                                 @case('expired') <flux:badge color="zinc">{{ __('Expired') }}</flux:badge> @break
                             @endswitch
+                            @if ($est->emails_exists)
+                                <span class="ml-2 text-xs text-muted-foreground" data-test="estimate-emailed">{{ __('Emailed') }}</span>
+                            @endif
                         </td>
                     </tr>
                 @empty

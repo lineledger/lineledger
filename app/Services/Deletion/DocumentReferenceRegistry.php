@@ -97,6 +97,7 @@ final class DocumentReferenceRegistry
             'transfers' => [],
             'estimates' => [
                 'estimate_lines.estimate_id' => self::OWNED,
+                'estimate_emails.estimate_id' => self::OWNED,
             ],
             'sales_orders' => [
                 'sales_order_lines.sales_order_id' => self::OWNED,

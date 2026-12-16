@@ -617,7 +617,8 @@ curl -X POST https://your-host/api/v1/customers \
 
 `invoice_email_message` (up to 2,000 characters) is the customer's own default message
 on invoice emails. `null` uses the organization's default message from Settings →
-Invoices. Leaving it out of an update keeps the current one.
+Invoices. Leaving it out of an update keeps the current one. `estimate_email_message`
+is the same for estimate emails.
 
 ### 5.3 Invoice → payment, end to end
 

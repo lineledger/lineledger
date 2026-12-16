@@ -1045,12 +1045,6 @@ parameters:
 			path: app/Models/Estimate.php
 
 		-
-			message: '#^Cannot call method lt\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Models/Estimate.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\GrantStatus\:\:Draft will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 1

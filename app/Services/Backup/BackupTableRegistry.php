@@ -48,6 +48,7 @@ use App\Models\EmployeePayrollProfile;
 use App\Models\EmployeeRecurringItem;
 use App\Models\EmployeeTimeOffPolicy;
 use App\Models\Estimate;
+use App\Models\EstimateEmail;
 use App\Models\EstimateLine;
 use App\Models\ExchangeRate;
 use App\Models\Expense;
@@ -228,6 +229,7 @@ final class BackupTableRegistry
             // Estimates can convert to sales_orders/invoices (FKs converted_*_id) — export first.
             ['table' => 'estimates', 'model' => Estimate::class, 'group' => 'sales'],
             ['table' => 'estimate_lines', 'model' => EstimateLine::class, 'group' => 'sales'],
+            ['table' => 'estimate_emails', 'model' => EstimateEmail::class, 'group' => 'sales'],
             ['table' => 'sales_orders', 'model' => SalesOrder::class, 'group' => 'sales'],
             ['table' => 'sales_order_lines', 'model' => SalesOrderLine::class, 'group' => 'sales'],
             // invoices.sales_order_id -> sales_orders, invoice_lines.sales_order_line_id -> sales_order_lines.

@@ -42,6 +42,7 @@ it('shows Quebec QST as TVQ in the French tax picker', function () {
     app()->setLocale('fr');
 
     Livewire::test('pages::estimates.form', ['company' => $this->company])
+        ->set('fieldVisibility.tax_column', true)
         ->assertSee('TVQ');
 });
 
