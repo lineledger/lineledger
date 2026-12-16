@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   who may print. Members who can't open pay runs still see payroll entries as "Payroll",
   with no accounts or lines.
 
+- **A default invoice email message per customer.** The customer form's **Payment & billing**
+  tab has a **Default message on invoice emails**. It pre-fills the message when you send that
+  customer an invoice and goes out with their recurring invoices. Left blank, the default
+  message in Settings → Invoices is used, as before. Sub-customers have their own too. The
+  API reads and writes it as `invoice_email_message` on contacts. One migration.
+
 - **Single sign-on for self-hosted installs (#343).** People can log in through your own
   identity provider: Microsoft Entra ID, Keycloak, Authentik or any other that speaks
   OpenID Connect. It is off until you set `SSO_ENABLED=true`; the provider is then set up
@@ -106,6 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checked against the spec by the test suite (`GuideExamplesTest`): every `curl` must
   name a documented operation with a body its schema accepts, and every response and
   error shown must match. `TODOS.md` records the changes held back for an API v2.
+
 - **Connecting an AI assistant is easier to find.** The MCP documentation moves off
   the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
   with your own organizations' server URLs, ready to copy, and steps for adding
@@ -128,17 +135,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   $21,411 and PEI's top rate 20%. In Quebec, QPP stays 6.30%, Quebec EI is 1.29% and
   QPIP 0.430% on up to $106,000; Quebec's brackets are $56,055, $112,105 and
   $136,410, the basic personal amount $19,549 and the deduction for workers $1,495.
+
 - **2027 withholding matches CRA's and Revenu Québec's formulas to the cent.** The 2027
   tables carry the bracket constants as CRA and Revenu Québec publish them, rounded to
   whole dollars, instead of working them out from the bracket edges, which left some
   pay a few cents off the official result. `payroll:verify-constants` checks each
   published constant against the bracket edges. Earlier years calculate as before.
+
 - **More 2027 reference cases in the Calculation check:** the province-by-frequency
   grid, the Quebec grid, the annual CPP, CPP2 and EI maximums, income-tax cases worked
   by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
   which the engine now matches to the cent ($494.88 and $504.76 a pay).
 
+### Changed
+
+- **Account descriptions on hover in the Chart of Accounts.** Hovering over an account's
+  name shows its description, or "View ledger" when it has none. Clicking the name still
+  opens the ledger.
+
 ### Fixed
+
+- **Built-in invoice email text follows the customer's language.** With no default message set,
+  the text was in the sender's language while the rest of the email was in the customer's.
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
   Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the

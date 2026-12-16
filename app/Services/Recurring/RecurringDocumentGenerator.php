@@ -273,8 +273,7 @@ class RecurringDocumentGenerator
             return;
         }
 
-        $message = (string) ($company->invoiceSettingsOrNew()->email_default_message
-            ?? __('Please find your invoice attached. You can view and pay it online using the button below.'));
+        $message = $company->invoiceEmailMessageFor($created->contact);
 
         DB::afterCommit(function () use ($company, $created, $email, $message): void {
             $this->withCompany($company, fn () => app(SendInvoiceToCustomer::class)->handle($company, $created, [$email], $message));

@@ -356,7 +356,7 @@ new #[Title('Invoice settings')] class extends Component {
 
                 <flux:input wire:model="emailFromName" :label="__('Sender name')" maxlength="255" :description="__('Shown as the sender. Defaults to your company name if left blank.')" data-test="invoice-email-from-name" />
                 <flux:input type="email" wire:model="emailFromAddress" :label="__('Reply-to email address')" maxlength="255" :description="__('Customer replies go here. Leave blank to use the system default.')" data-test="invoice-email-from-address" />
-                <flux:textarea wire:model="emailDefaultMessage" :label="__('Default message to customer')" rows="4" :description="__('Pre-fills the message when you email an invoice. You can edit it per invoice before sending.')" data-test="invoice-email-default-message" />
+                <flux:textarea wire:model="emailDefaultMessage" :label="__('Default message to customer')" rows="4" :description="__('Pre-fills the message when you email an invoice to a customer with no message of their own. You can edit it per invoice before sending.')" data-test="invoice-email-default-message" />
             </div>
 
             <div class="space-y-4 rounded-lg border border-border p-4">

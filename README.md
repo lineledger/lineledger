@@ -12,6 +12,30 @@ the source of truth — every posting document (invoice, bill, receipt, cheque,
 deposit) writes balanced journal entries, and the reports read straight back off
 the GL.
 
+**[Live demo](https://demo.lineledger.com)** (no signup) ·
+**[Install](#install)** ·
+**[Getting started guide (PDF)](https://github.com/lineledger/lineledger/releases/latest/download/lineledger-getting-started.pdf)** ·
+**[Announcements](#announcements)** ·
+**[Support](#support)**
+
+<img src="public/docs/screenshots/dashboard/dashboard.png" width="720" alt="The LineLedger dashboard: a daily insight, upcoming deadlines, cash, receivable and payable totals, a cash flow chart and recent transactions">
+
+## Run it yourself, or let us host it
+
+**Self-hosting is free**, with every feature on. Pick a route under [Install](#install).
+
+**LineLedger Books** is the paid, hosted version: the same software, run by us, so there
+is no server to keep. It is in beta.
+
+| Where | Who it is for | Details and pricing |
+| --- | --- | --- |
+| Canada | Canadian organizations | [lineledger.ca/pricing](https://lineledger.ca/pricing) |
+| United States and international | Organizations in any country | [lineledger.com/pricing](https://lineledger.com/pricing) |
+| United Kingdom | UK organizations | Coming soon to lineledger.co.uk, while we work through the UK regulatory requirements |
+
+You can export a full backup from LineLedger Books at any time and restore it on your own
+server.
+
 ## Status
 
 LineLedger is at **1.5.6**, released December 14, 2026. Global search finds documents
@@ -19,63 +43,63 @@ by amount, date, account and line description, mixed-use expenses can book only 
 business share (input tax credits prorated too), a statement import can be undone, and
 a fixed asset takes the depreciation already recorded before it was added. Credit card
 CSV imports ask how the file signs charges, and invoice and statement emails now go out
-From the configured address, so SMTP logins stop refusing them.
-It follows 1.5.5 (December 13), which added two default tax codes per account, invoice
-numbers with a fixed suffix and a **Contract signed with** field, 1.5.4 (December 7),
-which added an **Exchange rate** box to payments and foreign-currency documents, the UK
-VAT Flat Rate Scheme and a switch to turn AI
-features off, 1.5.3 (December 6), which let each organization choose how amounts print on
-its documents and used the official French abbreviations throughout, 1.5.2
-(December 5), which added the paper size (Letter in Canada and the United States, A4
-elsewhere, or Legal) and printed report PDFs in the organization's document language,
-1.5.1 (December 4), a security patch that updated Laravel to 13.45 and let a
-deactivated foreign currency be reactivated, and 1.5.0
-(December 3), which added users and roles in the
-manner of QuickBooks Desktop Enterprise, Delete as QuickBooks Desktop does it, a filing
-and payment deadlines calendar, nightly organization backups you can prove restore, and
-an MCP server that reads what is on an invoice, and kept organizations sharing an
-installation further apart.
+from the configured address, so SMTP logins stop refusing them.
 
-**Payroll for 2027 is not in this release.** LineLedger calculates payroll for pay
-dates through December 31, 2026 and refuses later ones rather than use superseded
-rates. The 2027 tables and further payroll improvements will come in a future
-release, once Revenu Québec publishes its 2027 *Source Deduction Table for Québec
-Income Tax* (TP-1015.TI-V), expected soon.
-
-1.5.0 follows 1.4.6 (December 1), a patch that added `php artisan user:verify` to let an
-account past "verify your email" when its link can't arrive, 1.4.5 (November
-30), a security patch that updated the Symfony components LineLedger runs on to 8.1.12
-and the passkey library to 5.3.17, let invoices take a Customer PO # through the API
-and credit memos take negative quantities, and explained what to do when the Docker
-app container won't start, 1.4.4 (November 17), a patch that gave the
-GIFI Statement the CRA's own codes and names and let it download as a GIFI file for tax
-software, kept QuickBooks sub-accounts under their parents on import, made payment and
-tax pickers accept only what they offer, and added a next channel for release
-candidates, 1.4.3 (November 5), a security patch that updated the Symfony components
-LineLedger runs on to 8.1.11, 1.4.2 (also November 5), a security patch that made
-combined report groups, search, scheduled report emails and attachment downloads
-respect a Custom member's sections, and made Edit on a member work again,
-1.4.1 (November 2), a patch that made actions on an open page work again on any
-installation whose `APP_URL` isn't `localhost`, 1.4.0 (October 29), which added
-statutory accounts for UK companies and an Airy invoice layout, and fixed security,
-foreign-currency, payroll year-end filing and restore problems, 1.3.1 (October 24), a patch
-that stops a new site admin's "Set up email" link from dead-ending at two-factor
-authentication, 1.3.0 (October 22), which added a one-click install on a DigitalOcean
-Droplet and email settings you set up from inside the app, 1.2.2 (also October 22, a
-one-command deploy to DigitalOcean App Platform), 1.2.1
-(October 19) and 1.2.0 (October 18), which added French and United Kingdom
-organizations; 1.1.0 shipped September 18 and 1.0.0 August 15, 2026 (see
-[`CHANGELOG.md`](CHANGELOG.md)). Running an existing install? Read
-[`UPGRADING.md`](UPGRADING.md) before you pull — it covers the backup-first,
+[`CHANGELOG.md`](CHANGELOG.md) has every release. Running an existing install? Read
+[`UPGRADING.md`](UPGRADING.md) before you pull: it covers the backup-first,
 `php artisan app:upgrade` path for both Docker and Forge, and the same material is in
-the in-app docs under **Self-hosting & upgrades** (`/docs/self-hosting`, once signed
-in). The code is open source (AGPLv3) for transparency and to share how a real
-Laravel SaaS-style app is structured.
-**This repository is not actively soliciting external contributions or issues**
-— you're welcome to read, learn, and fork under the
-terms of the [license](#license) below. The software is provided **as is, used at
-your own risk, and is not a substitute for professional accounting or tax
-advice** — please read the [Disclaimer & no warranty](#disclaimer--no-warranty).
+the in-app docs under **Self-hosting & upgrades** (`/docs/self-hosting`, once signed in).
+
+**Payroll for 2027 is not in this release.** LineLedger 1.5.6 calculates payroll for pay
+dates through December 31, 2026 and refuses later ones rather than use superseded
+rates. The 2027 tables are on the `next` branch, planned for 1.6.0.
+
+The software is provided **as is, used at your own risk, and is not a substitute for
+professional accounting or tax advice**. Please read the
+[Disclaimer & no warranty](#disclaimer--no-warranty).
+
+## Releases and roadmap
+
+LineLedger is under active development. Our usual rhythm, though not a guarantee, is a
+**minor release about every 4 weeks** and a **patch release at least every week**.
+
+- **`main`** is the stable line. Patch releases are cut from it.
+- **`next`** holds what is planned for the next minor release. To try it early, see
+  [Release channels](#release-channels).
+
+**Planned for 1.6.0.** These are on `next` now and may still change:
+
+- Payroll tables for 2027
+- Single sign-on (OpenID Connect) for self-hosted installs
+- Subtotal, Discount and Payment items on sales forms
+- REST API: reports, safe retries, conditional writes and incremental sync
+
+## Announcements
+
+**Highly recommended, especially if you host LineLedger yourself:** sign up at
+**[lineledger.com/newsletter](https://lineledger.com/newsletter)** for new releases and
+news by email, at least monthly. Choose Canada, the United States, the United Kingdom or
+any mix of them.
+
+To hear about every release, patches included, also choose **Watch → Custom → Releases**
+at the top of this repository.
+
+## Support
+
+| Where | Use it for |
+| --- | --- |
+| [GitHub Issues](https://github.com/lineledger/lineledger/issues) | Bugs: something is broken or gives a wrong figure |
+| [GitHub Discussions](https://github.com/lineledger/lineledger/discussions) | Ideas, feature requests, questions and general discussion |
+| [hello@lineledger.com](mailto:hello@lineledger.com) | Anything private, and LineLedger Books accounts |
+
+Support is best effort, with no guaranteed response time.
+
+- **Issues and Discussions are public.** Never post real financial data, Social Insurance
+  Numbers, passwords, your `.env` file or your `APP_KEY`.
+- **Found a security problem?** Report it privately, as [`SECURITY.md`](SECURITY.md)
+  describes.
+- **Want to contribute code?** Start with an issue or a discussion before you open a pull
+  request; see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Install
 
@@ -1708,7 +1732,7 @@ rely on it for any financial, tax, or filing decision.
 **This covers the source code, not a hosted service.** This repository and the
 AGPLv3 govern the *software*. If you self-host, you operate it yourself — there
 is **no service, support, SLA, uptime, or backup guarantee** from Local Foundry
-Inc. The separate [Terms of Service](https://lineledger.ca/terms) apply only to
+Inc.; any help given through the [support channels](#support) is best effort. The separate [Terms of Service](https://lineledger.ca/terms) apply only to
 the hosted service operated by Local Foundry Inc., not to your own deployment.
 
 ## Trademarks & legal notice
@@ -1754,7 +1778,7 @@ Third-party names, logos, and marks referenced in this repository are the
 property of their respective owners and are used for identification purposes
 only.
 
-For trademark licensing inquiries, contact **hello@lineledger.ca**.
+For trademark licensing inquiries, contact **hello@lineledger.com**.
 
 ## License
 

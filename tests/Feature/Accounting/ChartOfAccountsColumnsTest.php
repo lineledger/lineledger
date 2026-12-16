@@ -23,8 +23,26 @@ it('defaults to subtype and balance columns', function () {
     Livewire::test('pages::accounts.index', ['company' => $this->company])
         ->assertSet('visibleColumns', ['subtype', 'balance'])
         // The optional Description column stays hidden until opted in.
-        ->assertDontSee('Primary operating chequing');
+        // (The text is still in the page as the name link's tooltip.)
+        ->assertDontSeeHtml('>Primary operating chequing</td>');
 });
+
+it('shows the description when hovering over the name, or View ledger without one', function (?string $description, string $tooltip) {
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->first();
+    $bank->update(['description' => $description]);
+
+    $html = Livewire::test('pages::accounts.index', ['company' => $this->company])->html();
+
+    $ledgerUrl = route('reports.general-ledger', ['company' => $this->company->slug, 'account' => $bank->id]);
+    $link = '/<a href="'.preg_quote(e($ledgerUrl), '/').'"[^>]*title="([^"]*)"[^>]*data-test="account-name-link"/';
+
+    expect(preg_match($link, $html, $matches))->toBe(1)
+        ->and(html_entity_decode($matches[1], ENT_QUOTES))->toBe($tooltip);
+})->with([
+    'description' => ['Owner\'s "main" chequing', 'Owner\'s "main" chequing'],
+    'no description' => [null, 'View ledger'],
+    'blank description' => ['  ', 'View ledger'],
+]);
 
 it('persists a column change to a grid preference row', function () {
     $user = User::factory()->create();

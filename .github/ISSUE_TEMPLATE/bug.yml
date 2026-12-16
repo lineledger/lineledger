@@ -1,0 +1,73 @@
+name: Bug report
+description: Something is broken or gives a wrong figure.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** Leave out real financial data, Social Insurance Numbers, passwords, your `.env` file and your `APP_KEY`. If you can't describe the problem without them, email hello@lineledger.com instead.
+
+        Security problem? [Report it privately](https://github.com/lineledger/lineledger/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: LineLedger version
+      description: Shown in the footer of every page.
+      placeholder: 1.5.6
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker on my own server
+        - DigitalOcean Droplet
+        - DigitalOcean App Platform
+        - Laravel Forge or bare metal
+        - LineLedger Books (hosted)
+        - Live demo
+        - Local development
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: country
+    attributes:
+      label: Organization's country
+      options:
+        - Canada
+        - United States
+        - United Kingdom
+        - Not relevant
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a wrong figure, give the figure you got and the one you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Sales → Invoices
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or log
+      description: From `storage/logs/laravel.log`, or `docker compose logs app`. Remove anything private first.
+      render: text
+  - type: checkboxes
+    id: private-data
+    attributes:
+      label: Private data
+      options:
+        - label: I've removed real financial data, personal information, passwords and keys from this report, including screenshots.
+          required: true

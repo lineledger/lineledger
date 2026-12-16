@@ -248,3 +248,42 @@ it('emails from the operator\'s no-reply address when one is set', function () {
     expect($mail->from)->toBe(['no-reply@platform.test', 'Acme Billing'])
         ->and($mail->replyTo[0][0])->toBe('billing@acme.test');
 });
+
+it('starts the message from the customer, then the organization, then the built-in text', function () {
+    $message = fn () => Livewire::test('pages::invoices.show', [
+        'company' => $this->company->fresh(), 'invoice' => $this->invoice->fresh(),
+    ])->get('sendMessage');
+
+    expect($message())->toStartWith('Please find your invoice attached.');
+
+    InvoiceSetting::create(['company_id' => $this->company->id, 'email_default_message' => 'From the organization.']);
+    expect($message())->toBe('From the organization.');
+
+    $this->customer->update(['invoice_email_message' => 'Just for Acme.']);
+    expect($message())->toBe('Just for Acme.');
+
+    $this->customer->update(['invoice_email_message' => '']);
+    expect($message())->toBe('From the organization.');
+});
+
+it('writes the built-in message in the customer\'s language, not the sender\'s', function () {
+    $this->customer->update(['locale' => 'fr']);
+
+    Livewire::test('pages::invoices.show', ['company' => $this->company, 'invoice' => $this->invoice->fresh()])
+        ->assertSet('sendMessage', fn (string $message): bool => str_starts_with($message, 'Veuillez trouver votre facture ci-jointe.'));
+
+    expect(app()->getLocale())->toBe('en');
+});
+
+it('sends an edited message without changing the customer\'s default', function () {
+    Notification::fake();
+    $this->customer->update(['invoice_email_message' => 'Just for Acme.']);
+
+    Livewire::test('pages::invoices.show', ['company' => $this->company, 'invoice' => $this->invoice->fresh()])
+        ->set('sendMessage', 'Only this once.')
+        ->call('sendToClient')
+        ->assertHasNoErrors();
+
+    Notification::assertSentOnDemand(InvoiceSharedNotification::class, fn ($n) => $n->message === 'Only this once.');
+    expect($this->customer->fresh()->invoice_email_message)->toBe('Just for Acme.');
+});

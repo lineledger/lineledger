@@ -3051,6 +3051,7 @@ components:
         is_vendor: { type: boolean }
         is_employee: { type: boolean }
         invoice_emails_enabled: { type: boolean, description: "Whether invoices are emailed to this contact. Opt-in; defaults to false." }
+        invoice_email_message: { type: [string, "null"], description: "This customer's default message on invoice emails. Null uses the organization's default message." }
         reminder_emails_enabled: { type: boolean, description: "Whether payment reminders are emailed to this contact. Opt-in; defaults to false." }
         billing_address: { $ref: '#/components/schemas/Address' }
         shipping_address: { $ref: '#/components/schemas/Address' }
@@ -3081,6 +3082,7 @@ components:
         notes: { type: [string, "null"] }
         is_active: { type: boolean }
         invoice_emails_enabled: { type: boolean, description: "Opt this contact in to emailed invoices. Defaults to false." }
+        invoice_email_message: { type: [string, "null"], maxLength: 2000, description: "This customer's default message on invoice emails. Null or blank uses the organization's default message; leave it out of an update to keep the current one." }
         reminder_emails_enabled: { type: boolean, description: "Opt this contact in to payment reminders. Defaults to false." }
         billing_address: { $ref: '#/components/schemas/Address' }
         shipping_address: { $ref: '#/components/schemas/Address' }
