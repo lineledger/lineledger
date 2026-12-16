@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an estimate now starts with the fields your invoices show instead of all of them. With the
   Account column hidden, lines take the default sales account.
 
+- **A log warning when a reverse proxy isn't trusted.** If a proxy reports HTTPS but isn't in
+  `TRUSTED_PROXIES`, email verification links give a 403 and file uploads fail, with nothing
+  to say why. The log now names the address to add, at most once an hour. On Docker it shows
+  in `docker compose logs app`. Nothing is trusted automatically.
+
 ### Changed
 
 - **Account descriptions on hover in the Chart of Accounts.** Hovering over an account's
