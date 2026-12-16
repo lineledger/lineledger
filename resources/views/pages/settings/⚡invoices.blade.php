@@ -69,6 +69,8 @@ new #[Title('Invoice settings')] class extends Component {
 
     public string $emailDefaultMessage = '';
 
+    public string $estimateEmailDefaultMessage = '';
+
     public string $paymentInstructions = '';
 
     public function mount(Company $company): void
@@ -100,6 +102,7 @@ new #[Title('Invoice settings')] class extends Component {
         $this->emailFromAddress = (string) ($settings->email_from_address ?? '');
         $this->emailFromName = (string) ($settings->email_from_name ?? '');
         $this->emailDefaultMessage = (string) ($settings->email_default_message ?? '');
+        $this->estimateEmailDefaultMessage = (string) ($settings->estimate_email_default_message ?? '');
         $this->paymentInstructions = (string) ($settings->payment_instructions ?? '');
     }
 
@@ -142,6 +145,7 @@ new #[Title('Invoice settings')] class extends Component {
             'emailFromAddress' => ['nullable', 'email', 'max:255'],
             'emailFromName' => ['nullable', 'string', 'max:255'],
             'emailDefaultMessage' => ['nullable', 'string', 'max:2000'],
+            'estimateEmailDefaultMessage' => ['nullable', 'string', 'max:2000'],
             'paymentInstructions' => ['nullable', 'string', 'max:2000'],
         ]);
 
@@ -206,6 +210,7 @@ new #[Title('Invoice settings')] class extends Component {
                 'email_from_address' => filled($validated['emailFromAddress']) ? trim($validated['emailFromAddress']) : null,
                 'email_from_name' => filled($validated['emailFromName']) ? trim($validated['emailFromName']) : null,
                 'email_default_message' => filled($validated['emailDefaultMessage']) ? trim($validated['emailDefaultMessage']) : null,
+                'estimate_email_default_message' => filled($validated['estimateEmailDefaultMessage']) ? trim($validated['estimateEmailDefaultMessage']) : null,
                 'payment_instructions' => filled($validated['paymentInstructions']) ? trim($validated['paymentInstructions']) : null,
             ]);
         });
@@ -357,6 +362,9 @@ new #[Title('Invoice settings')] class extends Component {
                 <flux:input wire:model="emailFromName" :label="__('Sender name')" maxlength="255" :description="__('Shown as the sender. Defaults to your company name if left blank.')" data-test="invoice-email-from-name" />
                 <flux:input type="email" wire:model="emailFromAddress" :label="__('Reply-to email address')" maxlength="255" :description="__('Customer replies go here. Leave blank to use the system default.')" data-test="invoice-email-from-address" />
                 <flux:textarea wire:model="emailDefaultMessage" :label="__('Default message to customer')" rows="4" :description="__('Pre-fills the message when you email an invoice to a customer with no message of their own. You can edit it per invoice before sending.')" data-test="invoice-email-default-message" />
+                @if ($company->features_estimates)
+                    <flux:textarea wire:model="estimateEmailDefaultMessage" :label="__('Default message on estimate emails')" rows="4" :description="__('Pre-fills the message when you email an estimate to a customer with no message of their own. You can edit it before sending.')" data-test="estimate-email-default-message" />
+                @endif
             </div>
 
             <div class="space-y-4 rounded-lg border border-border p-4">

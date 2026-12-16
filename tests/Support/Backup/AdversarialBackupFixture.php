@@ -11,6 +11,7 @@ use App\Actions\Sales\SaveInvoice;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CostingMethod;
+use App\Enums\EstimateResponse;
 use App\Enums\FlatRateTreatment;
 use App\Enums\SalesTaxBucket;
 use App\Enums\StatementLineMatchStatus;
@@ -27,6 +28,8 @@ use App\Models\BudgetLine;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\DocumentFolder;
+use App\Models\Estimate;
+use App\Models\EstimateEmail;
 use App\Models\InboxItem;
 use App\Models\Invoice;
 use App\Models\Item;
@@ -74,6 +77,8 @@ use Illuminate\Support\Facades\Storage;
  *    whose record no longer exists);
  *  - the tables backups once left out (budgets, the bank feed);
  *  - soft-deleted rows and a hidden column (the employee portal password);
+ *  - an emailed estimate the customer answered, whose link's hash stays out
+ *    of the bundle;
  *  - business use of mixed-use expenses: the company setting (settings JSON),
  *    an account's percent, and expense and bill lines that keep the receipt
  *    beside the share they book.
@@ -103,6 +108,7 @@ final class AdversarialBackupFixture
             self::bankFeedAndBudgets($company, $owner, $ctx);
             self::softDeletesAndHiddenColumns($company, $ctx);
             self::businessUse($company, $ctx);
+            self::emailedEstimate($company, $owner);
         } finally {
             Auth::logout();
             app()->forgetInstance('current_company');
@@ -589,5 +595,24 @@ final class AdversarialBackupFixture
 
         $employee = Contact::factory()->create(['company_id' => $company->id, 'display_name' => 'Backup Employee', 'is_employee' => true]);
         DB::table('contacts')->where('id', $employee->id)->update(['portal_password' => Hash::make('portal-secret')]);
+    }
+
+    private static function emailedEstimate(Company $company, User $owner): void
+    {
+        $estimate = Estimate::query()->orderBy('id')->firstOrFail();
+
+        $estimate->emails()->create([
+            'company_id' => $company->id,
+            'user_id' => $owner->id,
+            'sent_to' => 'buyer@example.test, partner@example.test',
+            'cc' => 'copy@example.test',
+            'subject' => 'Estimate for backup',
+            'token_hash' => EstimateEmail::hashToken('backup-estimate-link'),
+            'response' => EstimateResponse::Accepted,
+            'responded_at' => now()->subDay()->startOfSecond(),
+            'responder_name' => 'Backup Buyer',
+            'response_note' => 'Go ahead.',
+            'response_total_cents' => $estimate->total_cents,
+        ]);
     }
 }

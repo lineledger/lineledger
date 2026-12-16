@@ -23,6 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   customer an invoice and goes out with their recurring invoices. Left blank, the default
   message in Settings → Invoices is used, as before. Sub-customers have their own too. The
   API reads and writes it as `invoice_email_message` on contacts. One migration.
+- **Email estimates to customers** (#397). **Actions → Send by email** on an estimate sends it
+  with the PDF attached, to up to 10 addresses, with a subject and message you can edit.
+  **Save & send** on the estimate form saves and opens the same dialog. The estimate lists
+  every email sent, and the estimates list marks the ones that have been emailed. The default
+  message comes from the customer, then Settings → Invoices; the API reads and writes the
+  customer's as `estimate_email_message` on contacts. One migration.
+- **Customers can accept or reject an estimate online.** The email links to a page with the
+  estimate and its PDF, with no sign-in. The answer sets the estimate's status and is kept
+  with the customer's name, note and the total they saw. The link works through the
+  estimate's expiry date (90 days when it has none), and an answer is refused if the estimate
+  changed after the page was opened.
+- **Choose the fields on estimates.** The estimate form has the **Fields** menu invoices have,
+  and the estimate page has **Columns**. They share the organization's invoice settings, so
+  an estimate now starts with the fields your invoices show instead of all of them. With the
+  Account column hidden, lines take the default sales account.
 
 ### Changed
 

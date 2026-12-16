@@ -24,6 +24,7 @@ use App\Http\Controllers\Payroll\PrintPayrollChequeController;
 use App\Http\Controllers\Payroll\PrintPayStubController;
 use App\Http\Controllers\Portal\EmployeePortalDocumentController;
 use App\Http\Controllers\Portal\EmployeePortalSessionController;
+use App\Http\Controllers\Portal\EstimateDocumentController as PortalEstimateDocumentController;
 use App\Http\Controllers\Portal\PortalDocumentController;
 use App\Http\Controllers\Portal\SessionController as PortalSessionController;
 use App\Http\Controllers\Purchasing\PrintPurchaseOrderController;
@@ -596,6 +597,15 @@ Route::prefix('pay/{company}')
         Route::get('login/{token}', [PortalSessionController::class, 'consume'])
             ->where('token', '[A-Za-z0-9]+')
             ->name('portal.login.consume');
+
+        // The link in an estimate email: its token opens that one estimate,
+        // with nobody signed in.
+        Route::livewire('estimates/{token}', 'pages::portal.estimate')
+            ->where('token', '[A-Za-z0-9]+')
+            ->name('portal.estimates.show');
+        Route::get('estimates/{token}/pdf', PortalEstimateDocumentController::class)
+            ->where('token', '[A-Za-z0-9]+')
+            ->name('portal.estimates.pdf');
 
         Route::middleware(['auth:customer', 'portal.audience:customer'])->group(function () {
             Route::livewire('/', 'pages::portal.dashboard')->name('portal.dashboard');

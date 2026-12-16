@@ -30,6 +30,7 @@ class ContactResource extends JsonResource
             'is_employee' => (bool) $this->is_employee,
             'invoice_emails_enabled' => (bool) $this->invoice_emails_enabled,
             'invoice_email_message' => $this->invoice_email_message,
+            'estimate_email_message' => $this->estimate_email_message,
             'reminder_emails_enabled' => (bool) $this->reminder_emails_enabled,
             'billing_address' => [
                 'line1' => $this->billing_line1,

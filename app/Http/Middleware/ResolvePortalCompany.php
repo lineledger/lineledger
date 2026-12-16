@@ -20,7 +20,9 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * The pages are public, so a portal nobody can sign in to (an organization with
  * no customer, or no employee, who has an address on file) answers as one that
- * doesn't exist: otherwise any organization's name is a guess away.
+ * doesn't exist: otherwise any organization's name is a guess away. The page an
+ * estimate email links to needs no sign-in and answers 404 for a token that
+ * isn't one, so it opens either way: the address may have been typed by hand.
  */
 class ResolvePortalCompany
 {
@@ -44,6 +46,10 @@ class ResolvePortalCompany
 
     protected function isOpen(Request $request, Company $company): bool
     {
+        if ($request->routeIs('portal.estimates.*')) {
+            return true;
+        }
+
         $contacts = Contact::query()->where('company_id', $company->id);
 
         // Somebody could sign in, or is already.

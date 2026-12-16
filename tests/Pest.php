@@ -2,6 +2,7 @@
 
 use App\Actions\Payroll\SaveEmployeePayrollProfile;
 use App\Actions\Payroll\SavePayRun;
+use App\Actions\Sales\SaveEstimate;
 use App\Actions\Sales\SaveInvoice;
 use App\Contracts\CompanyAccess;
 use App\Enums\AccountSubtype;
@@ -18,6 +19,7 @@ use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\CustomerReceipt;
+use App\Models\Estimate;
 use App\Models\Invoice;
 use App\Models\Item;
 use App\Models\JournalEntry;
@@ -839,4 +841,33 @@ function paymentRateForeignBill(Contact $vendor, int $foreignCents, string $rate
     app(BillPoster::class)->post($bill);
 
     return $bill->fresh();
+}
+
+/**
+ * A pending $100.00 estimate for a customer of $company, built through
+ * SaveEstimate. Binds the company as current (and leaves it bound).
+ *
+ * @param  array<string, mixed>  $customer
+ * @param  array<string, mixed>  $data
+ */
+function emailableEstimate(Company $company, array $customer = [], array $data = []): Estimate
+{
+    app()->instance('current_company', $company);
+
+    $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
+    $contact = Contact::query()->create(['display_name' => 'Acme', 'email' => 'buyer@acme.test', 'is_customer' => true, ...$customer]);
+
+    return app(SaveEstimate::class)->handle([
+        'contact_id' => $contact->id,
+        'estimate_no' => 'EST-SEND-1',
+        'estimate_date' => $company->currentDateTime()->toDateString(),
+        'expires_on' => $company->currentDateTime()->addDays(30)->toDateString(),
+        'lines' => [[
+            'account_id' => $income->id,
+            'description' => 'Garden shed',
+            'quantity' => '1',
+            'unit_price_cents' => 10000,
+        ]],
+        ...$data,
+    ]);
 }

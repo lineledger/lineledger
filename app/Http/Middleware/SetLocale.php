@@ -4,7 +4,9 @@ namespace App\Http\Middleware;
 
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\EstimateEmail;
 use App\Models\User;
+use App\Scopes\CompanyScope;
 use App\Support\Locales;
 use Closure;
 use Illuminate\Http\Request;
@@ -17,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Priority: `?lang=` (also sets the guest cookie) → on the customer and
  * employee portals: cookie, then the signed-in contact's document language,
- * then the portal company's → staff user locale → cookie → app default.
+ * then the portal company's (an estimate link: the estimate's customer) → staff user locale → cookie → app default.
  *
  * Organization locale is not used for staff UI; it only feeds customer
  * documents and the portals. A portal session in the same browser never
@@ -75,6 +77,17 @@ class SetLocale
             return $cookie;
         }
 
+        // The page an estimate email links to has nobody signed in: it speaks the
+        // language of the customer the estimate is for, like the email did.
+        if ($token = $this->estimateToken($request)) {
+            $estimate = EstimateEmail::withoutGlobalScopes()
+                ->where('company_id', $company->id)
+                ->where('token_hash', EstimateEmail::hashToken($token))
+                ->first()?->estimate()->withoutGlobalScope(CompanyScope::class)->first();
+
+            return Locales::forDocument($estimate?->contact()->withoutGlobalScopes()->first(), $company);
+        }
+
         $contactId = $request->hasSession()
             ? $request->session()->get(Auth::guard('customer')->getName())
             : null;
@@ -84,6 +97,17 @@ class SetLocale
             ->find($contactId);
 
         return Locales::forDocument($contact, $company);
+    }
+
+    /**
+     * The token in an estimate link, on the page itself or one of its Livewire updates.
+     */
+    protected function estimateToken(Request $request): ?string
+    {
+        $path = Livewire::isLivewireRequest() ? (string) Livewire::originalPath() : $request->path();
+        $segments = explode('/', trim($path, '/'));
+
+        return $segments[0] === 'pay' && ($segments[2] ?? null) === 'estimates' ? ($segments[3] ?? null) : null;
     }
 
     protected function portalCompany(Request $request): ?Company

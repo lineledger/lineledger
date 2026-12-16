@@ -126,6 +126,10 @@ final class RowTransformer
             'location_id' => 'locations',
             'fund_id' => 'funds',
         ],
+        // user_id is remapped by the generic USER_ID_EXACT pass.
+        'estimate_emails' => [
+            'estimate_id' => 'estimates',
+        ],
         'sales_order_lines' => [
             'sales_order_id' => 'sales_orders',
             'item_id' => 'items',

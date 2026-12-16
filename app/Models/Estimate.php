@@ -4,12 +4,17 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Enums\EstimateStatus;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * @property CarbonImmutable $estimate_date
+ * @property CarbonImmutable|null $expires_on
+ */
 #[Fillable([
     'company_id', 'contact_id', 'sales_rep_id', 'estimate_no', 'estimate_date', 'expires_on',
     'terms_id', 'status', 'subtotal_cents', 'tax_cents', 'total_cents',
@@ -54,6 +59,16 @@ class Estimate extends Model
     }
 
     /**
+     * Every time it was emailed to the customer, newest first.
+     *
+     * @return HasMany<EstimateEmail, $this>
+     */
+    public function emails(): HasMany
+    {
+        return $this->hasMany(EstimateEmail::class)->latest('id');
+    }
+
+    /**
      * @return BelongsTo<Invoice, $this>
      */
     public function convertedInvoice(): BelongsTo
@@ -75,8 +90,15 @@ class Estimate extends Model
      */
     public function isExpired(): bool
     {
-        return $this->status->isExpirable()
-            && $this->expires_on !== null
+        return $this->status->isExpirable() && $this->isPastExpiryDate();
+    }
+
+    /**
+     * Whether its expiry date has gone by, whatever its status.
+     */
+    public function isPastExpiryDate(): bool
+    {
+        return $this->expires_on !== null
             && $this->expires_on->lt($this->company->currentDateTime()->startOfDay());
     }
 
