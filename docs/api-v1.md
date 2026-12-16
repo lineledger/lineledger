@@ -66,7 +66,10 @@ status code. The spec got stricter and more complete:
   [§2.4](#24-versions-etag-and-if-match).
 - **Incremental sync.** Every list takes `updated_since` (records changed since,
   oldest first, paged by `cursor`), and the new `GET /deletions` lists what was
-  deleted. See [§2.5](#25-keeping-in-sync).
+  deleted. See [§2.5](#25-keeping-in-sync), which has a worked example for
+  [customers](#keeping-customers-in-step-with-another-system).
+- **Contacts return `is_active`.** Customers, vendors and employees always accepted
+  it; now they report it too, so a sync can tell when someone was made inactive.
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
   `sales-tax` return the organization's reports as JSON, in integer cents of the
@@ -520,8 +523,13 @@ Every record carries a **`row_version`**, a number that moves whenever the recor
 changes: its own fields, its lines, its status (posted, paid, voided), whether the
 change came from the API, the web app or another document (a payment applied to an
 invoice moves the invoice). `created_at` and `updated_at` (UTC) come with it.
-Cached balances recomputed from the ledger (an account's `balance_cents`, a
-contact's AR/AP balance) don't move it on their own.
+Cached balances recomputed from the ledger don't move it on their own:
+
+- **A contact's balance** moves neither `row_version` nor `updated_at`. Posting an
+  invoice or a payment isn't a change to the customer.
+- **An account's `balance_cents`** moves `updated_at` but not `row_version`, so the
+  account comes back in an `updated_since` list with its new balance while an
+  `If-Match` you hold for it stays good.
 
 Responses that carry one record (show, create, update and actions) send it as the
 **`ETag`**:
@@ -576,7 +584,8 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
 
 - `updated_since` takes an ISO 8601 date or date-time; without an offset it's UTC.
   The bound is **inclusive**, so the record you stopped at comes back once: compare
-  `row_version` and skip it.
+  `row_version` and skip it (for accounts compare `balance_cents` too, see
+  [§2.4](#24-versions-etag-and-if-match)).
 - A sync page carries `meta.next_cursor` (and `prev_cursor`) instead of page counts,
   and the order is fixed (`updated_at`, then `id`), so rows can't shift between
   pages while you read. Other filters (`status`, `from`/`to`, `search`) still apply.
@@ -587,6 +596,38 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
   appears only if your key could read that resource.
 - **After an organization is restored from a backup**, ids change and the deletions
   feed starts empty: resync from scratch.
+
+#### Keeping customers in step with another system
+
+A shop or CRM that holds the same customers needs two things on a schedule: the
+customers that changed here, and the ones that are gone.
+
+```bash
+# First run: every customer, oldest change first.
+curl -s "https://your-host/api/v1/customers?updated_since=1970-01-01&per_page=100" -H "Authorization: Bearer $KEY"
+
+# The next page, until meta.next_cursor is null:
+curl -s "https://your-host/api/v1/customers?updated_since=1970-01-01&per_page=100&cursor=eyJjb250YWN0cy…" -H "Authorization: Bearer $KEY"
+
+# Every run after that: from the newest updated_at you stored.
+curl -s "https://your-host/api/v1/customers?updated_since=2026-05-21T09:30:00Z&per_page=100" -H "Authorization: Bearer $KEY"
+
+# And the customers deleted or merged away since your last run:
+curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Authorization: Bearer $KEY"
+```
+
+- **Match on `id`.** Store it with your own record when you create or first match the
+  customer. Names and emails change.
+- **Only real changes appear.** An edit to the customer's details does; an invoice or
+  payment posted to them doesn't.
+- **Your own writes appear too.** After you `PATCH` a customer it's in the next run's
+  list. Store the `row_version` from the response and skip the row if it still
+  matches, or the two systems will keep updating each other. A `PATCH` that changes
+  nothing moves nothing.
+- **A customer made inactive stays in the list**, with `is_active: false`.
+- **A deleted customer** is no longer listed and answers `404`; it's in
+  `GET /deletions` with `resource: "customers"`. So is one merged into another
+  customer: its invoices and payments now belong to the one that was kept.
 
 ---
 
@@ -942,6 +983,9 @@ curl -X POST https://your-host/api/v1/customers \
 `invoice_email_message` (up to 2,000 characters) is the customer's own default message
 on invoice emails. `null` uses the organization's default message from Settings →
 Invoices. Leaving it out of an update keeps the current one.
+
+To copy later changes to another system, see
+[Keeping customers in step with another system](#keeping-customers-in-step-with-another-system).
 
 ### 5.3 Invoice → payment, end to end
 

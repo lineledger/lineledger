@@ -1,11 +1,15 @@
 <?php
 
+use App\Actions\Banking\RecordStatementLine;
+use App\Actions\Contacts\MergeContacts;
 use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
 use App\Enums\AccountSubtype;
 use App\Http\Middleware\RejectEditLockedRecords;
 use App\Models\Account;
 use App\Models\ApiTombstone;
+use App\Models\BankStatementImport;
+use App\Models\BankStatementLine;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
@@ -260,6 +264,138 @@ it('reads an updated_since offset, and refuses one that isn\'t ISO 8601', functi
         ->assertStatus(422)
         ->assertJsonPath('type', ProblemResponse::typeUri(ProblemType::ValidationFailed))
         ->assertJsonStructure(['errors' => ['updated_since']]);
+});
+
+// ---- contacts in the sync feed ---------------------------------------------------
+
+it('doesn\'t count an invoice, payment or bill as a change to the contact', function () {
+    app()->instance('current_company', $this->company);
+    $expense = Account::query()->where('subtype', AccountSubtype::Expense->value)->orderBy('code')->first();
+    $this->customer->update(['is_vendor' => true]);
+    $before = $this->customer->fresh();
+    app()->forgetInstance('current_company');
+
+    $this->travel(1)->hours();
+    $since = now()->utc()->format('Y-m-d\TH:i:s\Z');
+
+    $invoice = $this->postJson('/api/v1/invoices', syncInvoiceBody($this), $this->h)->assertCreated()->json('data');
+    expect($this->customer->fresh()->ar_balance_cents)->toBe($invoice['total_cents']);
+
+    $this->postJson('/api/v1/receipts', [
+        'contact_id' => $this->customer->id,
+        'receipt_date' => '2026-05-21',
+        'deposit_to_account_id' => $this->bank->id,
+        'amount_cents' => 1000,
+        'applications' => [['invoice_id' => $invoice['id'], 'amount_cents' => 1000]],
+    ], $this->h)->assertCreated();
+    $this->postJson('/api/v1/bills', [
+        'contact_id' => $this->customer->id,
+        'bill_date' => '2026-05-20',
+        'lines' => [['description' => 'Supplies', 'quantity' => '1', 'unit_price_cents' => 2500, 'account_id' => $expense->id]],
+    ], $this->h)->assertCreated();
+
+    $after = $this->customer->fresh();
+    expect($after->ar_balance_cents)->toBe($invoice['total_cents'] - 1000)
+        ->and($after->ap_balance_cents)->toBe(2500)
+        ->and($after->row_version)->toBe($before->row_version)
+        ->and($after->updated_at->equalTo($before->updated_at))->toBeTrue();
+
+    $this->getJson("/api/v1/customers?updated_since={$since}", $this->h)->assertOk()->assertJsonPath('data', []);
+    $this->getJson("/api/v1/vendors?updated_since={$since}", $this->h)->assertOk()->assertJsonPath('data', []);
+});
+
+it('lists a customer whose details changed, and not one saved with the same values', function () {
+    $body = ['display_name' => 'Acme', 'email' => 'billing@acme.example'];
+    $saved = $this->patchJson("/api/v1/customers/{$this->customer->id}", $body, $this->h)->assertOk()->json('data');
+
+    $this->travel(1)->hours();
+    $since = now()->utc()->format('Y-m-d\TH:i:s\Z');
+
+    $same = $this->patchJson("/api/v1/customers/{$this->customer->id}", $body, $this->h)->assertOk()->json('data');
+    expect($same['row_version'])->toBe($saved['row_version'])->and($same['updated_at'])->toBe($saved['updated_at']);
+    $this->getJson("/api/v1/customers?updated_since={$since}", $this->h)->assertOk()->assertJsonPath('data', []);
+
+    $this->patchJson("/api/v1/customers/{$this->customer->id}", ['phone' => '604-555-0100'] + $body, $this->h)->assertOk();
+
+    $feed = $this->getJson("/api/v1/customers?updated_since={$since}", $this->h)->assertOk()->json('data');
+    expect(array_column($feed, 'id'))->toBe([$this->customer->id])
+        ->and($feed[0]['phone'])->toBe('604-555-0100')
+        ->and($feed[0]['is_active'])->toBeTrue()
+        ->and($feed[0]['row_version'])->toBeGreaterThan($saved['row_version']);
+});
+
+it('lists a customer made inactive, with is_active false', function () {
+    $this->travel(1)->hours();
+    $since = now()->utc()->format('Y-m-d\TH:i:s\Z');
+
+    app()->instance('current_company', $this->company);
+    $this->customer->update(['is_active' => false]);
+    app()->forgetInstance('current_company');
+
+    $this->getJson("/api/v1/customers?updated_since={$since}", $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $this->customer->id)
+        ->assertJsonPath('data.0.is_active', false);
+});
+
+it('returns is_active for every contact role', function (string $resource) {
+    $this->postJson("/api/v1/{$resource}", ['display_name' => 'On'], $this->h)->assertCreated()->assertJsonPath('data.is_active', true);
+    $this->postJson("/api/v1/{$resource}", ['display_name' => 'Off', 'is_active' => false], $this->h)->assertCreated()->assertJsonPath('data.is_active', false);
+})->with(['customers', 'vendors', 'employees']);
+
+it('moves the surviving contact\'s version when a merge changes it, and lists the other as deleted', function () {
+    app()->instance('current_company', $this->company);
+    $duplicate = Contact::create(['display_name' => 'Acme (dup)', 'is_customer' => true, 'is_vendor' => true, 'tax_number' => '123456789']);
+    $before = $this->customer->fresh()->row_version;
+
+    $survivor = app(MergeContacts::class)->handle($duplicate, $this->customer->fresh());
+    app()->forgetInstance('current_company');
+
+    expect($survivor->tax_number)->toBe('123456789')
+        ->and($survivor->row_version)->toBeGreaterThan($before);
+
+    $gone = collect($this->getJson('/api/v1/deletions', $this->h)->assertOk()->json('data'))->where('id', $duplicate->id);
+    expect($gone->pluck('resource')->sort()->values()->all())->toBe(['customers', 'vendors']);
+    $this->getJson("/api/v1/customers/{$duplicate->id}", $this->h)->assertNotFound();
+});
+
+it('moves a vendor\'s version when a statement line teaches it a default category', function () {
+    app()->instance('current_company', $this->company);
+    $this->actingAs($this->owner);
+    $expense = Account::query()->where('subtype', AccountSubtype::Expense->value)->orderBy('code')->first();
+    $vendor = Contact::create(['display_name' => 'Supplier', 'is_vendor' => true]);
+    $import = BankStatementImport::factory()->create(['account_id' => $this->bank->id]);
+    $line = fn (): BankStatementLine => BankStatementLine::factory()->create([
+        'bank_statement_import_id' => $import->id,
+        'account_id' => $this->bank->id,
+        'txn_date' => '2026-06-10',
+        'amount_cents' => -1000,
+    ]);
+
+    app(RecordStatementLine::class)->handle($line(), $expense->id, $vendor->id);
+    $learned = $vendor->fresh();
+    expect($learned->default_expense_account_id)->toBe($expense->id)
+        ->and($learned->row_version)->toBeGreaterThan($vendor->row_version);
+
+    // Nothing left to learn, so nothing moves.
+    app(RecordStatementLine::class)->handle($line(), $expense->id, $vendor->id);
+    expect($vendor->fresh()->row_version)->toBe($learned->row_version);
+});
+
+it('still lists an account whose balance moved, because the API serves that balance', function () {
+    app()->instance('current_company', $this->company);
+    $before = $this->income->fresh()->row_version;
+    app()->forgetInstance('current_company');
+
+    $this->travel(1)->hours();
+    $since = now()->utc()->format('Y-m-d\TH:i:s\Z');
+    $this->postJson('/api/v1/invoices', syncInvoiceBody($this), $this->h)->assertCreated();
+
+    $account = collect($this->getJson("/api/v1/accounts?updated_since={$since}&per_page=100", $this->h)->assertOk()->json('data'))->firstWhere('id', $this->income->id);
+
+    expect($account)->not->toBeNull()
+        ->and($account['balance_cents'])->toBe(5000)
+        ->and($account['row_version'])->toBe($before);
 });
 
 // ---- deletions -------------------------------------------------------------------

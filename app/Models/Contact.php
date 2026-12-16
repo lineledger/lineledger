@@ -324,7 +324,7 @@ class Contact extends Model implements AuthenticatableContract, HasLocalePrefere
             ->where('jl.contact_id', $this->id)
             ->sum(DB::raw('jl.debit_cents - jl.credit_cents'));
 
-        $this->forceFill(['ar_balance_cents' => $balance])->saveQuietly();
+        $this->cacheBalance('ar_balance_cents', $balance);
 
         return $balance;
     }
@@ -353,9 +353,19 @@ class Contact extends Model implements AuthenticatableContract, HasLocalePrefere
             ->where('jl.contact_id', $this->id)
             ->sum(DB::raw('jl.credit_cents - jl.debit_cents'));
 
-        $this->forceFill(['ap_balance_cents' => $balance])->saveQuietly();
+        $this->cacheBalance('ap_balance_cents', $balance);
 
         return $balance;
+    }
+
+    /**
+     * Store a recomputed balance without moving updated_at: a customer being
+     * invoiced is not a change to the customer, so it mustn't put them in the
+     * API's `updated_since` feed (row_version ignores it too).
+     */
+    private function cacheBalance(string $column, int $cents): void
+    {
+        static::withoutTimestamps(fn () => $this->forceFill([$column => $cents])->saveQuietly());
     }
 
     /**

@@ -165,6 +165,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li><code>Idempotency-Key</code> — {{ __('send one on any POST and a retry returns the stored response instead of creating or posting twice.') }}</li>
             <li><code>ETag</code> / <code>If-Match</code> — {{ __('every record carries row_version; send it back as If-Match and a write that would overwrite someone else\'s change is refused with 412.') }}</li>
             <li><code>updated_since</code> — {{ __('every list can return only what changed since your last sync, paged by cursor, and GET /deletions lists what was deleted.') }}</li>
+            <li><code>is_active</code> — {{ __('customers, vendors and employees now return it, so a sync can tell when someone was made inactive. An invoice or payment posted to a customer doesn\'t count as a change to them.') }}</li>
             <li>{{ __('Reports') }} — {{ __('GET /reports/trial-balance, profit-and-loss, balance-sheet, cash-flow, general-ledger, ar-aging, ap-aging and sales-tax, with the same figures as the app and the AI assistant, and GET /invoice-lines. A new read-only reports:read scope covers them.') }}</li>
         </ul>
         <flux:text>

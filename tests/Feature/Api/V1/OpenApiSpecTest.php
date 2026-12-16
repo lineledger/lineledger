@@ -250,7 +250,7 @@ it('reflects the 1.1.0 schema additions', function () {
         ->and($schemas['DocumentLineInput']['properties']['unit_price_cents']['minimum'])->toBe(0);
 
     // Contacts.
-    expect($schemas['Contact']['properties'])->toHaveKeys(['first_name', 'last_name', 'tax_number', 'notes', 'created_at', 'default_income_account_id'])
+    expect($schemas['Contact']['properties'])->toHaveKeys(['first_name', 'last_name', 'tax_number', 'notes', 'is_active', 'created_at', 'updated_at', 'default_income_account_id'])
         ->and($schemas['ContactInput']['properties'])->toHaveKeys(['account_no', 'first_name', 'last_name']);
 
     // Accounts, journal entries, receipts, credit memos, refunds.

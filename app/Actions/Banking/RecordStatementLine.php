@@ -325,6 +325,8 @@ final class RecordStatementLine
 
         if ($changes !== []) {
             $contact->forceFill($changes)->saveQuietly();
+            // A quiet save skips the event that moves row_version.
+            $contact->bumpRowVersion();
         }
     }
 
