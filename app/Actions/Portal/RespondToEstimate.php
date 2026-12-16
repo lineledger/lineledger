@@ -3,16 +3,22 @@
 namespace App\Actions\Portal;
 
 use App\Contracts\CompanyAccess;
+use App\Enums\Activity;
 use App\Enums\EstimateResponse;
 use App\Enums\EstimateStatus;
+use App\Enums\PermissionAction;
 use App\Exceptions\EditLocks\EditLockLostException;
 use App\Exceptions\EditLocks\RecordEditLockedException;
 use App\Models\Company;
 use App\Models\Estimate;
 use App\Models\EstimateEmail;
+use App\Models\User;
+use App\Notifications\Sales\EstimateAnsweredNotification;
 use App\Services\EditLocks\EditLockManager;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -23,6 +29,8 @@ use Illuminate\Validation\ValidationException;
  * What they answer must be what they saw: the answer is refused while staff
  * have the estimate open to edit, and if it was opened or changed since the
  * page loaded.
+ *
+ * Staff are emailed as soon as it is recorded.
  */
 final class RespondToEstimate
 {
@@ -84,6 +92,27 @@ final class RespondToEstimate
         } catch (EditLockLostException) {
             $this->refuseAsChanged();
         }
+
+        // The answer is saved by now and stands, even if the email can't be sent.
+        rescue(fn () => Notification::send($this->staffToTell($company, $email), new EstimateAnsweredNotification($email, $company)));
+    }
+
+    /**
+     * Whoever sent the email the customer answered, or the owners when that
+     * person has left, is disabled or may no longer see estimates.
+     *
+     * @return Collection<int, User>
+     */
+    private function staffToTell(Company $company, EstimateEmail $email): Collection
+    {
+        $active = $company->members()->get()->reject(fn (User $user): bool => $user->isDisabled());
+
+        $sender = $active->filter(fn (User $user): bool => $user->id === $email->user_id
+            && $user->permissions($company)->allows(Activity::Estimates, PermissionAction::View));
+
+        return $sender->isNotEmpty()
+            ? $sender->values()
+            : $active->filter(fn (User $user): bool => $user->ownsCompany($company))->values();
     }
 
     private function record(Company $company, Estimate $estimate, EstimateEmail $email, EstimateResponse $response, string $name, ?string $note): void
