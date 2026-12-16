@@ -24,6 +24,7 @@ use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetCompanyUrlDefaults;
 use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\VerifyTurnstile;
+use App\Http\Middleware\WarnOfUntrustedProxy;
 use App\Models\Company;
 use App\Services\Deletion\DeletionBlocker;
 use App\Support\Http\TrustedHosts;
@@ -72,6 +73,11 @@ return Application::configure(basePath: dirname(__DIR__))
                 | Request::HEADER_X_FORWARDED_PORT
                 | Request::HEADER_X_FORWARDED_PROTO,
         );
+
+        // Appended, so it runs after TrustProxies: logs the address of a proxy
+        // whose HTTPS report was ignored, the usual cause of signed links that
+        // give a 403.
+        $middleware->append(WarnOfUntrustedProxy::class);
 
         // First in the group, so it runs before route-model binding loads a record
         // an edit form may compare against later saves (edit locks).
