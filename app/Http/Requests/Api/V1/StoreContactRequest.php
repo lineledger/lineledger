@@ -36,6 +36,7 @@ class StoreContactRequest extends FormRequest
             'notes' => ['nullable', 'string'],
             'is_active' => ['sometimes', 'boolean'],
             'invoice_emails_enabled' => ['sometimes', 'boolean'],
+            'invoice_email_message' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'reminder_emails_enabled' => ['sometimes', 'boolean'],
 
             'billing_address' => ['nullable', 'array'],

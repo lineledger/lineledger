@@ -1080,7 +1080,7 @@ new #[Title('Chart of Accounts')] class extends Component {
                                         @if ($depth > 0)
                                             <span class="me-1 text-muted-foreground" aria-hidden="true">&rsaquo;</span>
                                         @endif
-                                        <a href="{{ $ledgerUrl }}" wire:navigate class="hover:underline" title="{{ __('View ledger') }}">{{ $account->displayName() }}</a>
+                                        <a href="{{ $ledgerUrl }}" wire:navigate class="hover:underline" title="{{ filled($account->description) ? $account->description : __('View ledger') }}" data-test="account-name-link">{{ $account->displayName() }}</a>
                                         @if ($account->is_system)
                                             <flux:badge color="zinc" size="sm" class="ms-2">{{ __('System') }}</flux:badge>
                                         @endif

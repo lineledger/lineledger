@@ -36,7 +36,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             <li>{{ __('Select New customer in the top-right corner.') }}</li>
             <li>{{ __('On the Profile tab, enter a Display name — this is what you will pick from lists everywhere else in the app. Add the Company name, the contact person’s name and Job title, their Email, and a Work phone or Mobile phone if you have them. Email is what the app uses when you send an invoice or a statement. The form warns you if the name matches a customer you already have.') }}</li>
             <li>{{ __('On the Address tab, fill in the Bill to address and, if goods go somewhere else, the Ship to address. Same as billing copies one to the other.') }}</li>
-            <li>{{ __('On the Payment & billing tab, set Default terms (they auto-populate on new invoices), a Default tax code, a Preferred payment method, and a Credit limit. Sub-customer of nests this customer as a job under another one. The two Email preferences switches decide whether LineLedger may email this customer at all — see Payment reminders below.') }}</li>
+            <li>{{ __('On the Payment & billing tab, set Default terms (they auto-populate on new invoices), a Default tax code, a Preferred payment method, and a Credit limit. Sub-customer of nests this customer as a job under another one. The two Email preferences switches decide whether LineLedger may email this customer at all — see Payment reminders below. Default message on invoice emails, under them, is the wording this customer’s invoice emails start from; leave it blank to use the one in Settings → Invoices.') }}</li>
             <li>{{ __('Use the Tax info tab for the customer’s Business / Tax number, Notes for internal notes the customer never sees, and Attachments for contracts or other files (PDF, images, or Office docs up to 10 MB each).') }}</li>
             <li>{{ __('Select Save.') }}</li>
         </ol>
@@ -54,7 +54,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/customers/customer-form-billing-tab.png') }}"
-            alt="{{ __('The Payment & billing tab with default terms, tax code, preferred payment method, credit limit, Sub-customer of, the Email preferences switches, and the Opening balance box') }}"
+            alt="{{ __('The Payment & billing tab with default terms, tax code, preferred payment method, credit limit, Sub-customer of, the Email preferences switches and default invoice email message, and the Opening balance box') }}"
             caption="{{ __('The Payment & billing tab. Defaults set here flow onto every new invoice for this customer; the Opening balance box appears only while you are creating the customer.') }}"
         />
 
@@ -147,7 +147,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             <li>{{ __('In the send dialog, confirm the To address, add any CC or BCC recipients, edit the message, and select Send.') }}</li>
         </ol>
         <flux:text>
-            {{ __('Everyone on the To, CC, and BCC lines receives the same email — your message, the PDF, and the View & pay invoice button — so copy only people who should be able to open the invoice online. Tick “CC my business email” to copy yourself. The Replies go to box shows where customer replies will land; it is read-only in the dialog and changes under Settings → Invoices. The Message starts from the default message set there too, and you can edit it for this send. A posted invoice shows its status, a link to the journal entry it created, and a running Balance due as payments come in.') }}
+            {{ __('Everyone on the To, CC, and BCC lines receives the same email — your message, the PDF, and the View & pay invoice button — so copy only people who should be able to open the invoice online. Tick “CC my business email” to copy yourself. The Replies go to box shows where customer replies will land; it is read-only in the dialog and changes under Settings → Invoices. The Message starts from the customer’s own default message, set on the Payment & billing tab of the customer form, or from the one in Settings → Invoices when they have none, and you can edit it for this send. A posted invoice shows its status, a link to the journal entry it created, and a running Balance due as payments come in.') }}
         </flux:text>
 
         <x-docs.figure

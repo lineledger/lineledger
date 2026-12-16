@@ -104,3 +104,49 @@ it('leaves the credit limit null when left blank', function () {
 
     expect(Contact::query()->where('display_name', 'No Limit Co')->value('credit_limit_cents'))->toBeNull();
 });
+
+it('saves, reloads and clears the default message on invoice emails', function () {
+    $customer = Contact::create(['display_name' => 'Acme', 'is_customer' => true]);
+
+    Livewire::test('pages::customers.index', ['company' => $this->company])
+        ->call('openEdit', $customer->id)
+        ->assertSet('f_invoice_email_message', '')
+        ->set('formTab', 'billing')
+        ->assertSeeHtml('data-test="customer-invoice-email-message"')
+        ->set('f_invoice_email_message', "  Hi Dana,\nyour invoice is attached.  ")
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertSet('f_invoice_email_message', '')
+        ->call('openEdit', $customer->id)
+        ->assertSet('f_invoice_email_message', "Hi Dana,\nyour invoice is attached.")
+        ->set('f_invoice_email_message', "  \n ")
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($customer->fresh()->invoice_email_message)->toBeNull();
+});
+
+it('rejects a default invoice email message longer than the send dialog accepts', function () {
+    Livewire::test('pages::customers.index', ['company' => $this->company])
+        ->call('openCreate')
+        ->set('f_display_name', 'Acme')
+        ->set('f_invoice_email_message', str_repeat('a', 2001))
+        ->call('save')
+        ->assertHasErrors(['f_invoice_email_message' => 'max']);
+});
+
+it('gives a sub-customer an invoice email message of its own, apart from its parent\'s', function () {
+    $parent = Contact::create(['display_name' => 'Acme', 'is_customer' => true, 'invoice_email_message' => 'For Acme.']);
+    $job = Contact::create(['display_name' => 'Job 1', 'is_customer' => true, 'parent_id' => $parent->id]);
+
+    expect($this->company->invoiceEmailMessageFor($job))->toStartWith('Please find your invoice attached.');
+
+    Livewire::test('pages::customers.index', ['company' => $this->company])
+        ->call('openEdit', $job->id)
+        ->set('f_invoice_email_message', 'For Job 1.')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($this->company->invoiceEmailMessageFor($job->fresh()))->toBe('For Job 1.')
+        ->and($this->company->invoiceEmailMessageFor($parent->fresh()))->toBe('For Acme.');
+});

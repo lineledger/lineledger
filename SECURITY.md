@@ -13,7 +13,7 @@ Instead, report privately by either:
 
 - Using GitHub's **[Private vulnerability reporting](../../security/advisories/new)**
   (the "Report a vulnerability" button under the repository's *Security* tab), or
-- Emailing hello@lineledger.ca.
+- Emailing hello@lineledger.com.
 
 Please include as much as you can:
 
@@ -49,7 +49,7 @@ for such research, provided that you:
 - Do not exploit the issue beyond the minimum necessary to demonstrate it.
 
 If you are unsure whether a specific test is acceptable, ask us first at
-hello@lineledger.ca.
+hello@lineledger.com.
 
 ## Scope
 
@@ -57,7 +57,8 @@ hello@lineledger.ca.
 
 - The LineLedger source code in this repository.
 
-LineLedger is self-hosted software; there is no official hosted service.
+The same source code runs self-hosted installs and **LineLedger Books**, the hosted
+service operated by Local Foundry Inc.
 
 **Supported versions:** security fixes are issued for the **latest release** only.
 The current release is listed in [CHANGELOG.md](CHANGELOG.md); if you're self-hosting
@@ -68,8 +69,9 @@ an older version, upgrade before reporting a bug that may already be fixed.
 - Third-party dependencies — please report those to their respective maintainers.
 - Third-party services we rely on (for example our payment processor and
   infrastructure providers) — report those to the relevant vendor.
-- Running LineLedger deployments, including the public demo (`demo.lineledger.com`,
-  `.ca` and `.co.uk`) and self-hosted instances. If you find a flaw while using one,
-  report it as a flaw in the source code; don't test against the deployment.
+- Running LineLedger deployments, including LineLedger Books (`books.lineledger.com`,
+  `.ca` and `.co.uk`), the public demo (`demo.lineledger.com`, `.ca` and `.co.uk`) and
+  self-hosted instances. If you find a flaw while using one, report it as a flaw in
+  the source code; don't test against the deployment.
 - Findings that require physical access, social engineering of our staff, or
   denial-of-service testing.
