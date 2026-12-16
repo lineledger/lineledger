@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.6` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.7` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -32,7 +32,7 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.6 add none). Each
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.7 add none). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
@@ -51,6 +51,98 @@ newest first.
   or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
+
+## 1.5.6 → 1.5.7
+
+Released 2026-12-16. **This release includes security fixes, so upgrade soon:** Symfony
+moves to 8.2.2 for advisories published the same day. A bank deposit can be applied to a
+customer's open invoices from the statement import or For Review, and For Review finds
+payments recorded after the import. Estimates can be emailed to customers, who accept or
+reject them online. Each customer can have their own default email messages, and the
+Journal Entries list has filters, columns and downloads. The full list is in
+`CHANGELOG.md`.
+
+PHP `^8.5` and Laravel 13.46 are the same as in 1.5.6. Eight Symfony packages move from
+8.2.1 to 8.2.2 and no other dependency changes. `docker-compose.yml`, `backup.sh` and
+`restore.sh` are unchanged. **Three migrations, no new backfills, and no new settings.**
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.7` in the filenames.
+
+### What happens
+
+- **The migrations** add one table, `estimate_emails`, and columns that stay empty until
+  someone uses the new features: `invoice_email_message` and `estimate_email_message` on
+  `contacts`, `estimate_email_default_message` on `invoice_settings`, and
+  `suggested_invoice_allocations` and `rejected_journal_entry_ids` on
+  `bank_statement_lines`. Nothing is backfilled, and nothing already posted changes.
+- **Lines already waiting in For Review may become a Possible match.** Opening the page
+  checks them against the books, and a line whose amount is already recorded within a few
+  days of the bank's date asks you to confirm the match or say it isn't one. Nothing
+  posts until you choose.
+- **Anyone who can work For Review can apply a deposit to invoices,** even without access
+  to customer payments. Paying bills from a bank line already worked this way.
+- **The estimate form starts with the fields your invoices show,** instead of all of them.
+  The **Fields** menu on the form changes them.
+- **The log may name a reverse proxy that isn't trusted.** If it does, add the address to
+  `TRUSTED_PROXIES`; `README.md` → HTTPS / reverse proxy has examples. Nothing is trusted
+  automatically.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.7 (or stay on 1.5, which moves to 1.5.7 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.5.6 `docker-compose.yml` is the 1.5.7 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.7 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.7 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.7`. An estimate's **Actions** menu has **Send by
+email**, and the Journal Entries list has **Columns** and **Download**.
+
+### Rolling back
+
+Going back brings back the Symfony versions with the published advisories, so do it only
+if you must, and not for long. The schema changes are an added table and added columns,
+which 1.5.6 ignores, so you can deploy 1.5.6 again (`LINELEDGER_VERSION=1.5.6`, or
+`v1.5.6`) without a restore.
+
+**First, while still on 1.5.7, run this.** 1.5.6 doesn't know the label 1.5.7 puts on a
+bank line it suggested an invoice for, and For Review and the statement import fail on
+such a line:
+
+```bash
+php artisan tinker --execute='DB::table("bank_statement_lines")->where("suggestion_source", "open_invoice")->update(["suggestion_source" => null]);'
+```
+
+On Docker, put `docker compose exec app` in front of it. It changes only that label, not
+the payments already recorded. What 1.5.6 does with the rest:
+
+- **Decide every Possible match in For Review before going back.** 1.5.6 shows them as
+  ordinary lines, and accepting one posts the money a second time.
+- **Links in estimate emails stop working.** Answers customers already gave stay on the
+  estimates.
+- **Default email messages for a customer are kept but not used.** Invoice emails go back
+  to the default message in Settings → Invoices.
 
 ## 1.5.5 → 1.5.6
 
