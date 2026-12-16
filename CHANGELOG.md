@@ -78,6 +78,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Built-in invoice email text follows the customer's language.** With no default message set,
   the text was in the sender's language while the rest of the email was in the customer's.
 
+### Security
+
+- **Symfony updated to 8.2.2.** `symfony/http-foundation`, `http-kernel`, `routing`, `mime`,
+  `mailer`, `serializer`, `error-handler` and `psr-http-message-bridge` move from 8.2.1. They
+  fix advisories published on 2026-12-16, among them CVE-2026-149647 (a `#` in the query string
+  let clients bypass signed URLs through the PSR-7 bridge), CVE-2026-149602 and CVE-2026-149622
+  (clients could choose their IP behind a trusted proxy) and CVE-2026-149610 (bare line feeds in
+  a message sent as SMTP commands). Lock file only; no other dependency changed.
+
 ## [1.5.6] - 2026-12-14
 
 **Highlights.** Global search finds documents by amount, date, account, contact and
