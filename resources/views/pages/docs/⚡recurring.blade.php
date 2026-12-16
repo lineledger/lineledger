@@ -129,7 +129,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Two things must be true before an email goes out') }}">
-            {{ __('Issue and email only sends to a customer who has an email address on file and whose Email invoices to this customer switch is turned on — and that switch is off for every new customer. Open the customer, go to the Payment & billing tab, and switch it on under Email preferences. When either condition is missing, the invoice is still posted but nothing is sent, and the app does not warn you; the invoice simply sits in the Generated documents table unsent. If an automatic post would land in a locked period, the app leaves that invoice as a draft (which is never emailed) and keeps the run going instead of failing. The default email wording comes from Settings → Invoices.') }}
+            {{ __('Issue and email only sends to a customer who has an email address on file and whose Email invoices to this customer switch is turned on — and that switch is off for every new customer. Open the customer, go to the Payment & billing tab, and switch it on under Email preferences. When either condition is missing, the invoice is still posted but nothing is sent, and the app does not warn you; the invoice simply sits in the Generated documents table unsent. If an automatic post would land in a locked period, the app leaves that invoice as a draft (which is never emailed) and keeps the run going instead of failing. The email’s wording is the customer’s Default message on invoice emails, on that same tab, or the default message in Settings → Invoices when they have none.') }}
         </x-docs.callout>
 
         <x-docs.figure

@@ -16,7 +16,8 @@ use App\Models\Contact;
  *   billing_address: {line1,line2,city,region,postal_code,country},
  *   shipping_address: {...},
  *   default_terms_id, default_tax_code_id,
- *   default_income_account_id, default_expense_account_id
+ *   default_income_account_id, default_expense_account_id,
+ *   invoice_email_message (absent leaves it alone on update)
  */
 final class SaveContact
 {
@@ -67,6 +68,12 @@ final class SaveContact
             if (array_key_exists($preference, $data)) {
                 $attributes[$preference] = (bool) $data[$preference];
             }
+        }
+
+        // Absent means "leave alone" here too, so a client that predates the
+        // field can't wipe a message typed in the app.
+        if (array_key_exists('invoice_email_message', $data)) {
+            $attributes['invoice_email_message'] = filled($data['invoice_email_message']) ? trim($data['invoice_email_message']) : null;
         }
 
         if ($contact && $contact->exists) {
