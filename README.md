@@ -926,6 +926,16 @@ docker compose exec app php artisan tinker
 The app hashes it when it saves. This skips the password-strength rules, so choose a
 strong one, and the account's two-factor authentication still applies.
 
+### If the verification link gives a 403
+
+The email arrives, but its link opens a **403** page saying the signature is invalid.
+Behind a reverse proxy, this almost always means LineLedger doesn't trust the proxy. It
+then sees plain HTTP, while the link was signed for the `https://` address in `APP_URL`.
+File uploads fail for the same reason. Set `TRUSTED_PROXIES`, and have the proxy send
+`X-Forwarded-Proto` and the original `Host`:
+[HTTPS / reverse proxy](#https--reverse-proxy) has a complete example. The same link
+works once that is fixed, unless it is more than an hour old; then request a new one.
+
 ### Upgrading
 
 Release notes and anything a specific version needs are in
@@ -1168,6 +1178,62 @@ included. The app answers only on its host (any other gets 400 Bad Request),
 so list any other names it's reached by in `TRUSTED_HOSTS`. Leave
 `TRUSTED_PROXIES` empty in cases 2 and 3: with the app reached directly, a
 forwarding header from a client is just client input.
+
+#### Example: a proxy on the same server
+
+`books.example.com` is served by Apache or nginx on the Docker host, which holds the
+certificate and forwards to LineLedger on port 8080. In `.env`:
+
+```env
+APP_URL=https://books.example.com
+HTTP_PORT=127.0.0.1:8080
+TRUSTED_PROXIES=172.16.0.0/12
+```
+
+`TRUSTED_PROXIES` is the address the *container* sees the proxy connect from. With
+the proxy on the Docker host, that is the Docker network's gateway, not the server's
+public IP and not your visitors' addresses. To see your network's range:
+
+```bash
+docker network inspect lineledger_default --format '{{(index .IPAM.Config 0).Subnet}}'
+```
+
+`172.16.0.0/12` covers anything from `172.16.x.x` to `172.31.x.x`. If yours is outside
+that, such as `192.168.16.0/20`, set `TRUSTED_PROXIES` to the range the command prints.
+
+**Apache**, inside the `<VirtualHost>` for port 443. It needs the `proxy`, `proxy_http`
+and `headers` modules. A control panel such as DirectAdmin has its own page for custom
+virtual host configuration; put it there, so the panel doesn't overwrite it.
+
+```apache
+ProxyPreserveHost On
+RequestHeader set X-Forwarded-Proto "https"
+ProxyPass / http://127.0.0.1:8080/
+ProxyPassReverse / http://127.0.0.1:8080/
+```
+
+Apache adds `X-Forwarded-For` itself. If your certificate renews through a file Apache
+serves from `/.well-known/acme-challenge/`, put
+`ProxyPass /.well-known/acme-challenge/ !` above the `ProxyPass /` line, so that request
+isn't sent to LineLedger.
+
+**nginx**, inside the `server` block that listens on 443:
+
+```nginx
+client_max_body_size 120m;
+
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+}
+```
+
+Without `client_max_body_size`, nginx refuses uploads over 1 MB.
+
+Reload the proxy, then run `docker compose up -d`. `docker compose restart` is not
+enough: it keeps the old `.env` values.
 
 ### Optional services
 
@@ -1614,7 +1680,8 @@ release branch), so a deploy always lands on a version you chose. After the depl
   verification links and file uploads fail behind a proxy** — the app doesn't
   trust the proxy, so it sees the proxy's address and plain HTTP. Set
   `TRUSTED_PROXIES` to the proxy's address (Cloudflare's ranges for a
-  Cloudflare-proxied domain).
+  Cloudflare-proxied domain). For Docker, see the example under
+  [HTTPS / reverse proxy](#https--reverse-proxy).
 - **MCP OAuth connect fails with a 500 on the authorize or token step** and the log
   shows `Key path ".../storage/oauth-private.key" does not exist or is not
   readable` — Passport keys weren't generated. Run `php artisan passport:keys` once
