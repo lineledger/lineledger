@@ -288,7 +288,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Importing bank statements?') }}">
-            {{ __('Record the payment before you import the statement it appears on, and the import will match the two. See') }}
+            {{ __('You can record the payment from the bank line itself, and one you have already recorded is matched to it. See') }}
             <a class="underline" href="{{ route('docs.banking') }}#matching-invoice-payments" wire:navigate>{{ __('Matching a customer’s invoice payment') }}</a>{{ __('.') }}
         </x-docs.callout>
 

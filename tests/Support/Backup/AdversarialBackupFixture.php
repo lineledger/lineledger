@@ -578,6 +578,17 @@ final class AdversarialBackupFixture
             'suggested_contact_id' => $ctx['vendor']->id,
             'suggested_bill_allocations' => [['bill_id' => $bill->id, 'amount_cents' => 100]],
         ]);
+
+        // Money in offered to an invoice, with an entry someone said it is not.
+        BankStatementLine::factory()->create([
+            'company_id' => $company->id,
+            'bank_statement_import_id' => $import->id,
+            'account_id' => $ctx['bank']->id,
+            'amount_cents' => 100,
+            'match_status' => StatementLineMatchStatus::Unmatched,
+            'suggested_invoice_allocations' => [['invoice_id' => Invoice::query()->orderBy('id')->firstOrFail()->id, 'amount_cents' => 100]],
+            'rejected_journal_entry_ids' => [$matchedLine->journal_entry_id],
+        ]);
     }
 
     /**

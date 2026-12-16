@@ -807,6 +807,8 @@ final class RowTransformer
         ],
         'bank_statement_lines' => [
             ['column' => 'suggested_bill_allocations', 'path' => '*.bill_id', 'table' => 'bills'],
+            ['column' => 'suggested_invoice_allocations', 'path' => '*.invoice_id', 'table' => 'invoices'],
+            ['column' => 'rejected_journal_entry_ids', 'path' => '*', 'table' => 'journal_entries'],
         ],
         'payroll_slip_filing_lines' => [
             // The slip's own copy of the employee, alongside the contact_id column.

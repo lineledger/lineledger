@@ -8,14 +8,16 @@ use App\Models\BankReconciliation;
 use App\Models\BankStatementLine;
 use App\Models\JournalLine;
 use App\Services\Banking\AccountCurrencyAmounts;
+use App\Services\Banking\Import\LateMatchFinder;
 use App\Services\Banking\Import\StatementMatcher;
 use App\Services\Reconciliation\BankReconciliationService;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Settles a "Possible match" left behind by a statement import: the matcher
- * found an entry already in the books for the same amount, but on another date
- * or among several, so a person decides ({@see StatementMatcher}).
+ * Settles a "Possible match": an entry already in the books for the same amount
+ * that a person has to decide on. The import found it on another date or among
+ * several ({@see StatementMatcher}), or it was recorded after the import
+ * ({@see LateMatchFinder}).
  *
  * confirm() links the line to that entry and posts nothing. The entry may have
  * changed since the import suggested it, so it is checked again: still posted,
@@ -23,7 +25,8 @@ use Illuminate\Support\Facades\DB;
  * line. When the reconciliation the import filled in is still open the entry is
  * ticked there, as a match confirmed before the import would have been.
  *
- * reject() drops the suggestion, so the line can be categorized like any other.
+ * reject() drops the suggestion, so the line can be categorized like any other,
+ * and remembers the entry so For Review doesn't offer it again.
  */
 final class ResolvePossibleMatch
 {
@@ -57,7 +60,13 @@ final class ResolvePossibleMatch
     public function reject(BankStatementLine $line): void
     {
         DB::transaction(function () use ($line): void {
-            $this->lockPossibleMatch($line)->forceFill([
+            $line = $this->lockPossibleMatch($line);
+            $entryId = JournalLine::query()->whereKey($line->matched_journal_line_id)->value('journal_entry_id');
+
+            $line->forceFill([
+                'rejected_journal_entry_ids' => $entryId === null
+                    ? $line->rejected_journal_entry_ids
+                    : array_values(array_unique([...$line->rejectedJournalEntryIds(), (int) $entryId])),
                 'match_status' => StatementLineMatchStatus::Unmatched->value,
                 'matched_journal_line_id' => null,
                 'match_confidence' => null,
