@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the customer's name, note and the total they saw. The link works through the
   estimate's expiry date (90 days when it has none), and an answer is refused if the estimate
   changed after the page was opened.
+- **An email when a customer answers an estimate.** Whoever sent the estimate is told straight
+  away that it was accepted or rejected, with the customer's name, note and total. If they have
+  left or can no longer see estimates, the Owner is told instead.
 - **Choose the fields on estimates.** The estimate form has the **Fields** menu invoices have,
   and the estimate page has **Columns**. They share the organization's invoice settings, so
   an estimate now starts with the fields your invoices show instead of all of them. With the

@@ -124,7 +124,7 @@ new #[Title('Documentation — Estimates')] class extends Component {}; ?>
         />
 
         <flux:text>
-            {{ __('When the customer answers online they give their name and can add a note. The estimate becomes Accepted or Rejected right away, and the answer appears under Emails with their name, the time, and the total they saw. They can answer once, while the estimate is Pending; to change it after that, use the Actions menu.') }}
+            {{ __('When the customer answers online they give their name and can add a note. The estimate becomes Accepted or Rejected right away, and the answer appears under Emails with their name, the time, and the total they saw. Whoever sent the estimate is emailed the answer straight away; if they can no longer open estimates, the Owner is emailed instead. The customer can answer once, while the estimate is Pending; to change it after that, use the Actions menu.') }}
         </flux:text>
 
         <x-docs.figure

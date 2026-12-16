@@ -3,14 +3,19 @@
 use App\Actions\Sales\SaveEstimate;
 use App\Enums\EstimateResponse;
 use App\Enums\EstimateStatus;
+use App\Enums\PredefinedRole;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Estimate;
 use App\Models\EstimateEmail;
+use App\Models\User;
+use App\Notifications\Sales\EstimateAnsweredNotification;
 use App\Services\Deletion\TransactionDeleter;
 use App\Services\EditLocks\EditLockManager;
 use App\Support\Locales;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Notifications\Dispatcher;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 /*
@@ -258,4 +263,69 @@ it('opens in the customer\'s language without changing the visitor\'s own', func
         ->assertCookieMissing(Locales::COOKIE);
 
     $this->withCookie(Locales::COOKIE, 'en')->get(($this->url)())->assertSee('Accept estimate');
+});
+
+it('emails whoever sent the estimate as soon as the customer answers', function (string $method, string $subject, string $line) {
+    Notification::fake();
+    $owner = actAsCompanyOwner($this->company);
+    $sender = predefinedRoleMember($this->company, PredefinedRole::Sales);
+    $this->email->update(['user_id' => $sender->id]);
+
+    ($this->page)()->set('name', 'Dana Buyer')->set('note', 'Start in July. [Pay here](https://evil.test)')->call($method)->assertHasNoErrors();
+
+    Notification::assertSentToTimes($sender, EstimateAnsweredNotification::class, 1);
+    Notification::assertNotSentTo($owner, EstimateAnsweredNotification::class);
+    Notification::assertSentTo($sender, EstimateAnsweredNotification::class, function ($notification) use ($sender, $subject, $line) {
+        $mail = $notification->toMail($sender);
+        $html = (string) $mail->render();
+
+        expect($mail->subject)->toBe($subject.$this->company->name)
+            ->and($mail->introLines[0])->toBe($line)
+            ->and($mail->actionUrl)->toEndWith("/{$this->company->slug}/estimates/{$this->estimate->id}")
+            ->and($html)->toContain('Start in July.')
+            ->and($html)->not->toContain('href="https://evil.test"');
+
+        return true;
+    });
+})->with([
+    'accept' => ['accept', 'Estimate EST-SEND-1 accepted by Acme — ', 'Dana Buyer accepted estimate EST-SEND-1 for Acme, 100.00 CAD.'],
+    'reject' => ['reject', 'Estimate EST-SEND-1 rejected by Acme — ', 'Dana Buyer rejected estimate EST-SEND-1 for Acme, 100.00 CAD.'],
+]);
+
+it('emails the owner when the sender can no longer see the estimate', function (Closure $sender) {
+    Notification::fake();
+    $owner = actAsCompanyOwner($this->company);
+    $user = $sender($this->company);
+    $this->email->update(['user_id' => $user?->id]);
+
+    ($this->page)()->set('name', 'Dana')->call('accept')->assertHasNoErrors();
+
+    Notification::assertSentToTimes($owner, EstimateAnsweredNotification::class, 1);
+    Notification::assertCount(1);
+})->with([
+    'no sender on record' => [fn () => null],
+    'left the organization' => [fn () => User::factory()->create()],
+    'account disabled' => [fn (Company $company) => tap(predefinedRoleMember($company, PredefinedRole::Sales), fn (User $user) => $user->forceFill(['disabled_at' => now()])->save())],
+    'role without estimates' => [fn (Company $company) => predefinedRoleMember($company, PredefinedRole::PayrollProcessor)],
+]);
+
+it('emails nobody when the answer is refused', function () {
+    Notification::fake();
+    actAsCompanyOwner($this->company);
+    $this->estimate->update(['status' => EstimateStatus::Rejected]);
+
+    ($this->page)()->set('name', 'Dana')->call('accept')->assertHasErrors(['response']);
+
+    Notification::assertNothingSent();
+});
+
+it('keeps the answer when the email to staff cannot be sent', function () {
+    actAsCompanyOwner($this->company);
+    $this->mock(Dispatcher::class)->shouldReceive('send')->andThrow(new RuntimeException('Queue is down'));
+    Notification::clearResolvedInstances();
+    Notification::swap(app(Dispatcher::class));
+
+    ($this->page)()->set('name', 'Dana')->call('accept')->assertHasNoErrors();
+
+    expect($this->estimate->fresh()->status)->toBe(EstimateStatus::Accepted);
 });
