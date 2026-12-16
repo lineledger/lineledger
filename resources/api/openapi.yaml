@@ -3050,6 +3050,7 @@ components:
         is_customer: { type: boolean }
         is_vendor: { type: boolean }
         is_employee: { type: boolean }
+        is_active: { type: boolean, description: "False once the contact is made inactive: kept for its history, but no longer offered on new documents." }
         invoice_emails_enabled: { type: boolean, description: "Whether invoices are emailed to this contact. Opt-in; defaults to false." }
         invoice_email_message: { type: [string, "null"], description: "This customer's default message on invoice emails. Null uses the organization's default message." }
         reminder_emails_enabled: { type: boolean, description: "Whether payment reminders are emailed to this contact. Opt-in; defaults to false." }
@@ -3061,12 +3062,12 @@ components:
         notes: { type: [string, "null"] }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
-        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
+        updated_at: { type: [string, 'null'], format: date-time, description: "When the contact last changed (UTC); moves with row_version, and not when only the contact's balance changes (an invoice or payment is posted). What updated_since filters on." }
     ContactInput:
       type: object
       description: >
         The role (customer, vendor, employee) comes from the endpoint the contact
-        is created through, not from the body. account_no, is_active and
+        is created through, not from the body. account_no and
         default_expense_account_id are accepted and stored but not echoed in the
         response.
       required: [display_name]
@@ -3709,7 +3710,7 @@ components:
         balance_cents: { type: integer, description: "Posted balance in the account's normal-balance sense." }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
-        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
+        updated_at: { type: [string, 'null'], format: date-time, description: "When the account last changed (UTC). Moves with row_version, and also when only balance_cents changes, which leaves row_version alone. What updated_since filters on." }
     AccountSubtype:
       type: string
       description: The account's subtype; the type and normal balance follow from it.
@@ -4624,6 +4625,7 @@ components:
           is_customer: true
           is_vendor: false
           is_employee: false
+          is_active: true
           invoice_emails_enabled: true
           reminder_emails_enabled: true
           billing_address:
@@ -4662,6 +4664,7 @@ components:
             is_customer: true
             is_vendor: false
             is_employee: false
+            is_active: true
             invoice_emails_enabled: true
             reminder_emails_enabled: true
             billing_address:

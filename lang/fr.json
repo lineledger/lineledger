@@ -10327,6 +10327,7 @@
   "customer": "client",
   "customer balances": "soldes clients",
   "customer name": "nom du client",
+  "customers, vendors and employees now return it, so a sync can tell when someone was made inactive. An invoice or payment posted to a customer doesn't count as a change to them.": "les clients, fournisseurs et employés le renvoient maintenant, pour qu'une synchronisation sache quand quelqu'un a été rendu inactif. Une facture ou un paiement comptabilisé pour un client ne compte pas comme une modification du client.",
   "day": "jour",
   "day of the month": "jour du mois",
   "days": "jours",

@@ -167,6 +167,8 @@ final class MergeContacts
                 }
                 if ($updates !== []) {
                     $survivor->forceFill($updates)->saveQuietly();
+                    // A quiet save skips the event that moves row_version.
+                    $survivor->bumpRowVersion();
                 }
 
                 $survivor->recomputeArBalance();

@@ -87,10 +87,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inside the write's transaction. Every list accepts `updated_since` (changed
   records, oldest first, paged by an opaque `cursor`), and the new
   `GET /api/v1/deletions?since=` lists deleted records, filtered to what the key
-  can read. Without the new headers and parameters the API behaves as before. Run
-  the migrations: `row_version` and a sync index on the 23 tables the API serves,
-  and a new `api_tombstones` table (not included in organization backups, so a
-  restored organization starts a fresh sync).
+  can read. Customers, vendors and employees also return `is_active`, and posting an
+  invoice or payment to one doesn't count as a change to them (discussion #338).
+  Without the new headers and parameters the API behaves as before. Run the
+  migrations: `row_version` and a sync index on the 23 tables the API serves, and a
+  new `api_tombstones` table (not included in organization backups, so a restored
+  organization starts a fresh sync).
 
 - **Reports over the REST API.** `GET /api/v1/reports/trial-balance`,
   `profit-and-loss`, `balance-sheet`, `cash-flow`, `general-ledger` (one account,
