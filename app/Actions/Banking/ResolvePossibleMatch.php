@@ -1,0 +1,113 @@
+<?php
+
+namespace App\Actions\Banking;
+
+use App\Enums\StatementLineMatchStatus;
+use App\Exceptions\Posting\PostingValidationException;
+use App\Models\BankReconciliation;
+use App\Models\BankStatementLine;
+use App\Models\JournalLine;
+use App\Services\Banking\AccountCurrencyAmounts;
+use App\Services\Banking\Import\StatementMatcher;
+use App\Services\Reconciliation\BankReconciliationService;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Settles a "Possible match" left behind by a statement import: the matcher
+ * found an entry already in the books for the same amount, but on another date
+ * or among several, so a person decides ({@see StatementMatcher}).
+ *
+ * confirm() links the line to that entry and posts nothing. The entry may have
+ * changed since the import suggested it, so it is checked again: still posted,
+ * not voided, not cleared, the same amount, and not taken by another statement
+ * line. When the reconciliation the import filled in is still open the entry is
+ * ticked there, as a match confirmed before the import would have been.
+ *
+ * reject() drops the suggestion, so the line can be categorized like any other.
+ */
+final class ResolvePossibleMatch
+{
+    public function __construct(private readonly BankReconciliationService $reconciliations) {}
+
+    /**
+     * @throws PostingValidationException when the suggested entry can no longer be this line
+     */
+    public function confirm(BankStatementLine $line): void
+    {
+        DB::transaction(function () use ($line): void {
+            $line = $this->lockPossibleMatch($line);
+
+            // Locked so two statement lines can't both take the same entry.
+            $bookLine = JournalLine::query()->lockForUpdate()->find($line->matched_journal_line_id);
+
+            if ($bookLine === null || ! $this->stillMatches($line, $bookLine)) {
+                throw new PostingValidationException(__('That entry no longer matches this transaction. It may have been changed, voided or matched already. Choose Not a match to categorize the transaction instead.'));
+            }
+
+            $line->forceFill(['match_status' => StatementLineMatchStatus::Matched->value])->save();
+
+            $reconciliation = $this->openReconciliationFor($line);
+
+            if ($reconciliation !== null) {
+                $this->reconciliations->markLines($reconciliation, [(int) $bookLine->id]);
+            }
+        });
+    }
+
+    public function reject(BankStatementLine $line): void
+    {
+        DB::transaction(function () use ($line): void {
+            $this->lockPossibleMatch($line)->forceFill([
+                'match_status' => StatementLineMatchStatus::Unmatched->value,
+                'matched_journal_line_id' => null,
+                'match_confidence' => null,
+                'match_reason' => null,
+            ])->save();
+        });
+    }
+
+    private function lockPossibleMatch(BankStatementLine $line): BankStatementLine
+    {
+        $fresh = BankStatementLine::query()->lockForUpdate()->find($line->id);
+
+        if ($fresh === null || ! $fresh->isPossibleMatch()) {
+            throw new PostingValidationException(__('This transaction is no longer waiting for a match to be confirmed.'));
+        }
+
+        return $fresh;
+    }
+
+    private function stillMatches(BankStatementLine $line, JournalLine $bookLine): bool
+    {
+        $amounts = AccountCurrencyAmounts::for($line->account()->firstOrFail());
+
+        $candidate = $amounts->withAmounts(JournalLine::query()
+            ->whereKey($bookLine->id)
+            ->where('account_id', $line->account_id)
+            ->where('is_posted', true)
+            ->whereNull('cleared_at')
+            ->whereNull('bank_reconciliation_id')
+            ->whereHas('journalEntry', fn ($q) => $q->where('is_posted', true)->whereNull('voided_at'))
+            ->withoutUnsettledVoids())
+            ->first();
+
+        return $candidate !== null
+            && $amounts->signedCents($candidate) === (int) $line->amount_cents
+            && ! BankStatementLine::query()
+                ->whereKeyNot($line->id)
+                ->where('matched_journal_line_id', $bookLine->id)
+                ->whereIn('match_status', [StatementLineMatchStatus::Matched->value, StatementLineMatchStatus::Created->value])
+                ->exists();
+    }
+
+    /**
+     * The reconciliation the line's import filled in, while it is in progress.
+     * None before the import is finished: that step ticks its matches itself.
+     */
+    private function openReconciliationFor(BankStatementLine $line): ?BankReconciliation
+    {
+        $id = $line->import()->value('bank_reconciliation_id');
+
+        return $id === null ? null : BankReconciliation::query()->inProgress()->find($id);
+    }
+}

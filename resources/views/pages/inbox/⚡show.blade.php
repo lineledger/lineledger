@@ -450,6 +450,7 @@ new #[Title('Review document')] class extends Component {
 
         return BankStatementLine::query()
             ->forReview()
+            ->withoutPossibleMatches()
             ->where('amount_cents', '<', 0)
             ->with('account:id,code,name')
             ->orderByRaw('CASE WHEN amount_cents = ? THEN 0 ELSE 1 END', [-$total])

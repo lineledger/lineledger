@@ -40,6 +40,8 @@ final class MatchInboxItemToStatementLine
             throw new RuntimeException('That bank transaction has already been recorded.');
         }
 
+        $line->ensureNotPossibleMatch();
+
         return DB::transaction(function () use ($item, $line, $overrides): Expense {
             // The bank line dictates which account the money left and when — pay the
             // expense from it, dated to the transaction, so posting credits that

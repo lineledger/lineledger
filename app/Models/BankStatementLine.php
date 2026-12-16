@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Actions\Banking\ResolvePossibleMatch;
 use App\Concerns\BelongsToCompany;
 use App\Enums\StatementLineMatchStatus;
 use App\Enums\StatementSuggestionSource;
+use App\Exceptions\Posting\PostingValidationException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -187,6 +189,40 @@ class BankStatementLine extends Model
             ->where(fn (Builder $q) => $q->whereNotNull('suggested_account_id')
                 ->orWhereNotNull('suggested_bill_id')
                 ->orWhereNotNull('suggested_bill_allocations'));
+    }
+
+    /**
+     * A probable match to an entry already in the books that nobody has
+     * confirmed. Recording the line as something new would post the money
+     * twice, so it is confirmed or rejected first
+     * ({@see ResolvePossibleMatch}).
+     */
+    public function isPossibleMatch(): bool
+    {
+        return $this->match_status === StatementLineMatchStatus::Suggested
+            && $this->matched_journal_line_id !== null;
+    }
+
+    /**
+     * @throws PostingValidationException while the line is a possible match
+     */
+    public function ensureNotPossibleMatch(): void
+    {
+        if ($this->isPossibleMatch()) {
+            throw new PostingValidationException(__('This transaction may already be in your books. Confirm the match or choose Not a match first.'));
+        }
+    }
+
+    /**
+     * Leave out possible matches: lines that can be recorded as something new.
+     *
+     * @param  Builder<BankStatementLine>  $query
+     */
+    public function scopeWithoutPossibleMatches(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q
+            ->where('match_status', '!=', StatementLineMatchStatus::Suggested->value)
+            ->orWhereNull('matched_journal_line_id'));
     }
 
     /**
