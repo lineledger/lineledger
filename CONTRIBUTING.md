@@ -1,12 +1,18 @@
 # Contributing to LineLedger
 
 LineLedger is **source-available** and open source under the **GNU Affero General
-Public License v3 (AGPL-3.0)**. We are **not actively soliciting external
-contributions or issues** — you're welcome to read, learn from, and fork the
+Public License v3 (AGPL-3.0)**. You're welcome to read, learn from, and fork the
 project under the terms of the license.
 
-That said, if you do decide to send a fix our way, this guide and our
-[Code of Conduct](CODE_OF_CONDUCT.md) explain what's required before you start.
+- **Found a bug?** Open an [issue](https://github.com/lineledger/lineledger/issues/new/choose).
+- **Have an idea or a question?** Start a
+  [discussion](https://github.com/lineledger/lineledger/discussions).
+- **Want to send code?** Start with an issue (a bug) or a discussion (a feature) and
+  wait for a reply **before you open a pull request**, so you don't spend time on
+  something we can't merge.
+
+This guide and our [Code of Conduct](CODE_OF_CONDUCT.md) explain what's required
+before you start. For other help, see [SUPPORT.md](SUPPORT.md).
 
 <br>
 
@@ -156,5 +162,5 @@ The rest of this section is the host-native loop.
 ## Security
 
 For anything you believe is a **security vulnerability**, please do **not** open
-a public issue. Email **hello@lineledger.ca** and read [SECURITY.md](SECURITY.md),
+a public issue. Email **hello@lineledger.com** and read [SECURITY.md](SECURITY.md),
 which sets out the disclosure process and the safe-harbour terms.
