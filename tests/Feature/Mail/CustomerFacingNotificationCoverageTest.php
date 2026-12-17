@@ -25,6 +25,7 @@ const ACCOUNT_AND_OPS_NOTIFICATIONS = [
     'App\Notifications\NewDeviceLoginNotification',
     'App\Notifications\Payroll\TimeOffRequestAwaitingConfirmation',
     'App\Notifications\Payroll\TimeOffRequestSubmitted',
+    'App\Notifications\Sales\EstimateAnsweredNotification',
     'App\Notifications\ScheduledTaskFailedAlert',
     'App\Notifications\SecurityAnomalyAlert',
     'App\Notifications\Support\SupportTicketActivityNotification',

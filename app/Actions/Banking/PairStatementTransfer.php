@@ -28,6 +28,9 @@ final class PairStatementTransfer
             throw new PostingValidationException(__('One of these transactions has already been categorized.'));
         }
 
+        $outLine->ensureNotPossibleMatch();
+        $inLine->ensureNotPossibleMatch();
+
         if ($outLine->account_id === $inLine->account_id) {
             throw new PostingValidationException(__('A transfer must move between two different accounts.'));
         }

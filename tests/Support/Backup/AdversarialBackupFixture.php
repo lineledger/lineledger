@@ -11,6 +11,7 @@ use App\Actions\Sales\SaveInvoice;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CostingMethod;
+use App\Enums\EstimateResponse;
 use App\Enums\FlatRateTreatment;
 use App\Enums\ItemType;
 use App\Enums\SalesTaxBucket;
@@ -28,6 +29,8 @@ use App\Models\BudgetLine;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\DocumentFolder;
+use App\Models\Estimate;
+use App\Models\EstimateEmail;
 use App\Models\InboxItem;
 use App\Models\Invoice;
 use App\Models\Item;
@@ -80,6 +83,8 @@ use Illuminate\Support\Facades\Storage;
  *    whose record no longer exists);
  *  - the tables backups once left out (budgets, the bank feed);
  *  - soft-deleted rows and a hidden column (the employee portal password);
+ *  - an emailed estimate the customer answered, whose link's hash stays out
+ *    of the bundle;
  *  - business use of mixed-use expenses: the company setting (settings JSON),
  *    an account's percent, and expense and bill lines that keep the receipt
  *    beside the share they book.
@@ -110,6 +115,7 @@ final class AdversarialBackupFixture
             self::bankFeedAndBudgets($company, $owner, $ctx);
             self::softDeletesAndHiddenColumns($company, $ctx);
             self::businessUse($company, $ctx);
+            self::emailedEstimate($company, $owner);
         } finally {
             Auth::logout();
             app()->forgetInstance('current_company');
@@ -608,6 +614,17 @@ final class AdversarialBackupFixture
             'suggested_contact_id' => $ctx['vendor']->id,
             'suggested_bill_allocations' => [['bill_id' => $bill->id, 'amount_cents' => 100]],
         ]);
+
+        // Money in offered to an invoice, with an entry someone said it is not.
+        BankStatementLine::factory()->create([
+            'company_id' => $company->id,
+            'bank_statement_import_id' => $import->id,
+            'account_id' => $ctx['bank']->id,
+            'amount_cents' => 100,
+            'match_status' => StatementLineMatchStatus::Unmatched,
+            'suggested_invoice_allocations' => [['invoice_id' => Invoice::query()->orderBy('id')->firstOrFail()->id, 'amount_cents' => 100]],
+            'rejected_journal_entry_ids' => [$matchedLine->journal_entry_id],
+        ]);
     }
 
     /**
@@ -625,5 +642,24 @@ final class AdversarialBackupFixture
 
         $employee = Contact::factory()->create(['company_id' => $company->id, 'display_name' => 'Backup Employee', 'is_employee' => true]);
         DB::table('contacts')->where('id', $employee->id)->update(['portal_password' => Hash::make('portal-secret')]);
+    }
+
+    private static function emailedEstimate(Company $company, User $owner): void
+    {
+        $estimate = Estimate::query()->orderBy('id')->firstOrFail();
+
+        $estimate->emails()->create([
+            'company_id' => $company->id,
+            'user_id' => $owner->id,
+            'sent_to' => 'buyer@example.test, partner@example.test',
+            'cc' => 'copy@example.test',
+            'subject' => 'Estimate for backup',
+            'token_hash' => EstimateEmail::hashToken('backup-estimate-link'),
+            'response' => EstimateResponse::Accepted,
+            'responded_at' => now()->subDay()->startOfSecond(),
+            'responder_name' => 'Backup Buyer',
+            'response_note' => 'Go ahead.',
+            'response_total_cents' => $estimate->total_cents,
+        ]);
     }
 }

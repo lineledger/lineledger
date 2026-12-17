@@ -26,6 +26,7 @@ class TransferPairMatcher
     {
         $lines = BankStatementLine::query()
             ->forReview()
+            ->withoutPossibleMatches()
             ->whereHas('account', fn ($q) => $q->whereIn('subtype', [AccountSubtype::Bank->value, AccountSubtype::CreditCard->value]))
             ->with('account:id,code,name,currency_code')
             ->orderBy('txn_date')

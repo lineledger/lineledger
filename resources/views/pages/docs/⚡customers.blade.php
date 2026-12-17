@@ -36,7 +36,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             <li>{{ __('Select New customer in the top-right corner.') }}</li>
             <li>{{ __('On the Profile tab, enter a Display name — this is what you will pick from lists everywhere else in the app. Add the Company name, the contact person’s name and Job title, their Email, and a Work phone or Mobile phone if you have them. Email is what the app uses when you send an invoice or a statement. The form warns you if the name matches a customer you already have.') }}</li>
             <li>{{ __('On the Address tab, fill in the Bill to address and, if goods go somewhere else, the Ship to address. Same as billing copies one to the other.') }}</li>
-            <li>{{ __('On the Payment & billing tab, set Default terms (they auto-populate on new invoices), a Default tax code, a Preferred payment method, and a Credit limit. Sub-customer of nests this customer as a job under another one. The two Email preferences switches decide whether LineLedger may email this customer at all — see Payment reminders below. Default message on invoice emails, under them, is the wording this customer’s invoice emails start from; leave it blank to use the one in Settings → Invoices.') }}</li>
+            <li>{{ __('On the Payment & billing tab, set Default terms (they auto-populate on new invoices), a Default tax code, a Preferred payment method, and a Credit limit. Sub-customer of nests this customer as a job under another one. The two Email preferences switches decide whether LineLedger may email this customer at all — see Payment reminders below. Default message on invoice emails, under them, is the wording this customer’s invoice emails start from; leave it blank to use the one in Settings → Invoices. Default message on estimate emails does the same for estimates, when Estimates is on.') }}</li>
             <li>{{ __('Use the Tax info tab for the customer’s Business / Tax number, Notes for internal notes the customer never sees, and Attachments for contracts or other files (PDF, images, or Office docs up to 10 MB each).') }}</li>
             <li>{{ __('Select Save.') }}</li>
         </ol>
@@ -285,6 +285,11 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.callout type="note">
             {{ __('Recording a receipt debits the bank or undeposited-funds account and credits Accounts Receivable, clearing the invoices it is applied to. Card payments your customers make through the Customer portal arrive here automatically.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="tip" heading="{{ __('Importing bank statements?') }}">
+            {{ __('You can record the payment from the bank line itself, and one you have already recorded is matched to it. See') }}
+            <a class="underline" href="{{ route('docs.banking') }}#matching-invoice-payments" wire:navigate>{{ __('Matching a customer’s invoice payment') }}</a>{{ __('.') }}
         </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('Credits and partial payments') }}">

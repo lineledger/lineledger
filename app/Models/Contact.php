@@ -33,7 +33,7 @@ use Illuminate\Support\Facades\DB;
     'preferred_payment_method_id', 'credit_limit_cents',
     'currency_code',
     'locale',
-    'notes', 'is_active', 'invoice_emails_enabled', 'invoice_email_message', 'reminder_emails_enabled',
+    'notes', 'is_active', 'invoice_emails_enabled', 'invoice_email_message', 'estimate_email_message', 'reminder_emails_enabled',
 ])]
 class Contact extends Model implements AuthenticatableContract, HasLocalePreference
 {

@@ -28,6 +28,7 @@ use App\Support\Storage\StorageDisks;
 use App\Support\Tax\ProvincialSalesTax;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Closure;
 use Database\Factories\CompanyFactory;
 use DomainException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -401,16 +402,38 @@ class Company extends Model
      */
     public function invoiceEmailMessageFor(?Contact $contact): string
     {
-        foreach ([$contact?->invoice_email_message, $this->invoiceSettingsOrNew()->email_default_message] as $message) {
+        return $this->firstEmailMessage(
+            $contact,
+            [$contact?->invoice_email_message, $this->invoiceSettingsOrNew()->email_default_message],
+            fn (): string => __('Please find your invoice attached. You can view and pay it online using the button below.'),
+        );
+    }
+
+    /**
+     * The same for an estimate email, which has its own two messages.
+     */
+    public function estimateEmailMessageFor(?Contact $contact): string
+    {
+        return $this->firstEmailMessage(
+            $contact,
+            [$contact?->estimate_email_message, $this->invoiceSettingsOrNew()->estimate_email_default_message],
+            fn (): string => __('Please find your estimate attached. You can view it online and accept or reject it using the button below.'),
+        );
+    }
+
+    /**
+     * @param  list<string|null>  $messages
+     * @param  Closure(): string  $builtIn
+     */
+    private function firstEmailMessage(?Contact $contact, array $messages, Closure $builtIn): string
+    {
+        foreach ($messages as $message) {
             if (filled($message)) {
                 return (string) $message;
             }
         }
 
-        return Locales::using(
-            Locales::forDocument($contact, $this),
-            fn (): string => __('Please find your invoice attached. You can view and pay it online using the button below.'),
-        );
+        return Locales::using(Locales::forDocument($contact, $this), $builtIn);
     }
 
     /**

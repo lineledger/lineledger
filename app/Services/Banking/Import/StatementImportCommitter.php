@@ -102,14 +102,15 @@ class StatementImportCommitter
 
     /**
      * Record an "Add" line through the shared action (journal entry, expense to
-     * the chosen vendor, or payment of the chosen bill) and return its bank-side
+     * the chosen vendor, or payment of the chosen bill or invoice) and return its bank-side
      * line id (used to tick the reconciliation).
      */
     private function createEntryForLine(BankStatementLine $line): int
     {
         $allocations = $line->suggestedBillAllocations();
+        $invoiceAllocations = $line->suggestedInvoiceAllocations();
 
-        if ($line->suggested_account_id === null && $line->suggested_bill_id === null && $allocations === []) {
+        if ($line->suggested_account_id === null && $line->suggested_bill_id === null && $allocations === [] && $invoiceAllocations === []) {
             throw new RuntimeException("Choose a category for the added line dated {$line->txn_date?->toDateString()} before committing.");
         }
 
@@ -125,6 +126,7 @@ class StatementImportCommitter
             taxCodeId: $taxCodeId,
             secondaryTaxCodeId: $secondaryTaxCodeId,
             billAllocations: $allocations !== [] ? $allocations : null,
+            invoiceAllocations: $invoiceAllocations !== [] ? $invoiceAllocations : null,
         );
 
         return (int) $line->matched_journal_line_id;

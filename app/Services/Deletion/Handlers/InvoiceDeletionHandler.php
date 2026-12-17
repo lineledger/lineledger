@@ -7,6 +7,7 @@ use App\Enums\EstimateStatus;
 use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
+use App\Services\Deletion\BankFeedReferences;
 use App\Services\Deletion\DeletionBlocker;
 use App\Services\Deletion\DeletionHandler;
 use App\Services\Deletion\DeletionWork;
@@ -21,7 +22,8 @@ use InvalidArgumentException;
  * Deleting an invoice. A payment applied to it (whatever that payment's
  * state) or a balance closed against a credit blocks; its lines, reminder log
  * and payment requests go with it; the estimate it was converted from, the
- * time entries billed on it and refunds started from it are freed.
+ * time entries billed on it and refunds started from it are freed, and bank-feed
+ * suggestions to apply a payment to it are dropped.
  *
  * The payments its own Payment lines recorded (paid_on_invoice_id, see
  * InvoicePaymentLineSync) are the invoice's: they and their entries go with it,
@@ -179,6 +181,9 @@ final class InvoiceDeletionHandler implements DeletionHandler, OwnsChildEntries
         // A refund started from this invoice keeps its own credit memo or payment link.
         DB::table('cheques')->where('from_invoice_id', $invoice->id)->update(['from_invoice_id' => null]);
         DB::table('customer_receipts')->where('from_invoice_id', $invoice->id)->update(['from_invoice_id' => null]);
+
+        // Bank-feed lines offered to pay it are no longer.
+        BankFeedReferences::forget((int) $invoice->company_id, 'suggested_invoice_allocations', 'invoice_id', [(int) $invoice->id]);
 
         DB::table('invoice_reminder_logs')->where('invoice_id', $invoice->id)->delete();
         DB::table('invoice_payment_requests')->where('invoice_id', $invoice->id)->delete();

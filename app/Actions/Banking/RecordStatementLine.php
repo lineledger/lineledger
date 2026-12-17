@@ -4,6 +4,7 @@ namespace App\Actions\Banking;
 
 use App\Actions\Purchasing\SaveBillPayment;
 use App\Actions\Purchasing\SaveExpense;
+use App\Actions\Sales\SaveReceipt;
 use App\Enums\BillType;
 use App\Enums\StatementLineMatchStatus;
 use App\Enums\StatementSuggestionSource;
@@ -15,10 +16,12 @@ use App\Models\Contact;
 use App\Models\JournalEntry;
 use App\Models\TaxCode;
 use App\Services\Banking\Import\OpenBillMatcher;
+use App\Services\Banking\Import\OpenInvoiceMatcher;
 use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Banking\StatementLineCurrencyGuard;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\ExpensePoster;
+use App\Services\Posting\ReceiptPoster;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -31,6 +34,8 @@ use Illuminate\Support\Facades\DB;
  *                                    (vendor bills, or an employee's expense-claim reimbursement)
  *   outflow + vendor              → an Expense to that vendor (pay-now purchase)
  *   outflow + tax code, no payee  → a payee-less Expense (only an Expense can claim the tax)
+ *   inflow  + customer + open invoice(s) → one customer payment applied to them; what is
+ *                                    left over stays on the customer's account as credit
  *   inflow  + contact             → the plain journal entry, contact on the contra leg
  *   otherwise                     → the plain journal entry (unchanged behaviour)
  *
@@ -44,6 +49,9 @@ use Illuminate\Support\Facades\DB;
  * the vendor's defaults when they had none. The statement amount is the GROSS:
  * an expense with a tax code is saved tax-inclusive (see SaveExpense's
  * amount_includes_tax), so the payment leg still equals the statement to the cent.
+ *
+ * A line that is a possible match to an entry already in the books is refused
+ * until someone confirms or rejects the match ({@see ResolvePossibleMatch}).
  *
  * The amount is in the bank account's currency. On a foreign-currency account
  * every path books home cents at the transaction date's rate and keeps the
@@ -60,11 +68,16 @@ final class RecordStatementLine
         private readonly SaveBillPayment $saveBillPayment,
         private readonly BillPaymentPoster $billPaymentPoster,
         private readonly OpenBillMatcher $bills,
+        private readonly SaveReceipt $saveReceipt,
+        private readonly ReceiptPoster $receiptPoster,
+        private readonly OpenInvoiceMatcher $invoices,
         private readonly StatementLineCategoryGuard $categories,
         private readonly StatementLineCurrencyGuard $currencyGuard,
     ) {}
 
     /**
+     * @param  list<array{invoice_id: int, amount_cents: int}>|null  $invoiceAllocations
+     *
      * @throws PostingValidationException for a caller-fixable problem (already added, missing category, stale bill…)
      */
     public function handle(
@@ -76,14 +89,22 @@ final class RecordStatementLine
         ?int $taxCodeId = null,
         ?int $secondaryTaxCodeId = null,
         ?array $billAllocations = null,
+        ?array $invoiceAllocations = null,
     ): JournalEntry {
-        return DB::transaction(function () use ($line, $accountId, $contactId, $billId, $rememberVendorDefault, $taxCodeId, $secondaryTaxCodeId, $billAllocations): JournalEntry {
+        return DB::transaction(function () use ($line, $accountId, $contactId, $billId, $rememberVendorDefault, $taxCodeId, $secondaryTaxCodeId, $billAllocations, $invoiceAllocations): JournalEntry {
             if ($line->created_journal_entry_id !== null) {
                 throw new PostingValidationException(__('This transaction has already been added to your books.'));
             }
 
+            $line->ensureNotPossibleMatch();
+
             /** @var Account $account */
             $account = $line->account()->firstOrFail();
+
+            // A customer payment posts to Accounts Receivable, so a category left
+            // on the line is neither used nor learned from.
+            $paysInvoices = $invoiceAllocations !== null && $invoiceAllocations !== [];
+            $accountId = $paysInvoices ? null : $accountId;
 
             if ($accountId !== null && $accountId === (int) $account->id) {
                 throw new PostingValidationException(__('Choose a category other than the bank account itself.'));
@@ -105,11 +126,17 @@ final class RecordStatementLine
                 throw new PostingValidationException(__('A bill can only be paid by money going out.'));
             }
 
+            if ($paysInvoices && $contact === null) {
+                throw new PostingValidationException(__('Choose the customer before applying the payment to an invoice.'));
+            }
+
             [$primaryTax, $secondaryTax] = $line->isOutflow()
                 ? $this->resolveTaxCodes($line, $taxCodeId, $secondaryTaxCodeId)
                 : [null, null];
 
-            if ($line->isOutflow() && $contact !== null && $paysBills) {
+            if ($contact !== null && $paysInvoices) {
+                $entry = $this->recordCustomerPayment($line, $account, $contact, $invoiceAllocations);
+            } elseif ($line->isOutflow() && $contact !== null && $paysBills) {
                 $entry = $this->recordBillPayment($line, $account, $contact, $allocations === null ? $billId : null, $allocations);
                 [$primaryTax, $secondaryTax] = [null, null]; // a bill already carries its tax
             } elseif ($line->isOutflow() && ($contact !== null || $primaryTax !== null)) {
@@ -128,10 +155,11 @@ final class RecordStatementLine
                 ->firstOrFail();
 
             $line->forceFill([
-                'suggested_account_id' => $accountId ?? $line->suggested_account_id,
+                'suggested_account_id' => $paysInvoices ? null : ($accountId ?? $line->suggested_account_id),
                 'suggested_contact_id' => $contact?->id,
                 'suggested_bill_id' => $allocations === null ? $billId : null,
                 'suggested_bill_allocations' => $allocations,
+                'suggested_invoice_allocations' => $paysInvoices ? $invoiceAllocations : null,
                 'suggested_tax_code_id' => $primaryTax?->id,
                 'suggested_secondary_tax_code_id' => $secondaryTax?->id,
                 'suggestion_source' => $line->suggestion_source->value ?? StatementSuggestionSource::User->value,
@@ -266,6 +294,31 @@ final class RecordStatementLine
         ]);
 
         return $this->billPaymentPoster->post($payment);
+    }
+
+    /**
+     * The customer's payment, received straight into the statement's account.
+     *
+     * @param  list<array{invoice_id: int, amount_cents: int}>  $allocations
+     */
+    private function recordCustomerPayment(BankStatementLine $line, Account $account, Contact $contact, array $allocations): JournalEntry
+    {
+        $this->invoices->assertApplicable($line, $allocations);
+
+        $receipt = $this->saveReceipt->handle([
+            'contact_id' => $contact->id,
+            // The amount is in the account's currency, which the matcher has
+            // checked is the invoices', whatever the customer's own is.
+            'currency_code' => $account->currency_code ?: $account->company->currency_code,
+            'receipt_date' => CarbonImmutable::parse($line->txn_date)->toDateString(),
+            'deposit_to_account_id' => $account->id,
+            'reference' => $this->reference($line),
+            'amount_cents' => (int) $line->amount_cents,
+            'memo' => $this->memo($line),
+            'applications' => $allocations,
+        ]);
+
+        return $this->receiptPoster->post($receipt);
     }
 
     private function resolveContact(BankStatementLine $line, int $contactId): Contact
