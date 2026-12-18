@@ -248,14 +248,15 @@ final class StatementSuggestionPipeline
             }
 
             if ($line->isOutflow() && $line->suggested_tax_code_id === null) {
-                // The tax code can come with the account suggestion, or stand alone
-                // as the contact's default when they have no default account yet.
-                $taxCodeId = $suggestion->taxCodeId
-                    ?? $this->history->defaultTaxCodeFor((int) $import->company_id, (int) $line->suggested_contact_id);
+                // The tax codes can come with the account suggestion, or stand alone
+                // as the contact's defaults when they have no default account yet.
+                [$taxCodeId, $secondaryTaxCodeId] = $suggestion?->taxCodeId !== null
+                    ? [$suggestion->taxCodeId, $suggestion->secondaryTaxCodeId]
+                    : $this->history->defaultTaxCodesFor((int) $import->company_id, (int) $line->suggested_contact_id);
 
                 if ($taxCodeId !== null) {
                     $changes['suggested_tax_code_id'] = $taxCodeId;
-                    $changes['suggested_secondary_tax_code_id'] = $suggestion?->secondaryTaxCodeId;
+                    $changes['suggested_secondary_tax_code_id'] = $secondaryTaxCodeId;
                 }
             }
 

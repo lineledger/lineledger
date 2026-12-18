@@ -1048,6 +1048,15 @@ class Company extends Model
     }
 
     /**
+     * Whether tax pickers point out that a line can take a second tax. UK VAT is
+     * a single code, so the hint would only mislead there.
+     */
+    public function suggestsSecondTax(): bool
+    {
+        return $this->jurisdiction !== Country::UnitedKingdom;
+    }
+
+    /**
      * The provincial sales tax levied by the company's province, or null if
      * in an HST province, a GST-only province/territory, or outside Canada.
      */

@@ -975,6 +975,7 @@ components:
         shipping_address: { $ref: '#/components/schemas/Address' }
         default_terms_id: { type: [integer, "null"] }
         default_tax_code_id: { type: [integer, "null"] }
+        default_secondary_tax_code_id: { type: [integer, "null"], description: "A second default tax (e.g. QST beside GST). Never set without default_tax_code_id." }
         default_income_account_id: { type: [integer, "null"] }
         notes: { type: [string, "null"] }
         created_at: { type: [string, "null"], format: date-time }
@@ -1005,6 +1006,7 @@ components:
         shipping_address: { $ref: '#/components/schemas/Address' }
         default_terms_id: { type: [integer, "null"], description: "An active payment term." }
         default_tax_code_id: { type: [integer, "null"], description: "An active tax code." }
+        default_secondary_tax_code_id: { type: [integer, "null"], description: "A second active tax code pre-selected beside default_tax_code_id (e.g. QST beside GST); must differ from it. Leave it out of an update to keep the current one, unless default_tax_code_id changes, which clears it." }
         default_income_account_id: { type: [integer, "null"], description: "An active income account." }
         default_expense_account_id: { type: [integer, "null"], description: "An active expense account." }
 
