@@ -5,6 +5,7 @@ use App\Enums\AccountType;
 use App\Enums\VendorCreditStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Concerns\EntersExchangeRate;
+use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -34,6 +35,7 @@ use App\Support\Access\RecordRedirect;
 new #[Title('Vendor credit')] class extends Component
 {
     use EntersExchangeRate;
+    use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -300,16 +302,7 @@ new #[Title('Vendor credit')] class extends Component
 
         $contact = Contact::find($this->contact_id);
 
-        $defaultTaxCodeId = TaxCode::defaultForPurchases($contact?->default_tax_code_id);
-
-        if ($defaultTaxCodeId !== null) {
-            foreach ($this->lines as $i => $line) {
-                if (! $line['tax_code_id']) {
-                    $this->lines[$i]['tax_code_id'] = $defaultTaxCodeId;
-                    $this->recalcLine($i);
-                }
-            }
-        }
+        $this->fillVendorLineDefaults($contact);
     }
 
     protected function recalcLine(int $i): void

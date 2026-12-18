@@ -46,14 +46,14 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
             <li>{{ __('Select New vendor in the top-right corner.') }}</li>
             <li>{{ __('Enter a Display name — this is what you will pick from lists everywhere else in the app. If an active contact already uses that name, a warning appears under the field so you do not create a duplicate.') }}</li>
             <li>{{ __('Fill in any contact details you have: Company name, Account no., Email, and Phone. Under More details you can add the contact person’s name, job title, mobile number, and a billing address.') }}</li>
-            <li>{{ __('Optionally set Default terms and a Default tax code so they prefill on every new bill for this vendor, and a Default expense account for the app to propose when a bank statement line is matched to them.') }}</li>
+            <li>{{ __('Optionally set Default terms and a Default tax code so they prefill on every new bill for this vendor, and a Default expense account that fills in the account when you enter their bills, expenses and cheques, and that the app proposes when a bank statement line is matched to them.') }}</li>
             <li>{{ __('Select Save.') }}</li>
         </ol>
 
         <flux:heading size="md" class="mt-6">{{ __('Fields worth setting') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or cheque, and the Memo prints in the memo line of a printed cheque, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead.') }}</li>
-            <li>{{ __('Default terms and Default tax code — prefill the due date and each line’s tax on new bills, so a recurring supplier takes two clicks instead of ten. Default expense account — the account the app proposes when an imported bank statement line is matched to this vendor.') }}</li>
+            <li>{{ __('Default terms and Default tax code — prefill the due date and each line’s tax on new bills, so a recurring supplier takes two clicks instead of ten. Default expense account — fills in the account on any line that has none when you pick this vendor on a bill, expense, cheque, purchase order, vendor credit or recurring bill, along with the vendor’s default tax. It never replaces an account already on a line. The app also proposes it when an imported bank statement line is matched to this vendor.') }}</li>
             <li>{{ __('Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has posted transactions. See') }}
                 <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}</li>
             <li>{{ __('Attachments — the vendor dialog has its own Attachments panel for paperwork that belongs to the supplier rather than to one bill: contracts, insurance certificates, W-8 or W-9 forms.') }}</li>

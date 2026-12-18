@@ -8,6 +8,7 @@ use App\Enums\RecurrenceEndType;
 use App\Enums\RecurrenceFrequency;
 use App\Enums\RecurringAutomationMode;
 use App\Enums\RecurringDocumentType;
+use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Models\Account;
 use App\Models\Company;
@@ -29,6 +30,7 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Recurring')] class extends Component {
+    use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
 
     public Company $company;
@@ -260,6 +262,12 @@ new #[Title('Recurring')] class extends Component {
 
         if ($contact?->default_terms_id) {
             $this->terms_id = $contact->default_terms_id;
+        }
+
+        if ($this->isBill()) {
+            $this->fillVendorLineDefaults($contact);
+
+            return;
         }
 
         $defaultTaxCodeId = $this->usableDefaultTaxCodes($contact?->default_tax_code_id)[0];
