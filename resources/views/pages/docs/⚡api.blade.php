@@ -51,6 +51,9 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>Authorization: Bearer YOUR_API_KEY
 # or
 X-Api-Key: YOUR_API_KEY</code></pre>
+        <flux:text>
+            {{ __('To check a key, send it with GET /me. Any valid key may call it, whatever its scopes, and it only reads, so an integration can put it behind a Test connection button. The answer names the organization the key belongs to, with its country, home currency and time zone; the key\'s label, scopes and expiry; and what the key can read, create, update and delete in each resource once its scopes and the role of the person who created it are both applied. A key that can create, update or delete something is also given the organization\'s closing date (lock_date); it is null for a key that can only read, and when no period is closed. A key that is missing, invalid, revoked or expired gets a 401 instead.') }}
+        </flux:text>
 
         {{-- ───────────────────────────── Scopes ───────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Scopes') }}</flux:heading>
@@ -163,6 +166,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>
             <li>{{ __('Problem details') }} — {{ __('every error carries type, title, status and detail (RFC 9457) next to message. The type ends in a stable name, such as period-locked, that opens a page explaining it.') }}</li>
             <li><code>Idempotency-Key</code> — {{ __('send one on any POST and a retry returns the stored response instead of creating or posting twice.') }}</li>
+            <li><code>GET /me</code> — {{ __('tests a key: the organization it is for, its scopes and expiry, and what it can do with each resource once its scopes and its creator\'s role are both applied.') }}</li>
             <li><code>ETag</code> / <code>If-Match</code> — {{ __('every record carries row_version; send it back as If-Match and a write that would overwrite someone else\'s change is refused with 412.') }}</li>
             <li><code>updated_since</code> — {{ __('every list can return only what changed since your last sync, paged by cursor, and GET /deletions lists what was deleted.') }}</li>
             <li><code>is_active</code> — {{ __('customers, vendors and employees now return it, so a sync can tell when someone was made inactive. An invoice or payment posted to a customer doesn\'t count as a change to them.') }}</li>

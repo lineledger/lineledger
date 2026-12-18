@@ -8,7 +8,8 @@ info:
     **Authentication** — every request carries a company API key, either as
     `Authorization: Bearer <key>` or `X-Api-Key: <key>`. The key resolves the
     company server-side; there is no company id in the URL. Manage keys under
-    Settings → API keys.
+    Settings → API keys. `GET /me` tests a key: it names the organization and
+    reports what the key can do with each resource.
 
     **Scopes** — keys may be restricted to `{domain}:{read|write}` abilities
     (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`,
@@ -104,6 +105,8 @@ tags:
   - name: Settings
     description: Payment terms and payment methods.
 
+  - name: Connection
+    description: 'Testing a key: the organization it is for, its scopes, and what it can do with each resource.'
   - name: Sync
     description: 'Keeping a copy in step: `updated_since` on every list, and the deletions feed.'
   - name: Reports
@@ -2539,6 +2542,18 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deletePaymentMethod, tags: [Settings], summary: "Delete an unused payment method (409 while a payment or contact names it — deactivate instead)" }
+  /me:
+    get:
+      operationId: getMe
+      tags: [Connection]
+      summary: Check a key
+      description: "Tests the key the request carries: the organization it belongs to, the key's own label, scopes and expiry, and what it can do with each resource. Any valid key may call it, whatever its scopes, and it only reads, so it is the call behind a \"Test connection\" button. `access` applies both limits a request meets: the key's scopes and the permissions of the person who created it, as they stand now. A missing, unknown, revoked or expired key gets the usual 401. Nothing here identifies the person who created the key."
+      responses:
+        '200': { $ref: '#/components/responses/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /deletions:
     get:
       operationId: listDeletions
@@ -4336,6 +4351,61 @@ components:
       allOf:
         - { $ref: '#/components/schemas/Problem' }
 
+    Me:
+      type: object
+      description: 'What GET /me answers about the key a request carries.'
+      properties:
+        organization: { $ref: '#/components/schemas/MeOrganization' }
+        key: { $ref: '#/components/schemas/MeKey' }
+        access:
+          type: object
+          description: 'One entry for every API resource, keyed by its name (the names scopes use: `invoices`, `customers`, `reports`, …): what this key can do with it once its scopes and its creator''s permissions in the organization are both applied. A resource added in a later release appears here by itself.'
+          additionalProperties: { $ref: '#/components/schemas/ResourceAccess' }
+        report_access:
+          type: object
+          description: 'One entry for every report, keyed by the last segment of its path (`trial-balance` for GET /reports/trial-balance): whether this key can read it. Each report has its own scope and permission, so `access.reports.read` only says that at least one of these is true.'
+          additionalProperties: { type: boolean }
+        application:
+          type: object
+          description: The LineLedger install that answered.
+          properties:
+            version: { type: string, description: 'The LineLedger release it runs, which is also the version of its OpenAPI document.' }
+            openapi_url: { type: string, format: uri, description: 'Where this install serves its OpenAPI document (no key needed).' }
+          required: [version, openapi_url]
+      required: [organization, key, access, report_access, application]
+    MeOrganization:
+      type: object
+      description: The organization the key belongs to. Every request made with the key reads and writes this organization's books. Any valid key is told all of it except `lock_date`, which is shown only to a key that can write.
+      properties:
+        name: { type: string }
+        slug: { type: string, description: "The organization's short name in web app addresses (/{slug}/invoices)." }
+        country: { type: string, enum: [CA, US, GB], description: 'The country it was set up for (ISO 3166-1 alpha-2). It decides the tax codes, the chart of accounts and the terms the organization started with, and never changes.' }
+        region: { type: [string, 'null'], description: 'The province, state or nation from its address (`BC`, `ON`, …), or null when none is set.' }
+        currency_code: { type: string, description: 'The home currency (ISO 4217). Reports, and every amount with no currency of its own, are in it.' }
+        timezone: { type: string, description: "An IANA time zone name. A report's dates default to today in this zone." }
+        fiscal_year_start_month: { type: integer, minimum: 1, maximum: 12, description: 'The month its fiscal year starts in (1 is January).' }
+        lock_date: { type: [string, 'null'], format: date, description: 'The closing date: the books are closed through it. For a document dated on or before it, three things are refused with 422 `period-locked`: posting it (as it is created, or with POST …/post) and, once it is posted, editing it or deleting it for good with `?permanent=true`. A draft can be created, edited and deleted whatever its date, and is checked when it is posted. A void (POST …/void, or DELETE on a posted document) is checked against today''s date, the date of its reversing entry, not the document''s. Null when no period is closed, and also when the key can''t create, update or delete anything: only a key that can write is shown the date.' }
+      required: [name, slug, country, region, currency_code, timezone, fiscal_year_start_month, lock_date]
+    MeKey:
+      type: object
+      description: The key itself, as Settings → Security → API keys shows it. Nothing identifies the person who created it.
+      properties:
+        label: { type: string, description: The label it was given when it was created. }
+        last_four: { type: string, description: The last four characters of the key. }
+        scopes: { type: array, items: { type: string }, description: 'The scopes it was given (`invoices:write`, `sales:read`, …), exactly as stored. Empty for a full-access key.' }
+        full_access: { type: boolean, description: 'True when the key has no scopes, so its scopes limit nothing. The permissions of the person who created it still apply: read `access` for what it can do.' }
+        expires_at: { type: [string, 'null'], format: date-time, description: 'When it stops working (UTC), or null when it never expires.' }
+        created_at: { type: [string, 'null'], format: date-time, description: When it was created (UTC). }
+      required: [label, last_four, scopes, full_access, expires_at, created_at]
+    ResourceAccess:
+      type: object
+      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read).'
+      properties:
+        read: { type: boolean, description: 'List the resource and read one record (GET). For `reports`: read at least one report; `report_access` says which.' }
+        create: { type: boolean, description: 'Create a record (POST). A document is posted as it is created unless the request says `"post": false`.' }
+        update: { type: boolean, description: 'Update a record (PATCH). The actions that move a document forward (post, file, complete) need the same.' }
+        delete: { type: boolean, description: 'Delete a record (DELETE). Voiding a document, or cancelling a sales order, needs the same.' }
+      required: [read, create, update, delete]
     Tombstone:
       type: object
       description: A record the API exposed that has been deleted.
@@ -6788,6 +6858,65 @@ components:
         status: 412
         detail: "The record has changed since you read it: If-Match doesn't match its current version. Read it again and reapply your change."
         message: "The record has changed since you read it: If-Match doesn't match its current version. Read it again and reapply your change."
+    MeResponse:
+      summary: "A storefront's key, made by someone in the Sales role, who can't delete"
+      value:
+        data:
+          organization:
+            name: Maple Leaf Consulting Inc.
+            slug: maple-leaf-consulting
+            country: CA
+            region: BC
+            currency_code: CAD
+            timezone: America/Vancouver
+            fiscal_year_start_month: 1
+            lock_date: '2025-12-31'
+          key:
+            label: Storefront sync
+            last_four: R823
+            scopes: ['customers:write', 'invoices:write', 'items:read', 'reports:read']
+            full_access: false
+            expires_at: '2027-05-01T00:00:00+00:00'
+            created_at: '2026-05-01T16:20:00+00:00'
+          access:
+            customers: { read: true, create: true, update: true, delete: false }
+            sales-orders: { read: false, create: false, update: false, delete: false }
+            invoices: { read: true, create: true, update: true, delete: false }
+            receipts: { read: false, create: false, update: false, delete: false }
+            credit-memos: { read: false, create: false, update: false, delete: false }
+            vendors: { read: false, create: false, update: false, delete: false }
+            employees: { read: false, create: false, update: false, delete: false }
+            bills: { read: false, create: false, update: false, delete: false }
+            bill-payments: { read: false, create: false, update: false, delete: false }
+            cheques: { read: false, create: false, update: false, delete: false }
+            deposits: { read: false, create: false, update: false, delete: false }
+            transfers: { read: false, create: false, update: false, delete: false }
+            bank-reconciliations: { read: false, create: false, update: false, delete: false }
+            accounts: { read: false, create: false, update: false, delete: false }
+            journal-entries: { read: false, create: false, update: false, delete: false }
+            assets: { read: false, create: false, update: false, delete: false }
+            asset-categories: { read: false, create: false, update: false, delete: false }
+            items: { read: true, create: false, update: false, delete: false }
+            stock-adjustments: { read: false, create: false, update: false, delete: false }
+            tax-codes: { read: false, create: false, update: false, delete: false }
+            tax-agencies: { read: false, create: false, update: false, delete: false }
+            tax-returns: { read: false, create: false, update: false, delete: false }
+            tax-return-payments: { read: false, create: false, update: false, delete: false }
+            payment-terms: { read: false, create: false, update: false, delete: false }
+            payment-methods: { read: false, create: false, update: false, delete: false }
+            reports: { read: true, create: false, update: false, delete: false }
+          report_access:
+            trial-balance: false
+            profit-and-loss: false
+            balance-sheet: false
+            cash-flow: false
+            general-ledger: false
+            ar-aging: true
+            ap-aging: false
+            sales-tax: false
+          application:
+            version: 1.6.0
+            openapi_url: https://ledger.example.com/api/v1/openapi.json
     DeletionCollectionResponse:
       summary: An invoice deleted with its journal entry
       value:
@@ -7038,6 +7167,16 @@ components:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/TooManyRequestsError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/TooManyRequestsError' } } }
       x-problem-types: [rate-limited]
+    Me:
+      description: 'The organization, the key and what it can do.'
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Me' }
+            required: [data]
+          examples: { default: { $ref: '#/components/examples/MeResponse' } }
     DeletionCollection:
       description: Deleted records, oldest first.
       content:

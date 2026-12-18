@@ -351,11 +351,12 @@ function specOperations(array $spec): array
  */
 /**
  * A filterable list of one resource (sort, search, status, updated_since): not
- * a record, the deletions feed, a report or the invoice-line search.
+ * a record, the key check, the deletions feed, a report or the invoice-line search.
  */
 function specIsResourceList(string $path): bool
 {
     return ! str_contains($path, '{')
+        && $path !== '/me'
         && $path !== '/deletions'
         && $path !== '/invoice-lines'
         && ! str_starts_with($path, '/reports/');

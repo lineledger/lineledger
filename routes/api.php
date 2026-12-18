@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\V1\InvoiceController;
 use App\Http\Controllers\Api\V1\InvoiceLineController;
 use App\Http\Controllers\Api\V1\ItemController;
 use App\Http\Controllers\Api\V1\JournalEntryController;
+use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\OpenApiController;
 use App\Http\Controllers\Api\V1\PaymentMethodController;
 use App\Http\Controllers\Api\V1\PaymentTermController;
@@ -41,6 +42,11 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
     ->prefix('v1')
     ->name('api.v1.')
     ->group(function () {
+        // ---- Connection ----
+        // Test a key: the organization it is for and what it may do. Open to any
+        // key, with no ability of its own, so a narrowly scoped key can ask too.
+        Route::get('me', [MeController::class, 'show'])->name('me');
+
         /**
          * Register a full-lifecycle document resource: index/show (read scope),
          * store/update/destroy (write scope), plus any extra write actions

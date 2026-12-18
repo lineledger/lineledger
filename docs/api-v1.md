@@ -55,6 +55,11 @@ status code. The spec got stricter and more complete:
   type. See [§6](#6-error-reference).
 - **RateLimit fields.** Every response carries `RateLimit-Policy` and `RateLimit`
   (the IETF httpapi syntax) alongside `X-RateLimit-*`.
+- **Test a key: `GET /me`.** One call tells an integration whether its key works,
+  which organization it is for (name, country, home currency, time zone, and the
+  closing date for a key that can write) and what the key can read, create, update
+  and delete in each resource once its scopes and its creator's role are both
+  applied. Any valid key may call it. See [§1.3](#13-check-a-key).
 - **Retries are safe: `Idempotency-Key` on every POST.** Send a unique key with a
   create or an action, and a retry returns the stored response (marked
   `Idempotent-Replayed: true`) instead of creating or posting twice. See
@@ -376,6 +381,103 @@ RateLimit: "key";r=57
 `r` is what's left of this key's minute. On a `429`, `RateLimit` adds `t`, the
 seconds until the window resets (the same as `Retry-After`).
 
+### 1.3 Check a key
+
+`GET /me` tests the key you send with it. Any valid key may call it, whatever its
+scopes, and it only reads, so it's the call to put behind a "Test connection"
+button:
+
+```bash
+curl -s https://your-host/api/v1/me -H "Authorization: Bearer $KEY"
+```
+
+```json
+{
+  "data": {
+    "organization": {
+      "name": "Maple Leaf Consulting Inc.",
+      "slug": "maple-leaf-consulting",
+      "country": "CA",
+      "region": "BC",
+      "currency_code": "CAD",
+      "timezone": "America/Vancouver",
+      "fiscal_year_start_month": 1,
+      "lock_date": "2025-12-31"
+    },
+    "key": {
+      "label": "Storefront sync",
+      "last_four": "R823",
+      "scopes": ["customers:write", "invoices:write", "items:read", "reports:read"],
+      "full_access": false,
+      "expires_at": "2027-05-01T00:00:00+00:00",
+      "created_at": "2026-05-01T16:20:00+00:00"
+    },
+    "access": {
+      "customers": { "read": true, "create": true, "update": true, "delete": false },
+      "invoices": { "read": true, "create": true, "update": true, "delete": false },
+      "receipts": { "read": false, "create": false, "update": false, "delete": false },
+      "items": { "read": true, "create": false, "update": false, "delete": false },
+      "reports": { "read": true, "create": false, "update": false, "delete": false }
+    },
+    "report_access": {
+      "trial-balance": false,
+      "profit-and-loss": false,
+      "balance-sheet": false,
+      "cash-flow": false,
+      "general-ledger": false,
+      "ar-aging": true,
+      "ap-aging": false,
+      "sales-tax": false
+    },
+    "application": {
+      "version": "1.6.0",
+      "openapi_url": "https://ledger.example.com/api/v1/openapi.json"
+    }
+  }
+}
+```
+
+`access` has an entry for every resource in [§3](#3-the-resource-map); five are shown
+here.
+
+- **`organization`** is where every request made with this key lands. `country` is
+  `CA`, `US` or `GB`; `region` is the province, state or nation from its address, or
+  `null`. `currency_code` is the home currency and `timezone` an IANA name.
+- **`organization.lock_date`** is the closing date: the books are closed through it.
+  For a document dated on or before it, three things are refused with a `422`
+  `period-locked` problem: posting it (as it is created, or with `POST …/post`) and,
+  once it is posted, editing it or deleting it for good with `?permanent=true`.
+  Two things are not. A draft can be created, edited and deleted whatever its date;
+  it is checked when it is posted. A void (`POST …/void`, or a plain `DELETE` of a
+  posted document) writes a reversing entry dated today, so today's date is checked,
+  not the document's. Read `lock_date` before you post an order from an earlier
+  period. It is `null` when no period is closed, and also when the key can't create,
+  update or delete anything: only a key that can write is shown the date.
+- **`key`** is the key itself: its label, last four characters, `scopes` exactly as
+  they were given, and `expires_at` and `created_at` in UTC (`expires_at` is `null`
+  for a key that never expires). `full_access` is `true` when the key has no scopes,
+  so its scopes limit nothing; its creator's role still does, which is what `access`
+  is for. Nothing identifies the person who created it.
+- **`access`** is what the key can do with each resource: `read` (list, and get one),
+  `create`, `update` and `delete`. Each is `true` only when the key's scopes
+  ([§1.1](#11-scopes)) **and** the role of the person who created it both allow it,
+  as they stand when you ask. In the example the key holds `invoices:write`, but it
+  was made by someone whose role can't delete invoices, so `invoices.delete` is
+  `false` and a `DELETE` would get a `403` `insufficient-permission` problem. The
+  actions follow these: `post`, `file` and `complete` need what `update` needs, and
+  `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
+  document, so the creator's role must also allow creating that one; `access` doesn't
+  answer for those two.
+- **`report_access`** lists the reports one by one, because each has its own scope
+  and permission ([§3.1](#31-reports)). `access.reports.read` is `true` when at least
+  one of them is.
+- **`application`** is the LineLedger release that answered, and where it serves its
+  OpenAPI document.
+
+A key that is missing, unknown, revoked or expired gets the `401` `unauthenticated`
+problem shown under [Authentication](#1-authentication): that is the "test failed"
+answer. `GET /me` counts toward the rate limits like any other request.
+
 ---
 
 ## 2. Conventions
@@ -675,9 +777,11 @@ always requiring `{resource}:write`:
 | `settings` | `payment-terms` | — |
 | `settings` | `payment-methods` | — |
 
-One endpoint sits outside that shape: **`GET /api/v1/deletions`**, the feed of
-deleted records for sync clients ([§2.5](#25-keeping-in-sync)). Any key may call it;
-it shows only the resources the key can read.
+Two endpoints sit outside that shape, and any key may call either.
+**`GET /api/v1/me`** tests the key a request carries: the organization it is for and
+what it can do ([§1.3](#13-check-a-key)). **`GET /api/v1/deletions`** is the feed of
+deleted records for sync clients ([§2.5](#25-keeping-in-sync)); it shows only the
+resources the key can read.
 
 ### 3.1 Reports
 

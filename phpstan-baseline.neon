@@ -979,12 +979,6 @@ parameters:
 			path: app/Models/Company.php
 
 		-
-			message: '#^Parameter \#2 \$haystack of function in_array expects array, string given\.$#'
-			identifier: argument.type
-			count: 4
-			path: app/Models/CompanyApiKey.php
-
-		-
 			message: '#^Cannot call method isPast\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1

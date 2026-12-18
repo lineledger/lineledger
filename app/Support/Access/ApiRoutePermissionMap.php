@@ -82,6 +82,12 @@ final class ApiRoutePermissionMap
             return null;
         }
 
+        // Checking a key needs nothing of its own: GET /me only reports what
+        // the key and its creator may do (ApiKeyAccess), so any valid key may ask.
+        if ($routeName === 'api.v1.me') {
+            return [];
+        }
+
         // The deletions feed needs nothing of its own: DeletionController shows
         // each row only if the key's creator may view that resource.
         if ($routeName === 'api.v1.deletions.index') {
