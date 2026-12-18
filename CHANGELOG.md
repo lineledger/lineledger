@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default taxes and Business use %. An account already on a line is never replaced, and an
   inactive default is skipped. Expenses and cheques now also take the vendor's default tax
   code, as bills already did.
+- **The link under an email's button is a link again.** Invoice, reminder, estimate, statement
+  and pay portal sign-in emails showed the fallback address as raw `[address](address)` text.
+  It is now a link, and the plain-text part shows the address alone.
 
 ### Security
 
