@@ -61,6 +61,7 @@ use Illuminate\Database\Eloquent\Model;
     'email_default_message',
     'estimate_email_default_message',
     'email_cc_self',
+    'email_include_link',
     'payment_instructions',
     'statement_columns',
 ])]
@@ -145,6 +146,7 @@ class InvoiceSetting extends Model
             'email_default_message' => null,
             'estimate_email_default_message' => null,
             'email_cc_self' => false,
+            'email_include_link' => true,
             'payment_instructions' => null,
             'statement_columns' => null,
         ];
@@ -220,6 +222,7 @@ class InvoiceSetting extends Model
             'show_memo' => 'boolean',
             'show_customer_message' => 'boolean',
             'email_cc_self' => 'boolean',
+            'email_include_link' => 'boolean',
             'statement_columns' => 'array',
         ];
     }

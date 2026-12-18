@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads and writes it as `default_secondary_tax_code_id` on contacts; an update that sends
   only `default_tax_code_id` keeps the second code unless the first one changes. One
   migration.
+- **Send invoices as a PDF only, with no links.** Settings → Invoices → **What invoice emails
+  contain** chooses between the PDF with a link to view and pay online (the default, as
+  before) and the PDF only. With the PDF only, no sign-in link to the customer portal is
+  created. Payment reminders and recurring invoices emailed automatically follow it too.
+  Estimates keep their link, which customers need to accept or reject. One migration.
+- **Your logo on customer emails.** Invoice, reminder, estimate and statement emails show the
+  organization's logo at the top, embedded in the message, in place of its name. It is the
+  document logo, or the sidebar one when there is none. SVG logos are left out, since many
+  mail apps block them, and the name shows instead.
+- **CC my business email by default.** A switch in Settings → Invoices ticks the box on
+  invoice and estimate emails, and copies the organization on payment reminders and
+  recurring invoices emailed automatically.
 
 ### Changed
 

@@ -1,9 +1,7 @@
 <x-mail::layout>
 {{-- Header: the sending company, not the platform. --}}
 <x-slot:header>
-<x-mail::header :url="$actionUrl">
-{{ $companyName }}
-</x-mail::header>
+<x-mail::company-header :name="$companyName" :url="$actionUrl" :logo="$companyLogo ?? null" :mail="$message ?? null" />
 </x-slot:header>
 
 {{-- Body --}}

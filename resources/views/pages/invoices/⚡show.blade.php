@@ -988,7 +988,9 @@ new #[Title('Invoice')] class extends Component {
         <form wire:submit="sendToClient" class="space-y-6">
             <div>
                 <flux:heading size="lg">{{ $invoice->member_id ? __('Send invoice to member') : __('Send invoice to client') }}</flux:heading>
-                <flux:subheading>{{ __('They get a one-click link to view and pay invoice :no, with the PDF attached.', ['no' => $invoice->invoice_no]) }}</flux:subheading>
+                <flux:subheading>{{ $company->invoiceSettingsOrNew()->email_include_link
+                    ? __('They get a one-click link to view and pay invoice :no, with the PDF attached.', ['no' => $invoice->invoice_no])
+                    : __('They get invoice :no as a PDF, with no links.', ['no' => $invoice->invoice_no]) }}</flux:subheading>
             </div>
 
             <x-two-factor-required :feature="\App\Enums\SensitiveFeature::CustomerEmail" :company="$company" />
