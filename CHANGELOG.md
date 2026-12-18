@@ -100,6 +100,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the app, and the general ledger hides payroll memos from anyone who can't open
   pay runs. No migration.
 
+- **Sales receipts over the REST API (#411).** An online store or a point of sale can
+  now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
+  Sales → Sales receipts: the money, the income and the sales tax in one entry, with no
+  invoice and nothing owed. The customer is optional, for a guest checkout; `reference`
+  holds the payment processor's transaction ID; `currency_code` records a sale in a
+  foreign currency. It can be left as a draft, posted, edited (a posted one is reposted
+  in place), voided and deleted like the other documents. API keys get
+  `sales-receipts:read` and `sales-receipts:write` scopes (Settings → Security → API
+  keys, under Sales), and a key still does no more than its creator's role allows for
+  sales receipts. `/api/v1/receipts` is unchanged: those are payments against invoices.
+  A line's service date, class, location and fund can be set through the API, and the
+  web form keeps them when the receipt is edited there. Run the migration:
+  `sales_receipts` gains a `row_version` column and an index.
+
+- **Card payouts over the REST API.** A deposit line now accepts `sales_receipt_id`, as
+  the Deposits screen already let you tick a sales receipt. A payout from a card
+  processor is then one deposit: the sales receipts it covers, plus a negative line for
+  the processor's fee, which leaves the amount on the bank statement. Deposit lines on an
+  account also accept and return their class and location. No migration.
+
 - **The API guide catches up.** `docs/api-v1.md` now lists what changed for
   integrators in every release from 1.3.0 to 1.5.4 (saying so where nothing did), and
   Documentation → API gets a "What's new in 1.6.0" list. The guide's examples are
@@ -173,6 +193,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page's plain script tag ran nothing and the reference stayed blank. The page now loads
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
+
+- **Discounts survive a round trip through the REST API.** Lines on invoices, credit
+  memos and sales orders now accept and return their own discount (`line_discount_pct`,
+  with `line_discount_cents` the amount it works out to), service date, class and
+  location; invoice lines their markup; and an invoice the discount on the whole
+  document (`document_discount_pct`, `document_discount_cents`). The API used to leave
+  all of these out, so an invoice discounted in the web app lost its discount, and its
+  total changed, when an integration read it and sent it back. A discount or markup is
+  a percentage, as on the web forms; an amount sent without one is refused. An
+  integration that already sent these fields had them ignored: they take effect now.
+  No migration.
+
+- **The REST API keeps a document's lines in the order they were sent.** On an invoice,
+  bill, credit memo or sales order, a line sent without a description was saved after
+  the lines that had one; on a deposit, an account line was saved after the receipt
+  lines. Where a Subtotal or a percentage Discount line follows the lines it works on,
+  that could change its amount. No migration.
 
 ### Security
 

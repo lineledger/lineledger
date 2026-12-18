@@ -101,6 +101,10 @@ final class SaveSalesReceipt
             }
 
             $receipt->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $receipt->wasRecentlyCreated) {
+                $receipt->bumpRowVersion();
+            }
 
             foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id']) as $row) {
                 $receipt->lines()->create($row);

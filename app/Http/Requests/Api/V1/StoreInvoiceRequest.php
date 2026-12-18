@@ -9,6 +9,8 @@ use Illuminate\Validation\Rule;
 
 class StoreInvoiceRequest extends FormRequest
 {
+    use KeepsLineOrder;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');
@@ -51,6 +53,10 @@ class StoreInvoiceRequest extends FormRequest
             'contract_contact' => ['nullable', 'string', 'max:100'],
             // A foreign-currency invoice's own exchange rate (see SaveInvoice).
             'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
+            // A discount on the whole invoice, off the lines' subtotal. A
+            // percentage, like a line's (see SalesLineRules::validatePercentages()).
+            'document_discount_pct' => ['nullable', 'numeric', 'between:0,100', 'decimal:0,4'],
+            'document_discount_cents' => ['nullable', 'integer', 'min:0', 'max:'.SalesLineRules::MAX_ADJUSTMENT_CENTS],
 
             'lines' => ['required', 'array', 'min:1', 'max:1000'],
             'lines.*.description' => ['nullable', 'string', 'max:1000'],
@@ -61,6 +67,7 @@ class StoreInvoiceRequest extends FormRequest
             'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
+            ...SalesLineRules::optionalFields($company, withMarkup: true),
         ];
     }
 
@@ -70,6 +77,15 @@ class StoreInvoiceRequest extends FormRequest
     public function after(): array
     {
         return [
+            fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', []), withMarkup: true),
+            function (Validator $validator): void {
+                if (SalesLineRules::amountWithoutPercentage($this->all(), 'document_discount')) {
+                    $validator->errors()->add(
+                        'document_discount_cents',
+                        'An invoice\'s discount is a percentage: send document_discount_pct. For a fixed amount off, add a Discount item line.',
+                    );
+                }
+            },
             fn (Validator $validator) => InvoiceLineRules::validatePositiveTotal(
                 $validator,
                 (array) $this->input('lines', []),

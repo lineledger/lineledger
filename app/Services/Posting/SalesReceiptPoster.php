@@ -7,6 +7,7 @@ use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Inventory\InsufficientStockException;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\JournalEntry;
@@ -77,7 +78,7 @@ class SalesReceiptPoster
             $receipt->recalculateTotals();
 
             if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw new RuntimeException('Sales receipt has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal('Sales receipt has no lines or zero total; cannot post.');
             }
 
             $this->preflightStockCheck($receipt);
@@ -171,7 +172,7 @@ class SalesReceiptPoster
             $receipt->recalculateTotals();
 
             if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw new RuntimeException('Sales receipt has no lines or zero total; cannot repost.');
+                throw PostingValidationException::zeroTotal('Sales receipt has no lines or zero total; cannot repost.');
             }
 
             // The rebuild deletes and rewrites every line, so refuse it if a

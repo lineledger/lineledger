@@ -32,9 +32,11 @@ trait AppliesApiListFilters
     private const string SYNC_ATTRIBUTE = 'api.list.sync';
 
     /**
-     * @param  Builder<Model>  $query
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
      * @param  array<string, mixed>  $config
-     * @return Builder<Model>
+     * @return Builder<TModel>
      */
     protected function applyApiListFilters(Builder $query, Request $request, array $config): Builder
     {
@@ -91,8 +93,10 @@ trait AppliesApiListFilters
      * Paginate with a caller-controlled, capped page size: by page number, or
      * by cursor for an `updated_since` sync feed.
      *
-     * @param  Builder<Model>  $query
-     * @return LengthAwarePaginator<int, Model>|CursorPaginator<int, Model>
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return LengthAwarePaginator<int, TModel>|CursorPaginator<int, TModel>
      */
     protected function paginateApi(Builder $query, Request $request, int $default = 25, int $max = 100): LengthAwarePaginator|CursorPaginator
     {

@@ -63,13 +63,14 @@ info:
     **Document lifecycle** — `POST` creates and **posts** a document by default;
     send `"post": false` to leave it as a draft. `PATCH` (or `PUT`, an alias)
     edits a draft, or reposts a posted document in place where the document
-    type supports it (invoices, credit memos, receipts, bills, bill payments,
-    journal entries, deposits, cheques). Document types without an in-place
-    repost (stock adjustments, transfers, tax-return payments) return **409** if
+    type supports it (invoices, sales receipts, credit memos, receipts, bills,
+    bill payments, journal entries, deposits, cheques). Document types without
+    an in-place repost (stock adjustments, transfers, tax-return payments) return **409** if
     edited after posting — void and recreate instead. `DELETE` hard-deletes a
     draft or **voids** a posted document with a reversing journal entry.
-    Document numbers (`invoice_no`, `receipt_no`, `credit_memo_no`, `bill_no`,
-    `payment_no`, `deposit_no`, `transfer_no`, `entry_no`, …) are optional on
+    Document numbers (`invoice_no`, `receipt_no`, `sales_receipt_no`,
+    `credit_memo_no`, `bill_no`, `payment_no`, `deposit_no`, `transfer_no`,
+    `entry_no`, …) are optional on
     create — omit one and the next number in the company's sequence is
     assigned — and, except where a schema says otherwise, ignored on update.
 
@@ -90,7 +91,7 @@ security:
 
 tags:
   - name: Sales
-    description: Customers, sales orders, invoices, receipts, credit memos.
+    description: "Customers, sales orders, invoices, receipts (payments against invoices), sales receipts (paid sales with no invoice), credit memos."
   - name: Purchasing
     description: Vendors, employees, bills, bill payments.
   - name: Banking
@@ -518,6 +519,136 @@ paths:
         - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Receipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /sales-receipts:
+    get:
+      operationId: listSalesReceipts
+      tags: [Sales]
+      summary: List sales receipts
+      description: "A sales receipt is a sale paid on the spot, with no invoice (an online order, a counter sale); a payment against invoices is a receipt (/receipts). Searches: sales_receipt_no, reference, memo. from/to filter receipt_date. Default order: id descending."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/from' }
+        - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/statusSalesReceipts' }
+        - { $ref: '#/components/parameters/search' }
+        - { $ref: '#/components/parameters/sortSalesReceipts' }
+        - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceiptCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createSalesReceipt
+      tags: [Sales]
+      summary: Create (and post) a sales receipt
+      description: "Records a paid sale in one document: income and sales tax are credited and the money is debited to deposit_to_account_id, with no receivable. contact_id is optional (a guest checkout has no customer). Put the payment processor's transaction id in reference. Receive into Undeposited Funds and the receipt can later go on a deposit (POST /deposits with sales_receipt_id), which is how a card payout less its fee is recorded."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody: { $ref: '#/components/requestBodies/SalesReceipt' }
+      responses:
+        '201': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /sales-receipts/{salesReceipt}:
+    parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
+    get:
+      operationId: getSalesReceipt
+      tags: [Sales]
+      summary: Get a sales receipt
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateSalesReceipt
+      tags: [Sales]
+      summary: Update a draft / repost a posted sales receipt
+      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored, and contact_id, payment_method_id, reference or memo left out is cleared. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another."
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody: { $ref: '#/components/requestBodies/SalesReceipt' }
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: deleteSalesReceipt
+      tags: [Sales]
+      summary: "Delete (?permanent=true) or void a posted sales receipt, or delete a draft"
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
+        '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /sales-receipts/{salesReceipt}/post:
+    parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
+    post:
+      operationId: postSalesReceipt
+      tags: [Sales]
+      summary: Post a draft / repost a sales receipt
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /sales-receipts/{salesReceipt}/void:
+    parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
+    post:
+      operationId: voidSalesReceipt
+      tags: [Sales]
+      summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2745,6 +2876,7 @@ components:
     invoice: { name: invoice, in: path, required: true, schema: { type: integer } }
     salesOrder: { name: salesOrder, in: path, required: true, schema: { type: integer } }
     receipt: { name: receipt, in: path, required: true, schema: { type: integer } }
+    salesReceipt: { name: salesReceipt, in: path, required: true, schema: { type: integer } }
     creditMemo: { name: creditMemo, in: path, required: true, schema: { type: integer } }
     bill: { name: bill, in: path, required: true, schema: { type: integer } }
     billPayment: { name: billPayment, in: path, required: true, schema: { type: integer } }
@@ -2771,6 +2903,8 @@ components:
     statusInvoices: { name: status, in: query, schema: { type: string, enum: [draft, posted, partial, paid, void] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortReceipts: { name: sort, in: query, schema: { type: string, enum: [receipt_date, receipt_no, amount_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     statusReceipts: { name: status, in: query, schema: { type: string, enum: [draft, posted, void] }, description: Only rows with this status. A value outside the list matches nothing. }
+    sortSalesReceipts: { name: sort, in: query, schema: { type: string, enum: [receipt_date, sales_receipt_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    statusSalesReceipts: { name: status, in: query, schema: { type: string, enum: [draft, posted, void] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortCreditMemos: { name: sort, in: query, schema: { type: string, enum: [credit_memo_date, credit_memo_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     statusCreditMemos: { name: status, in: query, schema: { type: string, enum: [draft, posted, void] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortBills: { name: sort, in: query, schema: { type: string, enum: [bill_date, due_date, bill_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
@@ -2935,21 +3069,31 @@ components:
     DocumentLine:
       type: object
       description: >
-        A priced line on an invoice, credit memo or bill. An invoice or credit memo
-        line can also be a QuickBooks-style Subtotal, Discount or Payment line
-        (line_type); a bill line is always standard and carries no line_type.
+        A priced line on an invoice, sales receipt or credit memo. It can also be
+        a QuickBooks-style Subtotal, Discount or (on an invoice) Payment line
+        (line_type). Every field here that the matching input schema accepts can
+        be sent back as it was read: a full update with the lines unchanged keeps
+        each line as it is.
       properties:
         id: { type: integer }
         line_type: { type: string, enum: [standard, subtotal, discount, payment], description: "Taken from the line's item: a Subtotal, Discount or Payment item makes that kind of line, anything else (or no item) a standard one." }
         rate_pct: { type: [string, "null"], description: "A percentage Discount line's rate, as a decimal string; null for every other line." }
         amount_cents: { type: integer, description: "The line's amount as printed: a Subtotal's sum of the lines above it back to the previous subtotal, a Payment's amount received (negative), otherwise line_subtotal_cents." }
         description: { type: [string, "null"] }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided, if the line records it." }
         quantity: { type: string, description: "Decimal quantity as a string." }
         unit_price_cents: { type: integer, description: "A Discount line's is negative (or 0 for a percentage); a Payment line's is the amount received." }
+        line_discount_cents: { type: integer, description: "The discount taken off this line before tax, already out of line_subtotal_cents: what line_discount_pct works out to. 0 when there is none." }
+        line_discount_pct: { type: [string, "null"], description: "The line's discount as a percentage, a decimal string such as \"10.0000\"; null when the line has none." }
+        line_markup_cents: { type: integer, description: "Invoices only: the markup added to this line before its discount and tax, already in line_subtotal_cents: what line_markup_pct works out to. 0 when there is none." }
+        line_markup_pct: { type: [string, "null"], description: "Invoices only: the line's markup as a percentage, a decimal string; null when the line has none." }
         account_id: { type: [integer, "null"], description: "Null only on a Subtotal line." }
         item_id: { type: [integer, "null"] }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"] }
+        class_id: { type: [integer, "null"], description: "The class the line is tracked under, when the organization uses classes." }
+        location_id: { type: [integer, "null"], description: "The location the line is tracked under, when the organization uses locations." }
+        fund_id: { type: [integer, "null"], description: "Sales receipts only: the fund recorded on the line. It is kept with the line; the receipt's ledger entry is not split by fund." }
         line_subtotal_cents: { type: integer }
         line_tax_cents: { type: integer }
         secondary_tax_cents: { type: integer }
@@ -2977,13 +3121,18 @@ components:
         without an account or unit price takes the item's.
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000." }
         unit_price_cents: { type: integer, minimum: 0, maximum: 999999999999 }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
         account_id: { type: integer }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     CreditMemoLineInput:
       type: object
       description: >
@@ -3001,13 +3150,18 @@ components:
         without an account or unit price takes the item's.
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, not zero, between -1,000,000 and 1,000,000." }
         unit_price_cents: { type: integer, minimum: 0, maximum: 999999999999 }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
         account_id: { type: integer }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     InvoiceLineInput:
       type: object
       description: >
@@ -3027,13 +3181,49 @@ components:
         without an account or unit price takes the item's.
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000." }
         unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be greater than zero. Required unless item_id is sent." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        line_markup_pct: { type: [string, number, "null"], description: "A markup on this line: a percentage (0-999.9999, at most 4 decimal places) of quantity × unit price, added before the line's discount and tax. Standard lines only." }
+        line_markup_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_markup_pct works out to, as a read returns it. Accepted beside line_markup_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_markup_pct it is a 422." }
         account_id: { type: integer, description: "Required unless item_id is sent." }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
+    SalesReceiptLineInput:
+      type: object
+      description: >
+        A priced line on a sales receipt, shaped like an invoice line. Between 1
+        and 1000 lines per receipt. unit_price_cents MAY BE NEGATIVE (a coupon or
+        a fee taken off the sale as its own line) while quantity stays positive.
+        The lines as a whole must still net to a total greater than zero; a
+        payload whose lines net to zero or less is refused with 422. A leg that
+        nets negative is posted as a debit to its account.
+        A line with a Subtotal or Discount item (see Item.type) needs no
+        quantity, unit price or account: a Subtotal adds up the lines above it, a
+        Discount takes rate_pct percent of the line above it (or unit_price_cents
+        off, either sign) and posts to the item's account with its own tax code. A Payment item is refused. Any other item line sent
+        without an account or unit price takes the item's.
+      properties:
+        description: { type: [string, "null"], maxLength: 1000 }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
+        quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (a coupon or fee line); the receipt total must still be greater than zero. Required unless item_id is sent." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        account_id: { type: integer, description: "The income account the line is credited to. Required unless item_id is sent." }
+        item_id: { type: [integer, "null"] }
+        rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
+        tax_code_id: { type: [integer, "null"] }
+        secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
+        fund_id: { type: [integer, "null"], description: "One of the organization's funds. Kept with the line and returned; the receipt's ledger entry is not split by fund." }
 
     # ---- Contacts -------------------------------------------------------
     Contact:
@@ -3120,14 +3310,19 @@ components:
               rate_pct: { type: [string, "null"] }
               amount_cents: { type: integer, description: "As DocumentLine.amount_cents." }
               description: { type: [string, "null"] }
+              service_date: { type: [string, "null"], format: date }
               qty_ordered: { type: string }
               qty_invoiced: { type: string }
               qty_backordered: { type: string, description: "Always 0 on a Subtotal or Discount line: those follow the lines around them onto each fulfilment invoice." }
               unit_price_cents: { type: integer }
+              line_discount_cents: { type: integer, description: "As DocumentLine.line_discount_cents." }
+              line_discount_pct: { type: [string, "null"], description: "As DocumentLine.line_discount_pct." }
               account_id: { type: [integer, "null"] }
               item_id: { type: [integer, "null"] }
               tax_code_id: { type: [integer, "null"] }
               secondary_tax_code_id: { type: [integer, "null"] }
+              class_id: { type: [integer, "null"] }
+              location_id: { type: [integer, "null"] }
               line_subtotal_cents: { type: integer }
               line_tax_cents: { type: integer }
               secondary_tax_cents: { type: integer }
@@ -3172,7 +3367,9 @@ components:
         status: { type: string, enum: [draft, posted, partial, paid, void] }
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
-        total_cents: { type: integer }
+        total_cents: { type: integer, description: "subtotal_cents plus tax_cents, less document_discount_cents." }
+        document_discount_cents: { type: integer, description: "A discount on the whole invoice, taken off total_cents and posted to Sales Discounts: what document_discount_pct works out to, never more than subtotal_cents. 0 when there is none." }
+        document_discount_pct: { type: [string, "null"], description: "The invoice's discount as a percentage of subtotal_cents, a decimal string such as \"5.0000\"; null when it has none." }
         amount_paid_cents: { type: integer }
         balance_cents: { type: integer, description: "What is still owed: total less receipts applied less any balance reconciled away by a journal entry. Prefer this over computing total_cents minus amount_paid_cents." }
         currency_code: { type: [string, "null"], description: "The invoice's currency when it is a foreign one (the customer's, fixed when the invoice is created); null for the home currency." }
@@ -3202,6 +3399,8 @@ components:
         memo: { type: [string, "null"] }
         customer_po: { type: [string, "null"], maxLength: 100, description: "The customer's purchase-order number, shown as Customer PO # on the invoice. On update, leaving it out clears it." }
         contract_contact: { type: [string, "null"], maxLength: 100, description: "Who at the customer the contract was signed with, printed beside the P.O. number. On update, leaving it out clears it." }
+        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, leaving it out removes the discount." }
+        document_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount document_discount_pct works out to, as a read returns it. Accepted beside document_discount_pct so an invoice can be sent back as it was read; the percentage is what is used. Above zero with no document_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the invoice's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this invoice alone and never changes the organization's exchange rates. Left out or null on create, the invoice takes the rate on file for invoice_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when invoice_date changes; sent on update, it replaces the saved rate and a posted invoice is reposted at it. 422 on a home-currency invoice, and 422 for a different rate while posted receipts are applied to the invoice (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/InvoiceLineInput' } }
 
@@ -3264,6 +3463,51 @@ components:
             properties:
               invoice_id: { type: integer }
               amount_cents: { type: integer, minimum: 1 }
+
+    # ---- Sales receipts -------------------------------------------------
+    SalesReceipt:
+      type: object
+      description: >
+        A sale paid on the spot, with no invoice and no receivable: one posted
+        entry credits income and sales tax and debits deposit_to_account_id. (A
+        Receipt, by contrast, is a customer's payment against invoices.)
+      properties:
+        id: { type: integer }
+        sales_receipt_no: { type: string }
+        contact_id: { type: [integer, "null"], description: "The customer; null for a sale with no customer on file, such as a guest checkout." }
+        receipt_date: { type: string, format: date }
+        deposit_to_account_id: { type: integer, description: "Where the money was received: Undeposited Funds (to be put on a deposit later) or a bank account." }
+        payment_method_id: { type: [integer, "null"] }
+        reference: { type: [string, "null"], description: "The payment's own reference, such as a card processor's transaction id." }
+        status: { type: string, enum: [draft, posted, void] }
+        subtotal_cents: { type: integer }
+        tax_cents: { type: integer }
+        total_cents: { type: integer, description: "What the customer paid, in the receipt's currency." }
+        currency_code: { type: [string, "null"], description: "The receipt's currency when it is a foreign one, fixed when the receipt is created; null for the home currency." }
+        fx_rate: { type: [string, "null"], description: "On a foreign-currency receipt: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for receipt_date, locked the first time the receipt posts. Null on a home-currency receipt and on a draft with no rate yet." }
+        home_total_cents: { type: [integer, "null"], description: "total_cents at fx_rate, in home-currency cents: what the deposit account receives. Set when a foreign receipt posts; null in the home currency." }
+        memo: { type: [string, "null"] }
+        posted_at: { type: [string, "null"], format: date-time }
+        journal_entry_id: { type: [integer, "null"] }
+        lines: { type: array, items: { $ref: '#/components/schemas/DocumentLine' } }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
+    SalesReceiptInput:
+      type: object
+      required: [receipt_date, deposit_to_account_id, lines]
+      properties:
+        post: { type: boolean, default: true, description: "Set false to create a draft. Create only." }
+        sales_receipt_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence. A good place for the order number of the system the sale came from." }
+        contact_id: { type: [integer, "null"], description: "A customer contact. Optional: leave it out (or null) for a sale with no customer on file. On update, leaving it out clears it." }
+        receipt_date: { type: string, format: date }
+        deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account. An update may also keep the account the receipt is already saved on." }
+        payment_method_id: { type: [integer, "null"] }
+        reference: { type: [string, "null"], maxLength: 100, description: "The payment's own reference, such as a card processor's transaction id." }
+        memo: { type: [string, "null"] }
+        currency_code: { type: [string, "null"], minLength: 3, maxLength: 3, description: "The receipt's currency: the home currency or a foreign currency the organization has turned on (422 otherwise). Left out, it is the customer's currency, or the home currency when there is no customer. Fixed once the receipt exists: an update may send the same code back, and another is a 422." }
+        fx_rate: { type: [string, number, "null"], description: "Only for a receipt in a foreign currency: its own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this receipt alone and never changes the organization's exchange rates. Left out or null on create, the receipt takes the rate on file for receipt_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when receipt_date changes; sent on update, it replaces the saved rate and a posted receipt is reposted at it. 422 on a home-currency receipt, and 422 for a different rate while a deposit holds the receipt." }
+        lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesReceiptLineInput' } }
 
     # ---- Credit memos ---------------------------------------------------
     CreditMemo:
@@ -3554,9 +3798,12 @@ components:
             type: object
             properties:
               id: { type: integer }
-              customer_receipt_id: { type: [integer, "null"] }
-              account_id: { type: [integer, "null"] }
+              customer_receipt_id: { type: [integer, "null"], description: "The customer payment (a Receipt) this line deposits out of Undeposited Funds." }
+              sales_receipt_id: { type: [integer, "null"], description: "The sales receipt this line deposits out of Undeposited Funds." }
+              account_id: { type: [integer, "null"], description: "On a line that deposits neither: the account it credits." }
               contact_id: { type: [integer, "null"] }
+              class_id: { type: [integer, "null"], description: "Account lines only." }
+              location_id: { type: [integer, "null"], description: "Account lines only." }
               description: { type: [string, "null"] }
               amount_cents: { type: integer }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
@@ -3576,15 +3823,18 @@ components:
           type: array
           minItems: 1
           maxItems: 1000
-          description: "Each line is either a receipt being deposited from Undeposited Funds (customer_receipt_id; amount_cents defaults to the receipt's amount when omitted) or an 'other' line credited to account_id, which then requires amount_cents."
+          description: "Each line is either a receipt being deposited from Undeposited Funds (a customer payment by customer_receipt_id, or a sales receipt by sales_receipt_id; amount_cents defaults to the receipt's amount when omitted) or an 'other' line credited to account_id, which then requires amount_cents. A card payout is a deposit of the sales receipts it covers plus one negative account line for the processor's fee."
           items:
             type: object
             properties:
-              customer_receipt_id: { type: [integer, "null"] }
-              account_id: { type: [integer, "null"], description: "Required when customer_receipt_id is absent." }
+              customer_receipt_id: { type: [integer, "null"], description: "A posted customer payment received into Undeposited Funds and on no other deposit." }
+              sales_receipt_id: { type: [integer, "null"], description: "A posted sales receipt received into Undeposited Funds and on no other deposit. Not together with customer_receipt_id." }
+              account_id: { type: [integer, "null"], description: "Required when the line names neither receipt." }
               contact_id: { type: [integer, "null"] }
+              class_id: { type: [integer, "null"], description: "Account lines only: one of the organization's classes." }
+              location_id: { type: [integer, "null"], description: "Account lines only: one of the organization's locations." }
               description: { type: [string, "null"], maxLength: 1000 }
-              amount_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "Required on an account line; never 0. On a receipt line it defaults to the receipt's amount when omitted (negative for a card refund); a supplied value is used as sent. A negative account line nets a fee out of the deposit. The deposit total may be negative — a batch where refunds outweigh receipts — and then posts as money out of the bank." }
+              amount_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "Required on an account line; never 0. On a receipt line it defaults to the receipt's amount (a sales receipt's total_cents) when omitted, negative for a card refund; a supplied value must equal it. A negative account line nets a fee out of the deposit. The deposit total may be negative — a batch where refunds outweigh receipts — and then posts as money out of the bank." }
 
     # ---- Transfers ------------------------------------------------------
     Transfer:
@@ -4340,7 +4590,7 @@ components:
       type: object
       description: A record the API exposed that has been deleted.
       properties:
-        resource: { type: string, description: 'The API resource it was served as (`invoices`, `customers`, …). A contact that was both a customer and a vendor appears once for each.', enum: [accounts, asset-categories, assets, bank-reconciliations, bill-payments, bills, cheques, credit-memos, customers, deposits, employees, invoices, items, journal-entries, payment-methods, payment-terms, receipts, sales-orders, stock-adjustments, tax-agencies, tax-codes, tax-return-payments, tax-returns, transfers, vendors] }
+        resource: { type: string, description: 'The API resource it was served as (`invoices`, `customers`, …). A contact that was both a customer and a vendor appears once for each.', enum: [accounts, asset-categories, assets, bank-reconciliations, bill-payments, bills, cheques, credit-memos, customers, deposits, employees, invoices, items, journal-entries, payment-methods, payment-terms, receipts, sales-orders, sales-receipts, stock-adjustments, tax-agencies, tax-codes, tax-return-payments, tax-returns, transfers, vendors] }
         id: { type: integer, description: The id it had. }
         document_number: { type: [string, 'null'], description: 'Its document number (invoice_no, entry_no, …); null for list records.' }
         deleted_at: { type: string, format: date-time, description: When it was deleted (UTC). }
@@ -4526,6 +4776,7 @@ components:
     SalesOrderFulfillment: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesOrderFulfillmentInput' }, examples: { default: { $ref: '#/components/examples/SalesOrderFulfillmentRequest' } } } } }
     Invoice: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceInput' }, examples: { default: { $ref: '#/components/examples/InvoiceRequest' } } } } }
     Receipt: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReceiptInput' }, examples: { default: { $ref: '#/components/examples/ReceiptRequest' } } } } }
+    SalesReceipt: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesReceiptInput' }, examples: { default: { $ref: '#/components/examples/SalesReceiptRequest' } } } } }
     CreditMemo: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreditMemoInput' }, examples: { default: { $ref: '#/components/examples/CreditMemoRequest' } } } } }
     CreditMemoRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreditMemoRefundInput' }, examples: { default: { $ref: '#/components/examples/CreditMemoRefundRequest' } } } } }
     InvoiceRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceRefundInput' }, examples: { default: { $ref: '#/components/examples/InvoiceRefundRequest' } } } } }
@@ -5005,6 +5256,166 @@ components:
               page: null
               active: false
           path: https://ledger.example.com/api/v1/receipts
+          per_page: 25
+          to: 1
+          total: 1
+    SalesReceiptResponse:
+      summary: A sales receipt for a paid online order with no customer on file
+      value:
+        data:
+          id: 1
+          sales_receipt_no: WEB-1042
+          contact_id: null
+          receipt_date: '2026-12-12'
+          deposit_to_account_id: 4
+          payment_method_id: 6
+          reference: ch_3QXk2eLkdIwHu7ix0tJ9aB1c
+          status: posted
+          subtotal_cents: 5520
+          tax_cents: 276
+          total_cents: 5796
+          currency_code: null
+          fx_rate: null
+          home_total_cents: null
+          memo: 'Online order #1042'
+          posted_at: '2026-12-18T20:50:42+00:00'
+          journal_entry_id: 18
+          lines:
+            - id: 3
+              line_type: standard
+              description: Ceramic mug
+              service_date: null
+              quantity: '2.0000'
+              unit_price_cents: 2400
+              rate_pct: null
+              line_discount_cents: 480
+              line_discount_pct: '10.0000'
+              amount_cents: 4320
+              account_id: 34
+              item_id: null
+              tax_code_id: 1
+              secondary_tax_code_id: null
+              class_id: null
+              location_id: null
+              fund_id: null
+              line_subtotal_cents: 4320
+              line_tax_cents: 216
+              secondary_tax_cents: 0
+              line_total_cents: 4536
+            - id: 4
+              line_type: standard
+              description: Shipping
+              service_date: null
+              quantity: '1.0000'
+              unit_price_cents: 1200
+              rate_pct: null
+              line_discount_cents: 0
+              line_discount_pct: null
+              amount_cents: 1200
+              account_id: 34
+              item_id: null
+              tax_code_id: 1
+              secondary_tax_code_id: null
+              class_id: null
+              location_id: null
+              fund_id: null
+              line_subtotal_cents: 1200
+              line_tax_cents: 60
+              secondary_tax_cents: 0
+              line_total_cents: 1260
+          row_version: 4
+          created_at: '2026-12-18T20:50:42+00:00'
+          updated_at: '2026-12-18T20:50:58+00:00'
+    SalesReceiptCollectionResponse:
+      summary: One page of sales receipts
+      value:
+        data:
+          - id: 1
+            sales_receipt_no: WEB-1042
+            contact_id: null
+            receipt_date: '2026-12-12'
+            deposit_to_account_id: 4
+            payment_method_id: 6
+            reference: ch_3QXk2eLkdIwHu7ix0tJ9aB1c
+            status: posted
+            subtotal_cents: 5520
+            tax_cents: 276
+            total_cents: 5796
+            currency_code: null
+            fx_rate: null
+            home_total_cents: null
+            memo: 'Online order #1042'
+            posted_at: '2026-12-18T20:50:42+00:00'
+            journal_entry_id: 18
+            lines:
+              - id: 3
+                line_type: standard
+                description: Ceramic mug
+                service_date: null
+                quantity: '2.0000'
+                unit_price_cents: 2400
+                rate_pct: null
+                line_discount_cents: 480
+                line_discount_pct: '10.0000'
+                amount_cents: 4320
+                account_id: 34
+                item_id: null
+                tax_code_id: 1
+                secondary_tax_code_id: null
+                class_id: null
+                location_id: null
+                fund_id: null
+                line_subtotal_cents: 4320
+                line_tax_cents: 216
+                secondary_tax_cents: 0
+                line_total_cents: 4536
+              - id: 4
+                line_type: standard
+                description: Shipping
+                service_date: null
+                quantity: '1.0000'
+                unit_price_cents: 1200
+                rate_pct: null
+                line_discount_cents: 0
+                line_discount_pct: null
+                amount_cents: 1200
+                account_id: 34
+                item_id: null
+                tax_code_id: 1
+                secondary_tax_code_id: null
+                class_id: null
+                location_id: null
+                fund_id: null
+                line_subtotal_cents: 1200
+                line_tax_cents: 60
+                secondary_tax_cents: 0
+                line_total_cents: 1260
+            row_version: 4
+            created_at: '2026-12-18T20:50:42+00:00'
+            updated_at: '2026-12-18T20:50:58+00:00'
+        links:
+          first: https://ledger.example.com/api/v1/sales-receipts?page=1
+          last: https://ledger.example.com/api/v1/sales-receipts?page=1
+          prev: null
+          next: null
+        meta:
+          current_page: 1
+          from: 1
+          last_page: 1
+          links:
+            - url: null
+              label: '&laquo; Previous'
+              page: null
+              active: false
+            - url: https://ledger.example.com/api/v1/sales-receipts?page=1
+              label: '1'
+              page: 1
+              active: true
+            - url: null
+              label: Next &raquo;
+              page: null
+              active: false
+          path: https://ledger.example.com/api/v1/sales-receipts
           per_page: 25
           to: 1
           total: 1
@@ -6536,6 +6947,27 @@ components:
         applications:
           - invoice_id: 3
             amount_cents: 60000
+    SalesReceiptRequest:
+      summary: 'Request body: sales receipt for a paid online order'
+      value:
+        sales_receipt_no: WEB-1042
+        receipt_date: '2026-12-12'
+        deposit_to_account_id: 4
+        payment_method_id: 6
+        reference: ch_3QXk2eLkdIwHu7ix0tJ9aB1c
+        memo: 'Online order #1042'
+        lines:
+          - description: Ceramic mug
+            quantity: '2'
+            unit_price_cents: 2400
+            line_discount_pct: '10'
+            account_id: 34
+            tax_code_id: 1
+          - description: Shipping
+            quantity: '1'
+            unit_price_cents: 1200
+            account_id: 34
+            tax_code_id: 1
     CreditMemoRequest:
       summary: 'Request body: credit memo'
       value:
@@ -6988,6 +7420,8 @@ components:
     InvoiceCollection: { description: "A paginated list of invoices.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Invoice' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/InvoiceCollectionResponse' } } } } }
     Receipt: { description: "A customer receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } }, examples: { default: { $ref: '#/components/examples/ReceiptResponse' } } } } }
     ReceiptCollection: { description: "A paginated list of receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Receipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ReceiptCollectionResponse' } } } } }
+    SalesReceipt: { description: "A sales receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesReceipt' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptResponse' } } } } }
+    SalesReceiptCollection: { description: "A paginated list of sales receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/SalesReceipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptCollectionResponse' } } } } }
     CreditMemo: { description: "A credit memo.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/CreditMemo' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoResponse' } } } } }
     CreditMemoCollection: { description: "A paginated list of credit memos.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/CreditMemo' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoCollectionResponse' } } } } }
     Bill: { description: "A bill.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Bill' } } }, examples: { default: { $ref: '#/components/examples/BillResponse' } } } } }

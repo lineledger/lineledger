@@ -9,6 +9,8 @@ use Illuminate\Validation\Rule;
 
 class UpdateCreditMemoRequest extends FormRequest
 {
+    use KeepsLineOrder;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');
@@ -54,6 +56,7 @@ class UpdateCreditMemoRequest extends FormRequest
             'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
+            ...SalesLineRules::optionalFields($company),
         ];
     }
 
@@ -63,6 +66,7 @@ class UpdateCreditMemoRequest extends FormRequest
     public function after(): array
     {
         return [
+            fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', [])),
             fn (Validator $validator) => CreditMemoLineRules::validatePositiveTotal(
                 $validator,
                 (array) $this->input('lines', []),
