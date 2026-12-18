@@ -9,6 +9,8 @@ use App\Models\TaxCode;
 use App\Services\Posting\TaxCalculator;
 use App\Support\Sales\DocumentLineSequence;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
@@ -28,6 +30,19 @@ use Illuminate\Validation\ValidationException;
  *    is the amount off.
  *  - Payment: always the item's deposit account; unit_price_cents is the amount
  *    received. Only an invoice accepts one.
+ *
+ * On the documents that post tax (invoices, sales receipts, credit memos) a line
+ * can state its own tax, and the prices can already include tax:
+ *
+ *  - tax_override_cents / secondary_tax_override_cents is the tax for the line's
+ *    first / second tax code, used and stored in place of the computed amount, so
+ *    a repost or an edit of another line keeps it. One with no tax code beside it
+ *    is refused: with no code there is no agency to post the tax to, so the
+ *    poster would skip it and its rounding plug would push it into income. Its
+ *    sign must agree with the line's amount.
+ *  - $pricesIncludeTax makes every price a gross one. The amounts stored are the
+ *    same as ever: line_subtotal_cents is the net, the two tax columns the tax and
+ *    line_total_cents the gross, so nothing that reads a saved line has to know.
  */
 final class SalesLineBuilder
 {
@@ -36,12 +51,15 @@ final class SalesLineBuilder
     /**
      * @param  array<int, array<string, mixed>>  $lines
      * @param  list<string>  $passthrough  extra line keys the document stores as given (e.g. fund_id)
+     * @param  bool  $pricesIncludeTax  the document's prices are gross; only a document that posts tax may set it
      * @return list<array<string, mixed>>
      */
-    public function build(array $lines, SalesDocumentKind $kind, bool $withMarkup = false, array $passthrough = []): array
+    public function build(array $lines, SalesDocumentKind $kind, bool $withMarkup = false, array $passthrough = [], bool $pricesIncludeTax = false): array
     {
         $company = app('current_company');
         $lines = array_values($lines);
+        $asCharged = $kind->recordsTaxAsCharged();
+        $pricesIncludeTax = $pricesIncludeTax && $asCharged;
 
         $items = $this->items($lines, (int) $company->id);
         $taxCodes = $this->taxCodes($lines, (int) $company->id);
@@ -69,6 +87,8 @@ final class SalesLineBuilder
                 'line_markup_cents' => $withMarkup ? (int) ($line['line_markup_cents'] ?? 0) : 0,
                 'line_markup_pct' => $withMarkup ? ($line['line_markup_pct'] ?? null) : null,
                 'account_id' => $line['account_id'] ?? null,
+                'tax_override_cents' => $asCharged ? self::intOrNull($line['tax_override_cents'] ?? null) : null,
+                'secondary_tax_override_cents' => $asCharged ? self::intOrNull($line['secondary_tax_override_cents'] ?? null) : null,
             ];
 
             switch ($type) {
@@ -119,10 +139,20 @@ final class SalesLineBuilder
                 ]);
             }
 
+            // After the switch, which takes the tax codes off a Subtotal or
+            // Payment line: a tax amount on either has no code to belong to.
+            foreach (['tax_override_cents' => 'tax_code', 'secondary_tax_override_cents' => 'secondary_tax_code'] as $key => $code) {
+                if ($input[$key] !== null && $input[$code] === null) {
+                    throw ValidationException::withMessages([
+                        "lines.{$index}.{$key}" => __('A tax amount needs its tax code on the same line: without one there is no tax agency to post it to.'),
+                    ]);
+                }
+            }
+
             $inputs[] = $input;
         }
 
-        $computed = DocumentLineSequence::compute($inputs, $this->taxCalculator);
+        $computed = DocumentLineSequence::compute($inputs, $this->taxCalculator, $pricesIncludeTax);
 
         $rows = [];
 
@@ -131,6 +161,8 @@ final class SalesLineBuilder
             $result = $computed[$index];
             $type = $result['line_type'];
             $standard = $type === DocumentLineType::Standard;
+
+            $this->assertStatedTaxFitsLine($index, $input, $result, $pricesIncludeTax);
 
             $row = [
                 'line_type' => $type,
@@ -161,6 +193,12 @@ final class SalesLineBuilder
                 $row['line_markup_pct'] = $standard ? ($line['line_markup_pct'] ?? null) : null;
             }
 
+            // Only these documents have the columns.
+            if ($asCharged) {
+                $row['tax_override_cents'] = $input['tax_override_cents'];
+                $row['secondary_tax_override_cents'] = $input['secondary_tax_override_cents'];
+            }
+
             foreach ($passthrough as $key) {
                 $row[$key] = $line[$key] ?? null;
             }
@@ -169,6 +207,128 @@ final class SalesLineBuilder
         }
 
         return $rows;
+    }
+
+    /**
+     * The lines of a saved invoice, sales receipt or credit memo as build()
+     * takes them, for a document made from another one: a credit memo that
+     * gives back a sale. Built with the same prices_include_tax as the source
+     * (and in its currency), the copy comes to the source's amounts to the
+     * cent, because it carries everything those amounts depend on: quantity,
+     * price, the line's discount (its percentage, or the amount when there is
+     * none), each tax code and the tax stated for it, and a Discount line's
+     * percentage.
+     *
+     * That holds for lines copied whole and in order. A stated tax and an
+     * amount discount belong to the whole line, so a caller that copies part
+     * of one (some of its quantity) must drop or share them out itself. A
+     * Subtotal or percentage Discount works on the lines above it, so it only
+     * matches when those are copied too. A Payment line is left out: it
+     * belongs to its invoice alone. And a markup only copies to an invoice;
+     * no other document has one.
+     *
+     * @param  iterable<int, Model>  $lines  saved lines, in line order
+     * @param  list<string>  $passthrough  extra columns to carry as they are (e.g. fund_id)
+     * @return list<array<string, mixed>>
+     */
+    public function copyLines(iterable $lines, array $passthrough = []): array
+    {
+        $copies = [];
+
+        foreach ($lines as $line) {
+            if (DocumentLineType::fromLine($line->getAttribute('line_type')) === DocumentLineType::Payment) {
+                continue;
+            }
+
+            $serviceDate = $line->getAttribute('service_date');
+            $override = fn (string $key): ?int => $line->getAttribute($key) !== null ? (int) $line->getAttribute($key) : null;
+
+            $copy = [
+                'item_id' => $line->getAttribute('item_id'),
+                'account_id' => $line->getAttribute('account_id'),
+                'description' => $line->getAttribute('description'),
+                'service_date' => $serviceDate instanceof CarbonInterface ? $serviceDate->toDateString() : $serviceDate,
+                'quantity' => (string) $line->getAttribute('quantity'),
+                'unit_price_cents' => (int) $line->getAttribute('unit_price_cents'),
+                // Always sent, null included: a Discount line with no key
+                // would take its item's default percentage instead.
+                'rate_pct' => $line->getAttribute('rate_pct'),
+                'line_discount_pct' => $line->getAttribute('line_discount_pct'),
+                'line_discount_cents' => (int) $line->getAttribute('line_discount_cents'),
+                'line_markup_pct' => $line->getAttribute('line_markup_pct'),
+                'line_markup_cents' => (int) $line->getAttribute('line_markup_cents'),
+                'tax_code_id' => $line->getAttribute('tax_code_id'),
+                'secondary_tax_code_id' => $line->getAttribute('secondary_tax_code_id'),
+                'tax_override_cents' => $override('tax_override_cents'),
+                'secondary_tax_override_cents' => $override('secondary_tax_override_cents'),
+                'class_id' => $line->getAttribute('class_id'),
+                'location_id' => $line->getAttribute('location_id'),
+            ];
+
+            foreach ($passthrough as $key) {
+                $copy[$key] = $line->getAttribute($key);
+            }
+
+            $copies[] = $copy;
+        }
+
+        return $copies;
+    }
+
+    /**
+     * Whether a document being saved has prices that include tax: what the
+     * request says, or, when it says nothing, what the document already has
+     * (false for a new one). A client or form that predates the field leaves
+     * it out, and must not flip a saved document and change every amount on it.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function pricesIncludeTax(array $data, ?Model $existing): bool
+    {
+        return isset($data['prices_include_tax'])
+            ? (bool) $data['prices_include_tax']
+            : (bool) $existing?->getAttribute('prices_include_tax');
+    }
+
+    /**
+     * A stated tax amount has to make sense for the line it is on: the sign of
+     * the line's amount (a Discount line, a negative price or a credit memo's
+     * re-charge is negative, and so is its tax), or zero. On a line that comes
+     * to nothing it can only be zero. And where prices include tax, the two
+     * taxes together can't be more than the gross amount they are taken out of,
+     * or the net would change sign.
+     *
+     * @param  array<string, mixed>  $input
+     * @param  array<string, mixed>  $result
+     */
+    protected function assertStatedTaxFitsLine(int $index, array $input, array $result, bool $pricesIncludeTax): void
+    {
+        if ($input['tax_override_cents'] === null && $input['secondary_tax_override_cents'] === null) {
+            return;
+        }
+
+        // What the tax is a tax on: the gross amount when prices include tax.
+        $amount = (int) ($pricesIncludeTax ? $result['total_cents'] : $result['subtotal_cents']);
+
+        foreach (['tax_override_cents', 'secondary_tax_override_cents'] as $key) {
+            $stated = $input[$key];
+
+            if ($stated !== null && $stated !== 0 && ($stated <=> 0) !== ($amount <=> 0)) {
+                throw ValidationException::withMessages([
+                    "lines.{$index}.{$key}" => match ($amount <=> 0) {
+                        1 => __('This line\'s amount is positive, so its tax can\'t be negative.'),
+                        -1 => __('This line\'s amount is negative, so its tax can\'t be positive.'),
+                        default => __('This line comes to zero, so its tax must be zero too.'),
+                    },
+                ]);
+            }
+        }
+
+        if ($pricesIncludeTax && $amount !== 0 && ((int) $result['subtotal_cents'] <=> 0) === -($amount <=> 0)) {
+            throw ValidationException::withMessages([
+                "lines.{$index}.".($input['tax_override_cents'] !== null ? 'tax_override_cents' : 'secondary_tax_override_cents') => __('The tax on this line is more than the line\'s amount, which already includes it.'),
+            ]);
+        }
     }
 
     /**
@@ -254,5 +414,10 @@ final class SalesLineBuilder
             ->whereIn('id', $ids)
             ->get()
             ->keyBy('id');
+    }
+
+    private static function intOrNull(mixed $value): ?int
+    {
+        return $value === null || $value === '' ? null : (int) $value;
     }
 }

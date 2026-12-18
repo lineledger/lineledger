@@ -28,6 +28,19 @@ use Throwable;
  *              total (a Subtotal's sum, a Discount's negative amount, a Payment's
  *              negative amount received)
  *
+ * The invoice, sales receipt and credit memo forms (the documents that post tax)
+ * also have an "Amounts include tax" checkbox, a public bool $prices_include_tax,
+ * and their lines carry what the form has no input for, so that saving a document
+ * made over the API keeps it (see statedLineDefaults()):
+ *   discount_cents          a discount held as an amount, not a percentage
+ *   tax_override            the tax stated for the first tax code, in cents, or null
+ *   secondary_tax_override  the same for the second tax code
+ *   tax_basis               what the stated tax was a tax on (statedTaxBasis())
+ *
+ * A stated tax lasts while the line it came with is untouched. Once the line's
+ * quantity, price, discount, markup, tax codes or amount differ from tax_basis,
+ * or the checkbox is flipped, the tax is worked out again from the rate.
+ *
  * @property array<int, array<string, mixed>> $lines
  */
 trait ComputesSalesLines
@@ -43,30 +56,27 @@ trait ComputesSalesLines
 
     protected function recalcSalesLines(): void
     {
-        $ids = TaxCode::idsOnLines($this->lines);
-        $codes = $ids === [] ? collect() : TaxCode::query()->whereIn('id', $ids)->get()->keyBy('id');
-
-        $inputs = [];
-
         foreach ($this->lines as $i => $line) {
             $this->lines[$i]['line_type'] ??= DocumentLineType::Standard->value;
             $this->lines[$i]['tax_code_ids'] = array_values(array_filter([$line['tax_code_id'] ?? null, $line['secondary_tax_code_id'] ?? null]));
 
-            $quantity = (string) ($line['quantity'] ?? '');
-
-            $inputs[] = [
-                'line_type' => $this->lines[$i]['line_type'],
-                'quantity' => $quantity === '' ? '0' : $quantity,
-                'unit_price_cents' => self::salesLineCents($line['unit_price'] ?? ''),
-                'rate_pct' => ($line['rate_pct'] ?? '') === '' ? null : (string) $line['rate_pct'],
-                'tax_code' => ($line['tax_code_id'] ?? null) ? $codes->get((int) $line['tax_code_id']) : null,
-                'secondary_tax_code' => ($line['secondary_tax_code_id'] ?? null) ? $codes->get((int) $line['secondary_tax_code_id']) : null,
-                'line_discount_pct' => $line['discount_pct'] ?? null,
-                'line_markup_pct' => $line['markup_pct'] ?? null,
-            ];
+            // A percentage typed over an amount discount replaces it.
+            if (($line['discount_pct'] ?? '') !== '' && (int) ($line['discount_cents'] ?? 0) !== 0) {
+                $this->lines[$i]['discount_cents'] = 0;
+            }
         }
 
-        $computed = DocumentLineSequence::compute($inputs, app(TaxCalculator::class));
+        $inputs = $this->salesLineInputs($this->lines);
+        $computed = DocumentLineSequence::compute($inputs, app(TaxCalculator::class), $this->salesPricesIncludeTax());
+
+        // A stated tax that no longer stands is dropped from the line for good.
+        foreach (array_keys($this->lines) as $position => $i) {
+            if (self::lineStatesTax($this->lines[$i]) && $inputs[$position]['tax_override_cents'] === null && $inputs[$position]['secondary_tax_override_cents'] === null) {
+                $this->lines[$i]['tax_override'] = null;
+                $this->lines[$i]['secondary_tax_override'] = null;
+                $this->lines[$i]['tax_basis'] = '';
+            }
+        }
 
         // The form's Amount column shows each line with its tax, so a Subtotal here
         // adds up those taxed amounts and a Discount shows its own net of tax. (A
@@ -93,6 +103,210 @@ trait ComputesSalesLines
                 $sinceSubtotal += $result['total_cents'];
             }
         }
+    }
+
+    /**
+     * The form's lines as DocumentLineSequence takes them: each with its amount
+     * discount (only without a percentage, which wins) and whatever stated tax
+     * still stands. Reads the lines it is given and changes nothing, so a form
+     * also calls it on its validated lines when it saves.
+     *
+     * A stated tax stands while tax_basis still describes the line. The amount
+     * it is a tax on comes from working the lines out without any stated tax
+     * (a stated tax never changes that amount), which is what lets a percentage
+     * Discount lose its tax when the line above it changes.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return list<array<string, mixed>>
+     */
+    protected function salesLineInputs(array $lines): array
+    {
+        $lines = array_values($lines);
+        $ids = TaxCode::idsOnLines($lines);
+        $codes = $ids === [] ? collect() : TaxCode::query()->whereIn('id', $ids)->get()->keyBy('id');
+        $includeTax = $this->salesPricesIncludeTax();
+
+        $inputs = [];
+        $stated = [];
+
+        foreach ($lines as $position => $line) {
+            $type = DocumentLineType::fromLine($line['line_type'] ?? null);
+            $quantity = (string) ($line['quantity'] ?? '');
+
+            $inputs[] = [
+                'line_type' => $type->value,
+                'quantity' => $quantity === '' ? '0' : $quantity,
+                'unit_price_cents' => self::salesLineCents($line['unit_price'] ?? ''),
+                'rate_pct' => ($line['rate_pct'] ?? '') === '' ? null : (string) $line['rate_pct'],
+                'tax_code' => ($line['tax_code_id'] ?? null) ? $codes->get((int) $line['tax_code_id']) : null,
+                'secondary_tax_code' => ($line['secondary_tax_code_id'] ?? null) ? $codes->get((int) $line['secondary_tax_code_id']) : null,
+                'line_discount_pct' => $line['discount_pct'] ?? null,
+                'line_discount_cents' => $type === DocumentLineType::Standard && ($line['discount_pct'] ?? '') === '' ? max(0, (int) ($line['discount_cents'] ?? 0)) : 0,
+                'line_markup_pct' => $line['markup_pct'] ?? null,
+                'tax_override_cents' => null,
+                'secondary_tax_override_cents' => null,
+            ];
+
+            if (self::lineStatesTax($line)) {
+                $stated[] = $position;
+            }
+        }
+
+        if ($stated === []) {
+            return $inputs;
+        }
+
+        $plain = DocumentLineSequence::compute($inputs, app(TaxCalculator::class), $includeTax);
+
+        foreach ($stated as $position) {
+            $line = $lines[$position];
+            $basis = (string) ($line['tax_basis'] ?? '');
+
+            if ($basis === '' || $basis !== $this->statedTaxBasis($line, (int) $plain[$position][$includeTax ? 'total_cents' : 'subtotal_cents'])) {
+                continue;
+            }
+
+            if ($inputs[$position]['tax_code'] !== null) {
+                $inputs[$position]['tax_override_cents'] = self::statedCents($line['tax_override'] ?? null);
+            }
+
+            if ($inputs[$position]['secondary_tax_code'] !== null) {
+                $inputs[$position]['secondary_tax_override_cents'] = self::statedCents($line['secondary_tax_override'] ?? null);
+            }
+        }
+
+        return $inputs;
+    }
+
+    /**
+     * Whether the form's prices include tax. Only the forms of documents that
+     * post tax have the checkbox; the others always add tax on top.
+     */
+    protected function salesPricesIncludeTax(): bool
+    {
+        return property_exists($this, 'prices_include_tax') && (bool) $this->prices_include_tax;
+    }
+
+    /**
+     * The keys a form adds to a fresh line for an amount discount and stated tax.
+     *
+     * @return array{discount_cents: int, tax_override: null, secondary_tax_override: null, tax_basis: string}
+     */
+    protected function statedLineDefaults(): array
+    {
+        return ['discount_cents' => 0, 'tax_override' => null, 'secondary_tax_override' => null, 'tax_basis' => ''];
+    }
+
+    /**
+     * Those keys for a saved line, when a form loads a document: a discount
+     * saved without a percentage is an amount, and a stated tax comes with the
+     * line. Call stampStatedTaxBasis() once the lines are on the form.
+     *
+     * @return array{discount_cents: int, tax_override: ?int, secondary_tax_override: ?int, tax_basis: string}
+     */
+    protected function statedLineState(object $line): array
+    {
+        $type = DocumentLineType::fromLine($line->line_type ?? null);
+
+        return [
+            'discount_cents' => $type === DocumentLineType::Standard && ($line->line_discount_pct ?? null) === null ? (int) ($line->line_discount_cents ?? 0) : 0,
+            'tax_override' => ($line->tax_override_cents ?? null) !== null ? (int) $line->tax_override_cents : null,
+            'secondary_tax_override' => ($line->secondary_tax_override_cents ?? null) !== null ? (int) $line->secondary_tax_override_cents : null,
+            'tax_basis' => '',
+        ];
+    }
+
+    /**
+     * Record, on each loaded line that came with a stated tax, what that tax
+     * is a tax on, so a later change to the line can be told from none. The
+     * lines must already hold their saved subtotal and total.
+     */
+    protected function stampStatedTaxBasis(): void
+    {
+        $includeTax = $this->salesPricesIncludeTax();
+
+        foreach ($this->lines as $i => $line) {
+            $this->lines[$i]['tax_basis'] = self::lineStatesTax($line)
+                ? $this->statedTaxBasis($line, (int) ($line[$includeTax ? 'total' : 'subtotal'] ?? 0))
+                : '';
+        }
+    }
+
+    /**
+     * Everything a line's tax depends on, as one comparable string: its type,
+     * quantity, price, discount, markup and tax codes, the amount the tax is a
+     * tax on (the gross amount where prices include tax, else the pre-tax one)
+     * and which of the two that is. Values are normalised, so "1" and "1.0"
+     * are the same quantity.
+     *
+     * @param  array<string, mixed>  $line
+     */
+    protected function statedTaxBasis(array $line, int $amountCents): string
+    {
+        $number = fn (mixed $value): string => is_numeric($value) ? (string) (int) round(((float) $value) * 10000) : '';
+
+        return implode('|', [
+            DocumentLineType::fromLine($line['line_type'] ?? null)->value,
+            $number($line['quantity'] ?? ''),
+            (string) self::salesLineCents($line['unit_price'] ?? ''),
+            $number($line['rate_pct'] ?? ''),
+            $number($line['discount_pct'] ?? ''),
+            (string) (int) ($line['discount_cents'] ?? 0),
+            $number($line['markup_pct'] ?? ''),
+            (string) (int) ($line['tax_code_id'] ?? 0),
+            (string) (int) ($line['secondary_tax_code_id'] ?? 0),
+            (string) $amountCents,
+            $this->salesPricesIncludeTax() ? 'gross' : 'net',
+        ]);
+    }
+
+    /**
+     * What each line carries without an input, in the Action's terms and in
+     * line order, for the form's save.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return list<array{line_discount_cents: int, tax_override_cents: ?int, secondary_tax_override_cents: ?int}>
+     */
+    protected function statedLineFields(array $lines): array
+    {
+        return array_map(fn (array $input): array => [
+            'line_discount_cents' => (int) $input['line_discount_cents'],
+            'tax_override_cents' => $input['tax_override_cents'],
+            'secondary_tax_override_cents' => $input['secondary_tax_override_cents'],
+        ], $this->salesLineInputs($lines));
+    }
+
+    /**
+     * Validation rules for the carried keys, so they reach the form's save.
+     *
+     * @return array<string, array<int, string>>
+     */
+    protected function statedLineRules(): array
+    {
+        return [
+            'lines.*.discount_cents' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
+            'lines.*.tax_override' => ['nullable', 'integer'],
+            'lines.*.secondary_tax_override' => ['nullable', 'integer'],
+            'lines.*.tax_basis' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $line
+     */
+    private static function lineStatesTax(array $line): bool
+    {
+        return self::statedCents($line['tax_override'] ?? null) !== null
+            || self::statedCents($line['secondary_tax_override'] ?? null) !== null;
+    }
+
+    /**
+     * A carried tax amount in cents; null when there is none (the key is
+     * client-writable, so anything that is not a whole number counts as none).
+     */
+    private static function statedCents(mixed $value): ?int
+    {
+        return is_int($value) || (is_string($value) && preg_match('/^-?\d+$/', $value) === 1) ? (int) $value : null;
     }
 
     /**

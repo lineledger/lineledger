@@ -17,11 +17,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $location_id
  * @property DocumentLineType $line_type
  * @property string|null $rate_pct
+ * @property int|null $tax_override_cents
+ * @property int|null $secondary_tax_override_cents
  */
 #[Fillable([
     'line_type', 'rate_pct', 'credit_memo_id', 'item_id', 'account_id', 'description', 'service_date',
     'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct', 'tax_code_id', 'secondary_tax_code_id', 'secondary_tax_cents',
     'line_subtotal_cents', 'line_tax_cents', 'line_total_cents', 'line_order',
+    'tax_override_cents', 'secondary_tax_override_cents',
     'class_id', 'location_id', 'fund_id',
 ])]
 class CreditMemoLine extends Model
@@ -103,6 +106,8 @@ class CreditMemoLine extends Model
             'line_subtotal_cents' => 'integer',
             'line_tax_cents' => 'integer',
             'secondary_tax_cents' => 'integer',
+            'tax_override_cents' => 'integer',
+            'secondary_tax_override_cents' => 'integer',
             'line_total_cents' => 'integer',
         ];
     }

@@ -57,6 +57,9 @@ class InvoiceLineController extends ApiController
                     'invoice_date' => $invoice->invoice_date?->toDateString(),
                     'status' => $invoice->status?->value,
                     'currency_code' => $invoice->currency_code ?: $home,
+                    // True when the line's unit_price_cents includes tax
+                    // (line_subtotal_cents never does).
+                    'prices_include_tax' => (bool) $invoice->prices_include_tax,
                     'contact' => ['id' => (int) $invoice->contact_id, 'display_name' => $invoice->contact?->display_name],
                 ],
                 'line_order' => (int) $line->line_order,

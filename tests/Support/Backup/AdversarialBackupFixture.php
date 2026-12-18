@@ -7,7 +7,9 @@ use App\Actions\Inventory\SaveStockAdjustment;
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\Purchasing\SaveBill;
 use App\Actions\Purchasing\SaveExpense;
+use App\Actions\Sales\SaveCreditMemo;
 use App\Actions\Sales\SaveInvoice;
+use App\Actions\Sales\SaveSalesReceipt;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CostingMethod;
@@ -16,6 +18,7 @@ use App\Enums\FlatRateTreatment;
 use App\Enums\ItemType;
 use App\Enums\SalesTaxBucket;
 use App\Enums\StatementLineMatchStatus;
+use App\Enums\TaxAppliesTo;
 use App\Enums\TaxReturnStatus;
 use App\Models\Account;
 use App\Models\Attachment;
@@ -44,8 +47,10 @@ use App\Models\TaxReturn;
 use App\Models\TaxReturnLine;
 use App\Models\User;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ExpensePoster;
 use App\Services\Posting\InvoicePoster;
+use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\Tax\FlatRateFigures;
 use App\Services\Tax\FlatRateSchemeCalculator;
@@ -87,7 +92,10 @@ use Illuminate\Support\Facades\Storage;
  *    of the bundle;
  *  - business use of mixed-use expenses: the company setting (settings JSON),
  *    an account's percent, and expense and bill lines that keep the receipt
- *    beside the share they book.
+ *    beside the share they book;
+ *  - tax as an online shop charged it: an invoice, a sales receipt and a credit
+ *    memo whose prices include tax, with a tax amount stated on a line (one of
+ *    them negative, one zero) and a line discount that is an amount.
  *
  * Each call to the methods the seeder doesn't make goes through the same
  * actions and posters the app uses, where one exists.
@@ -116,6 +124,7 @@ final class AdversarialBackupFixture
             self::softDeletesAndHiddenColumns($company, $ctx);
             self::businessUse($company, $ctx);
             self::emailedEstimate($company, $owner);
+            self::taxAsCharged($ctx);
         } finally {
             Auth::logout();
             app()->forgetInstance('current_company');
@@ -268,6 +277,69 @@ final class AdversarialBackupFixture
         app(InvoicePoster::class)->post($mistake);
 
         app(TransactionDeleter::class)->delete($mistake->fresh(), 'Entered on the wrong customer');
+    }
+
+    /**
+     * Sales documents that record tax as another system charged it, posted: the
+     * prices_include_tax flag on all three, and on their lines a stated tax
+     * (positive, negative and zero, beside lines with none) and a discount held
+     * as an amount with no percentage. The tax code belongs to an agency of its
+     * own, so no return filed elsewhere in this fixture locks the dates.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function taxAsCharged(array $ctx): void
+    {
+        $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail();
+        $agency = app(SaveTaxAgency::class)->handle(['name' => 'Backup Shop Tax Agency']);
+
+        $code = fn (string $name, int $basisPoints): TaxCode => TaxCode::query()->create([
+            'code' => $name,
+            'name' => $name,
+            'rate_basis_points' => $basisPoints,
+            'agency_id' => $agency->id,
+            'applies_to' => TaxAppliesTo::Both,
+            'is_recoverable' => true,
+            'is_active' => true,
+        ]);
+        $first = $code('BKP-SHOP-5', 500);
+        $second = $code('BKP-SHOP-7', 700);
+        $date = now()->subDays(3)->toDateString();
+        $line = ['account_id' => $ctx['revenue']->id, 'tax_code_id' => $first->id];
+
+        $receipt = app(SaveSalesReceipt::class)->handle([
+            'receipt_date' => $date,
+            'deposit_to_account_id' => $undeposited->id,
+            'reference' => 'ch_backup_shop',
+            'prices_include_tax' => true,
+            'lines' => [
+                [...$line, 'description' => 'Mugs', 'quantity' => 2, 'unit_price_cents' => 1499, 'line_discount_cents' => 300, 'secondary_tax_code_id' => $second->id, 'tax_override_cents' => 121, 'secondary_tax_override_cents' => 168],
+                [...$line, 'description' => 'Shipping', 'quantity' => 1, 'unit_price_cents' => 850, 'secondary_tax_code_id' => $second->id],
+                [...$line, 'description' => 'Gift wrap, untaxed by the shop', 'quantity' => 1, 'unit_price_cents' => 300, 'tax_override_cents' => 0],
+            ],
+        ]);
+        app(SalesReceiptPoster::class)->post($receipt);
+
+        $invoice = app(SaveInvoice::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'invoice_date' => $date,
+            'prices_include_tax' => true,
+            'lines' => [
+                [...$line, 'description' => 'Wholesale order', 'quantity' => 3, 'unit_price_cents' => 10500, 'tax_override_cents' => 1501],
+                [...$line, 'description' => 'Loyalty credit', 'quantity' => 1, 'unit_price_cents' => -2100, 'tax_override_cents' => -99],
+            ],
+        ]);
+        app(InvoicePoster::class)->post($invoice);
+
+        $memo = app(SaveCreditMemo::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'credit_memo_date' => $date,
+            'prices_include_tax' => true,
+            'lines' => [
+                [...$line, 'description' => 'One returned', 'quantity' => 1, 'unit_price_cents' => 10500, 'line_discount_cents' => 500, 'tax_override_cents' => 476],
+            ],
+        ]);
+        app(CreditMemoPoster::class)->post($memo);
     }
 
     /**

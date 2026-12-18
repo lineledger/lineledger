@@ -102,8 +102,18 @@ below used to be ignored and are now read. The spec got stricter and more comple
   client read it and sent it back. A discount or markup is a percentage, and its
   `_cents` field the amount that works out to. **If you already send any of these
   fields**, they were ignored before: they take effect now, and a value out of range,
-  or an amount with no percentage, is a `422`. See
+  or an amount with no percentage where only a percentage is taken (see the next
+  item), is a `422`. See
   [What a sales line carries](#what-a-sales-line-carries).
+- **Tax as it was charged.** For a sale another system has already taxed, such as an
+  online order, invoices, sales receipts and credit memos take the tax as that system
+  worked it out. A line's `tax_override_cents` and `secondary_tax_override_cents` are
+  the tax for each of its tax codes, used in place of the computed amount.
+  `prices_include_tax` on the document makes its prices gross, with the tax taken out of
+  each line's amount, so a line's total is exactly quantity × price. And a line's
+  discount can be an amount, as a coupon is: `line_discount_cents` with no percentage,
+  which on these three documents is no longer a `422`. All three are returned on every
+  read. See [Recording tax as it was charged](#recording-tax-as-it-was-charged).
 - **Lines keep the order you send them.** On an invoice, bill, credit memo, sales
   order or deposit, a line that left out the first optional field (`description`,
   on the documents with priced lines) was saved after the lines that sent it. With a
@@ -419,6 +429,8 @@ seconds until the window resets (the same as `Retry-After`).
 | Quantities | Strings, up to 4 decimal places (e.g. `"quantity": "1.5"`). |
 | Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
+| Prices that include tax | On an invoice, sales receipt or credit memo, `prices_include_tax: true` makes every `unit_price_cents` a price **including** tax. A line's total is then exactly quantity × price (plus its markup, less its discount), the tax is taken out of that amount instead of added to it, and `amount_cents` is the gross amount. `line_subtotal_cents`, `subtotal_cents`, `tax_cents` and `total_cents` mean what they always do. Default `false`; an update that leaves it out keeps the document's setting. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
+| Tax as charged | On a line of those three documents, `tax_override_cents` and `secondary_tax_override_cents` are the tax for `tax_code_id` and `secondary_tax_code_id` exactly as another system charged it, used in place of the computed amount. Each needs its tax code on the same line and takes the line's sign (zero is always allowed). Left out, the tax is worked out from the rate, as it always was. |
 | Document numbers | Optional on create for every numbered document except sales orders (`invoice_no`, `bill_no`, `deposit_no`, …); omit the field and the server assigns the next free number. **Unique per organization** — a duplicate is a `422` naming the field. See [§2.2](#22-document-numbers). |
 | Dates | ISO `YYYY-MM-DD`. |
 | Timestamps | ISO 8601 in the response. |
@@ -875,7 +887,8 @@ and it is cleared, like any other optional field.
 | Field | On | Meaning |
 |---|---|---|
 | `line_discount_pct` | all four | A discount on this line: a percentage (0–100, up to 4 decimal places) of quantity × unit price, taken off before tax. |
-| `line_discount_cents` | all four | The amount that percentage works out to. It is returned on every read, and accepted beside `line_discount_pct` so you can send a line back as you read it; the percentage is what is used. |
+| `line_discount_cents` | all four | The amount that percentage works out to. It is returned on every read, and accepted beside `line_discount_pct` so you can send a line back as you read it; the percentage is what is used. On its own, on an invoice, sales receipt or credit memo, it is a fixed amount off the line (see below). |
+| `tax_override_cents`, `secondary_tax_override_cents` | invoices, sales receipts, credit memos | The tax for the line's first and second tax code as it was charged, in place of the computed amount. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
 | `service_date` | all four | When the work or goods on the line were provided. |
 | `class_id`, `location_id` | all four | The class and location the line is tracked under. No endpoint lists classes or locations yet, so use ids read from lines that already have them. |
 | `line_markup_pct`, `line_markup_cents` | invoices | A markup added before the discount and tax: a percentage (up to 999.9999), and the amount it works out to, on the same terms as the discount. |
@@ -887,15 +900,125 @@ is worked out on that. An invoice also has a discount on the whole document:
 `document_discount_cents` the amount it works out to. It comes off `total_cents`,
 not `subtotal_cents`, and posts to Sales Discounts.
 
-**Discounts and markups are percentages.** That is how the web forms hold them, so
-an amount with no percentage (`line_discount_cents`, `line_markup_cents` or
-`document_discount_cents` above zero on its own) is a `422`: the web app could not
-show it, and saving the document there would drop it. For a fixed amount off, add a
-Discount item line (`item_id` of a Discount item, with `unit_price_cents`), or on an
-invoice or sales receipt a line with a negative `unit_price_cents`.
+**A discount as an amount.** An online shop's coupon is an amount off a line, and no
+percentage reproduces it to the cent. On an invoice, sales receipt or credit memo, send
+`line_discount_cents` with no `line_discount_pct` and that amount comes off the line
+before tax. It is never more than the line is worth, and a line that comes to zero or
+less takes none. It reads back with `line_discount_pct: null`, and the web forms show
+it under Disc % and keep it when the document is edited there. Send both and the
+percentage is the one used.
+
+**Where only a percentage is taken.** A sales order's line discount, an invoice line's
+markup and an invoice's own discount are percentages, because that is how their web
+forms hold them. An amount with no percentage there (`line_discount_cents` on a sales
+order, `line_markup_cents` or `document_discount_cents` above zero on its own) is a
+`422`: the web app could not show it, and saving the document there would drop it. For
+a fixed amount off, add a Discount item line (`item_id` of a Discount item, with
+`unit_price_cents`), or on an invoice or sales receipt a line with a negative
+`unit_price_cents`.
 
 A discount or markup applies to standard lines; a Subtotal, Discount or Payment item
 line ignores one sent with it.
+
+### Recording tax as it was charged
+
+An online shop has already charged its customer by the time the order reaches
+LineLedger. Worked out again from net prices, the tax can land a cent away from what
+the shop charged, and a price that includes tax may have no exact net price to send.
+Invoices, sales receipts and credit memos therefore take the shop's own figures, in
+three fields. Sales orders, and everything on the purchase side, are unchanged.
+
+- **`prices_include_tax`** on the document, default `false`. Each `unit_price_cents`
+  is the price the customer paid, tax included. A line's amount (quantity × price,
+  plus its markup, less its discount) is its `line_total_cents`, exactly. The tax is
+  taken out of it: the net is the amount ÷ (1 + the line's tax rates), rounded half up
+  to the cent, the tax is the rest, and two tax codes share it in proportion to their
+  rates, with any odd cent going to the first. Subtotal and Discount item lines work on
+  the gross amounts, and so does an invoice's `document_discount_pct`. What is stored
+  and posted is what it always was: `line_subtotal_cents` is the net, and
+  `line_tax_cents` and `secondary_tax_cents` the tax. Reports and tax returns read
+  those, so they need nothing new. `amount_cents` is the gross amount, and the printed
+  document and the customer portal say "Prices include tax."
+- **`tax_override_cents`** and **`secondary_tax_override_cents`** on a line: the tax
+  for `tax_code_id` and for `secondary_tax_code_id`, to the cent, in place of the
+  computed amount. Where prices include tax, the net is then the line's amount less
+  the taxes. A stated tax needs its tax code on the same line, because the tax code is
+  what names the agency the tax is owed to. It takes the line's sign: zero or more on
+  a line with a positive amount, zero or less on a negative one (a Discount item line,
+  a negative price, a credit memo's negative quantity), and zero on a line that comes
+  to nothing. Where prices include tax, the two together can't be more than the line's
+  amount. Anything else is a `422` on that field.
+- **`line_discount_cents`** with no `line_discount_pct`: a coupon, as an amount off
+  the line ([above](#what-a-sales-line-carries)). Where prices include tax it includes
+  tax, like the price it comes off.
+
+All three come back on every read, so a document you read and send back stays as it
+was. On an update, a `prices_include_tax` you leave out keeps the document's setting,
+so a client written before the field existed can't flip a document and change every
+amount on it. A line's stated tax is a line field like any other: leave it out of an
+update and that line's tax is worked out from the rate again. In the web app, changing
+a line's quantity, price, discount or tax code has that line's tax worked out again;
+editing anything else keeps it.
+
+An order for two mugs at 14.99 with a 3.00 coupon, plus 8.50 shipping, every price
+including 5% GST and 7% PST (tax code 19 here). The shop's own tax lines for the mugs
+are 1.21 and 1.68; it sent none for shipping:
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-2001" \
+  -d '{
+    "sales_receipt_no": "WEB-2001",
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB2d",
+    "memo": "Online order #2001",
+    "prices_include_tax": true,
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":1499,"line_discount_cents":300,"account_id":34,"tax_code_id":1,"secondary_tax_code_id":19,"tax_override_cents":121,"secondary_tax_override_cents":168},
+      {"description":"Shipping","quantity":"1","unit_price_cents":850,"account_id":34,"tax_code_id":1,"secondary_tax_code_id":19}
+    ]
+  }'
+```
+
+```json
+{
+  "data": {
+    "id": 1,
+    "sales_receipt_no": "WEB-2001",
+    "contact_id": null,
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "payment_method_id": null,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB2d",
+    "status": "posted",
+    "subtotal_cents": 3168,
+    "tax_cents": 380,
+    "total_cents": 3548,
+    "prices_include_tax": true,
+    "currency_code": null,
+    "fx_rate": null,
+    "home_total_cents": null,
+    "memo": "Online order #2001",
+    "posted_at": "2026-12-18T22:45:15+00:00",
+    "journal_entry_id": 46,
+    "lines": [
+      {"id":1,"line_type":"standard","description":"Ceramic mug","service_date":null,"quantity":"2.0000","unit_price_cents":1499,"rate_pct":null,"line_discount_cents":300,"line_discount_pct":null,"amount_cents":2698,"account_id":34,"item_id":null,"tax_code_id":1,"secondary_tax_code_id":19,"class_id":null,"location_id":null,"fund_id":null,"line_subtotal_cents":2409,"line_tax_cents":121,"secondary_tax_cents":168,"tax_override_cents":121,"secondary_tax_override_cents":168,"line_total_cents":2698},
+      {"id":2,"line_type":"standard","description":"Shipping","service_date":null,"quantity":"1.0000","unit_price_cents":850,"rate_pct":null,"line_discount_cents":0,"line_discount_pct":null,"amount_cents":850,"account_id":34,"item_id":null,"tax_code_id":1,"secondary_tax_code_id":19,"class_id":null,"location_id":null,"fund_id":null,"line_subtotal_cents":759,"line_tax_cents":38,"secondary_tax_cents":53,"tax_override_cents":null,"secondary_tax_override_cents":null,"line_total_cents":850}
+    ],
+    "row_version": 3,
+    "created_at": "2026-12-18T22:45:15+00:00",
+    "updated_at": "2026-12-18T22:45:15+00:00"
+  }
+}
+```
+
+`total_cents` is what the card was charged: (2 × 14.99 − 3.00) + 8.50 = 35.48. The
+mugs carry the shop's 1.21 and 1.68 of tax (worked out here, the same 2.89 would have
+split 1.20 and 1.69), which leaves 24.09 as income. Shipping stated no tax, so its
+0.91 was taken out of the 8.50 at the two rates: 0.38 and 0.53. A credit memo takes
+the same three fields, so a return can be recorded in the terms of the sale.
 
 ### Cheques
 

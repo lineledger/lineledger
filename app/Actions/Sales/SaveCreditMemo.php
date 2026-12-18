@@ -29,12 +29,20 @@ use Illuminate\Support\Facades\DB;
  *   fx_rate:          ?string  (foreign credit memo only: its own exchange rate, home
  *                              units per 1 foreign unit; null → keep the saved rate, or
  *                              lock the rate on file when it first posts)
+ *   prices_include_tax: ?bool  (the lines' prices are gross and the tax is taken out of
+ *                              them; absent or null → false on a new credit memo,
+ *                              unchanged on an existing one)
  *   lines: array<int, array{
  *     item_id: ?int, account_id: int, description: ?string, service_date: ?string,
  *     quantity: string|int|float, unit_price_cents: int,
  *     line_discount_cents: ?int, line_discount_pct: ?string, tax_code_id: ?int,
- *     class_id: ?int, location_id: ?int
+ *     tax_override_cents: ?int, secondary_tax_code_id: ?int,
+ *     secondary_tax_override_cents: ?int, class_id: ?int, location_id: ?int
  *   }>
+ *
+ * line_discount_pct wins over line_discount_cents; the amount alone is a fixed
+ * amount off the line. tax_override_cents / secondary_tax_override_cents, when
+ * non-null, is the tax for that tax code as stated ({@see SalesLineBuilder}).
  */
 final class SaveCreditMemo
 {
@@ -82,6 +90,9 @@ final class SaveCreditMemo
                 fixedReason: $this->fixedRates->reason($existing),
             );
 
+            $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
+            $header['prices_include_tax'] = $pricesIncludeTax;
+
             if ($existing) {
                 $memo = $existing;
                 $memo->update($header);
@@ -102,7 +113,7 @@ final class SaveCreditMemo
                 $memo->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, pricesIncludeTax: $pricesIncludeTax) as $row) {
                 $memo->lines()->create($row);
             }
 

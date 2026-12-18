@@ -89,8 +89,10 @@ class InvoiceLinesTool extends Tool
                 $invoice->contact->display_name ?? 'Unknown customer',
                 $row['description'],
                 $row['quantity'],
-                $presenter->format((int) $line->unit_price_cents),
-                $presenter->format((int) $line->line_subtotal_cents),
+                // On an invoice whose prices include tax the price is the gross
+                // one, while the amount stays the pre-tax figure the totals use.
+                $presenter->format((int) $line->unit_price_cents).($invoice->prices_include_tax ? ' incl. tax' : ''),
+                $presenter->format((int) $line->line_subtotal_cents).($invoice->prices_include_tax ? ' before tax' : ''),
                 $row['tax_codes'] === [] ? 'no tax' : implode(', ', $row['tax_codes']),
                 $row['tax_flags'],
                 $row['item'] !== null && $row['item'] !== $row['description'] ? " | item: {$row['item']}" : '',
