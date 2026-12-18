@@ -69,6 +69,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daily `idempotency:prune` job deletes expired keys. Run the migration (new
   `api_idempotency_keys` table, not included in organization backups).
 
+- **Connect an app without copying an API key.** An app that supports it can now
+  send someone to LineLedger to approve it, instead of asking them to create a key
+  and paste it in. They log in, choose the organization and see what the app asks
+  for: its name (marked as not verified), the whole address the key will be sent to,
+  and the scopes, with a warning where their own role allows less. Approving takes
+  what creating a key under Settings → Security takes: a role that can create API
+  keys, their password (or their identity provider), a fresh two-factor code if they
+  use two-factor authentication, and two-factor on their account and the owner's
+  where `TWO_FACTOR_REQUIRED_FOR` lists `api`. The app then swaps a one-time code
+  for the key at the new `POST /api/v1/connect/token`, so the key never passes
+  through the browser and LineLedger never calls an address the app supplied. The
+  key is an ordinary one: limited to the approved scopes and to the approver's role,
+  listed under API keys with a "Connected app" badge, and revoked there like any
+  other. A link must name its scopes, so it can't ask for a full-access key. A code
+  lasts 10 minutes and works once; if the same complete exchange is made twice
+  within those 10 minutes, the key is revoked, and a wrong attempt on a good code is
+  written to the security log. A new daily `connect:prune` job deletes expired
+  codes. Developers: see "Connect link" in `docs/api-v1.md`. Run the migration (a
+  new `api_connect_codes` table, not included in organization backups, and a
+  `connected_app_host` column on `company_api_keys`).
+
 - **REST API: conditional writes and incremental sync.** Every record the API
   serves now carries `row_version`, `created_at` and `updated_at`, and
   single-record responses send `ETag: "<row_version>"`. The version moves on any

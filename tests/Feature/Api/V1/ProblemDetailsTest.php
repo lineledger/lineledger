@@ -251,6 +251,16 @@ it('answers idempotency-request-in-progress while the key\'s first request runs'
     assertProblemShape($this->postJson('/api/v1/journal-entries', journalEntryBody($this->bank, $this->income), $this->h + ['Idempotency-Key' => 'busy']), ProblemType::IdempotencyRequestInProgress, 409);
 });
 
+it('answers connect-code-invalid for a connect code that can\'t be swapped for a key', function () {
+    $response = $this->postJson('/api/v1/connect/token', [
+        'code' => 'never-issued',
+        'code_verifier' => str_repeat('a', 43),
+        'redirect_uri' => 'https://shop.example/callback',
+    ]);
+
+    assertProblemShape($response, ProblemType::ConnectCodeInvalid, 400);
+});
+
 it('answers rate-limited with Retry-After, X-RateLimit-* and the RateLimit fields', function () {
     for ($i = 0; $i < 60; $i++) {
         $this->getJson('/api/v1/payment-terms', $this->h)->assertOk();

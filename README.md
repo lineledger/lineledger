@@ -732,6 +732,7 @@ long-running `schedule:work` process (the Docker `scheduler` container):
 | `edit-locks:prune` | daily | Delete released edit-lock rows nobody has held or changed for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (default 7) |
 | `idempotency:prune` | daily | Delete expired REST API `Idempotency-Key` claims and the responses stored for retries (kept 24 hours) |
 | `sso:prune-sessions` | daily | Forget single sign-on logins whose session has expired (kept an hour past `SESSION_LIFETIME`) |
+| `connect:prune` | daily | Delete expired connect codes: the one-time codes an app swaps for an API key after someone approves it on the connect screen (each lasts 10 minutes) |
 | `companies:purge-deleted` | daily 03:00 | Permanently erase organizations an owner deleted more than `COMPANY_PURGE_AFTER_DAYS` (default 30) days ago — every row, attachment, backup and logo. Organizations a site admin marked as deleted are held, never purged automatically |
 
 The per-organization jobs — `recurring:generate`, `depreciation:generate`,
@@ -769,6 +770,7 @@ Not scheduled — run these by hand when you need them:
 | `edit-locks:prune` | Delete released edit-lock rows untouched for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (the daily job, on demand). |
 | `idempotency:prune` | Delete expired API `Idempotency-Key` claims (the daily job, on demand). |
 | `sso:prune-sessions` | Forget single sign-on logins whose session has expired (the daily job, on demand). |
+| `connect:prune` | Delete expired connect codes (the daily job, on demand). |
 | `companies:purge-deleted [--dry-run]` | Run the daily purge of owner-deleted organizations whose grace period has ended; `--dry-run` lists the ones that are due without erasing anything. |
 | `proof:generate {test?} [--per-year=]` | Rebuild the public `/verification` proofs — all three scenarios, or `test-1` / `test-2` / `test-3`. See [Verification](#verification). |
 | `banking:backfill-line-memos {company?} [--dry-run]` | Append each posted document's own memo to its bank journal line, so the bank register reads "Deposit: August rent" instead of a bare "Deposit"; wording only, amounts untouched. Idempotent. `app:upgrade` runs it. |

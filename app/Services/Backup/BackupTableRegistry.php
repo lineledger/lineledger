@@ -500,6 +500,11 @@ final class BackupTableRegistry
             // day, keyed by API keys and record ids that change on restore.
             ['table' => 'api_idempotency_keys', 'reason' => 'ephemeral API retry state; expires after 24 hours'],
 
+            // One-time codes from the connect screen, each good for 10 minutes.
+            // A restored copy must not hand out a key for a connection approved
+            // in the original.
+            ['table' => 'api_connect_codes', 'reason' => 'ephemeral connect codes; each expires after 10 minutes'],
+
             // Deletion tombstones for API sync clients. They name record ids,
             // which change on restore, so a restored organization starts a
             // fresh sync instead (documented in the API guide).

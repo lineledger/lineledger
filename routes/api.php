@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\BankReconciliationController;
 use App\Http\Controllers\Api\V1\BillController;
 use App\Http\Controllers\Api\V1\BillPaymentController;
 use App\Http\Controllers\Api\V1\ChequeController;
+use App\Http\Controllers\Api\V1\ConnectTokenController;
 use App\Http\Controllers\Api\V1\CreditMemoController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\DeletionController;
@@ -33,6 +34,15 @@ use Illuminate\Support\Facades\Route;
 
 // Public machine-readable spec (no auth — documents the surface, no secrets).
 Route::get('v1/openapi.json', OpenApiController::class)->name('api.v1.openapi');
+
+// The last step of the connect link (/connect/authorize): an app swaps the
+// one-time code its redirect address received for an API key. The only write
+// under /api/v1 without a key, so it has none of the key middleware below (no
+// Idempotency-Key either: claims belong to a key, and a code works once
+// anyway) and its own, much tighter, limit per address.
+Route::post('v1/connect/token', ConnectTokenController::class)
+    ->middleware('throttle:connect-token')
+    ->name('api.v1.connect.token');
 
 // api.permission caps every key at what the person who created it may do
 // in the organization (EnsureApiPermission), on top of the key's own scopes.

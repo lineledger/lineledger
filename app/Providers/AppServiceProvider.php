@@ -75,6 +75,9 @@ use function Livewire\on;
 
 class AppServiceProvider extends ServiceProvider
 {
+    /** Connect-code exchanges allowed per minute from one address. */
+    public const int CONNECT_TOKEN_PER_MINUTE = 10;
+
     /**
      * Register any application services.
      */
@@ -358,6 +361,11 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(AddRateLimitHeaders::PER_KEY_PER_MINUTE)->by('api-key:'.($token ?: $request->ip())),
             ];
         });
+
+        // POST /api/v1/connect/token takes no API key, only a one-time code:
+        // a handful a minute is plenty for an app finishing a connection, and
+        // little for anyone trying codes.
+        RateLimiter::for('connect-token', fn (Request $request) => Limit::perMinute(self::CONNECT_TOKEN_PER_MINUTE)->by('connect-token:'.$request->ip()));
 
         // MCP tools run whole reports, so a connection is limited like an API
         // key, and an organization's connections together. The address limit is

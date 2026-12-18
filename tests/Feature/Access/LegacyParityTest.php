@@ -54,6 +54,9 @@ $newWithRoles = [
     'settings.users-and-roles', 'settings.roles.create', 'settings.roles.edit', 'reports.role-permissions',
     'deadlines.index', 'deadlines.create', 'deadlines.suggestions', 'deadlines.show', 'deadlines.edit',
     'deleted-transactions.show',
+    // The connect link's consent screen (1.6.0): Create on API keys, which no
+    // section ever granted.
+    'settings.api-keys.connect',
 ];
 
 $memberships = [

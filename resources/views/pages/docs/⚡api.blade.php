@@ -43,6 +43,20 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
             {{ __('The full key is shown once, at creation or rotation. If you lose it you cannot recover it — you rotate or create a new key and revoke the old one. Treat keys like passwords and never commit them to source control.') }}
         </x-docs.callout>
 
+        {{-- ─────────────── Connect an app without copying a key ─────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Connect an app without copying a key') }}</flux:heading>
+        <flux:text>
+            {{ __('An app that supports the connect link gets its key by itself. It sends you to LineLedger, where you log in, choose the organization and see what the app is asking for: its name, the address the key will be sent to, and the scopes. Approve, and the app receives a key limited to those scopes. Nobody copies or pastes anything. Approving takes what creating a key by hand takes: a role that can create API keys, your password, and a fresh two-factor code if you use two-factor authentication.') }}
+        </flux:text>
+
+        <x-docs.callout type="warning">
+            {{ __('The name on the approval screen is whatever the app calls itself, and LineLedger cannot verify it. The address the key will be sent to is what counts. Approve only when you started the connection yourself, from the app. The key then appears under Settings → Security → API keys with a Connected app badge, acts with your own permissions like any key you create, and is revoked there the same way.') }}
+        </x-docs.callout>
+
+        <flux:text>
+            {{ __('If you are building the app: send the browser to /connect/authorize with app_name, scopes, redirect_uri, state, code_challenge and code_challenge_method=S256, then swap the code your redirect address receives at POST /api/v1/connect/token, with your code_verifier. A code lasts 10 minutes and works once. Scopes are required, so a key with full access cannot be requested this way. The integration guide (docs/api-v1.md in the source, section 1.3) walks through it.') }}
+        </flux:text>
+
         {{-- ───────────────────────── Authentication ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Authentication') }}</flux:heading>
         <flux:text>
@@ -162,6 +176,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>
             <li>{{ __('Problem details') }} — {{ __('every error carries type, title, status and detail (RFC 9457) next to message. The type ends in a stable name, such as period-locked, that opens a page explaining it.') }}</li>
+            <li>{{ __('Connect link') }} — {{ __('an app can send someone to /connect/authorize to approve it, then swap the code it gets back for an API key at POST /connect/token, so nobody copies a key. See Connect an app without copying a key, above.') }}</li>
             <li><code>Idempotency-Key</code> — {{ __('send one on any POST and a retry returns the stored response instead of creating or posting twice.') }}</li>
             <li><code>ETag</code> / <code>If-Match</code> — {{ __('every record carries row_version; send it back as If-Match and a write that would overwrite someone else\'s change is refused with 412.') }}</li>
             <li><code>updated_since</code> — {{ __('every list can return only what changed since your last sync, paged by cursor, and GET /deletions lists what was deleted.') }}</li>

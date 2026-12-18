@@ -59,6 +59,14 @@ status code. The spec got stricter and more complete:
   create or an action, and a retry returns the stored response (marked
   `Idempotent-Replayed: true`) instead of creating or posting twice. See
   [§5.4](#54-retries-and-idempotency).
+- **Connect link: a key without copy and paste.** Your app can send a person to
+  `/connect/authorize` to approve it, then swap the one-time code it gets back for
+  an API key at the new `POST /connect/token` (an authorization-code flow with
+  PKCE). The key is an ordinary one, limited to the scopes they approved and to
+  their own role. Scopes are required: a full-access key can't be requested this
+  way. `POST /connect/token` is the one operation that takes no API key, and its
+  refusals carry the new `connect-code-invalid` problem type. See
+  [§1.3](#13-connect-link-a-key-without-copy-and-paste).
 - **Conditional writes: `ETag` and `If-Match`.** Every record now carries
   `row_version`, `created_at` and `updated_at`, and single-record responses send
   `ETag: "<row_version>"`. Send it back as `If-Match` on an update, delete or action
@@ -286,6 +294,8 @@ All requests authenticate with a **company-scoped API key**.
   and revoke keys from **Settings → Security → API keys** in the web UI.
 - Keys are shown **once** at creation. We store only a SHA-256 hash, plus
   the prefix and last 4 characters for display. Lost keys must be rotated.
+- An app can also collect its own key, with nobody copying one: the
+  [connect link](#13-connect-link-a-key-without-copy-and-paste).
 
 Send the key on every request as a bearer token:
 
@@ -375,6 +385,181 @@ RateLimit: "key";r=57
 
 `r` is what's left of this key's minute. On a `429`, `RateLimit` adds `t`, the
 seconds until the window resets (the same as `Retry-After`).
+
+`POST /connect/token` ([§1.3](#13-connect-link-a-key-without-copy-and-paste)) takes
+no key and has a limit of its own: **10 / minute** per client IP, with
+`Retry-After` and `X-RateLimit-*` on its `429` and no `RateLimit` fields.
+
+### 1.3 Connect link: a key without copy and paste
+
+Instead of asking someone to create a key and paste it into your app, send them to
+LineLedger to approve your app, and collect the key yourself. It is an
+authorization-code flow with PKCE ([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636))
+whose result is an ordinary API key. There is nothing to register first: no client
+id and no client secret.
+
+1. **Make a verifier and its challenge**, and keep the verifier on your server.
+2. **Send the person's browser** to `/connect/authorize` on the LineLedger
+   installation. That address is in the web app, not under `/api/v1`.
+3. **They log in, choose the organization and approve.** The screen shows your
+   app's name (marked as not verified: it is whatever you sent), your whole
+   `redirect_uri` with its host in bold, the scopes in plain words, and where
+   their own role allows less than you asked for.
+4. **Their browser comes back** to your `redirect_uri` with `code` and `state`, or
+   with `error=access_denied` and `state` if they cancelled.
+5. **Your server swaps the code** at `POST /api/v1/connect/token` and receives the
+   key.
+
+LineLedger never calls an address you supply. The code travels in the person's
+browser; the key travels only in the answer to a request your own server makes, and
+the verifier proves that the server asking is the one that started.
+
+#### The verifier, the challenge and the link
+
+```php
+// 32 random bytes, base64url-encoded: a 43-character verifier.
+$verifier = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+
+// S256: SHA-256 of the verifier (the raw bytes, not hex), base64url-encoded, no padding.
+$challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+
+// Yours, to recognise the answer when the browser comes back.
+$state = bin2hex(random_bytes(16));
+
+// Keep $verifier and $state with this person's session on your side, then redirect to:
+$url = 'https://your-host/connect/authorize?'.http_build_query([
+    'app_name' => 'Maple Street Shop',
+    'scopes' => 'sales:write,items:read',
+    'redirect_uri' => 'https://shop.example/lineledger/callback',
+    'state' => $state,
+    'code_challenge' => $challenge,
+    'code_challenge_method' => 'S256',
+]);
+```
+
+| Parameter | Required | Rules |
+|---|---|---|
+| `app_name` | yes | Up to 80 characters of plain text, no line breaks or invisible characters. It becomes the key's label. The person is told LineLedger hasn't verified it. |
+| `scopes` | yes | Comma-separated scopes from [§1.1](#11-scopes), at either grain: `sales:write,items:read`. |
+| `redirect_uri` | yes | A complete `https://` address of at most 2,000 characters: a host name, an optional port, a path and a query. The host must be a DNS name (not an IP address, in any notation) and not the LineLedger installation's own. No fragment (`#…`), no user name or password, no `code`, `state` or `error` parameter of its own (after `&` or `;`), and only ASCII (write an international domain in its `xn--` form). Plain `http://` is accepted for `localhost`, `127.0.0.1` and `[::1]` only, for development. The person is shown all of it, so keep it short and recognisable. |
+| `state` | no | Up to 512 printable ASCII characters, returned to you unchanged. |
+| `code_challenge` | yes | Base64url of the SHA-256 of your verifier: exactly 43 characters, no `=` padding. A hexadecimal hash is refused. |
+| `code_challenge_method` | yes | `S256`. There is no `plain`, and leaving it out is refused. |
+
+A link that breaks a rule gets a page listing what is wrong with it, for you to read
+while you build. The browser is never sent to the `redirect_uri` of a link that
+failed, so you get no `error` for a malformed link.
+
+**Why scopes are required.** A key with no scopes has full access
+([§1.1](#11-scopes)), and a link is something anyone can make and send to anyone, so
+a link can't ask for that. Name what your app needs, as narrowly as it will do the
+job. Whatever you ask for, the key is also capped at what the person who approves
+may do in the organization, now and later; the screen tells them where their role
+allows less, and those calls answer `403` `insufficient-permission`.
+
+**Who can approve.** Someone who may create API keys in the organization: the Owner,
+or a member whose role allows creating API keys. They confirm who they are on the
+screen (their password, or their identity provider where they log in through single
+sign-on, and a fresh two-factor code if they use two-factor authentication). Where
+the installation keeps API access behind two-factor authentication, they and the
+organization's owner must have it on. Someone in several organizations chooses one.
+Someone who can create keys in none is told so, and your `redirect_uri` hears
+nothing.
+
+#### Back at your redirect address
+
+```http
+GET /lineledger/callback?code=9YqT0mWl2cXv7RkPz4nB8dHs1gJf6uAe3oLiCtNyQwEx5ZrMbVaKpDhG0SjUo7Ia&state=5f3c…
+```
+
+or, when the person cancelled:
+
+```http
+GET /lineledger/callback?error=access_denied&state=5f3c…
+```
+
+Check that `state` is the one you sent before you do anything with `code`. If your
+`redirect_uri` had a query of its own, the answer is added to it.
+
+#### Swapping the code for the key
+
+```bash
+curl -X POST https://your-host/api/v1/connect/token \
+  -H "Content-Type: application/json" \
+  -d '{
+    "code": "9YqT0mWl2cXv7RkPz4nB8dHs1gJf6uAe3oLiCtNyQwEx5ZrMbVaKpDhG0SjUo7Ia",
+    "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+    "redirect_uri": "https://shop.example/lineledger/callback"
+  }'
+```
+
+```json
+{
+  "data": {
+    "api_key": "ll_live_4hT9cQ2mXw7Lr0Zb5VnK8sJd1FgP6yAe3uRiCoNt",
+    "key": {
+      "label": "Maple Street Shop",
+      "last_four": "CoNt",
+      "scopes": ["sales:write", "items:read"],
+      "expires_at": null
+    },
+    "organization": {
+      "name": "Demo Company Inc.",
+      "slug": "demo",
+      "country": "CA",
+      "currency_code": "CAD",
+      "timezone": "America/Vancouver"
+    },
+    "api_base_url": "https://ledger.example.com/api/v1"
+  }
+}
+```
+
+There is no `Authorization` header: this is the one call made without a key. The
+answer is `201` and is never cached. `api_key` is the key, shown this once; store it
+as you would a password and send it as `Authorization: Bearer <key>` from then on.
+It is an ordinary key: labelled with your `app_name`, limited to the approved
+scopes, created by the person who approved and so capped at their role, with no
+expiry.
+
+- A code lasts **10 minutes** and works **once**.
+- `redirect_uri` must be the one you sent to `/connect/authorize`, character for
+  character.
+- **Don't retry the exchange.** Any attempt that reaches the code uses it up, a
+  failed one included. And if the same complete exchange (the code, its
+  `redirect_uri` and its `code_verifier`) arrives a second time within the code's
+  10 minutes, the key the first one made is **revoked**: two parties holding all
+  three means they leaked. A code on its own, seen in a log or a browser's history,
+  can't revoke anything. That is also why this call takes no `Idempotency-Key`. If
+  you didn't get the `201`, send the person through the link again.
+- At most 10 exchanges a minute from one address ([§1.2](#12-rate-limits)).
+
+| Status | `type` slug | Meaning |
+|---|---|---|
+| `400` | `connect-code-invalid` | The code is unknown, expired or already used, or the `redirect_uri` or `code_verifier` isn't the approved one. The answer never says which. A wrong `redirect_uri` or `code_verifier` on a good code is recorded in the organization's security log. Start again. |
+| `403` | `insufficient-permission` | The code was right, but the person who approved has since left the organization, been disabled, or lost the permission to create API keys. No key was made. |
+| `403` | `organization-read-only` | The organization became read-only. No key was made. |
+| `422` | `validation-failed` | A field is missing or malformed; `errors` says which. The code is untouched, so fix the request and send it again. |
+| `422` | `two-factor-required` | The installation keeps API access behind two-factor authentication and the approver or the organization's owner no longer has it on, or the organization requires it of the approver and they have turned it off. |
+| `429` | `rate-limited` | More than 10 exchanges a minute from your address. Wait `Retry-After` seconds; the code keeps ageing meanwhile. |
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/connect-code-invalid",
+  "title": "Connect code not valid",
+  "status": 400,
+  "detail": "This code can't be exchanged: it is unknown, expired or already used, or the redirect_uri or code_verifier doesn't match the connection that was approved.",
+  "message": "This code can't be exchanged: it is unknown, expired or already used, or the redirect_uri or code_verifier doesn't match the connection that was approved."
+}
+```
+
+#### Afterwards
+
+The key appears under **Settings → Security → API keys** marked "Connected app" with
+your redirect host. The person can revoke it there at any time, and it is revoked
+with their other keys if they are removed from the organization or their role is
+narrowed. There is no refresh token: when the key starts answering `401`, run the
+connect link again.
 
 ---
 
@@ -960,6 +1145,9 @@ In the web UI: **Settings → Security → API keys → Create API key**. Choose
 abilities the integration needs — an invoicing integration wants `sales:write` and
 nothing else. Copy the plaintext value (`ll_live_…`); you won't see it again.
 
+An app can skip the copying: see the
+[connect link](#13-connect-link-a-key-without-copy-and-paste).
+
 ### 5.2 Create a customer
 
 ```bash
@@ -1195,6 +1383,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | Status | `type` slug | Meaning |
 |---|---|---|
 | `400` | `bad-request` | The request couldn't be understood (a body that isn't JSON). |
+| `400` | `connect-code-invalid` | `POST /connect/token` only: the code can't be swapped for a key ([§1.3](#13-connect-link-a-key-without-copy-and-paste)). |
 | `401` | `unauthenticated` | Missing, unknown, revoked or expired API key. |
 | `403` | `insufficient-scope` | The key is valid but lacks the required scope. |
 | `403` | `insufficient-permission` | The key's creator may not do this in the organization. |

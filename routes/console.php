@@ -55,6 +55,9 @@ Schedule::command('sso:prune-sessions')->daily()->onOneServer()
 // Expired API Idempotency-Key claims (kept 24 hours for retries).
 Schedule::command('idempotency:prune')->daily()->onOneServer()
     ->onFailure(SchedulerFailureAlert::for('idempotency:prune'));
+// Expired connect codes (10 minutes to swap one for an API key).
+Schedule::command('connect:prune')->daily()->onOneServer()
+    ->onFailure(SchedulerFailureAlert::for('connect:prune'));
 // Permanently erase owner-deleted organizations once their grace period
 // (COMPANY_PURGE_AFTER_DAYS) has ended. Admin-held deletions are never touched.
 Schedule::command('companies:purge-deleted')->dailyAt('03:00')->withoutOverlapping()->onOneServer()

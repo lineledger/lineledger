@@ -19,6 +19,12 @@ info:
     **429** (rate limited) and **500**; **404** on every operation with a record
     id in its path, and **422** on every write.
 
+    **Connect link** — an app can get its key without anyone copying one: it
+    sends the person to `/connect/authorize` in the web app (an authorization
+    code flow with PKCE), they approve, and the app swaps the code it gets back
+    at `POST /connect/token`. That one operation takes no API key, so it never
+    answers 401, and its own limit is 10 requests a minute from one address.
+
     **Money & dates** — all monetary amounts are integer cents (e.g. `1050` =
     $10.50). Dates are `YYYY-MM-DD`; timestamps are ISO-8601. Quantities are
     decimal strings.
@@ -89,6 +95,8 @@ security:
   - apiKeyHeader: []
 
 tags:
+  - name: Connect
+    description: 'Getting an API key through the connect link instead of copying one: the person approves in the web app, and the app swaps a one-time code for the key.'
   - name: Sales
     description: Customers, sales orders, invoices, receipts, credit memos.
   - name: Purchasing
@@ -109,6 +117,47 @@ tags:
   - name: Reports
     description: 'Reports computed from the posted general ledger, in integer cents of the home currency. Each takes `reports:read` or the domain scope of the matching MCP tool.'
 paths:
+  # ---- Connect (no API key) ----------------------------------------------
+  /connect/token:
+    post:
+      operationId: exchangeConnectCode
+      tags: [Connect]
+      summary: Exchange a connect code for an API key
+      description: >
+        The last step of the connect link. Your app sent the person to
+        `/connect/authorize` (in the web app, not under `/api/v1`) with
+        `app_name`, `scopes`, `redirect_uri`, an optional `state`,
+        `code_challenge` and `code_challenge_method=S256`; they approved, and
+        their browser came back to your `redirect_uri` with `code` and `state`.
+        Send that code here, from your server, with the `code_verifier` whose
+        SHA-256 you sent as the challenge and the same `redirect_uri`,
+        character for character.
+
+
+        The answer carries the API key, this once. It is an ordinary key:
+        labelled with your app's name, limited to the scopes that were approved,
+        created by the person who approved and so never able to do more than
+        their role allows.
+
+
+        A code lasts 10 minutes and works once. Any attempt uses it up, a failed
+        one included. And if this same exchange (the code, its `redirect_uri`
+        and its `code_verifier`) arrives a second time within those 10 minutes,
+        the key the first one made is revoked: two parties holding all three
+        means they leaked. So don't retry this call. On anything but a `201`,
+        send the person through the connect link again. It takes no
+        `Idempotency-Key` for the same reason.
+      # No API key: the code and its verifier are what the caller has.
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/ConnectToken' }
+      responses:
+        '201': { $ref: '#/components/responses/ConnectToken' }
+        '400': { $ref: '#/components/responses/ConnectCodeInvalid' }
+        '403': { $ref: '#/components/responses/ConnectForbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/ConnectTooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
   # ---- Sales -------------------------------------------------------------
   /customers:
     get: { $ref: '#/components/x-ops/contactIndex', operationId: listCustomers, tags: [Sales] }
@@ -2879,6 +2928,38 @@ components:
       description: Alias of Problem, kept so generated clients keep the type name.
       allOf:
         - { $ref: '#/components/schemas/Problem' }
+    ConnectTokenInput:
+      type: object
+      required: [code, code_verifier, redirect_uri]
+      properties:
+        code: { type: string, maxLength: 255, description: 'The `code` your redirect address received. Good for 10 minutes, once.' }
+        code_verifier: { type: string, pattern: '^[A-Za-z0-9._~-]{43,128}$', description: 'The PKCE verifier you made before sending the person over: 43 to 128 characters from A-Z, a-z, 0-9, "-", ".", "_" and "~". Its SHA-256, base64url-encoded without padding, must equal the `code_challenge` you sent.' }
+        redirect_uri: { type: string, maxLength: 2000, description: 'The `redirect_uri` you sent to `/connect/authorize`, exactly as you sent it.' }
+    ConnectToken:
+      type: object
+      description: A new API key, with what an app needs to start using it.
+      required: [api_key, key, organization, api_base_url]
+      properties:
+        api_key: { type: string, description: 'The key. Shown this once: only its hash is stored. Send it as `Authorization: Bearer <key>`.' }
+        key:
+          type: object
+          required: [label, last_four, scopes, expires_at]
+          properties:
+            label: { type: string, description: 'The `app_name` you sent, as the key is listed under Settings → Security.' }
+            last_four: { type: string, description: 'The last four characters of the key, as it is listed beside its label.' }
+            scopes: { type: array, items: { type: string }, description: The scopes the person approved. Never empty. }
+            expires_at: { type: ['string', 'null'], format: date-time, description: 'Always null: a key made this way has no expiry. The person can revoke it at any time.' }
+        organization:
+          type: object
+          description: The organization the person chose. The key works for it alone.
+          required: [name, slug, country, currency_code, timezone]
+          properties:
+            name: { type: string }
+            slug: { type: string, description: Its short name in web app addresses. }
+            country: { type: string, description: 'ISO 3166-1 alpha-2: CA, US or GB.' }
+            currency_code: { type: string, description: 'ISO 4217 code of its home currency, the one its books are kept in.' }
+            timezone: { type: string, description: IANA time zone name. }
+        api_base_url: { type: string, format: uri, description: 'Where to send API requests for this installation.' }
     PaginationMeta:
       description: Page-numbered lists carry PageMeta; an `updated_since` feed carries CursorMeta.
       oneOf:
@@ -4521,6 +4602,7 @@ components:
         tax_codes: { type: array, items: { type: string } }
       required: [invoice, line_order, description, quantity, unit_price_cents, line_subtotal_cents, account_id, item_id, tax_codes]
   requestBodies:
+    ConnectToken: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ConnectTokenInput' }, examples: { default: { $ref: '#/components/examples/ConnectTokenRequest' } } } } }
     Contact: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ContactInput' }, examples: { default: { $ref: '#/components/examples/ContactRequest' } } } } }
     SalesOrder: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesOrderInput' }, examples: { default: { $ref: '#/components/examples/SalesOrderRequest' } } } } }
     SalesOrderFulfillment: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesOrderFulfillmentInput' }, examples: { default: { $ref: '#/components/examples/SalesOrderFulfillmentRequest' } } } } }
@@ -4567,6 +4649,53 @@ components:
         status: 403
         detail: This API key is not permitted to perform the "invoices:write" action.
         message: This API key is not permitted to perform the "invoices:write" action.
+    ConnectTokenRequest:
+      summary: Swapping the code a redirect address received
+      value:
+        code: 9YqT0mWl2cXv7RkPz4nB8dHs1gJf6uAe3oLiCtNyQwEx5ZrMbVaKpDhG0SjUo7Ia
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+        redirect_uri: https://shop.example/lineledger/callback
+    ConnectTokenResponse:
+      summary: The key, with the organization it belongs to
+      value:
+        data:
+          api_key: ll_live_4hT9cQ2mXw7Lr0Zb5VnK8sJd1FgP6yAe3uRiCoNt
+          key:
+            label: Maple Street Shop
+            last_four: CoNt
+            scopes: [sales:write, items:read]
+            expires_at: null
+          organization:
+            name: Demo Company Inc.
+            slug: demo
+            country: CA
+            currency_code: CAD
+            timezone: America/Vancouver
+          api_base_url: https://ledger.example.com/api/v1
+    ConnectCodeInvalidError:
+      summary: The code can't be swapped for a key
+      value:
+        type: https://ledger.example.com/docs/api/problems/connect-code-invalid
+        title: Connect code not valid
+        status: 400
+        detail: "This code can't be exchanged: it is unknown, expired or already used, or the redirect_uri or code_verifier doesn't match the connection that was approved."
+        message: "This code can't be exchanged: it is unknown, expired or already used, or the redirect_uri or code_verifier doesn't match the connection that was approved."
+    ConnectForbiddenError:
+      summary: The person who approved may no longer create API keys
+      value:
+        type: https://ledger.example.com/docs/api/problems/insufficient-permission
+        title: Insufficient permission
+        status: 403
+        detail: The person who approved this connection may no longer create API keys in the organization.
+        message: The person who approved this connection may no longer create API keys in the organization.
+    ConnectTooManyRequestsError:
+      summary: 'Rate limited: more than 10 exchanges a minute from this address'
+      value:
+        type: https://ledger.example.com/docs/api/problems/rate-limited
+        title: Rate limited
+        status: 429
+        detail: Too Many Attempts.
+        message: Too Many Attempts.
     NotFoundError:
       summary: Resource not found in this company
       value:
@@ -6932,6 +7061,34 @@ components:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ForbiddenError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ForbiddenError' } } }
       x-problem-types: [insufficient-scope, insufficient-permission, organization-read-only]
+    ConnectToken:
+      description: The API key, shown this once. Never cached.
+      headers:
+        Cache-Control: { description: 'Always `no-store`: the body holds a credential.', schema: { type: string } }
+      content:
+        application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/ConnectToken' } } }, examples: { default: { $ref: '#/components/examples/ConnectTokenResponse' } } }
+    ConnectCodeInvalid:
+      description: "The code can't be swapped for a key: unknown, expired, already used, or sent with another redirect_uri or code_verifier than the one approved. The answer never says which. A code that was still good is now spent. A key already made from it is revoked only if this was the whole exchange over again (right redirect_uri and code_verifier, within the code's 10 minutes). Start the connect link again."
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectCodeInvalidError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectCodeInvalidError' } } }
+      x-problem-types: [connect-code-invalid]
+    ConnectForbidden:
+      description: The code was right, but the person who approved has since left the organization, been disabled or lost the permission to create API keys, or the organization is read-only. No key was made and the code is spent.
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectForbiddenError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectForbiddenError' } } }
+      x-problem-types: [insufficient-permission, organization-read-only]
+    ConnectTooManyRequests:
+      description: 'Rate limited: more than 10 exchanges a minute from this address. Wait Retry-After seconds.'
+      headers:
+        Retry-After: { description: Seconds until a request will be accepted again., schema: { type: integer } }
+        X-RateLimit-Limit: { description: Requests allowed in the window., schema: { type: integer } }
+        X-RateLimit-Remaining: { description: Requests left in the window., schema: { type: integer } }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectTooManyRequestsError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectTooManyRequestsError' } } }
+      x-problem-types: [rate-limited]
     NotFound:
       description: Resource not found in this company.
       content:

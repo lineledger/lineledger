@@ -125,6 +125,8 @@ new class extends Component {
             ->map(fn (CompanyApiKey $key) => [
                 'id' => $key->id,
                 'label' => $key->label,
+                // Set when an app got the key through the connect link.
+                'connected_app_host' => $key->connected_app_host,
                 'prefix' => $key->prefix,
                 'last_four' => $key->last_four,
                 'last_used_at_diff' => $key->last_used_at?->diffForHumans(),
@@ -426,6 +428,9 @@ new class extends Component {
                                         @if ($key['expires_soon'])
                                             <flux:badge size="sm" color="amber">{{ __('Expires soon') }}</flux:badge>
                                         @endif
+                                    @endif
+                                    @if ($key['connected_app_host'])
+                                        <flux:badge size="sm" color="sky" data-test="api-key-connected-app">{{ __('Connected app: :host', ['host' => $key['connected_app_host']]) }}</flux:badge>
                                     @endif
                                 </div>
                                 <p class="text-muted-foreground text-xs font-mono">

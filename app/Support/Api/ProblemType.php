@@ -44,6 +44,7 @@ enum ProblemType: string
     case PreconditionFailed = 'precondition-failed';
     case IdempotencyKeyReused = 'idempotency-key-reused';
     case IdempotencyRequestInProgress = 'idempotency-request-in-progress';
+    case ConnectCodeInvalid = 'connect-code-invalid';
     case RateLimited = 'rate-limited';
     case InternalError = 'internal-error';
     case HttpError = 'http-error';
@@ -51,7 +52,7 @@ enum ProblemType: string
     public function status(): int
     {
         return match ($this) {
-            self::BadRequest => 400,
+            self::BadRequest, self::ConnectCodeInvalid => 400,
             self::Unauthenticated => 401,
             self::InsufficientScope, self::InsufficientPermission, self::OrganizationReadOnly => 403,
             self::NotFound => 404,
@@ -102,6 +103,7 @@ enum ProblemType: string
             self::PreconditionFailed => __('Precondition failed'),
             self::IdempotencyKeyReused => __('Idempotency key reused'),
             self::IdempotencyRequestInProgress => __('Request in progress'),
+            self::ConnectCodeInvalid => __('Connect code not valid'),
             self::RateLimited => __('Rate limited'),
             self::InternalError => __('Internal error'),
             self::HttpError => __('Request failed'),
@@ -143,7 +145,8 @@ enum ProblemType: string
             self::PreconditionFailed => __('The record changed after you read it, so a write sent with If-Match was refused and nothing was changed. The response\'s ETag is the current version: read the record again, reapply your change and send it with the new ETag.'),
             self::IdempotencyKeyReused => __('The Idempotency-Key was already sent with a different request (another path, query or body) in the last 24 hours. Nothing was run. Send a new key for a new request; reuse a key only to retry the exact same request.'),
             self::IdempotencyRequestInProgress => __('A request with this Idempotency-Key is still running, or ran into a failure after its write was saved. Nothing was run again. Wait Retry-After seconds and retry with the same key; if it keeps answering this, read the record to see whether the write happened before sending it with a new key.'),
-            self::RateLimited => __('Too many requests: more than 60 a minute for this key, or 120 from this address. Wait Retry-After seconds before sending more.'),
+            self::ConnectCodeInvalid => __('The code sent to POST /connect/token can\'t be swapped for an API key: it is unknown, older than 10 minutes or already used, or the redirect_uri or code_verifier isn\'t the one the connection was approved with. Which of these is never said. A code works once, and any attempt uses it up, a failed one included. If the same complete exchange arrives a second time within those 10 minutes, the key made by the first is revoked. Send the person through the connect link again.'),
+            self::RateLimited => __('Too many requests: more than 60 a minute for this key, or 120 from this address (10 a minute from one address for POST /connect/token). Wait Retry-After seconds before sending more.'),
             self::InternalError => __('Something unexpected went wrong on the server. Details aren\'t exposed; retry later, and if it persists, tell the organization\'s administrator.'),
             self::HttpError => __('The request failed; the status code and detail say how.'),
         };

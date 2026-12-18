@@ -62,6 +62,26 @@ function normaliseSpecPath(string $path): string
     return (string) preg_replace('/\{[^}]+\}/', '{param}', $path);
 }
 
+/**
+ * The operations that take no API key, as "METHOD /path". There is exactly
+ * one: swapping a connect code for a key, which is how an app gets a key in
+ * the first place. So it differs from every other operation in three ways,
+ * each checked where the rule is:
+ *
+ *  - it declares `security: []` (nothing else may);
+ *  - it can't answer 401, because there is no key to be missing or wrong;
+ *  - it takes no Idempotency-Key: claims are kept per API key, and a code
+ *    works once anyway.
+ *
+ * Adding to this list is adding an unauthenticated write to the API.
+ *
+ * @return list<string>
+ */
+function specKeylessOperations(): array
+{
+    return ['POST /connect/token'];
+}
+
 it('serves a valid dereferenced OpenAPI spec without auth', function () {
     $response = $this->getJson('/api/v1/openapi.json');
 
@@ -396,7 +416,10 @@ it('documents the standard responses on every operation', function () {
         $label = strtoupper($method)." {$path}";
         $codes = array_map('strval', array_keys($operation['responses']));
 
-        expect($codes)->toContain('401', '403', '429', '500');
+        expect($codes)->toContain('403', '429', '500');
+
+        // No key on the call, so no 401 (specKeylessOperations()).
+        expect(in_array('401', $codes, true))->toBe(! in_array($label, specKeylessOperations(), true), "{$label} 401");
 
         if (str_contains($path, '{')) {
             expect($codes)->toContain('404');
@@ -526,7 +549,8 @@ it('documents Idempotency-Key, its 409 and Idempotent-Replayed on every POST, an
         $label = strtoupper($method)." {$path}";
         $refs = array_column($operation['parameters'] ?? [], '$ref');
 
-        if ($method !== 'post') {
+        // A keyless POST has no API key to keep a claim under (specKeylessOperations()).
+        if ($method !== 'post' || in_array($label, specKeylessOperations(), true)) {
             expect(in_array($parameter, $refs, true))->toBeFalse("{$label} isn't idempotency-keyed");
 
             continue;
@@ -546,6 +570,35 @@ it('documents Idempotency-Key, its 409 and Idempotent-Replayed on every POST, an
     expect($spec['components']['parameters']['IdempotencyKey'])->toMatchArray(['name' => 'Idempotency-Key', 'in' => 'header', 'required' => false])
         ->and($spec['components']['responses']['Conflict']['x-problem-types'])->toContain('idempotency-request-in-progress')
         ->and($spec['components']['responses']['ValidationError']['x-problem-types'])->toContain('idempotency-key-reused');
+});
+
+it('requires an API key on every operation but the connect code exchange', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+
+    expect($spec['security'])->toBe([['bearerAuth' => []], ['apiKeyHeader' => []]]);
+
+    $keyless = [];
+    foreach (specOperations($spec) as [$path, $method, $operation]) {
+        // An operation with no `security` of its own inherits the document's.
+        if (array_key_exists('security', $operation)) {
+            expect($operation['security'])->toBe([], strtoupper($method)." {$path} may only drop the requirement, not change it");
+            $keyless[] = strtoupper($method)." {$path}";
+        }
+    }
+
+    expect($keyless)->toBe(specKeylessOperations());
+
+    // And the route really has no key middleware, where every other one does.
+    foreach (Route::getRoutes() as $route) {
+        if (! str_starts_with($route->uri(), 'api/v1/') || $route->uri() === 'api/v1/openapi.json') {
+            continue;
+        }
+
+        $label = implode('|', array_diff($route->methods(), ['HEAD'])).' '.substr($route->uri(), strlen('api/v1'));
+        $authenticated = in_array('auth.api_key', $route->gatherMiddleware(), true);
+
+        expect($authenticated)->toBe(! in_array($label, specKeylessOperations(), true), "{$label} auth.api_key");
+    }
 });
 
 it('documents If-Match and 412 on every update, delete and action, ETag on records, and the sync parameters on every list', function () {

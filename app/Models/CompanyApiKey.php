@@ -11,12 +11,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
 /**
+ * @property string|null $connected_app_host where a key made on the connect screen was sent; null for one created by hand
  * @property CarbonInterface|null $last_used_at
  * @property CarbonInterface|null $revoked_at
  * @property CarbonInterface|null $expires_at
  */
 #[Fillable([
-    'company_id', 'created_by_user_id', 'unattributed', 'label',
+    'company_id', 'created_by_user_id', 'unattributed', 'label', 'connected_app_host',
     'prefix', 'token_hash', 'last_four', 'abilities',
     'last_used_at', 'revoked_at', 'expires_at',
 ])]
