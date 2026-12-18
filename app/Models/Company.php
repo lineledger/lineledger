@@ -396,6 +396,22 @@ class Company extends Model
     }
 
     /**
+     * Where "CC my business email" sends the copy of a customer email: the
+     * organization's own address, else the one customer replies go to, else the
+     * sender's, so a ticked box always copies someone.
+     */
+    public function businessEmailFor(?User $sender): ?string
+    {
+        foreach ([$this->email, $this->invoiceSettingsOrNew()->email_from_address, $sender?->email] as $email) {
+            if (filled($email)) {
+                return trim((string) $email);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The message an invoice email to this customer starts from: the customer's
      * own, else the organization's, else the built-in text in the language the
      * rest of the email is written in. A typed message is never translated.
