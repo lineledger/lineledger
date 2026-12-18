@@ -3,6 +3,9 @@
 namespace App\Services\Sso;
 
 use App\Exceptions\Sso\SsoException;
+use App\Models\SsoSession;
+use App\Models\UserIdentity;
+use App\Support\Sso\OidcLogout;
 use App\Support\Sso\OidcMetadata;
 use App\Support\Sso\OidcUser;
 use App\Support\Sso\SsoAttempt;
@@ -44,6 +47,11 @@ class OidcClient
     private const CLOCK_SKEW_SECONDS = 60;
 
     private const TIMEOUT_SECONDS = 5;
+
+    private const LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
+
+    /** How old a logout token may be, and how long it may claim to last (Keycloak's last two minutes). */
+    private const LOGOUT_TOKEN_MAX_AGE_SECONDS = 600;
 
     /**
      * Where to send the browser to sign in. A confirmation makes the provider
@@ -106,7 +114,7 @@ class OidcClient
 
         $claims = $this->verifyIdToken($idToken, $metadata, $provider->clientId, $attempt->nonce);
 
-        return $this->person($provider, $metadata, $claims, $tokens['access_token'] ?? null);
+        return $this->person($provider, $metadata, $claims, $idToken, $tokens['access_token'] ?? null);
     }
 
     /**
@@ -134,13 +142,33 @@ class OidcClient
             // The default is the Authorization header, but providers disagree on
             // how to encode a secret there. Use the body wherever it's offered.
             secretInBody: in_array('client_secret_post', $document['token_endpoint_auth_methods_supported'], true),
+            endSessionEndpoint: $document['end_session_endpoint'] ?? null,
         );
 
         if (! is_array($cached)) {
             Cache::put($key, $document, self::CACHE_SECONDS);
+            // Every page's security policy names it; that must not lapse with the hour.
+            Cache::forever(self::endSessionKey($issuer), $document['end_session_endpoint'] ?? null);
         }
 
         return $metadata;
+    }
+
+    /**
+     * Where the provider logs people out, as far as its cached discovery
+     * document says. Never asks the provider: for building every page's
+     * security policy.
+     */
+    public static function cachedEndSessionEndpoint(string $issuer): ?string
+    {
+        $endpoint = Cache::get(self::endSessionKey($issuer));
+
+        return is_string($endpoint) ? $endpoint : null;
+    }
+
+    private static function endSessionKey(string $issuer): string
+    {
+        return 'sso.end-session.'.hash('sha256', $issuer);
     }
 
     /**
@@ -152,7 +180,7 @@ class OidcClient
     }
 
     /**
-     * @return array{issuer: string, authorization_endpoint: string, token_endpoint: string, jwks_uri: string, userinfo_endpoint: ?string, token_endpoint_auth_methods_supported: list<mixed>}
+     * @return array{issuer: string, authorization_endpoint: string, token_endpoint: string, jwks_uri: string, userinfo_endpoint: ?string, token_endpoint_auth_methods_supported: list<mixed>, end_session_endpoint: ?string}
      */
     private function fetchDiscovery(string $issuer): array
     {
@@ -185,6 +213,13 @@ class OidcClient
             $this->ensureSecure($userinfo, 'userinfo_endpoint');
         }
 
+        $endSession = $document['end_session_endpoint'] ?? null;
+        $endSession = is_string($endSession) && $endSession !== '' ? $endSession : null;
+
+        if ($endSession !== null) {
+            $this->ensureSecure($endSession, 'end_session_endpoint');
+        }
+
         return [
             'issuer' => $document['issuer'],
             'authorization_endpoint' => $document['authorization_endpoint'],
@@ -192,6 +227,7 @@ class OidcClient
             'jwks_uri' => $document['jwks_uri'],
             'userinfo_endpoint' => $userinfo,
             'token_endpoint_auth_methods_supported' => array_values((array) ($document['token_endpoint_auth_methods_supported'] ?? [])),
+            'end_session_endpoint' => $endSession,
         ];
     }
 
@@ -201,38 +237,7 @@ class OidcClient
      */
     private function verifyIdToken(string $token, OidcMetadata $metadata, string $clientId, string $nonce): stdClass
     {
-        $header = json_decode((string) base64_decode(strtr(Str::before($token, '.'), '-_', '+/')), true);
-        $algorithm = is_array($header) ? ($header['alg'] ?? null) : null;
-
-        if (! in_array($algorithm, self::ALGORITHMS, true)) {
-            throw SsoException::provider('The ID token is signed with '.(is_string($algorithm) ? Str::limit($algorithm, 20) : 'no algorithm').'. Set the provider to sign with a key pair (RS256); in Authentik, choose a Signing Key.');
-        }
-
-        $keyId = is_string($header['kid'] ?? null) ? $header['kid'] : null;
-        $jwk = $this->findKey($metadata, $keyId);
-
-        $previousLeeway = JWT::$leeway;
-        $previousTimestamp = JWT::$timestamp;
-
-        try {
-            JWT::$leeway = self::CLOCK_SKEW_SECONDS;
-            JWT::$timestamp = (int) now()->timestamp;
-
-            // A key may leave out its algorithm (Microsoft's do); decode() still
-            // refuses a token whose algorithm isn't the key's when it has one.
-            $key = JWK::parseKey($jwk, $algorithm);
-            $claims = $key !== null ? JWT::decode($token, $key) : null;
-        } catch (Throwable $e) {
-            throw SsoException::provider('The ID token was refused: '.$e->getMessage(), $e);
-        } finally {
-            JWT::$leeway = $previousLeeway;
-            JWT::$timestamp = $previousTimestamp;
-        }
-
-        if ($claims === null) {
-            throw SsoException::provider('The provider\'s signing key is of a kind that isn\'t supported.');
-        }
-
+        $claims = $this->decodeSigned($token, $metadata, 'ID token');
         $audience = (array) ($claims->aud ?? []);
 
         $problem = match (true) {
@@ -253,12 +258,149 @@ class OidcClient
         return $claims;
     }
 
-    private function person(SsoProvider $provider, OidcMetadata $metadata, stdClass $claims, mixed $accessToken): OidcUser
+    /**
+     * Check a logout token the provider sent to say someone logged out there
+     * (OpenID Connect Back-Channel Logout 1.0, section 2.6). A token used once
+     * is refused after, and an ID token never passes for one: it carries a
+     * nonce and no logout event.
+     */
+    public function verifyLogoutToken(SsoProvider $provider, string $token): OidcLogout
+    {
+        $metadata = $this->discover($provider->issuer);
+        $type = self::headerType($token);
+        $claims = $this->decodeSigned($token, $metadata, 'logout token');
+        $audience = (array) ($claims->aud ?? []);
+        $events = $claims->events ?? null;
+        $sub = $claims->sub ?? null;
+        $sid = $claims->sid ?? null;
+        $now = (int) now()->timestamp;
+
+        $problem = match (true) {
+            // Explicitly typed tokens of another kind (an access token) never pass.
+            $type !== null && ! in_array(strtolower($type), ['logout+jwt', 'application/logout+jwt', 'jwt'], true) => 'it is a token of another type ('.Str::limit($type, 30).')',
+            ($claims->iss ?? null) !== $metadata->issuer => 'it was issued by someone else',
+            // The audience is held to what an ID token is (section 2.6).
+            ! in_array($provider->clientId, $audience, true) => 'it is for another application',
+            isset($claims->azp) && $claims->azp !== $provider->clientId => 'it was issued to another application',
+            ! isset($claims->azp) && count($audience) > 1 => 'it is for several applications and names none as the one asking',
+            ! is_numeric($claims->iat ?? null) => 'it doesn\'t say when it was issued',
+            ! is_numeric($claims->exp ?? null) => 'it never expires',
+            // Logout tokens are short-lived; an old or long-lived one could be replayed.
+            (int) $claims->iat < $now - self::LOGOUT_TOKEN_MAX_AGE_SECONDS - self::CLOCK_SKEW_SECONDS => 'it was issued too long ago',
+            (int) $claims->exp - (int) $claims->iat > self::LOGOUT_TOKEN_MAX_AGE_SECONDS => 'it is valid for too long',
+            ! is_string($claims->jti ?? null) || $claims->jti === '' || strlen($claims->jti) > 255 => 'it has no ID of its own (jti)',
+            ! $events instanceof stdClass || ! (($events->{self::LOGOUT_EVENT} ?? null) instanceof stdClass) => 'it isn\'t a logout event',
+            property_exists($claims, 'nonce') => 'it carries a nonce, as only an ID token does',
+            $sub !== null && (! is_string($sub) || $sub === '' || strlen($sub) > 255) => 'its sub isn\'t usable',
+            $sid !== null && (! is_string($sid) || $sid === '' || strlen($sid) > 255) => 'its sid isn\'t usable',
+            $sub === null && $sid === null => 'it names neither a person (sub) nor a session (sid)',
+            default => null,
+        };
+
+        if ($problem !== null) {
+            throw SsoException::provider("The logout token was refused: {$problem}.");
+        }
+
+        // Remembered for as long as the token could still pass the checks above.
+        $lifetime = self::LOGOUT_TOKEN_MAX_AGE_SECONDS + 2 * self::CLOCK_SKEW_SECONDS;
+
+        if (! Cache::add('sso.logout-jti.'.hash('sha256', $metadata->issuer.'|'.$claims->jti), true, $lifetime)) {
+            throw SsoException::provider('The logout token was refused: it was used before.');
+        }
+
+        return new OidcLogout(
+            issuer: $metadata->issuer,
+            identityHash: is_string($sub) ? UserIdentity::hashFor($metadata->issuer, $provider->clientId, $sub) : null,
+            sidHash: is_string($sid) ? SsoSession::sidHashFor($metadata->issuer, $sid) : null,
+        );
+    }
+
+    /**
+     * Where to send someone to log out at the provider too (OpenID Connect
+     * RP-Initiated Logout 1.0), or null when it doesn't offer that or can't be
+     * reached. Logging out here never waits on the provider.
+     */
+    public function endSessionUrl(SsoProvider $provider, string $idToken): ?string
+    {
+        try {
+            $endpoint = $this->discover($provider->issuer)->endSessionEndpoint;
+        } catch (SsoException $e) {
+            Log::warning('Single sign-on: logged out here only, the provider couldn\'t be reached', ['detail' => $e->detail]);
+
+            return null;
+        }
+
+        if ($endpoint === null) {
+            return null;
+        }
+
+        $query = http_build_query([
+            'id_token_hint' => $idToken,
+            'client_id' => $provider->clientId,
+            'post_logout_redirect_uri' => SsoSettings::postLogoutRedirectUri(),
+        ], encoding_type: PHP_QUERY_RFC3986);
+
+        return $endpoint.(str_contains($endpoint, '?') ? '&' : '?').$query;
+    }
+
+    /** The type a token's header declares, if any. */
+    private static function headerType(string $token): ?string
+    {
+        $header = json_decode((string) base64_decode(strtr(Str::before($token, '.'), '-_', '+/')), true);
+        $type = is_array($header) ? ($header['typ'] ?? null) : null;
+
+        return is_string($type) ? $type : null;
+    }
+
+    /**
+     * Check a token's signature against the provider's published keys, and the
+     * times it carries. What it says is up to the caller to check.
+     */
+    private function decodeSigned(string $token, OidcMetadata $metadata, string $what): stdClass
+    {
+        $header = json_decode((string) base64_decode(strtr(Str::before($token, '.'), '-_', '+/')), true);
+        $algorithm = is_array($header) ? ($header['alg'] ?? null) : null;
+
+        if (! in_array($algorithm, self::ALGORITHMS, true)) {
+            throw SsoException::provider("The {$what} is signed with ".(is_string($algorithm) ? Str::limit($algorithm, 20) : 'no algorithm').'. Set the provider to sign with a key pair (RS256); in Authentik, choose a Signing Key.');
+        }
+
+        $keyId = is_string($header['kid'] ?? null) ? $header['kid'] : null;
+        $jwk = $this->findKey($metadata, $keyId);
+
+        $previousLeeway = JWT::$leeway;
+        $previousTimestamp = JWT::$timestamp;
+
+        try {
+            JWT::$leeway = self::CLOCK_SKEW_SECONDS;
+            JWT::$timestamp = (int) now()->timestamp;
+
+            // A key may leave out its algorithm (Microsoft's do); decode() still
+            // refuses a token whose algorithm isn't the key's when it has one.
+            $key = JWK::parseKey($jwk, $algorithm);
+            $claims = $key !== null ? JWT::decode($token, $key) : null;
+        } catch (Throwable $e) {
+            throw SsoException::provider("The {$what} was refused: ".$e->getMessage(), $e);
+        } finally {
+            JWT::$leeway = $previousLeeway;
+            JWT::$timestamp = $previousTimestamp;
+        }
+
+        if ($claims === null) {
+            throw SsoException::provider('The provider\'s signing key is of a kind that isn\'t supported.');
+        }
+
+        return $claims;
+    }
+
+    private function person(SsoProvider $provider, OidcMetadata $metadata, stdClass $claims, string $idToken, mixed $accessToken): OidcUser
     {
         $info = new stdClass;
+        $groupsOverage = $this->groupsOverage($provider, $claims);
+        $wantsGroups = $provider->restrictsGroups() && ! $groupsOverage && self::claim($claims, $provider->groupsClaim) === null;
 
         // The ID token may leave the profile out and expect us to ask for it.
-        if ((! isset($claims->{$provider->emailClaim}) || ! isset($claims->{$provider->nameClaim}))
+        if ((! isset($claims->{$provider->emailClaim}) || ! isset($claims->{$provider->nameClaim}) || $wantsGroups)
             && $metadata->userinfoEndpoint !== null
             && is_string($accessToken)) {
             $info = $this->userInfo($metadata->userinfoEndpoint, $accessToken, $claims->sub);
@@ -287,7 +429,77 @@ class OidcClient
             emailTrusted: $email !== null && ($saysVerified || $provider->trustEmail),
             name: $name,
             authTime: is_numeric($claims->auth_time ?? null) ? (int) $claims->auth_time : null,
+            sessionId: is_string($claims->sid ?? null) && $claims->sid !== '' && strlen($claims->sid) <= 255 ? $claims->sid : null,
+            idToken: $idToken,
+            groups: $provider->restrictsGroups()
+                ? self::groupValues(self::claim($claims, $provider->groupsClaim) ?? self::claim($info, $provider->groupsClaim))
+                : null,
+            groupsOverage: $groupsOverage,
         );
+    }
+
+    /**
+     * A claim by name, or by a dotted path into objects when no claim has that
+     * very name (Keycloak's realm_access.roles).
+     */
+    private static function claim(stdClass $source, string $name): mixed
+    {
+        if (property_exists($source, $name)) {
+            return $source->{$name};
+        }
+
+        $value = $source;
+
+        // The user information arrives as arrays, the ID token as objects.
+        foreach (explode('.', $name) as $part) {
+            $value = match (true) {
+                $value instanceof stdClass && property_exists($value, $part) => $value->{$part},
+                is_array($value) && array_key_exists($part, $value) => $value[$part],
+                default => null,
+            };
+
+            if ($value === null) {
+                return null;
+            }
+        }
+
+        return $value;
+    }
+
+    /**
+     * A groups claim as a list of names: providers send a list, or a single
+     * name on its own.
+     *
+     * @return list<string>|null
+     */
+    private static function groupValues(mixed $value): ?array
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $values = is_array($value) ? $value : [$value];
+
+        return array_values(array_map(
+            fn (string|int $group): string => (string) $group,
+            array_filter($values, fn (mixed $group): bool => is_string($group) || is_int($group)),
+        ));
+    }
+
+    /**
+     * Microsoft Entra ID leaves the groups out of a token for someone in too many
+     * of them, and says so instead.
+     */
+    private function groupsOverage(SsoProvider $provider, stdClass $claims): bool
+    {
+        if (! $provider->restrictsGroups()) {
+            return false;
+        }
+
+        $names = $claims->_claim_names ?? null;
+
+        return ($names instanceof stdClass && property_exists($names, $provider->groupsClaim))
+            || ($provider->groupsClaim === 'groups' && in_array($claims->hasgroups ?? null, [true, 'true'], true));
     }
 
     /**

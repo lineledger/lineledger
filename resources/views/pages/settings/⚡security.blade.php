@@ -7,6 +7,7 @@ use App\Exceptions\Sso\SsoException;
 use App\Services\Audit\SecurityLogRecorder;
 use App\Services\Security\TrustedDeviceManager;
 use App\Services\Sso\OidcClient;
+use App\Services\Sso\SsoSessions;
 use App\Support\Http\CanonicalUrl;
 use App\Support\Security\IdentityConfirmation;
 use App\Support\Security\StepUp;
@@ -203,6 +204,9 @@ new #[Title('Security settings')] class extends Component {
             ->where('user_id', auth()->id())
             ->where('id', '!=', session()->getId())
             ->delete();
+
+        // On any session driver, the other logins through the identity provider end too.
+        app(SsoSessions::class)->endOthers(session()->driver(), $user);
 
         $this->showLogoutOthersModal = false;
         $this->logoutPassword = '';

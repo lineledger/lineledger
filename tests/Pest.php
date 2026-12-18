@@ -13,6 +13,7 @@ use App\Enums\BillType;
 use App\Enums\CompanyRole;
 use App\Enums\PredefinedRole;
 use App\Enums\Section;
+use App\Http\Middleware\RequireTwoFactorConfirmation;
 use App\Models\Account;
 use App\Models\BankReconciliation;
 use App\Models\Bill;
@@ -919,6 +920,19 @@ function connectedSsoUser(array $attributes = [], string $subject = 'subject-1')
     app(ConnectSsoIdentity::class)->handle($user, new OidcUser(FakeOidcProvider::ISSUER, FakeOidcProvider::CLIENT_ID, $subject), 'test');
 
     return $user;
+}
+
+/**
+ * A signed-in site admin with two-factor on, freshly confirmed, as the single
+ * sign-on admin page and connecting from Settings → Security require.
+ */
+function ssoAdmin(): User
+{
+    $admin = User::factory()->siteAdmin()->withTwoFactor()->create();
+    test()->actingAs($admin);
+    session([RequireTwoFactorConfirmation::CONFIRMED_AT => now()->timestamp, 'auth.password_confirmed_at' => now()->timestamp]);
+
+    return $admin;
 }
 
 /**

@@ -15,5 +15,7 @@ final readonly class OidcMetadata
         public ?string $userinfoEndpoint,
         /** Send the client secret in the request body, not the Authorization header. */
         public bool $secretInBody,
+        /** Where to send someone to log out at the provider too, when it offers that. */
+        public ?string $endSessionEndpoint = null,
     ) {}
 }

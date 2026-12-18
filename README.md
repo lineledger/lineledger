@@ -617,9 +617,10 @@ install.
 1. Set `SSO_ENABLED=true` in `.env` and reload the configuration (recreate the
    containers on Docker, redeploy on Forge).
 2. Open **Site Admin → Single sign-on** and copy the **Redirect address**
-   (`<APP_URL>/auth/sso/callback`).
-3. Register LineLedger with your provider as a confidential web application, with that
-   redirect address, using the notes below.
+   (`<APP_URL>/auth/sso/callback`), the **Post-logout redirect address** (`<APP_URL>/login`)
+   and the **Back-channel logout address** (`<APP_URL>/auth/sso/backchannel-logout`).
+3. Register LineLedger with your provider as a confidential web application, with those
+   addresses, using the notes below.
 4. Enter the provider's name, issuer address, client ID and client secret, **Save**, and
    **Test connection**.
 5. Connect your own account under **Settings → Security**. This also proves the client ID
@@ -627,8 +628,8 @@ install.
 
 | Provider | Issuer address | Set on the provider |
 | --- | --- | --- |
-| **Microsoft Entra ID** | `https://login.microsoftonline.com/<tenant ID>/v2.0`. The shared `common` and `organizations` addresses are refused | App registrations → New registration, *this organizational directory only*, platform **Web**. Create a client secret under Certificates & secrets and copy its **Value**. Under Token configuration → Add optional claim → **ID**, add `email` and `auth_time` |
-| **Keycloak** | `https://<host>/realms/<realm>` | An OpenID Connect client with **Client authentication** on and **Standard flow** enabled. The secret is on its Credentials tab |
+| **Microsoft Entra ID** | `https://login.microsoftonline.com/<tenant ID>/v2.0`. The shared `common` and `organizations` addresses are refused | App registrations → New registration, *this organizational directory only*, platform **Web**. Add the post-logout redirect address as a second redirect URI. Create a client secret under Certificates & secrets and copy its **Value**. Under Token configuration → Add optional claim → **ID**, add `email` and `auth_time`. Entra has no back-channel logout |
+| **Keycloak** | `https://<host>/realms/<realm>` | An OpenID Connect client with **Client authentication** on and **Standard flow** enabled. Put the post-logout redirect address under **Valid post logout redirect URIs** and the back-channel one under **Backchannel logout URL**; see *Logging out* for **Backchannel logout session required**. The secret is on its Credentials tab |
 | **Authentik** | `https://<host>/application/o/<application slug>/`, with the default *different issuer for each provider* mode | An OAuth2/OpenID provider, client type **Confidential**. Choose a **Signing Key**: without one Authentik signs with the client secret, which LineLedger refuses |
 
 **Who gets in as whom.** Once an account is connected, the provider's own ID for the person
@@ -658,6 +659,33 @@ by their address or under **Settings → Security**, site admins only the second
 **Two-factor** in LineLedger still applies after the provider's own, and the site admin
 portal still requires it.
 
+**Logging out.** Someone who logged in through the provider and logs out of LineLedger is sent
+to the provider to log out there too, then back to the login page; otherwise its button would
+log them straight back in. That needs the post-logout redirect address registered with the
+provider. Logging out at the provider, or an administrator ending the session there, logs them
+out of LineLedger on their next click, if the provider sends a back-channel logout to the
+address above. Its server has to be able to reach LineLedger for that. Logins by password or
+passkey aren't affected either way.
+
+In Keycloak, **Backchannel logout session required** decides how far that reaches. On (its
+default), a logout there ends only the matching LineLedger login, but when an administrator
+signs someone out of every session, Keycloak tells LineLedger about just one of them. Off,
+any logout there ends all of that person's LineLedger logins, on every device. Turn it off
+unless people mind being logged out everywhere at once.
+
+**Only some people.** Under **Allowed groups or roles**, list the groups or roles (one per line,
+exactly as the provider sends them) whose people may log in; anyone else is turned away before
+an account is created or connected. **Groups claim** says where to find them: `groups` (in
+Keycloak, add a *Group Membership* mapper to the client, with *Full group path* off to send
+plain names), `realm_access.roles` for Keycloak's realm roles (turn on **Add to userinfo** on
+the *realm roles* mapper of the *roles* client scope: Keycloak leaves them out otherwise), or
+`roles` for Microsoft Entra ID's app roles. Someone in no group gets no claim at all, and is
+refused. Entra's `groups` claim sends group
+IDs rather than names, and leaves them out for someone in more than 200 groups, who is then
+refused. Leave the list empty to let in everyone the provider signs in. The check is made at
+each login, not during one already open, and a LineLedger password still works unless
+`SSO_ONLY` is set.
+
 **Where LineLedger asks for a password** (closing the books, deleting an account, some
 settings), a person without one confirms with the provider instead. That needs the provider
 to say when they last entered their credentials, in an `auth_time` claim. Keycloak does;
@@ -670,7 +698,8 @@ is set up. Connect people **before** you turn it on, every site admin included, 
 afterwards they can't log in with a password to connect themselves; the single sign-on page
 shows how many accounts aren't connected yet. If the provider goes down, or somebody is
 stuck, set it back to `false`. Removing someone at the provider stops their next login, not a session that is
-already open: use **Disable account** for that, which also revokes their API keys.
+already open, unless the provider sends a back-channel logout: use **Disable account** for
+that, which also revokes their API keys.
 
 A provider on `http://` is accepted only while `APP_URL` is `http://` too. When something
 goes wrong, the person sees a short message and the reason is in `storage/logs` and under
@@ -699,6 +728,7 @@ long-running `schedule:work` process (the Docker `scheduler` container):
 | `backups:prune-expired` | daily | Delete expired organization backup files |
 | `edit-locks:prune` | daily | Delete released edit-lock rows nobody has held or changed for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (default 7) |
 | `idempotency:prune` | daily | Delete expired REST API `Idempotency-Key` claims and the responses stored for retries (kept 24 hours) |
+| `sso:prune-sessions` | daily | Forget single sign-on logins whose session has expired (kept an hour past `SESSION_LIFETIME`) |
 | `companies:purge-deleted` | daily 03:00 | Permanently erase organizations an owner deleted more than `COMPANY_PURGE_AFTER_DAYS` (default 30) days ago — every row, attachment, backup and logo. Organizations a site admin marked as deleted are held, never purged automatically |
 
 The per-organization jobs — `recurring:generate`, `depreciation:generate`,
@@ -735,6 +765,7 @@ Not scheduled — run these by hand when you need them:
 | `rates:fetch [--date=]` / `rates:health [--no-alert]` | Fetch FX rates for a specific date, or check freshness without emailing. `GET /health/fx` is the unauthenticated HTTP counterpart for an uptime monitor. |
 | `edit-locks:prune` | Delete released edit-lock rows untouched for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (the daily job, on demand). |
 | `idempotency:prune` | Delete expired API `Idempotency-Key` claims (the daily job, on demand). |
+| `sso:prune-sessions` | Forget single sign-on logins whose session has expired (the daily job, on demand). |
 | `companies:purge-deleted [--dry-run]` | Run the daily purge of owner-deleted organizations whose grace period has ended; `--dry-run` lists the ones that are due without erasing anything. |
 | `proof:generate {test?} [--per-year=]` | Rebuild the public `/verification` proofs — all three scenarios, or `test-1` / `test-2` / `test-3`. See [Verification](#verification). |
 | `banking:backfill-line-memos {company?} [--dry-run]` | Append each posted document's own memo to its bank journal line, so the bank register reads "Deposit: August rent" instead of a bare "Deposit"; wording only, amounts untouched. Idempotent. `app:upgrade` runs it. |

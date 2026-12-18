@@ -8,7 +8,9 @@ use Firebase\JWT\JWT;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use stdClass;
 
 /**
  * An identity provider for tests. It answers over a faked HTTP client with a
@@ -124,6 +126,7 @@ class FakeOidcProvider
                 'token_endpoint' => self::ISSUER.'/token',
                 'jwks_uri' => self::ISSUER.'/keys',
                 'userinfo_endpoint' => self::ISSUER.'/userinfo',
+                'end_session_endpoint' => self::ISSUER.'/logout',
                 'token_endpoint_auth_methods_supported' => ['client_secret_post', 'client_secret_basic'],
                 ...$this->discovery,
             ]),
@@ -167,6 +170,7 @@ class FakeOidcProvider
             'name' => 'Sam Example',
             'email' => 'sam@example.com',
             'email_verified' => true,
+            'sid' => 'session-1',
             ...$this->claims,
         ], fn (mixed $value): bool => $value !== null);
 
@@ -177,6 +181,56 @@ class FakeOidcProvider
         $key = $this->algorithm === 'HS256' ? str_pad(self::SECRET, 64, 'x') : self::privateKey($this->forged ? 'forged' : 'real');
 
         return JWT::encode($claims, $key, $this->algorithm, $this->keyId);
+    }
+
+    /**
+     * A logout token, as the provider posts to the back-channel logout address.
+     *
+     * @param  array<string, mixed>  $claims  changes; null removes one
+     */
+    public function logoutToken(array $claims = [], ?string $algorithm = null, bool $forged = false, ?string $type = 'logout+jwt'): string
+    {
+        $claims = array_filter([
+            'iss' => self::ISSUER,
+            'aud' => self::CLIENT_ID,
+            'iat' => now()->timestamp,
+            'exp' => now()->addMinutes(2)->timestamp,
+            'jti' => (string) Str::uuid(),
+            'events' => ['http://schemas.openid.net/event/backchannel-logout' => new stdClass],
+            'sub' => 'subject-1',
+            'sid' => 'session-1',
+            ...$claims,
+        ], fn (mixed $value): bool => $value !== null);
+
+        $algorithm ??= $this->algorithm;
+
+        if ($algorithm === 'none') {
+            return JWT::urlsafeB64Encode('{"alg":"none","typ":"logout+jwt"}').'.'.JWT::urlsafeB64Encode((string) json_encode($claims)).'.';
+        }
+
+        $key = $algorithm === 'HS256' ? str_pad(self::SECRET, 64, 'x') : self::privateKey($forged ? 'forged' : 'real');
+
+        $token = JWT::encode($claims, $key, $algorithm, $this->keyId, $type !== null ? ['typ' => $type] : null);
+
+        if ($type === null) {
+            // php-jwt always writes "typ": "JWT"; take it out, and sign again.
+            [, $payload] = explode('.', $token);
+            $header = JWT::urlsafeB64Encode((string) json_encode(['alg' => $algorithm, 'kid' => $this->keyId]));
+            openssl_sign($header.'.'.$payload, $signature, self::privateKey($forged ? 'forged' : 'real'), OPENSSL_ALGO_SHA256);
+            $token = $header.'.'.$payload.'.'.JWT::urlsafeB64Encode($signature);
+        }
+
+        return $token;
+    }
+
+    /**
+     * Post a logout token to LineLedger, as the provider's server does.
+     *
+     * @param  array<string, mixed>  $claims
+     */
+    public function logOutAtProvider(array $claims = []): TestResponse
+    {
+        return test()->post(route('sso.backchannel-logout'), ['logout_token' => $this->logoutToken($claims)]);
     }
 
     /** @return array<string, string> */

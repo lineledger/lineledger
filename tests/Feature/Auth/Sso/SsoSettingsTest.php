@@ -20,15 +20,6 @@ use Tests\Support\Sso\FakeOidcProvider;
 | (Settings → Security).
 */
 
-function ssoAdmin(): User
-{
-    $admin = User::factory()->siteAdmin()->withTwoFactor()->create();
-    test()->actingAs($admin);
-    session([RequireTwoFactorConfirmation::CONFIRMED_AT => now()->timestamp, 'auth.password_confirmed_at' => now()->timestamp]);
-
-    return $admin;
-}
-
 it('has an admin page only when switched on, for site admins, after a fresh two-factor code', function () {
     ssoAdmin();
     $this->get(route('admin.sso'))->assertNotFound();

@@ -12,8 +12,10 @@ use App\Http\Responses\LoginResponse;
 use App\Models\User;
 use App\Services\Audit\SecurityLogRecorder;
 use App\Services\Sso\OidcClient;
+use App\Services\Sso\SsoSessions;
 use App\Support\Http\CanonicalUrl;
 use App\Support\Sso\OidcUser;
+use App\Support\Sso\SsoAdmission;
 use App\Support\Sso\SsoAttempt;
 use App\Support\Sso\SsoProvider;
 use App\Support\Sso\SsoPurpose;
@@ -41,6 +43,7 @@ class SsoController extends Controller
     public function __construct(
         private readonly OidcClient $client,
         private readonly SecurityLogRecorder $recorder,
+        private readonly SsoSessions $sessions,
     ) {}
 
     public function redirect(Request $request): RedirectResponse
@@ -72,6 +75,9 @@ class SsoController extends Controller
             $provider = $this->provider();
             $identity = $this->client->identify($provider, $attempt, $this->code($request));
 
+            // Before anything is looked up, created or connected.
+            SsoAdmission::ensure($provider, $identity);
+
             return match ($attempt->purpose) {
                 SsoPurpose::Login => $this->logIn($request, $resolve, $provider, $identity),
                 SsoPurpose::Link => $this->link($request, $attempt, $connect, $identity),
@@ -80,6 +86,36 @@ class SsoController extends Controller
         } catch (SsoException $e) {
             return $this->failed($request, $attempt, $e, $identity->email ?? null);
         }
+    }
+
+    /**
+     * The provider says someone logged out there (OpenID Connect Back-Channel
+     * Logout 1.0): their logins through it end here too. Answers 200, or 400
+     * for a token that doesn't check out; never cached.
+     */
+    public function backchannelLogout(Request $request): Response
+    {
+        // From the body, as the spec sends it: never the address, which ends up in logs.
+        $token = $request->request->get('logout_token');
+
+        try {
+            if (! is_string($token) || $token === '' || strlen($token) > 16384) {
+                throw SsoException::provider('The request has no logout_token.');
+            }
+
+            $logout = $this->client->verifyLogoutToken($this->provider(), $token);
+        } catch (SsoException $e) {
+            // Not in the security log: anyone can post here.
+            Log::warning('Single sign-on: a logout notice from the provider was refused', ['detail' => $e->detail]);
+
+            return response()->json(['error' => 'invalid_request'], 400)->header('Cache-Control', 'no-store');
+        }
+
+        foreach ($this->sessions->endFromProvider($logout) as $userId => $count) {
+            $this->recorder->record(SecurityEvent::SsoLoggedOutByProvider, User::query()->find($userId), metadata: ['sessions' => $count]);
+        }
+
+        return response()->noContent(200)->header('Cache-Control', 'no-store');
     }
 
     private function leave(Request $request, SsoPurpose $purpose, ?User $user = null, bool $inTab = false): RedirectResponse
@@ -120,10 +156,13 @@ class SsoController extends Controller
             // The challenge reads "remember me" off this request, which is only
             // the provider's answer. Single sign-on never remembers anybody.
             $request->session()->put('login.remember', false);
+            $this->sessions->start($request, $user, $identity, awaitingTwoFactor: true);
 
             return $challenge;
         }
 
+        // Noted first: a login that can't be noted mustn't happen, or nothing could end it.
+        $this->sessions->start($request, $user, $identity);
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
 
@@ -166,6 +205,7 @@ class SsoController extends Controller
         }
 
         $request->session()->passwordConfirmed();
+        $this->sessions->refresh($request, $user, $identity);
 
         return $attempt->inTab
             ? response()->view('pages::auth.sso-confirmed')

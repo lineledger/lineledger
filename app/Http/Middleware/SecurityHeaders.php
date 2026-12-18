@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\Sso\SsoSettings;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
@@ -127,7 +128,9 @@ class SecurityHeaders
         $directives = [
             "default-src 'self'",
             "base-uri 'self'",
-            "form-action 'self'",
+            // Logging out sends someone who came through single sign-on on to
+            // their provider, and a form's redirects count as where it goes.
+            trim("form-action 'self' ".implode(' ', SsoSettings::logoutOrigins())),
             "frame-ancestors 'none'",
             "object-src 'none'",
             "img-src 'self' data: blob: https:",

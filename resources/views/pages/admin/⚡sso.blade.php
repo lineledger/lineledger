@@ -34,6 +34,11 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
 
     public bool $createAccounts = true;
 
+    public string $groupsClaim = SsoProvider::DEFAULT_GROUPS_CLAIM;
+
+    /** One group or role per line. */
+    public string $requiredGroups = '';
+
     /**
      * What the last connection test found.
      *
@@ -60,6 +65,8 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
         $this->nameClaim = $saved->nameClaim;
         $this->trustEmail = $saved->trustEmail;
         $this->createAccounts = $saved->createAccounts;
+        $this->groupsClaim = $saved->groupsClaim;
+        $this->requiredGroups = implode("\n", $saved->requiredGroups);
     }
 
     public function save(SecurityLogRecorder $recorder): void
@@ -78,14 +85,26 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
             'scopes' => ['required', 'string', 'max:255', 'regex:/(^|\s)openid(\s|$)/'],
             'emailClaim' => ['required', 'string', 'max:100'],
             'nameClaim' => ['required', 'string', 'max:100'],
+            'groupsClaim' => ['required', 'string', 'max:100'],
+            'requiredGroups' => ['nullable', 'string', 'max:10000'],
         ], [
             'scopes.regex' => __('The scopes must include openid.'),
         ], [
+            'groupsClaim' => __('groups claim'),
+            'requiredGroups' => __('allowed groups or roles'),
             'issuer' => __('issuer address'),
             'clientId' => __('client ID'),
             'clientSecret' => __('client secret'),
             'label' => __('provider name'),
         ]);
+
+        $groups = $this->groupLines();
+
+        if (count($groups) > 100 || collect($groups)->contains(fn (string $group): bool => mb_strlen($group) > 255)) {
+            throw ValidationException::withMessages([
+                'requiredGroups' => __('Enter at most 100 groups or roles, each under 256 characters.'),
+            ]);
+        }
 
         $saved = SsoSettings::saved();
         $issuer = trim($this->issuer);
@@ -114,9 +133,12 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
             nameClaim: trim($this->nameClaim),
             trustEmail: $this->trustEmail,
             createAccounts: $this->createAccounts,
+            groupsClaim: trim($this->groupsClaim),
+            requiredGroups: $groups,
         );
 
         SsoSettings::save($provider);
+        $this->requiredGroups = implode("\n", $groups);
 
         $recorder->record(SecurityEvent::SsoSettingsChanged, auth()->user(), metadata: [
             'action' => 'saved',
@@ -126,6 +148,8 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
             'secret_changed' => $saved?->clientSecret !== $provider->clientSecret,
             'trust_email' => $provider->trustEmail,
             'create_accounts' => $provider->createAccounts,
+            'groups_claim' => $provider->groupsClaim,
+            'required_groups' => $provider->requiredGroups,
         ]);
 
         $this->clientSecret = '';
@@ -149,6 +173,7 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
                 __('Token endpoint') => $metadata->tokenEndpoint,
                 __('User information endpoint') => $metadata->userinfoEndpoint,
                 __('Signing keys') => $metadata->jwksUri,
+                __('Logout endpoint') => $metadata->endSessionEndpoint,
             ]);
 
             $this->test = $client->usableKeyCount($metadata) > 0
@@ -198,6 +223,19 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
             ->lazyById()
             ->reject(fn (User $user): bool => SsoSettings::identityOf($user) !== null)
             ->count();
+    }
+
+    /**
+     * The allowed groups as typed, one per line, without blanks or repeats.
+     *
+     * @return list<string>
+     */
+    private function groupLines(): array
+    {
+        return array_values(array_unique(array_filter(
+            array_map('trim', preg_split('/\R/', $this->requiredGroups) ?: []),
+            fn (string $group): bool => $group !== '',
+        )));
     }
 
     /** Livewire updates don't pass the page's own gates, so each action asks. */
@@ -258,6 +296,24 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
             data-test="sso-redirect-uri"
         />
 
+        <flux:input
+            readonly
+            copyable
+            :label="__('Post-logout redirect address')"
+            :description="__('Register this too, so that logging out of LineLedger also logs people out of the provider and brings them back here. In Keycloak, it goes under Valid post logout redirect URIs; in Microsoft Entra ID, add it as another redirect URI.')"
+            :value="SsoSettings::postLogoutRedirectUri()"
+            data-test="sso-post-logout-uri"
+        />
+
+        <flux:input
+            readonly
+            copyable
+            :label="__('Back-channel logout address')"
+            :description="__('Register this where the provider offers back-channel logout (Keycloak: Backchannel logout URL, and turn Backchannel logout session required off to log people out of every device), so that logging out there also logs people out of LineLedger. The provider\'s server must be able to reach this address. Microsoft Entra ID doesn\'t offer it.')"
+            :value="SsoSettings::backchannelLogoutUri()"
+            data-test="sso-backchannel-logout-uri"
+        />
+
         <form wire:submit="save" class="space-y-6">
             <flux:input wire:model="label" :label="__('Provider name')" :description="__('What the log-in button says: Continue with …')" placeholder="Microsoft" data-test="sso-label" />
 
@@ -295,6 +351,22 @@ new #[Title('Site Admin — Single sign-on')] class extends Component {
                 :description="__('Connect people to the account with the same email address even when the provider doesn\'t say the address is verified. Microsoft Entra ID never says so, and Authentik doesn\'t by default. Turn this on only if nobody but your own administrators can change an address there: anyone who can would be able to log in as someone else.')"
                 data-test="sso-trust-email"
             />
+
+            <div class="space-y-4">
+                <flux:textarea
+                    wire:model="requiredGroups"
+                    rows="3"
+                    :label="__('Allowed groups or roles')"
+                    :description="__('Only people with at least one of these, one per line and exactly as the provider sends them, may log in with :provider. Leave empty to let in everyone the provider signs in. It is checked at each login, not during one already open, and a LineLedger password still works unless SSO_ONLY is set.', ['provider' => SsoSettings::label()])"
+                    data-test="sso-required-groups"
+                />
+                <flux:input
+                    wire:model="groupsClaim"
+                    :label="__('Groups claim')"
+                    :description="__('The claim that lists them. Keycloak: groups (with the Group Membership mapper), or realm_access.roles once Add to userinfo is on for the realm roles mapper. Microsoft Entra ID: roles, for app roles; its groups claim sends IDs, and leaves them out for someone in more than 200 groups.')"
+                    data-test="sso-groups-claim"
+                />
+            </div>
 
             <details class="rounded-lg border border-border p-4">
                 <summary class="cursor-pointer text-sm font-medium">{{ __('Advanced') }}</summary>

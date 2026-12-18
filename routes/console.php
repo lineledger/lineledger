@@ -48,6 +48,10 @@ Schedule::command('backups:prune-expired')->daily()->onOneServer()
 Schedule::command('edit-locks:prune')->daily()->onOneServer()
     ->onFailure(SchedulerFailureAlert::for('edit-locks:prune'));
 
+// Single sign-on logins whose session has surely expired.
+Schedule::command('sso:prune-sessions')->daily()->onOneServer()
+    ->onFailure(SchedulerFailureAlert::for('sso:prune-sessions'));
+
 // Expired API Idempotency-Key claims (kept 24 hours for retries).
 Schedule::command('idempotency:prune')->daily()->onOneServer()
     ->onFailure(SchedulerFailureAlert::for('idempotency:prune'));
