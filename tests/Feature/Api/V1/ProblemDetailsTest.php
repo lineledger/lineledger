@@ -267,6 +267,33 @@ it('answers rate-limited with Retry-After, X-RateLimit-* and the RateLimit field
     expect($response->headers->get('RateLimit'))->toMatch('/^"key";r=0;t=\d+$/');
 });
 
+it('answers operation-not-run, in its place, for a batch operation there was no time to start', function () {
+    skipOpenApiValidation('a throwaway route that is not in the spec');
+
+    // The only problem that never answers a request of its own: it stands in
+    // a batch's reply for an operation the batch ran out of time to start.
+    Route::post('api/v1/outlasts-the-batch', function () {
+        CarbonImmutable::setTestNow(now()->addSeconds(config('api.batch.time_budget_seconds') + 1));
+
+        return response()->json(['data' => ['done' => true]]);
+    })->middleware(['api', 'auth.api_key']);
+
+    $response = $this->postJson('/api/v1/batch', ['operations' => [
+        ['method' => 'POST', 'path' => '/outlasts-the-batch'],
+        ['method' => 'GET', 'path' => '/payment-terms'],
+    ]], $this->h)->assertOk();
+
+    $problem = $response->json('data.1.body');
+
+    expect($response->json('data.*.status'))->toBe([200, ProblemType::OperationNotRun->status()])
+        ->and($response->json('data.1.headers'))->toBe(['Retry-After' => '1'])
+        ->and(array_keys($problem))->toBe(['type', 'title', 'status', 'detail', 'message'])
+        ->and($problem['type'])->toBe(ProblemResponse::typeUri(ProblemType::OperationNotRun))
+        ->and($problem['title'])->toBe(ProblemType::OperationNotRun->title())
+        ->and($problem['status'])->toBe(503)
+        ->and($problem['message'])->toBe($problem['detail']);
+});
+
 it('answers internal-error, generically, for anything unexpected', function () {
     app()->bind(SaveSalesOrder::class, fn () => new class
     {

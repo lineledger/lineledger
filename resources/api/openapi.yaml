@@ -36,6 +36,16 @@ info:
     ASCII characters; a UUID is ideal). Retrying with the same key and the same
     request returns the stored response, marked `Idempotent-Replayed: true`,
     instead of creating or posting twice. Keys are kept 24 hours per API key.
+    `POST /batch` is the exception: each of its operations takes its own
+    `idempotency_key` instead.
+
+    **Batch** — `POST /batch` runs up to 50 operations in one request, in order,
+    each exactly as if it had been sent on its own: the same scopes, permissions,
+    validation, idempotency, `If-Match` and edit lock, and the same errors. Each
+    succeeds or fails by itself, and the response lists a status, the headers
+    that matter and the body for every operation. A batch stops starting
+    operations after 20 seconds; the ones it didn't reach are answered `503`
+    `operation-not-run` in their places, to be sent again.
 
     **Versions & sync** — every record carries `row_version`, `created_at` and
     `updated_at`. Single-record responses send `ETag: "<row_version>"`; send it
@@ -48,7 +58,10 @@ info:
     whichever is hit first. Exceeding either returns **429** with the standard
     `Retry-After` and `X-RateLimit-*` headers. Every response also carries the
     IETF `RateLimit-Policy` and `RateLimit` fields. The throttle runs before key
-    authentication, so malformed keys are limited too.
+    authentication, so malformed keys are limited too. A batch is one request
+    against these limits. Its operations count against a separate allowance of
+    600 operations a minute per key, and a batch that needs more than is left
+    is refused whole with **429** before anything runs.
 
     **Pagination, filtering & sorting** — list endpoints return `data`, `meta`
     (current_page, from, to, per_page, total, last_page, path and the pager's
@@ -106,6 +119,8 @@ tags:
 
   - name: Sync
     description: 'Keeping a copy in step: `updated_since` on every list, and the deletions feed.'
+  - name: Batch
+    description: Several operations in one request, each run as if it had been sent on its own.
   - name: Reports
     description: 'Reports computed from the posted general ledger, in integer cents of the home currency. Each takes `reports:read` or the domain scope of the matching MCP tool.'
 paths:
@@ -2557,6 +2572,58 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
 
+  # ---- Batch ---------------------------------------------------------------
+  /batch:
+    post:
+      operationId: runBatch
+      tags: [Batch]
+      summary: Run several operations in one request
+      description: >
+        Runs 1 to 50 operations in the order given, each exactly as the request it
+        describes would run on its own: its route's scope and permission checks,
+        validation, idempotency (`idempotency_key` is that operation's
+        `Idempotency-Key`), `If-Match` (`if_match`) and edit lock, with the same
+        status, body and problem responses. Each operation succeeds or fails by
+        itself. A failure doesn't stop the ones after it, and nothing is rolled
+        back across operations. An operation can't refer to the result of an
+        earlier one, so create what later operations need in one batch and use
+        the ids in the next.
+
+
+        The answer is **200** with one entry per operation, in the same order,
+        whatever each operation's own status: read every `status`. A malformed
+        envelope is a **422** whose `errors` are keyed `operations.N.field`, and
+        then nothing runs.
+
+
+        No scope of its own: any key may call it, and each operation needs the
+        scope of its own route. The batch counts as one request against the rate
+        limits. Its operations count against the key's allowance of 600
+        operations a minute instead, and a batch that needs more than is left is
+        refused whole with **429** and `Retry-After` before anything runs.
+
+
+        A batch starts no further operation once it has run for 20 seconds. An
+        operation that has started is finished; each one not reached is
+        answered **503** `operation-not-run` in its place, with `Retry-After`,
+        and doesn't count against the allowance. Send those again in another
+        batch.
+
+
+        The batch itself takes no `Idempotency-Key` header (422). To retry a
+        batch after a network error, a timeout or a **5xx** from the batch
+        itself (when some of its operations may have been saved), send it again
+        with the same `idempotency_key` on each POST operation: the ones that
+        already ran are replayed, the rest run.
+      requestBody: { $ref: '#/components/requestBodies/Batch' }
+      responses:
+        '200': { $ref: '#/components/responses/Batch' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/BatchValidationError' }
+        '429': { $ref: '#/components/responses/BatchTooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
 
   # ---- Reports -------------------------------------------------------------
   /reports/trial-balance:
@@ -4345,6 +4412,58 @@ components:
         document_number: { type: [string, 'null'], description: 'Its document number (invoice_no, entry_no, …); null for list records.' }
         deleted_at: { type: string, format: date-time, description: When it was deleted (UTC). }
       required: [resource, id, document_number, deleted_at]
+    BatchInput:
+      type: object
+      properties:
+        operations:
+          type: array
+          description: The operations to run, in order. At most 50 unless the server's operator has set another limit.
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/BatchOperation' }
+      required: [operations]
+    BatchOperation:
+      type: object
+      description: One request, described rather than sent. Anything else in it is refused.
+      additionalProperties: false
+      properties:
+        method: { type: string, enum: [GET, POST, PUT, PATCH, DELETE], description: 'The HTTP method, in capitals.' }
+        path:
+          type: string
+          maxLength: 2048
+          description: 'What follows `/api/v1` in the address of the request, starting with a slash, with its query string if it has one and percent-encoded as in a URL: `/invoices`, `/invoices/901/void`, `/customers?search=acme&per_page=100`. Not a full URL, nothing with `..`, and not `/batch`: those are a 422 for the whole batch. A path that leads outside `/api/v1`, or to an endpoint that takes no API key (`/openapi.json`), is refused as that operation''s own 422.'
+          example: /invoices/901/void
+        body:
+          type: [object, 'null']
+          description: "The JSON body the request would carry: exactly what the operation's own endpoint documents. Leave it out when there is none. Not allowed on a GET."
+          additionalProperties: true
+        idempotency_key:
+          type: [string, 'null']
+          description: "Sent as this operation's `Idempotency-Key`: a retry of the operation with the same key, in a batch or on its own, gets the stored response back instead of running again. 1 to 255 visible ASCII characters. Only POST operations use it."
+          example: order-1042-customer
+        if_match:
+          type: [string, 'null']
+          description: "Sent as this operation's `If-Match`: the record's ETag when you read it. The operation is refused with 412 if the record has changed since."
+          example: '"7"'
+      required: [method, path]
+    BatchResult:
+      type: object
+      description: What one operation answered.
+      properties:
+        status: { type: integer, description: "The operation's HTTP status: what the same request would have returned on its own. Or 503 with an `operation-not-run` problem when the batch ran out of time before starting it.", example: 201 }
+        headers:
+          type: object
+          description: "The operation's response headers a client acts on, each present only when the operation sent it. `{}` when it sent none of them."
+          additionalProperties: false
+          properties:
+            ETag: { type: string, description: "The record's current version, on a single record and on a 412." }
+            Retry-After: { type: string, description: 'Seconds to wait, on a 423, a 409 `idempotency-request-in-progress` or a 503 `operation-not-run`.' }
+            Idempotent-Replayed: { type: string, enum: ['true'], description: The stored response to an earlier request with the same idempotency key. }
+            Deprecation: { type: string, description: 'On a DELETE that voided a posted document: use POST …/void.' }
+            Link: { type: string, description: The successor of a deprecated call. }
+        body:
+          description: "The operation's response body: the same JSON its endpoint returns on its own, byte for byte, a problem object when it failed, or null when it has none (a 204)."
+      required: [status, headers, body]
     ReportMeta:
       type: object
       description: What the report covers. A dated report has `as_of`; a period report has `start` and `end`; the general ledger adds its paging.
@@ -4521,6 +4640,7 @@ components:
         tax_codes: { type: array, items: { type: string } }
       required: [invoice, line_order, description, quantity, unit_price_cents, line_subtotal_cents, account_id, item_id, tax_codes]
   requestBodies:
+    Batch: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BatchInput' }, examples: { default: { $ref: '#/components/examples/BatchRequest' } } } } }
     Contact: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ContactInput' }, examples: { default: { $ref: '#/components/examples/ContactRequest' } } } } }
     SalesOrder: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesOrderInput' }, examples: { default: { $ref: '#/components/examples/SalesOrderRequest' } } } } }
     SalesOrderFulfillment: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesOrderFulfillmentInput' }, examples: { default: { $ref: '#/components/examples/SalesOrderFulfillmentRequest' } } } } }
@@ -6810,6 +6930,132 @@ components:
           last: null
           prev: null
           next: null
+    BatchRequest:
+      summary: A new customer, a read, and a conditional void
+      value:
+        operations:
+          - method: POST
+            path: /customers
+            body:
+              display_name: Northwind Traders
+              email: ap@northwind.example
+            idempotency_key: order-1042-customer
+          - method: GET
+            path: /payment-terms/3
+          - method: POST
+            path: /invoices/901/void
+            if_match: '"7"'
+    BatchResponse:
+      summary: 'The customer was created and the term read; the void was refused because the invoice had changed'
+      value:
+        data:
+          - status: 201
+            headers:
+              ETag: '"1"'
+            body:
+              data:
+                id: 57
+                display_name: Northwind Traders
+                company_name: null
+                first_name: null
+                last_name: null
+                email: ap@northwind.example
+                phone: null
+                tax_number: null
+                is_customer: true
+                is_vendor: false
+                is_employee: false
+                is_active: true
+                invoice_emails_enabled: false
+                reminder_emails_enabled: false
+                billing_address:
+                  line1: null
+                  line2: null
+                  city: null
+                  region: null
+                  postal_code: null
+                  country: null
+                shipping_address:
+                  line1: null
+                  line2: null
+                  city: null
+                  region: null
+                  postal_code: null
+                  country: null
+                default_terms_id: null
+                default_tax_code_id: null
+                default_income_account_id: null
+                notes: null
+                row_version: 1
+                created_at: '2026-12-13T14:38:25+00:00'
+                updated_at: '2026-12-13T14:38:25+00:00'
+          - status: 200
+            headers:
+              ETag: '"1"'
+            body:
+              data:
+                id: 3
+                name: Net 30
+                days: 30
+                is_active: true
+                row_version: 1
+                created_at: '2026-12-13T14:38:25+00:00'
+                updated_at: '2026-12-13T14:38:25+00:00'
+          - status: 412
+            headers:
+              ETag: '"8"'
+            body:
+              type: https://ledger.example.com/docs/api/problems/precondition-failed
+              title: Precondition failed
+              status: 412
+              detail: "The record has changed since you read it: If-Match doesn't match its current version. Read it again and reapply your change."
+              message: "The record has changed since you read it: If-Match doesn't match its current version. Read it again and reapply your change."
+    BatchOutOfTimeResponse:
+      summary: 'The batch ran out of time after its first operation: the second was not run, and is to be sent again'
+      value:
+        data:
+          - status: 200
+            headers:
+              ETag: '"1"'
+            body:
+              data:
+                id: 3
+                name: Net 30
+                days: 30
+                is_active: true
+                row_version: 1
+                created_at: '2026-12-13T14:38:25+00:00'
+                updated_at: '2026-12-13T14:38:25+00:00'
+          - status: 503
+            headers:
+              Retry-After: '1'
+            body:
+              type: https://ledger.example.com/docs/api/problems/operation-not-run
+              title: Operation not run
+              status: 503
+              detail: 'This operation was not run: the batch had been running for 20 seconds, and starts no more after that. Nothing was changed by it. Send it again in another batch.'
+              message: 'This operation was not run: the batch had been running for 20 seconds, and starts no more after that. Nothing was changed by it. Send it again in another batch.'
+    BatchValidationError:
+      summary: 'A malformed envelope: nothing ran'
+      value:
+        type: https://ledger.example.com/docs/api/problems/validation-failed
+        title: Validation failed
+        status: 422
+        detail: The operations.0.method field is required. (and 1 more error)
+        message: The operations.0.method field is required. (and 1 more error)
+        errors:
+          operations.0.method:
+            - The operations.0.method field is required.
+          operations.1.path:
+            - A batch can't contain another batch.
+    BatchTooManyRequestsError:
+      summary: "The key's operations allowance can't cover this batch: nothing ran"
+      value:
+        type: https://ledger.example.com/docs/api/problems/rate-limited
+        title: Rate limited
+        status: 429
+        detail: This batch has 50 operations, and this key has only 20 left of the 600 it may run a minute. Nothing was run. Wait Retry-After seconds, then send it again.
+        message: This batch has 50 operations, and this key has only 20 left of the 600 it may run a minute. Nothing was run. Wait Retry-After seconds, then send it again.
     TrialBalanceReportResponse:
       summary: A month-end trial balance
       value:
@@ -7049,6 +7295,38 @@ components:
               meta: { $ref: '#/components/schemas/CursorMeta' }
               links: { $ref: '#/components/schemas/PaginationLinks' }
           examples: { default: { $ref: '#/components/examples/DeletionCollectionResponse' } }
+    Batch:
+      description: "The batch ran: one entry per operation, in the order sent. 200 says nothing about the operations themselves; read each entry's `status`. An entry's body is whatever its operation answers, any problem included. One problem appears only here: `operation-not-run` (503), for an operation the batch ran out of time to start."
+      x-problem-types: [operation-not-run]
+      headers:
+        RateLimit-Policy: { description: 'The limits that apply, with the operations allowance: `"key";q=60;w=60, "ip";q=120;w=60, "operations";q=600;w=60`.', schema: { type: string } }
+        RateLimit: { description: "Requests left for this key and operations left of its allowance: `\"key\";r=57, \"operations\";r=550`.", schema: { type: string } }
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { type: array, items: { $ref: '#/components/schemas/BatchResult' } }
+            required: [data]
+          examples: { default: { $ref: '#/components/examples/BatchResponse' }, outOfTime: { $ref: '#/components/examples/BatchOutOfTimeResponse' } }
+    BatchValidationError:
+      description: "The envelope is malformed, so nothing ran: `errors` names each problem by its place, `operations.N.field`. Also when the batch itself carries an `Idempotency-Key` header."
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' } } }
+      x-problem-types: [validation-failed]
+    BatchTooManyRequests:
+      description: "Rate limited, and nothing ran: more than 60 requests a minute for this key or 120 from this address, or the batch has more operations than are left of the key's 600 a minute. Wait Retry-After seconds."
+      headers:
+        Retry-After: { description: 'Seconds until the request, or the whole batch, will be accepted.', schema: { type: integer } }
+        X-RateLimit-Limit: { description: Requests allowed in the window., schema: { type: integer } }
+        X-RateLimit-Remaining: { description: Requests left in the window., schema: { type: integer } }
+        RateLimit-Policy: { description: 'The limits that apply, in IETF syntax. With the operations allowance once the key is known: `"key";q=60;w=60, "ip";q=120;w=60, "operations";q=600;w=60`.', schema: { type: string } }
+        RateLimit: { description: "What is left, with the seconds until the exhausted limit resets: `\"key\";r=58, \"operations\";r=20;t=42` when the operations allowance refused the batch.", schema: { type: string } }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchTooManyRequestsError' }, requests: { $ref: '#/components/examples/TooManyRequestsError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchTooManyRequestsError' }, requests: { $ref: '#/components/examples/TooManyRequestsError' } } }
+      x-problem-types: [rate-limited]
 
 
     TrialBalanceReport:

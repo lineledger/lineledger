@@ -38,6 +38,7 @@ use App\Services\Currency\Providers\FrankfurterProvider;
 use App\Services\Currency\Providers\NullExchangeRateProvider;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\DefaultCompanyAccess;
+use App\Support\Api\Batch\BatchOperationRequest;
 use App\Support\CurrentCompany;
 use App\Support\Http\CanonicalUrl;
 use App\Support\MailSettings;
@@ -351,6 +352,14 @@ class AppServiceProvider extends ServiceProvider
     protected function configureRateLimiting(): void
     {
         RateLimiter::for('api', function (Request $request) {
+            // An operation of POST /api/v1/batch: the batch counted as one
+            // request here, and its operations were drawn from the key's
+            // operations allowance before any ran (BatchAllowance). Only
+            // BatchRunner can make a request an operation; a client can't.
+            if (BatchOperationRequest::isOperation($request)) {
+                return Limit::none();
+            }
+
             $token = $request->bearerToken() ?: $request->header('X-Api-Key');
 
             return [

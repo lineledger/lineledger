@@ -69,6 +69,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daily `idempotency:prune` job deletes expired keys. Run the migration (new
   `api_idempotency_keys` table, not included in organization backups).
 
+- **REST API: batch requests.** An integration can send up to 50 API operations in
+  one call with `POST /api/v1/batch`, so importing a shop's order history no longer
+  crawls along at 60 requests a minute. Each operation is a method, a path and a
+  body, and runs exactly as it would on its own: the same scopes, the same
+  permissions of whoever created the key, the same validation, idempotency,
+  `If-Match` and edit lock, the same audit trail, and the same answer. Each
+  succeeds or fails by itself and nothing is rolled back across operations; the
+  reply lists a status, headers and body for every one. A batch counts as one
+  request against the key's limit, and its operations count against a separate
+  allowance of 600 operations a minute per key; a batch that needs more than is
+  left is refused whole, before anything runs. A batch stops starting operations
+  once it has run for 20 seconds and answers `503 operation-not-run` for the ones
+  it didn't reach, so it always replies in full rather than being cut off by a
+  timeout. A batch only reaches endpoints that take the API key. To change the
+  limits set `API_BATCH_MAX_OPERATIONS` (50), `API_BATCH_OPERATIONS_PER_MINUTE`
+  (600) and `API_BATCH_TIME_BUDGET_SECONDS` (20, which must stay well below PHP's
+  `max_execution_time` and your proxy's timeout). No migration.
+
 - **REST API: conditional writes and incremental sync.** Every record the API
   serves now carries `row_version`, `created_at` and `updated_at`, and
   single-record responses send `ETag: "<row_version>"`. The version moves on any
