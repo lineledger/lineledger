@@ -18,11 +18,9 @@ use App\Services\Posting\InvoicePoster;
 use App\Support\Storage\StorageDisks;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
-use Symfony\Component\Mime\Email;
 
 beforeEach(function () {
     Storage::fake(StorageDisks::logos());
@@ -53,19 +51,6 @@ function invoiceEmailSettings(object $test, array $settings): void
 {
     InvoiceSetting::updateOrCreate(['company_id' => $test->company->id], $settings);
     $test->company = $test->company->fresh();
-}
-
-/**
- * The message as the mail server gets it, through the array transport.
- */
-function deliveredEmail(object $notification): Email
-{
-    $transport = Mail::mailer()->getSymfonyTransport();
-    $transport->flush();
-
-    Notification::route('mail', ['buyer@client.test'])->notifyNow($notification);
-
-    return $transport->messages()->last()->getOriginalMessage();
 }
 
 function storedLogo(object $test, string $file, string $column = 'logo_path', int $width = 600, int $height = 200): void
@@ -106,7 +91,7 @@ it('keeps the link by default', function () {
     $email = deliveredEmail(new InvoiceSharedNotification($this->invoice, $this->company, 'https://pay.test/x', 'Thanks.'));
 
     expect($this->company->invoiceSettingsOrNew()->email_include_link)->toBeTrue()
-        ->and(substr_count($email->getHtmlBody(), 'href="https://pay.test/x"'))->toBe(2)
+        ->and(substr_count($email->getHtmlBody(), 'href="https://pay.test/x"'))->toBe(3)
         ->and($email->getTextBody())->toContain('https://pay.test/x');
 });
 

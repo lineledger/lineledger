@@ -17,12 +17,10 @@
 </x-mail::button>
 @endif
 
-{{-- Plain-text fallback for the button, same as Laravel's default. --}}
+{{-- The button's address, for mail apps where the button doesn't work. --}}
 @if ($actionUrl)
 <x-slot:subcopy>
-{{ __('If you’re having trouble clicking the ":actionText" button, copy and paste the URL below into your web browser:', ['actionText' => __('View & pay invoice')]) }}
-
-<span class="break-all">[{{ $actionUrl }}]({{ $actionUrl }})</span>
+<x-mail::button-fallback :url="$actionUrl" :action="__('View & pay invoice')" />
 </x-slot:subcopy>
 @endif
 
