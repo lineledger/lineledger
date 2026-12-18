@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A second default tax for customers, vendors and membership levels.** Each takes up to two
+  **Default tax codes**, such as GST and QST, as items and accounts already did. Both fill in
+  when you pick the customer or vendor on any form, and on invoices made from time entries
+  and membership dues, on recurring documents and on imported bank transactions. The API
+  reads and writes it as `default_secondary_tax_code_id` on contacts; an update that sends
+  only `default_tax_code_id` keeps the second code unless the first one changes. One
+  migration.
+
+### Changed
+
+- **Tax pickers say a line can take two taxes.** The menu opens with "Pick up to two taxes"
+  and counts them, and once one is picked **+ Add a second tax** shows under it. This is on
+  every form with a tax picker, except for UK organizations, where VAT is a single code.
+
 ### Fixed
 
 - **"CC my business email" copies the organization's address.** On invoices, estimates and

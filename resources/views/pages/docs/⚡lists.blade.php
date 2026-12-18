@@ -275,7 +275,7 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
         {{-- ──────────────────────── Membership levels ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Membership levels') }}</flux:heading>
         <flux:text>
-            {{ __('Membership levels define the dues tiers used by your membership roster. Each level carries a name, a default dues amount, a billing frequency, the revenue account dues post to, and optional default terms and a default tax code. When you add a member at a level, those defaults flow onto the dues invoices the app raises for them. Demo Community Society bills Individual members $50.00 and Family members $90.00, both annually. This list requires the Membership switch on the organization’s edit page.') }}
+            {{ __('Membership levels define the dues tiers used by your membership roster. Each level carries a name, a default dues amount, a billing frequency, the revenue account dues post to, and optional default terms and up to two default tax codes. When you add a member at a level, those defaults flow onto the dues invoices the app raises for them. Demo Community Society bills Individual members $50.00 and Family members $90.00, both annually. This list requires the Membership switch on the organization’s edit page.') }}
         </flux:text>
 
         <p><strong>{{ __('To add a membership level:') }}</strong></p>
@@ -283,7 +283,7 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
             <li>{{ __('Open Settings → Lists → Membership levels, then select New level.') }}</li>
             <li>{{ __('Enter a Name and the Default dues amount.') }}</li>
             <li>{{ __('Choose a Billing frequency — Weekly, Monthly, Quarterly, Semi-annual, or Annual (the default) — and the Revenue account dues should post to.') }}</li>
-            <li>{{ __('Optionally set Default terms and a Default tax code for the dues invoices.') }}</li>
+            <li>{{ __('Optionally set Default terms and up to two Default tax codes for the dues invoices.') }}</li>
             <li>{{ __('Select Save.') }}</li>
         </ol>
 
