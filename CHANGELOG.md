@@ -206,6 +206,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each Yukon employee had $98.56 a year too much territorial tax withheld. Pay dates before
   2027 calculate as before.
 
+- **Payroll uses the year's real number of pay periods from 2027.** 2027 has 53 Fridays, so
+  a Friday payroll has 53 weekly pays, or 27 biweekly ones starting January 1. Withholding
+  always assumed 52 or 26, which left $50 to $170 too little tax over the year in typical
+  cases. The app now counts the paydays, uses the same count for the rest of the year, and
+  leaves out a January 1 payday already paid on December 31. **Pay periods in the year** on
+  the pay run form sets the number by hand. Salaries are still divided by 52 or 26, and pay
+  dates before 2027 calculate as before. Run the migrations: two new columns on `pay_runs`.
+
 - **CPP2 and QPP2 are charged on a small pay late in the year.** A pay at or under the basic
   exemption ($134.61 biweekly) skipped CPP2 even after the employee had passed the year's
   maximum pensionable earnings, and CPP2 has no exemption. Such a pay also counts as

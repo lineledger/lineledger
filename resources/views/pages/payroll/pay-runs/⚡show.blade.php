@@ -362,6 +362,11 @@ new #[Title('Pay run')] class extends Component {
             <flux:subheading>
                 {{ __('Pay date :date · period :start – :end', ['date' => $payRun->pay_date->toDateString(), 'start' => $payRun->period_start_date->toDateString(), 'end' => $payRun->period_end_date->toDateString()]) }}
             </flux:subheading>
+            @if ($payRun->pay_periods_per_year && $payRun->pay_periods_per_year !== $payRun->schedule?->periods_per_year)
+                <flux:text class="mt-1 text-sm text-muted-foreground" data-test="pay-periods-note">
+                    {{ __('Tax and CPP are based on :count pay periods in :year.', ['count' => $payRun->pay_periods_per_year, 'year' => $payRun->pay_date->year]) }}
+                </flux:text>
+            @endif
         </div>
 
         <div class="flex flex-wrap gap-2">

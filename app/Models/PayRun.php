@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  */
 #[Fillable([
     'company_id', 'payroll_schedule_id', 'run_no', 'period_start_date',
-    'period_end_date', 'pay_date', 'bank_account_id', 'status',
+    'period_end_date', 'pay_date', 'pay_periods_override', 'bank_account_id', 'status',
     'gross_cents', 'total_deductions_cents', 'total_employer_cost_cents', 'net_cents',
     'posted_at', 'posted_by_user_id', 'voided_at', 'voided_by_user_id', 'journal_entry_id',
 ])]
@@ -94,6 +94,8 @@ class PayRun extends Model
             'period_start_date' => 'date:Y-m-d',
             'period_end_date' => 'date:Y-m-d',
             'pay_date' => 'date:Y-m-d',
+            'pay_periods_override' => 'integer',
+            'pay_periods_per_year' => 'integer',
             'status' => PayRunStatus::class,
             'gross_cents' => 'integer',
             'total_deductions_cents' => 'integer',
