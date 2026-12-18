@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property PayFrequency $frequency
+ */
 #[Fillable([
     'company_id', 'name', 'frequency', 'periods_per_year',
     'anchor_period_end_date', 'default_pay_offset_days', 'is_active',
