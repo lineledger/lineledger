@@ -751,7 +751,7 @@ new #[Title('Vendors')] class extends Component
                     <flux:input wire:model="f_mobile" :label="__('Mobile')" />
                 </div>
 
-                <flux:select wire:model="f_default_expense_account_id" :label="__('Default expense account')" :description="__('Pre-fills the account on new bills for this vendor.')">
+                <flux:select wire:model="f_default_expense_account_id" :label="__('Default expense account')" :description="__('Fills in the account on blank lines when you pick this vendor on a bill, expense, cheque, purchase order, vendor credit or recurring bill.')">
                     <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                     @foreach ($this->expenseAccountOptions as $acct)
                         <flux:select.option :value="$acct->id">{{ $acct->code }} — {{ $acct->displayName() }}</flux:select.option>

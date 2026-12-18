@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   organization's Email address, or the reply-to address in Settings → Invoices when that is
   blank, or the sender's when both are. The dialog shows the address under the box, and an
   address already in To, CC or BCC isn't copied twice.
+- **A vendor's default expense account fills in on purchase forms.** The vendor form said it
+  pre-fills the account on new bills, but only the bank import and the receipt inbox used it.
+  Picking the vendor now fills it on every line with no account yet, on bills, expenses,
+  cheques, purchase orders, vendor credits and recurring bills, and brings the account's
+  default taxes and Business use %. An account already on a line is never replaced, and an
+  inactive default is skipped. Expenses and cheques now also take the vendor's default tax
+  code, as bills already did.
 
 ### Security
 

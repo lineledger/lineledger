@@ -2,6 +2,7 @@
 
 use App\Actions\Purchasing\SavePurchaseOrder;
 use App\Enums\AccountType;
+use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Models\Account;
 use App\Models\Classification;
@@ -27,6 +28,7 @@ use Livewire\Component;
 
 new #[Title('Purchase Order')] class extends Component
 {
+    use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
 
     public Company $company;
@@ -240,16 +242,7 @@ new #[Title('Purchase Order')] class extends Component
             $this->terms_id = $contact->default_terms_id;
         }
 
-        $defaultTaxCodeId = TaxCode::defaultForPurchases($contact?->default_tax_code_id);
-
-        if ($defaultTaxCodeId !== null) {
-            foreach ($this->lines as $i => $line) {
-                if (! $line['tax_code_id']) {
-                    $this->lines[$i]['tax_code_id'] = $defaultTaxCodeId;
-                    $this->recalcLine($i);
-                }
-            }
-        }
+        $this->fillVendorLineDefaults($contact);
     }
 
     protected function recalcLine(int $i): void
