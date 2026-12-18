@@ -212,7 +212,13 @@ it('keeps invoice lines in the order they were sent, whatever each one leaves ou
 
 // ---- credit memos and sales orders ---------------------------------------------------
 
-it('returns and takes back a line\'s discount, service date, class and location', function (string $resource, string $dateField, string $quantityField) {
+it('returns and takes back a line\'s discount, service date, class and location', function (string $resource, string $dateField) {
+    app()->instance('current_company', $this->company);
+    $subtotal = Item::factory()->create(['type' => ItemType::Subtotal, 'income_account_id' => null]);
+    $discount = Item::factory()->create(['type' => ItemType::Discount, 'income_account_id' => $this->income->id]);
+    $widget = Item::factory()->create(['income_account_id' => $this->income->id, 'default_price_cents' => 2500]);
+    app()->forgetInstance('current_company');
+
     $created = $this->postJson("/api/v1/{$resource}", [
         'contact_id' => $this->customer->id,
         $dateField => '2026-05-20',
@@ -229,6 +235,12 @@ it('returns and takes back a line\'s discount, service date, class and location'
                 'location_id' => $this->location->id,
             ],
             ['description' => 'Teapot', 'quantity' => '1', 'unit_price_cents' => 8000, 'account_id' => $this->income->id],
+            // An item line with no price or account of its own, then the special lines:
+            // a Subtotal comes back with no account, a Discount with a negative price.
+            ['item_id' => $widget->id, 'quantity' => '4'],
+            ['item_id' => $subtotal->id],
+            ['item_id' => $discount->id, 'rate_pct' => '10'],
+            ['item_id' => $discount->id, 'unit_price_cents' => 250],
         ],
     ], $this->h)->assertCreated();
 
@@ -244,22 +256,114 @@ it('returns and takes back a line\'s discount, service date, class and location'
         ->assertJsonPath('data.lines.1.line_discount_pct', null)
         ->assertJsonPath('data.lines.1.line_discount_cents', 0)
         ->assertJsonPath('data.lines.1.class_id', null)
-        ->assertJsonPath('data.subtotal_cents', 16500)
-        ->assertJsonPath('data.total_cents', 16925);
+        ->assertJsonPath('data.lines.2.unit_price_cents', 2500)
+        ->assertJsonPath('data.lines.2.line_subtotal_cents', 10000)
+        ->assertJsonPath('data.lines.3.line_type', 'subtotal')
+        ->assertJsonPath('data.lines.3.account_id', null)
+        ->assertJsonPath('data.lines.3.amount_cents', 26500)
+        ->assertJsonPath('data.lines.4.line_type', 'discount')
+        ->assertJsonPath('data.lines.4.unit_price_cents', -2650)
+        ->assertJsonPath('data.lines.5.unit_price_cents', -250)
+        ->assertJsonPath('data.subtotal_cents', 23600)
+        ->assertJsonPath('data.total_cents', 24025);
 
+    // Read it and send it back exactly as it came. A sales order reports each
+    // line's quantity as qty_ordered, and takes that back as the quantity.
     $read = $this->getJson("/api/v1/{$resource}/".$created->json('data.id'), $this->h)->assertOk()->json('data');
-
-    // A sales order reports its quantity as qty_ordered and takes it as quantity.
-    $body = $read;
-    $body['lines'] = array_map(fn (array $line): array => $line + ['quantity' => $line[$quantityField]], $read['lines']);
-
-    $sentBack = $this->putJson("/api/v1/{$resource}/{$read['id']}", $body, $this->h)->assertOk()->json('data');
+    $sentBack = $this->putJson("/api/v1/{$resource}/{$read['id']}", $read, $this->h)->assertOk()->json('data');
 
     expect(($this->comparable)($sentBack))->toBe(($this->comparable)($read));
 })->with([
-    'credit memos' => ['credit-memos', 'credit_memo_date', 'quantity'],
-    'sales orders' => ['sales-orders', 'order_date', 'qty_ordered'],
-    'invoices' => ['invoices', 'invoice_date', 'quantity'],
+    'credit memos' => ['credit-memos', 'credit_memo_date'],
+    'sales orders' => ['sales-orders', 'order_date'],
+    'invoices' => ['invoices', 'invoice_date'],
+]);
+
+it('takes a sales order\'s quantity as qty_ordered when quantity is left out, and quantity when both are sent', function () {
+    app()->instance('current_company', $this->company);
+    $widget = Item::factory()->create(['income_account_id' => $this->income->id, 'default_price_cents' => 2500]);
+    app()->forgetInstance('current_company');
+
+    $order = fn (array $lines) => $this->postJson('/api/v1/sales-orders', ['contact_id' => $this->customer->id, 'order_date' => '2026-05-20', 'lines' => $lines], $this->h);
+
+    // An item line sent back as read used to fall to a quantity of 1: 4 × 25.00 became 25.00.
+    $order([['item_id' => $widget->id, 'qty_ordered' => '4.0000']])
+        ->assertCreated()
+        ->assertJsonPath('data.lines.0.qty_ordered', '4.0000')
+        ->assertJsonPath('data.total_cents', 10000);
+
+    // A line with no item was refused for want of a quantity.
+    $order([['description' => 'Teapot', 'qty_ordered' => '2', 'unit_price_cents' => 8000, 'account_id' => $this->income->id]])
+        ->assertCreated()
+        ->assertJsonPath('data.total_cents', 16000);
+
+    $order([['description' => 'Teapot', 'quantity' => '3', 'qty_ordered' => '2', 'unit_price_cents' => 8000, 'account_id' => $this->income->id]])
+        ->assertCreated()
+        ->assertJsonPath('data.lines.0.qty_ordered', '3.0000');
+
+    // Neither: still required.
+    $order([['description' => 'Teapot', 'unit_price_cents' => 8000, 'account_id' => $this->income->id]])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('lines.0.quantity');
+});
+
+it('takes a negative price back on a Discount item line only', function (string $resource, string $dateField) {
+    app()->instance('current_company', $this->company);
+    $discount = Item::factory()->create(['type' => ItemType::Discount, 'income_account_id' => $this->income->id]);
+    $widget = Item::factory()->create(['income_account_id' => $this->income->id, 'default_price_cents' => 2500]);
+    app()->forgetInstance('current_company');
+
+    $send = fn (array $lines) => $this->postJson("/api/v1/{$resource}", ['contact_id' => $this->customer->id, $dateField => '2026-05-20', 'lines' => $lines], $this->h);
+    $mug = ['description' => 'Ceramic mug', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->income->id];
+
+    // Either sign is an amount off.
+    $send([$mug, ['item_id' => $discount->id, 'unit_price_cents' => -750]])
+        ->assertCreated()
+        ->assertJsonPath('data.lines.1.unit_price_cents', -750)
+        ->assertJsonPath('data.total_cents', 4250);
+
+    // Anywhere else a price is 0 or more, as before.
+    $send([$mug, ['description' => 'Coupon', 'quantity' => '1', 'unit_price_cents' => -750, 'account_id' => $this->income->id]])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['lines.1.unit_price_cents' => 'The lines.1.unit price cents field must be at least 0.']);
+
+    $send([$mug, ['item_id' => $widget->id, 'quantity' => '1', 'unit_price_cents' => -750]])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('lines.1.unit_price_cents');
+})->with([
+    'credit memos' => ['credit-memos', 'credit_memo_date'],
+    'sales orders' => ['sales-orders', 'order_date'],
+]);
+
+it('refuses figures that can\'t be worked out or stored on any sales document, naming the field', function (string $resource, string $dateField) {
+    $send = fn (array $line, array $extra = []) => $this->postJson("/api/v1/{$resource}", [
+        'contact_id' => $this->customer->id,
+        $dateField => '2026-05-20',
+        'lines' => [['description' => 'Bullion', 'account_id' => $this->income->id, ...$line]],
+        ...$extra,
+    ], $this->h);
+
+    $send(['quantity' => '1000', 'unit_price_cents' => 999999999999])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['lines.0.quantity' => 'The quantity times the unit price comes to more than 9,999,999,999.99, the most one line can be.']);
+
+    $send(['quantity' => '1', 'unit_price_cents' => 999999999999, 'line_discount_pct' => '50'])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('lines.0.line_discount_pct');
+
+    if ($resource === 'invoices') {
+        $send(['quantity' => '1', 'unit_price_cents' => 999999999999, 'line_markup_pct' => '50'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['lines.0.line_markup_pct' => 'This markup comes to more than 21,474,836.47, the most a line\'s markup can be.']);
+
+        $send(['quantity' => '1', 'unit_price_cents' => 999999999999], ['document_discount_pct' => '50'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['document_discount_pct' => 'This discount comes to more than 21,474,836.47, the most an invoice\'s discount can be. For a larger amount off, add a Discount item line.']);
+    }
+})->with([
+    'invoices' => ['invoices', 'invoice_date'],
+    'credit memos' => ['credit-memos', 'credit_memo_date'],
+    'sales orders' => ['sales-orders', 'order_date'],
 ]);
 
 it('refuses a line field that is out of range or belongs to another organization', function (string $resource, string $dateField) {

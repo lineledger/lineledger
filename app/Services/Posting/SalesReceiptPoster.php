@@ -51,6 +51,7 @@ class SalesReceiptPoster
         protected InventoryCostingFactory $costingFactory,
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected DepositedReceipts $depositedReceipts,
     ) {}
 
     public function post(SalesReceipt $receipt): JournalEntry
@@ -245,6 +246,11 @@ class SalesReceiptPoster
             if ($receipt->status === SalesReceiptStatus::Void) {
                 throw new RuntimeException('Sales receipt is already voided.');
             }
+
+            // A deposit that holds the receipt has already moved its money from
+            // Undeposited Funds to the bank. Voiding it now would leave the bank
+            // holding money for a sale that no longer exists.
+            $this->depositedReceipts->ensureNotHeld($receipt);
 
             $this->reverseStockMovements($receipt, $receipt->journalEntry);
 

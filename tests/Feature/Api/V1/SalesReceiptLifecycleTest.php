@@ -8,6 +8,7 @@ use App\Enums\FundType;
 use App\Enums\ItemType;
 use App\Enums\PermissionAction;
 use App\Enums\SalesReceiptStatus;
+use App\Enums\StockAdjustmentReason;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -20,8 +21,10 @@ use App\Models\JournalEntry;
 use App\Models\Location;
 use App\Models\PaymentMethod;
 use App\Models\SalesReceipt;
+use App\Models\StockAdjustment;
 use App\Models\TaxCode;
 use App\Services\EditLocks\EditLockManager;
+use App\Services\Posting\StockAdjustmentPoster;
 use App\Support\Access\Grant;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
@@ -262,6 +265,68 @@ it('reposts a posted sales receipt through the post action', function () {
         ->assertJsonPath('data.journal_entry_id', $posted['journal_entry_id']);
 });
 
+it('issues stock for a tracked item when it posts, follows an edit, and puts it back when voided', function () {
+    app()->instance('current_company', $this->company);
+    $inventory = Account::query()->where('subtype', AccountSubtype::Inventory->value)->firstOrFail();
+    $cogs = Account::query()->where('subtype', AccountSubtype::CostOfGoodsSold->value)->firstOrFail();
+    $widget = Item::factory()->tracked()->create([
+        'income_account_id' => $this->income->id,
+        'inventory_asset_account_id' => $inventory->id,
+        'cogs_account_id' => $cogs->id,
+        'default_price_cents' => 1000,
+    ]);
+
+    // 100 on hand at 5.00 each.
+    $opening = StockAdjustment::create(['adjustment_no' => 'ADJ-OPEN', 'adjustment_date' => '2026-05-01', 'reason' => StockAdjustmentReason::OpeningBalance]);
+    $opening->lines()->create(['item_id' => $widget->id, 'qty_change' => '100', 'unit_cost_cents' => 500, 'line_order' => 0]);
+    app(StockAdjustmentPoster::class)->post($opening->fresh('lines.item'));
+    app()->forgetInstance('current_company');
+
+    $onHand = fn (): float => (float) Item::withoutGlobalScopes()->findOrFail($widget->id)->qty_on_hand_cached;
+    $leg = fn (int $receiptId, Account $account, string $side): int => (int) apiSalesReceiptModel($receiptId)->journalEntry->lines->where('account_id', $account->id)->sum($side);
+    $body = fn (string $quantity): array => apiSalesReceiptBody(['lines' => [['item_id' => $widget->id, 'quantity' => $quantity]]]);
+
+    // Post: 20 sold at the item's 10.00, costing 5.00 each.
+    $posted = $this->postJson('/api/v1/sales-receipts', $body('20'), $this->h)->assertCreated()->json('data');
+
+    expect($posted['total_cents'])->toBe(20000)
+        ->and($posted['lines'][0]['account_id'])->toBe($this->income->id)
+        ->and($onHand())->toBe(80.0)
+        ->and($leg($posted['id'], $this->uf, 'debit_cents'))->toBe(20000)
+        ->and($leg($posted['id'], $this->income, 'credit_cents'))->toBe(20000)
+        ->and($leg($posted['id'], $cogs, 'debit_cents'))->toBe(10000)
+        ->and($leg($posted['id'], $inventory, 'credit_cents'))->toBe(10000);
+
+    // Repost: 35 sold instead. The first issue is put back and 35 go out.
+    $this->putJson("/api/v1/sales-receipts/{$posted['id']}", $body('35'), $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.journal_entry_id', $posted['journal_entry_id'])
+        ->assertJsonPath('data.total_cents', 35000);
+
+    expect($onHand())->toBe(65.0)
+        ->and($leg($posted['id'], $cogs, 'debit_cents'))->toBe(17500)
+        ->and($leg($posted['id'], $inventory, 'credit_cents'))->toBe(17500);
+
+    // More than is on hand: refused, and nothing moves.
+    $this->putJson("/api/v1/sales-receipts/{$posted['id']}", $body('500'), $this->h)
+        ->assertStatus(422)
+        ->assertJsonPath('type', ProblemResponse::typeUri(ProblemType::InsufficientStock));
+
+    expect($onHand())->toBe(65.0)
+        ->and(apiSalesReceiptModel($posted['id'])->total_cents)->toBe(35000);
+
+    // Void: the stock is back and every account the sale touched is where it started.
+    $this->postJson("/api/v1/sales-receipts/{$posted['id']}/void", [], $this->h)->assertOk()->assertJsonPath('data.status', 'void');
+
+    $balance = fn (Account $account): int => (int) Account::withoutGlobalScopes()->findOrFail($account->id)->balance_cents;
+
+    expect($onHand())->toBe(100.0)
+        ->and($balance($this->uf))->toBe(0)
+        ->and($balance($this->income))->toBe(0)
+        ->and($balance($cogs))->toBe(0)
+        ->and($balance($inventory))->toBe(50000);
+});
+
 // ---- void and delete -----------------------------------------------------------
 
 it('voids a posted sales receipt with a reversing entry, once', function () {
@@ -402,6 +467,8 @@ it('saves and returns everything a line can carry, and keeps it all when the rec
     $class = Classification::create(['name' => 'Online store']);
     $location = Location::create(['name' => 'Warehouse']);
     $fund = Fund::create(['name' => 'Building Fund', 'fund_type' => FundType::Restricted, 'is_default' => false, 'is_active' => true]);
+    $subtotal = Item::factory()->create(['type' => ItemType::Subtotal, 'income_account_id' => null]);
+    $discount = Item::factory()->create(['type' => ItemType::Discount, 'income_account_id' => $this->income->id]);
     app()->forgetInstance('current_company');
 
     $created = $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody([
@@ -423,6 +490,10 @@ it('saves and returns everything a line can carry, and keeps it all when the rec
                 'fund_id' => $fund->id,
             ],
             ['description' => 'Teapot', 'quantity' => '1', 'unit_price_cents' => 8000, 'account_id' => $this->income->id],
+            // A Subtotal line comes back with no account, and a Discount line with a negative price.
+            ['item_id' => $subtotal->id],
+            ['item_id' => $discount->id, 'rate_pct' => '5'],
+            ['item_id' => $discount->id, 'unit_price_cents' => 250],
         ],
     ]), $this->h)->assertCreated();
 
@@ -439,8 +510,16 @@ it('saves and returns everything a line can carry, and keeps it all when the rec
         ->assertJsonPath('data.lines.1.line_discount_cents', 0)
         ->assertJsonPath('data.lines.1.service_date', null)
         ->assertJsonPath('data.lines.1.class_id', null)
-        ->assertJsonPath('data.subtotal_cents', 12320)
-        ->assertJsonPath('data.total_cents', 12536);
+        ->assertJsonPath('data.lines.2.line_type', 'subtotal')
+        ->assertJsonPath('data.lines.2.account_id', null)
+        ->assertJsonPath('data.lines.2.amount_cents', 12320)
+        ->assertJsonPath('data.lines.3.line_type', 'discount')
+        ->assertJsonPath('data.lines.3.rate_pct', '5.0000')
+        ->assertJsonPath('data.lines.3.unit_price_cents', -616)
+        ->assertJsonPath('data.lines.4.rate_pct', null)
+        ->assertJsonPath('data.lines.4.unit_price_cents', -250)
+        ->assertJsonPath('data.subtotal_cents', 11454)
+        ->assertJsonPath('data.total_cents', 11670);
 
     // The class and location reach the ledger; the discount is already out of the income.
     $income = apiSalesReceiptModel($created->json('data.id'))->journalEntry->lines->where('account_id', $this->income->id);
@@ -532,6 +611,52 @@ it('keeps the lines in the order they were sent, whatever each one leaves out', 
     expect(array_column($response->json('data.lines'), 'amount_cents'))->toBe([1000, 8000, -4000, 300])
         ->and(array_column($response->json('data.lines'), 'description'))->toBe([null, 'Teapot', null, 'Shipping'])
         ->and($response->json('data.total_cents'))->toBe(5300);
+});
+
+it('keeps the order of the body when the lines arrive as a JSON object', function () {
+    skipOpenApiValidation('The spec says lines is an array; a JSON object is accepted all the same, and this pins the order it is saved in.');
+
+    app()->instance('current_company', $this->company);
+    $discount = Item::factory()->create(['type' => ItemType::Discount, 'income_account_id' => $this->income->id]);
+    app()->forgetInstance('current_company');
+
+    $line = fn (int $cents): array => ['description' => "Line {$cents}", 'quantity' => '1', 'unit_price_cents' => $cents, 'account_id' => $this->income->id];
+
+    // Keys 3, 1, 2: sorting them would save the lines as 2000, 3000, 1000.
+    $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody(['lines' => ['3' => $line(1000), '1' => $line(2000), '2' => $line(3000)]]), $this->h)
+        ->assertCreated()
+        ->assertJsonPath('data.lines.0.unit_price_cents', 1000)
+        ->assertJsonPath('data.lines.1.unit_price_cents', 2000)
+        ->assertJsonPath('data.lines.2.unit_price_cents', 3000);
+
+    // The 50% comes off the line written above it, in what is saved as in what was checked.
+    $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody(['lines' => ['5' => $line(10000), '1' => ['item_id' => $discount->id, 'rate_pct' => '50']]]), $this->h)
+        ->assertCreated()
+        ->assertJsonPath('data.lines.0.amount_cents', 10000)
+        ->assertJsonPath('data.lines.1.amount_cents', -5000)
+        ->assertJsonPath('data.total_cents', 5000);
+});
+
+it('refuses figures that can\'t be worked out or stored, naming the field', function () {
+    $line = ['description' => 'Bullion', 'account_id' => $this->income->id];
+
+    // 1,000 × 9,999,999,999.99 no longer fits the integers the line is worked out in.
+    $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody(['lines' => [[...$line, 'quantity' => '1000', 'unit_price_cents' => 999999999999]]]), $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['lines.0.quantity' => 'The quantity times the unit price comes to more than 9,999,999,999.99, the most one line can be.']);
+
+    // Half of 9,999,999,999.99 is more than the column a line's discount is stored in holds.
+    $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody(['lines' => [[...$line, 'quantity' => '1', 'unit_price_cents' => 999999999999, 'line_discount_pct' => '50']]]), $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['lines.0.line_discount_pct' => 'This discount comes to more than 21,474,836.47, the most a line\'s discount can be. For a larger amount off, add a Discount item line.']);
+
+    expect(SalesReceipt::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
+
+    // The largest line there can be still posts.
+    $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody(['lines' => [[...$line, 'quantity' => '1', 'unit_price_cents' => 999999999999, 'line_discount_pct' => '0.2']]]), $this->h)
+        ->assertCreated()
+        ->assertJsonPath('data.lines.0.line_discount_cents', 2000000000)
+        ->assertJsonPath('data.total_cents', 997999999999);
 });
 
 it('takes a negative line for a coupon, as long as the receipt still nets to money received', function () {

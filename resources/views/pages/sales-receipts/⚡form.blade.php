@@ -7,6 +7,7 @@ use App\Enums\ItemType;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
+use App\Exceptions\Posting\ReceiptOnDepositException;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Enums\SalesDocumentKind;
 use App\Livewire\Concerns\ComputesSalesLines;
@@ -372,6 +373,11 @@ new #[Title('Sales receipt')] class extends Component {
             if (! $this->persist()) {
                 return;
             }
+        } catch (ReceiptOnDepositException $e) {
+            // A new total, or another account, for a receipt a deposit holds.
+            $this->addError('lines', $e->getMessage());
+
+            return;
         } catch (PostingValidationException $e) {
             $this->addError('fx_rate', $e->getMessage());
 

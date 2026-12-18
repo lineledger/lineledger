@@ -28,7 +28,7 @@ class SalesReceiptController extends ApiController
 
     public function index(Request $request): AnonymousResourceCollection
     {
-        $query = SalesReceipt::query()->with('lines');
+        $query = SalesReceipt::query()->with(SalesReceiptResource::RELATIONS);
 
         $this->applyApiListFilters($query, $request, ListConfig::for('sales-receipts'));
 
@@ -37,7 +37,7 @@ class SalesReceiptController extends ApiController
 
     public function show(SalesReceipt $salesReceipt): SalesReceiptResource
     {
-        return new SalesReceiptResource($salesReceipt->load('lines'));
+        return new SalesReceiptResource($salesReceipt->load(SalesReceiptResource::RELATIONS));
     }
 
     public function store(StoreSalesReceiptRequest $request): JsonResponse
@@ -51,7 +51,7 @@ class SalesReceiptController extends ApiController
                 $this->poster->post($salesReceipt);
             }
 
-            return $salesReceipt->fresh(['lines']);
+            return $salesReceipt->fresh(SalesReceiptResource::RELATIONS);
         });
 
         return (new SalesReceiptResource($salesReceipt))->response()->setStatusCode(201);
@@ -72,7 +72,7 @@ class SalesReceiptController extends ApiController
                 $this->poster->repost($salesReceipt);
             }
 
-            return $salesReceipt->fresh(['lines']);
+            return $salesReceipt->fresh(SalesReceiptResource::RELATIONS);
         });
 
         return new SalesReceiptResource($salesReceipt);
@@ -92,7 +92,7 @@ class SalesReceiptController extends ApiController
                 ? $this->poster->repost($salesReceipt)
                 : $this->poster->post($salesReceipt);
 
-            return $salesReceipt->fresh(['lines']);
+            return $salesReceipt->fresh(SalesReceiptResource::RELATIONS);
         });
 
         return new SalesReceiptResource($salesReceipt);
@@ -109,7 +109,7 @@ class SalesReceiptController extends ApiController
             $request,
             $salesReceipt,
             fn () => $this->poster->void($salesReceipt),
-            fn () => new SalesReceiptResource($salesReceipt->fresh(['lines'])),
+            fn () => new SalesReceiptResource($salesReceipt->fresh(SalesReceiptResource::RELATIONS)),
             'Sales receipt is already voided.',
         );
     }
@@ -119,6 +119,6 @@ class SalesReceiptController extends ApiController
      */
     public function void(SalesReceipt $salesReceipt): JsonResponse
     {
-        return $this->voidDocument($salesReceipt, fn () => $this->poster->void($salesReceipt), fn () => new SalesReceiptResource($salesReceipt->fresh(['lines'])), 'Sales receipt is already voided.');
+        return $this->voidDocument($salesReceipt, fn () => $this->poster->void($salesReceipt), fn () => new SalesReceiptResource($salesReceipt->fresh(SalesReceiptResource::RELATIONS)), 'Sales receipt is already voided.');
     }
 }

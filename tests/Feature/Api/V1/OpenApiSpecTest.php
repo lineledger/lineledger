@@ -362,6 +362,22 @@ it('documents sales receipts, the deposit lines that take them, and what a sales
     // A deposit line names a customer payment, a sales receipt or an account.
     expect($schemas['Deposit']['properties']['lines']['items']['properties'])->toHaveKeys(['customer_receipt_id', 'sales_receipt_id', 'account_id', 'class_id', 'location_id'])
         ->and($schemas['DepositInput']['properties']['lines']['items']['properties'])->toHaveKeys(['customer_receipt_id', 'sales_receipt_id', 'account_id', 'class_id', 'location_id']);
+
+    // Both kinds of receipt say which deposit holds them, read-only.
+    expect($schemas['SalesReceipt']['properties']['deposit_id']['type'])->toBe(['integer', 'null'])
+        ->and($schemas['Receipt']['properties']['deposit_id']['type'])->toBe(['integer', 'null'])
+        ->and($schemas['SalesReceiptInput']['properties'])->not->toHaveKey('deposit_id')
+        ->and($schemas['ReceiptInput']['properties'])->not->toHaveKey('deposit_id');
+
+    // What a read returns can be sent back: a Subtotal line's null account, a
+    // Discount line's negative price, and a sales order's qty_ordered.
+    foreach (['InvoiceLineInput', 'SalesReceiptLineInput', 'CreditMemoLineInput', 'SalesOrderLineInput'] as $input) {
+        expect($schemas[$input]['properties']['account_id']['type'])->toBe(['integer', 'null'], $input)
+            ->and($schemas[$input]['properties']['unit_price_cents']['minimum'])->toBeLessThan(0, $input);
+    }
+
+    expect($schemas['SalesOrderLineInput']['properties'])->toHaveKey('qty_ordered')
+        ->and($schemas['DocumentLine']['description'])->toContain('ONE EXCEPTION')->toContain('sales_order_id');
 });
 
 /**

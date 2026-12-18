@@ -67,6 +67,8 @@ class StoreSalesReceiptRequest extends FormRequest
     {
         return [
             fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', [])),
+            fn (Validator $validator) => SalesLineRules::validateAmountsFit($validator, (array) $this->input('lines', [])),
+            fn (Validator $validator) => SalesLineRules::validateExchangeRateGivesHomeValue($validator, $this->input('fx_rate'), (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesReceiptLineRules::validatePositiveTotal(
                 $validator,
                 (array) $this->input('lines', []),

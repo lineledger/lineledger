@@ -193,3 +193,33 @@ it('refuses a new rate while a deposit holds the receipt', function () {
         ->assertOk()
         ->assertJsonPath('data.fx_rate', '1.35');
 });
+
+it('refuses an exchange rate that gives the receipt no home value, and takes a very small one that does', function () {
+    // 100.00 USD at 0.00000001 is nothing at all in CAD: it used to post an entry of zeros.
+    $this->postJson('/api/v1/sales-receipts', ($this->body)(['currency_code' => 'USD', 'fx_rate' => '0.00000001', 'lines' => [['quantity' => '1', 'unit_price_cents' => 10000, 'account_id' => $this->income->id]]]), $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['fx_rate' => 'At this exchange rate the document comes to less than 0.01 in the home currency.']);
+
+    // And one that makes it more than the ledger holds.
+    $this->postJson('/api/v1/sales-receipts', ($this->body)(['currency_code' => 'USD', 'fx_rate' => '9999999999', 'lines' => [['quantity' => '1', 'unit_price_cents' => 999999999999, 'account_id' => $this->income->id]]]), $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['fx_rate' => 'At this exchange rate the document comes to more than 9,999,999,999,999.99 in the home currency.']);
+
+    expect(SalesReceipt::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
+
+    // A rate under 0.0001 is a real one for a weak currency. SQLite hands it back
+    // as a float that prints as "5.0E-5", which the conversion has to read.
+    $response = $this->postJson('/api/v1/sales-receipts', ($this->body)(['currency_code' => 'USD', 'fx_rate' => '0.00005', 'lines' => [['quantity' => '1', 'unit_price_cents' => 100_000_000, 'account_id' => $this->income->id]]]), $this->h);
+
+    $response->assertCreated()
+        ->assertJsonPath('data.fx_rate', '0.00005')
+        ->assertJsonPath('data.total_cents', 100_000_000)
+        ->assertJsonPath('data.home_total_cents', 5000);
+
+    expect(($this->bankDebit)($response->json('data.id')))->toBe(5000);
+
+    // Reposted at the saved rate, read back from the database.
+    $this->postJson('/api/v1/sales-receipts/'.$response->json('data.id').'/post', [], $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.home_total_cents', 5000);
+});

@@ -176,6 +176,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tax withheld, recovered only on their tax return. The extra amount for dependants on Form
   TD1ON is not included yet. Pay dates before 2027 calculate as before.
 
+### Changed
+
+- **A payment or sales receipt on a deposit can't be voided or re-amounted until it is
+  taken off the deposit.** A deposit moves a receipt's money from Undeposited Funds to
+  the bank. Until now you could then void that payment or sales receipt, change its
+  amount, or point it at another account, and the bank account kept the money for a
+  sale that was gone or another size, with Undeposited Funds out by the same amount
+  and nothing flagging it. Those three changes are now refused, in the web app and the
+  REST API, with a message naming the deposit: remove the receipt from the deposit, or
+  delete the deposit, first. Everything else about the receipt (date, memo, customer,
+  what it pays, its lines while the total stays the same) can still be edited. A sales
+  receipt's page shows "On deposit" with a link and no longer offers Void while it is
+  held. If you have voided or changed a deposited receipt in the past, compare your
+  Undeposited Funds balance with the receipts still waiting to be deposited. No
+  migration.
+
+- **A foreign-currency payment or sales receipt can't be put on a deposit.** Undeposited
+  Funds holds such a receipt at its home value, and a deposit could only clear the
+  foreign figure, so the difference stayed in Undeposited Funds for good (USD 100.00
+  received at 1.40 left CAD 40.00 behind). The Deposits screen no longer lists them
+  and a deposit naming one is refused: receive foreign money straight into the bank
+  account. A sales receipt received into a bank account in a foreign currency must
+  now be in that currency. No migration.
+
 ### Fixed
 
 - **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
@@ -204,6 +228,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a percentage, as on the web forms; an amount sent without one is refused. An
   integration that already sent these fields had them ignored: they take effect now.
   No migration.
+
+- **A sales order read from the REST API can be sent back as it came.** A line's
+  quantity is returned as `qty_ordered` and was only accepted as `quantity`, so an item
+  line sent back as read fell to a quantity of 1 (an order for 4 at 25.00 became 25.00).
+  `qty_ordered` is now accepted. On sales orders and credit memos a Discount item line
+  is also accepted with the negative price it is returned with. No migration.
+
+- **The REST API refuses figures it can't work out or store, instead of failing.** A
+  quantity times a unit price above 9,999,999,999.99, a line discount, markup or invoice
+  discount that comes to more than 21,474,836.47, and an exchange rate that gives a
+  document no home value are each a validation error naming the field. A saved exchange
+  rate under 0.0001 is also read correctly on SQLite, where it used to stop the
+  document posting. No migration.
 
 - **The REST API keeps a document's lines in the order they were sent.** On an invoice,
   bill, credit memo or sales order, a line sent without a description was saved after

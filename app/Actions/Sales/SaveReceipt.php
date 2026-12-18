@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\InvoicePaymentLineSync;
 use App\Services\Posting\ReceiptPoster;
@@ -61,6 +62,7 @@ final class SaveReceipt
         protected DocumentNumberGenerator $numbers,
         protected ReceiptPoster $poster,
         protected FixedExchangeRate $fixedRates,
+        protected DepositedReceipts $depositedReceipts,
     ) {}
 
     /**
@@ -93,6 +95,8 @@ final class SaveReceipt
             $previousInvoiceIds = [];
             $previousContactId = null;
             $existing = $receipt && $receipt->exists ? $receipt : null;
+            $amountBefore = (int) $existing?->amount_cents;
+            $accountBefore = (int) $existing?->deposit_to_account_id;
 
             if ($existing) {
                 // Lock the row a refund of this payment locks first, so an edit and
@@ -156,6 +160,12 @@ final class SaveReceipt
             }
 
             $saved = $receipt->fresh(['applications']);
+
+            // A deposit that holds the payment has banked its amount out of the
+            // account it was received into: neither can change under it.
+            if ($existing) {
+                $this->depositedReceipts->ensureUnchangedWhileHeld($saved, $amountBefore, $accountBefore);
+            }
 
             $this->poster->ensureAmountCoversRefunds($saved);
 

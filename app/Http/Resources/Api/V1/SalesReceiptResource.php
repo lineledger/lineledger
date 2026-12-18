@@ -17,6 +17,12 @@ class SalesReceiptResource extends JsonResource
     use HasVersionFields;
 
     /**
+     * Eager-load these before building the resource: the lines, and the
+     * deposit line deposit_id is read from.
+     */
+    public const RELATIONS = ['lines', 'holdingDepositLine'];
+
+    /**
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array
@@ -30,6 +36,10 @@ class SalesReceiptResource extends JsonResource
             'contact_id' => $this->contact_id,
             'receipt_date' => optional($this->receipt_date)->toDateString(),
             'deposit_to_account_id' => $this->deposit_to_account_id,
+            // Read-only: the deposit (a draft or posted one) that has taken
+            // this receipt out of Undeposited Funds. While it is set the
+            // receipt can't be voided and its total can't change.
+            'deposit_id' => $this->holdingDepositLine?->deposit_id,
             'payment_method_id' => $this->payment_method_id,
             'reference' => $this->reference,
             'status' => $this->status->value,

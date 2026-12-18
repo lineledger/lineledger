@@ -157,7 +157,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         {{-- ─────────────── What's new in 1.6.0 for integrators ─────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What\'s new in 1.6.0 for integrators') }}</flux:heading>
         <flux:text>
-            {{ __('Nothing was removed or renamed, and no request that worked before gets a different status code, unless it already sent the sales-line fields under Line discounts below, which used to be ignored. Everything else new is opt-in:') }}
+            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields that used to be ignored (see Line discounts below) or changes a receipt that a deposit holds (see deposit_id below). Everything else new is opt-in:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>
@@ -170,6 +170,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Sales receipts') }} — {{ __('/sales-receipts records a sale that was paid on the spot, with no invoice, such as an online order paid at checkout. The customer is optional, reference takes the payment processor\'s transaction ID, and it has post and void like any document. It is not /receipts, which are payments against invoices. Its scopes are sales-receipts:read and sales-receipts:write.') }}</li>
             <li>{{ __('Card payouts') }} — {{ __('a deposit line accepts sales_receipt_id, so one deposit records a card payout: the sales receipts it covers, plus a negative line for the processor\'s fee.') }}</li>
             <li>{{ __('Line discounts') }} — {{ __('lines on invoices, credit memos, sales orders and sales receipts accept and return line_discount_pct (with line_discount_cents, the amount it works out to), service_date, class_id and location_id; invoices also take line_markup_pct and document_discount_pct. The web app always saved these, but the API ignored them, so an invoice discounted in the web app lost its discount when a client read it and sent it back. A discount is a percentage; for a fixed amount off, add a Discount item line. If you already send these fields, they take effect now.') }}</li>
+            <li><code>deposit_id</code> — {{ __('payments and sales receipts report which deposit holds them. While one does, voiding the receipt, or changing its amount or the account it was received into, is refused with a 422 that names the deposit: take it off the deposit first. A foreign-currency payment or sales receipt can no longer be put on a deposit; receive it straight into the bank account.') }}</li>
             <li>{{ __('Line order') }} — {{ __('lines are saved in the order you send them. A line sent without a description used to be saved after the lines that had one.') }}</li>
         </ul>
         <flux:text>
