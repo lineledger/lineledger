@@ -6,6 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\ReceiptStatus;
 use App\Enums\TaxReturnStatus;
 use App\Http\Api\ListConfig;
+use App\Http\Api\ListFilter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Tests\Support\OpenApi\SpecValidator;
@@ -444,6 +445,80 @@ it('ties each list\'s sort and status enums and searched columns to ListConfig',
     }
 
     expect(array_values(array_unique($covered)))->toEqualCanonicalizing(ListConfig::lists());
+});
+
+it('ties each list\'s exact-match filter parameters and their enums to ListConfig', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+
+    // What every list takes, and the two older per-list filters that stay
+    // lenient (an unknown bill_type matches nothing), so ListConfig doesn't declare them.
+    $standard = ['page', 'per_page', 'from', 'to', 'status', 'search', 'sort', 'direction', 'updated_since', 'cursor'];
+    $lenient = ['/bills' => ['bill_type'], '/bank-reconciliations' => ['account_id']];
+
+    $resolve = function (array $node) use ($spec): array {
+        while (isset($node['$ref'])) {
+            $node = data_get($spec, str_replace('/', '.', substr($node['$ref'], 2)));
+        }
+
+        return $node;
+    };
+
+    $checked = 0;
+
+    foreach ($spec['paths'] as $path => $item) {
+        if (! isset($item['get']) || ! specIsResourceList($path)) {
+            continue;
+        }
+
+        $filters = ListConfig::filters(ListConfig::forPath($path));
+
+        $documented = [];
+        foreach ($item['get']['parameters'] ?? [] as $parameter) {
+            $parameter = $resolve($parameter);
+            $name = $parameter['name'];
+
+            if ($parameter['in'] === 'query' && ! in_array($name, [...$standard, ...($lenient[$path] ?? [])], true)) {
+                $documented[$name] = $parameter;
+            }
+        }
+
+        expect(array_keys($documented))->toEqualCanonicalizing(array_keys($filters), "GET {$path}: the filter parameters differ from ListConfig");
+
+        foreach ($filters as $name => $filter) {
+            $parameter = $documented[$name];
+            $schema = $resolve($parameter['schema']);
+            $label = "GET {$path} ?{$name}";
+
+            if ($filter['kind'] === ListFilter::Enum) {
+                // One value or several separated by commas: a non-exploded form array.
+                expect($schema['type'])->toBe('array', $label)
+                    ->and($parameter['style'] ?? null)->toBe('form', $label)
+                    ->and($parameter['explode'] ?? null)->toBeFalse($label)
+                    ->and($resolve($schema['items'])['enum'] ?? null)->toBe($filter['values'], "{$label}: the enum differs from ListConfig");
+            } else {
+                expect($schema['type'])->toBe(match ($filter['kind']) {
+                    ListFilter::Boolean => 'boolean',
+                    ListFilter::Id => 'integer',
+                    ListFilter::Text => 'string',
+                }, $label);
+            }
+
+            expect(str_contains($parameter['description'], "422 on {$name}"))->toBeTrue("{$label}: the description should say a bad value is a 422 on {$name}");
+            $checked++;
+        }
+
+        // A list whose records say whether they are active, or whose they
+        // are, can be narrowed by it.
+        $record = $resolve($resolve($resolve($item['get']['responses']['200'])['content']['application/json']['schema']['properties']['data']['items']));
+
+        foreach (['is_active', 'contact_id'] as $field) {
+            if (array_key_exists($field, $record['properties'])) {
+                expect($filters)->toHaveKey($field, message: "GET {$path} returns {$field} but ListConfig declares no {$field} filter");
+            }
+        }
+    }
+
+    expect($checked)->toBeGreaterThanOrEqual(27);
 });
 
 it('names each status enum after the model\'s own status enum', function (string $list, string $enum) {

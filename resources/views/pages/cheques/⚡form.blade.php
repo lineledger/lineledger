@@ -319,7 +319,9 @@ new #[Title('Cheque')] class extends Component
 
     /**
      * Default the memo to the supplier's account number so it prints on the
-     * cheque (QuickBooks behaviour). The user can still overwrite it.
+     * cheque (QuickBooks behaviour). The user can still overwrite it. A payee
+     * who is only a customer has no such number: theirs is the organization's
+     * own reference for them (Contact::paymentMemoDefault()).
      *
      * Also seeds any AR/AP line still missing a contact, so picking the payee
      * after coding the line pre-fills it the same way coding the line after
@@ -327,8 +329,8 @@ new #[Title('Cheque')] class extends Component
      */
     protected function afterPayeeSelected(Contact $contact): void
     {
-        if ($this->memo === '' && $contact->account_no) {
-            $this->memo = $contact->account_no;
+        if ($this->memo === '' && ($memo = $contact->paymentMemoDefault()) !== null) {
+            $this->memo = $memo;
         }
 
         foreach (array_keys($this->lines) as $i) {
