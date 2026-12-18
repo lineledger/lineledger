@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **"CC my business email" copies the organization's address.** On invoices, estimates and
+  customer statements the copy went to the email the sender signs in with. It now goes to the
+  organization's Email address, or the reply-to address in Settings → Invoices when that is
+  blank, or the sender's when both are. The dialog shows the address under the box, and an
+  address already in To, CC or BCC isn't copied twice.
+
 ### Security
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
