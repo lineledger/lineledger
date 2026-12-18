@@ -2186,12 +2186,6 @@ parameters:
 			path: app/Services/Reporting/Rl1XmlGenerator.php
 
 		-
-			message: '#^Instanceof between string\|null and App\\Enums\\PayFrequency will always evaluate to false\.$#'
-			identifier: instanceof.alwaysFalse
-			count: 1
-			path: app/Services/Reporting/RoeCalculator.php
-
-		-
 			message: '#^Match expression does not handle remaining value\: string$#'
 			identifier: match.unhandled
 			count: 1

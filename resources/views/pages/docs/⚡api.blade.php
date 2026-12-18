@@ -157,7 +157,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         {{-- ─────────────── What's new in 1.6.0 for integrators ─────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What\'s new in 1.6.0 for integrators') }}</flux:heading>
         <flux:text>
-            {{ __('Nothing was removed or renamed, and no request that worked before gets a different status code, unless it already sent the sales-line fields under Line discounts below, which used to be ignored. Everything else new is opt-in:') }}
+            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields that used to be ignored (see Line discounts below) or changes a receipt that a deposit holds (see deposit_id below). Everything else new is opt-in:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>
@@ -171,6 +171,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Card payouts') }} — {{ __('a deposit line accepts sales_receipt_id, so one deposit records a card payout: the sales receipts it covers, plus a negative line for the processor\'s fee.') }}</li>
             <li>{{ __('Line discounts') }} — {{ __('lines on invoices, credit memos, sales orders and sales receipts accept and return line_discount_pct (with line_discount_cents, the amount it works out to), service_date, class_id and location_id; invoices also take line_markup_pct and document_discount_pct. The web app always saved these, but the API ignored them, so an invoice discounted in the web app lost its discount when a client read it and sent it back. On a sales order a discount is a percentage only; for a fixed amount off there, add a Discount item line. If you already send these fields, they take effect now.') }}</li>
             <li>{{ __('Tax as it was charged') }} — {{ __('for a sale another system has already taxed, such as an online order. Lines on invoices, sales receipts and credit memos take tax_override_cents and secondary_tax_override_cents, the tax for each of the line\'s tax codes to use in place of the computed amount. prices_include_tax on the document makes its prices gross, with the tax taken out of each line\'s amount. And a line\'s discount can be an amount: line_discount_cents with no percentage. All three are returned on every read, and an update that leaves prices_include_tax out keeps the setting the document has.') }}</li>
+            <li><code>deposit_id</code> — {{ __('payments and sales receipts report which deposit holds them. While one does, voiding the receipt, or changing its amount or the account it was received into, is refused with a 422 that names the deposit: take it off the deposit first. A foreign-currency payment or sales receipt can no longer be put on a deposit; receive it straight into the bank account.') }}</li>
             <li>{{ __('Line order') }} — {{ __('lines are saved in the order you send them. A line sent without a description used to be saved after the lines that had one.') }}</li>
         </ul>
         <flux:text>

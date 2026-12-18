@@ -8,11 +8,14 @@ use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\Company;
+use App\Models\Deposit;
 use App\Models\SalesReceipt;
+use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\SalesReceiptPoster;
 use App\Support\Tax\LineTaxBreakdown;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -56,6 +59,17 @@ new #[Title('Sales receipt')] class extends Component {
         $this->redirectRoute('sales-receipts.index', ['company' => $this->company->slug], navigate: true);
     }
 
+    /**
+     * The deposit that holds this receipt, if one does. While it does, the
+     * receipt can't be voided and its total can't change
+     * ({@see DepositedReceipts}), so the page says so instead of offering Void.
+     */
+    #[Computed]
+    public function heldByDeposit(): ?Deposit
+    {
+        return app(DepositedReceipts::class)->holding($this->receipt);
+    }
+
 }; ?>
 
 <section class="w-full">
@@ -83,7 +97,24 @@ new #[Title('Sales receipt')] class extends Component {
                         </a>
                     </flux:badge>
                 @endif
+
+                @if ($this->heldByDeposit)
+                    <flux:badge color="blue" data-test="sales-receipt-on-deposit">
+                        @reaches('deposits.show')
+                        <a href="{{ route('deposits.show', ['company' => $company->slug, 'deposit' => $this->heldByDeposit->id]) }}" wire:navigate class="underline">
+                            {{ __('On deposit :no', ['no' => $this->heldByDeposit->deposit_no]) }}
+                        </a>
+                        @else
+                        {{ __('On deposit :no', ['no' => $this->heldByDeposit->deposit_no]) }}
+                        @endreaches
+                    </flux:badge>
+                @endif
             </div>
+            @if ($this->heldByDeposit && $receipt->status === SalesReceiptStatus::Posted)
+                <flux:text class="mt-2 text-sm text-muted-foreground" data-test="sales-receipt-on-deposit-note">
+                    {{ __('To void this sales receipt or change its total, remove it from the deposit, or delete the deposit, first.') }}
+                </flux:text>
+            @endif
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -100,7 +131,8 @@ new #[Title('Sales receipt')] class extends Component {
                         </flux:menu.item>
                         @endreaches
                     @endif
-                    @if ($receipt->status === SalesReceiptStatus::Posted)
+                    @php $canVoid = $receipt->status === SalesReceiptStatus::Posted && $this->heldByDeposit === null; @endphp
+                    @if ($canVoid)
                         <flux:menu.separator />
                         @callable($this, 'void')
                         <flux:menu.item icon="x-circle" variant="danger" wire:click="void" wire:confirm="{{ __('Void this sales receipt? A reversing GL entry will be posted.') }}" data-test="void-sales-receipt-button">
@@ -109,7 +141,7 @@ new #[Title('Sales receipt')] class extends Component {
                         @endcallable
                     @endif
                     @if ($this->canOfferDelete)
-                        @if ($receipt->status !== SalesReceiptStatus::Posted)
+                        @if (! $canVoid)
                             <flux:menu.separator />
                         @endif
                         @callable($this, 'prepareDelete')

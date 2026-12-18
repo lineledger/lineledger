@@ -72,9 +72,20 @@ it('normalizes a rate to the plain form it is stored and shown in', function () 
         ->and(Currency::normalizeRate('+2'))->toBe('2')
         ->and(Currency::normalizeRate('.5'))->toBe('0.5')
         ->and(Currency::normalizeRate(1.35))->toBe('1.35')
-        ->and(Currency::normalizeRate('0012.50'))->toBe('12.5');
+        ->and(Currency::normalizeRate('0012.50'))->toBe('12.5')
+        // A saved rate under 0.0001 comes back from SQLite as a float PHP prints as "5.0E-5".
+        ->and(Currency::normalizeRate(0.00005))->toBe('0.00005')
+        ->and(Currency::normalizeRate(1.0E-8))->toBe('0.00000001')
+        ->and(Currency::normalizeRate(0.0))->toBeNull();
 
     foreach (['', '0', '0.00', '-1.35', '1e3', '1.123456789', '12345678901', 'abc', null] as $invalid) {
         expect(Currency::normalizeRate($invalid))->toBeNull();
     }
+});
+
+it('converts at a rate handed over in the exponent form PHP prints a small float in', function () {
+    // (string) 0.00005 is "5.0E-5", which bcmath refuses outright.
+    expect(Currency::toHomeCents(100_000_000, (string) 0.00005))->toBe(5_000)
+        ->and(Currency::toHomeCents(100_000_000, '0.00005'))->toBe(5_000)
+        ->and(Currency::toForeignCents(5_000, (string) 0.00005))->toBe(100_000_000);
 });

@@ -28,9 +28,14 @@ drive documents through the general ledger, read-only reports, and a sync feed.
 
 ## What's new in 1.6.0 for integrators
 
-Nothing was removed or renamed, and no request that worked before gets a different
-status code, with one exception: the sales-line fields listed under "Line discounts"
-below used to be ignored and are now read. The spec got stricter and more complete:
+Nothing was removed or renamed. A request that worked before gets a different answer
+in three cases only. Fields that used to be ignored are now read: the sales-line
+fields under "Line discounts" below, and on a deposit line `class_id`, `location_id`
+and `sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
+`account_id` it also carries). A payment that a deposit holds can no longer be voided
+or re-amounted, and a foreign-currency payment can no longer go on a deposit; both
+used to succeed and leave the books wrong (see "A receipt on a deposit" below). The
+spec got stricter and more complete:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.
@@ -114,6 +119,28 @@ below used to be ignored and are now read. The spec got stricter and more comple
   discount can be an amount, as a coupon is: `line_discount_cents` with no percentage,
   which on these three documents is no longer a `422`. All three are returned on every
   read. See [Recording tax as it was charged](#recording-tax-as-it-was-charged).
+- **A receipt on a deposit is protected.** Customer payments (`/receipts`) and sales
+  receipts report a read-only `deposit_id`: the deposit that has moved them from
+  Undeposited Funds to the bank. While it is set, voiding the receipt, or changing
+  its amount or `deposit_to_account_id`, is a `422` naming the deposit; take it off
+  the deposit (or delete the deposit) first. Its other fields can still change.
+  Before, those requests succeeded and left the bank holding money for a sale that
+  was gone or another size. `row_version` and `updated_at` now move when a deposit
+  takes or releases a receipt, so `If-Match` and `updated_since` see it.
+- **Foreign-currency receipts don't go through Undeposited Funds.** Putting a
+  foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
+  could only clear the foreign figure, not the home value Undeposited Funds holds, and
+  the difference stayed there for good. Receive foreign money straight into the bank
+  account. A sales receipt into a bank account in a foreign currency must be in that
+  currency.
+- **Sales orders can be sent back as read.** A sales order line takes `qty_ordered`
+  (what a read returns) as its quantity when `quantity` is left out; before, an item
+  line sent back fell to a quantity of 1. On sales orders and credit memos a Discount
+  item line accepts the negative `unit_price_cents` it is returned with.
+- **Impossible figures are a `422`, not a `500`.** On invoices, sales receipts, credit
+  memos and sales orders: a quantity × unit price above 9,999,999,999.99; a line
+  discount, markup or invoice discount that comes to more than 21,474,836.47; and an
+  `fx_rate` that gives the document no home value. Each names the field.
 - **Lines keep the order you send them.** On an invoice, bill, credit memo, sales
   order or deposit, a line that left out the first optional field (`description`,
   on the documents with priced lines) was saved after the lines that sent it. With a
@@ -840,11 +867,17 @@ curl -X POST https://your-host/api/v1/sales-receipts \
   an invoice ([§5.3](#53-invoice--payment-end-to-end)), and the receipt reports
   `currency_code`, `fx_rate` and `home_total_cents`. A different `fx_rate` while a
   deposit holds the receipt is a `422`.
+- **A foreign-currency bank account takes its own currency only.** A sales receipt
+  received into a USD bank account must be a USD receipt (`422` otherwise). A foreign
+  receipt may also go into a home-currency account, where it lands at its home value.
 - **The rest is the lifecycle above.** `"post": false` leaves a draft,
   `PATCH`/`PUT` is a full update that reposts a posted receipt in place,
-  `POST …/void` reverses it, and `DELETE …?permanent=true` removes it. A sales
-  receipt that a deposit holds can't be deleted (`409`, naming the deposit) until
-  it is taken off that deposit.
+  `POST …/void` reverses it, and `DELETE …?permanent=true` removes it.
+- **While a deposit holds it, the money has moved.** `deposit_id` names the deposit
+  (a draft or posted one). Until the receipt is taken off that deposit, or the
+  deposit is deleted, it can't be voided (`422`), its total and
+  `deposit_to_account_id` can't change (`422`), and it can't be deleted (`409`). Each
+  answer names the deposit. Everything else about the receipt can still be edited.
 
 #### Card payouts
 
@@ -873,8 +906,13 @@ statement. Each sales receipt must be posted, received into Undeposited Funds an
 no other deposit; `amount_cents` on its line may be left out, and if sent must equal
 the receipt's `total_cents`. A line names one of `sales_receipt_id`,
 `customer_receipt_id` (a payment against invoices, which a payout can also contain)
-or `account_id`. Updating the deposit without a receipt's line puts that receipt back
-in Undeposited Funds.
+or `account_id`; one that names a receipt is a receipt line, and anything else on it
+but `description` and `amount_cents` is ignored. Updating the deposit without a
+receipt's line puts that receipt back in Undeposited Funds.
+
+Only home-currency receipts can be deposited this way. A sale or payment in a foreign
+currency on a deposit line is a `422`: receive it straight into the bank account
+(`deposit_to_account_id`) instead of Undeposited Funds.
 
 ### What a sales line carries
 
@@ -884,9 +922,18 @@ on every read and accepted on create and update, so a document you read and send
 back with its lines unchanged stays exactly as it was. Leave one out of an update
 and it is cleared, like any other optional field.
 
+> **One exception: an invoice that came from a sales order** (`sales_order_id` is
+> set). Each of its lines is tied to the order line it invoices. The API neither
+> returns nor accepts that tie, and any update of the invoice rewrites its lines
+> without it: the order then shows those quantities as not yet invoiced and can be
+> fulfilled a second time. **Don't update the lines of an invoice made by
+> `POST /sales-orders/{id}/fulfill`.** Post it as it is, or delete it (void it, once
+> posted) and fulfil the order again. (Editing such an invoice in the web app does
+> the same.)
+
 | Field | On | Meaning |
 |---|---|---|
-| `line_discount_pct` | all four | A discount on this line: a percentage (0–100, up to 4 decimal places) of quantity × unit price, taken off before tax. |
+| `line_discount_pct` | all four | A discount on this line: a percentage (0–100, up to 4 decimal places) of quantity × unit price, taken off before tax. On an invoice line with a markup it is taken on the marked-up amount. A line with a negative unit price takes no discount: the percentage is kept and returned, and `line_discount_cents` is 0. |
 | `line_discount_cents` | all four | The amount that percentage works out to. It is returned on every read, and accepted beside `line_discount_pct` so you can send a line back as you read it; the percentage is what is used. On its own, on an invoice, sales receipt or credit memo, it is a fixed amount off the line (see below). |
 | `tax_override_cents`, `secondary_tax_override_cents` | invoices, sales receipts, credit memos | The tax for the line's first and second tax code as it was charged, in place of the computed amount. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
 | `service_date` | all four | When the work or goods on the line were provided. |
@@ -919,6 +966,15 @@ a fixed amount off, add a Discount item line (`item_id` of a Discount item, with
 
 A discount or markup applies to standard lines; a Subtotal, Discount or Payment item
 line ignores one sent with it.
+
+A Subtotal line is returned with `account_id: null`, and a Discount line with a
+negative `unit_price_cents` (the amount off); both are accepted back as they are. A
+sales order returns each line's quantity as `qty_ordered`, beside `qty_invoiced` and
+`qty_backordered`, and takes `qty_ordered` as the quantity when `quantity` is left out.
+
+Quantity × unit price can't come to more than 9,999,999,999.99 on one line, and a
+discount or markup percentage can't come to more than 21,474,836.47; either is a
+`422` naming the field.
 
 ### Recording tax as it was charged
 
@@ -990,6 +1046,7 @@ curl -X POST https://your-host/api/v1/sales-receipts \
     "contact_id": null,
     "receipt_date": "2026-12-12",
     "deposit_to_account_id": 4,
+    "deposit_id": null,
     "payment_method_id": null,
     "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB2d",
     "status": "posted",
