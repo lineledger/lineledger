@@ -9,56 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Filters, columns and downloads on the Journal Entries list.** Narrow the journal by
-  period or your own start and end dates, account, type (what created the entry), who
-  posted it and status. Each filter in use shows as a tag you can remove, and filters and
-  sorting stay in the address, so a view can be bookmarked. **Columns** adds the name,
-  accounts, posted date and who voided an entry and when, and is remembered per user and
-  organization. **Show lines** lists each entry's accounts with debits and credits, like
-  the General Ledger. **Download** saves every matching entry as CSV or Excel, for members
-  who may print. Members who can't open pay runs still see payroll entries as "Payroll",
-  with no accounts or lines.
-
-- **A default invoice email message per customer.** The customer form's **Payment & billing**
-  tab has a **Default message on invoice emails**. It pre-fills the message when you send that
-  customer an invoice and goes out with their recurring invoices. Left blank, the default
-  message in Settings → Invoices is used, as before. Sub-customers have their own too. The
-  API reads and writes it as `invoice_email_message` on contacts. One migration.
-- **Email estimates to customers** (#397). **Actions → Send by email** on an estimate sends it
-  with the PDF attached, to up to 10 addresses, with a subject and message you can edit.
-  **Save & send** on the estimate form saves and opens the same dialog. The estimate lists
-  every email sent, and the estimates list marks the ones that have been emailed. The default
-  message comes from the customer, then Settings → Invoices; the API reads and writes the
-  customer's as `estimate_email_message` on contacts. One migration.
-- **Customers can accept or reject an estimate online.** The email links to a page with the
-  estimate and its PDF, with no sign-in. The answer sets the estimate's status and is kept
-  with the customer's name, note and the total they saw. The link works through the
-  estimate's expiry date (90 days when it has none), and an answer is refused if the estimate
-  changed after the page was opened.
-- **An email when a customer answers an estimate.** Whoever sent the estimate is told straight
-  away that it was accepted or rejected, with the customer's name, note and total. If they have
-  left or can no longer see estimates, the Owner is told instead.
-- **Choose the fields on estimates.** The estimate form has the **Fields** menu invoices have,
-  and the estimate page has **Columns**. They share the organization's invoice settings, so
-  an estimate now starts with the fields your invoices show instead of all of them. With the
-  Account column hidden, lines take the default sales account.
-
-- **A log warning when a reverse proxy isn't trusted.** If a proxy reports HTTPS but isn't in
-  `TRUSTED_PROXIES`, email verification links give a 403 and file uploads fail, with nothing
-  to say why. The log now names the address to add, at most once an hour. On Docker it shows
-  in `docker compose logs app`. Nothing is trusted automatically.
-
-- **Apply a bank deposit to a customer's invoices.** Money in on a bank statement can now pay
-  open invoices from the import review screen or For Review, the way money out pays bills. When
-  one open invoice has the exact amount, or a chosen customer's invoices add up to it, it is
-  filled in for you; **Apply to invoices** splits a payment across several, pays one in part, or
-  keeps what is left as customer credit. Confirming records the customer payment into that bank
-  account and marks the invoice paid. Undoing the import takes it back. One migration.
-- **For Review finds payments recorded after the import.** Opening For Review checks waiting
-  lines against the books again, so a customer payment, deposit or bill payment you entered
-  after importing the statement shows as a **Possible match** to confirm, instead of a line that
-  would count the money twice. An entry you marked **Not a match** isn't offered again.
-
 - **Single sign-on for self-hosted installs (#343).** People can log in through your own
   identity provider: Microsoft Entra ID, Keycloak, Authentik or any other that speaks
   OpenID Connect. It is off until you set `SSO_ENABLED=true`; the provider is then set up
@@ -191,6 +141,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
   which the engine now matches to the cent ($494.88 and $504.76 a pay).
 
+### Fixed
+
+- **The interactive API reference on Documentation → API renders again.** It loaded
+  Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the
+  page's plain script tag ran nothing and the reference stayed blank. The page now loads
+  a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
+  turns Redoc's telemetry off. No migration.
+
+### Security
+
+- **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
+  from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
+  on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a
+  `Proxy` request header could become the HTTP proxy for the app's outgoing requests. The
+  supported setups aren't affected: the Docker image and DigitalOcean run FrankenPHP in
+  classic mode, Forge runs PHP-FPM, and development uses `php artisan serve`, none of which
+  the advisory affects. Lock file only.
+
+## [1.5.7] - 2026-12-16
+
+**Highlights.** Symfony moves to 8.2.2 for security advisories published on 2026-12-16, so
+upgrade soon. A bank deposit can be applied to a customer's open invoices from the
+statement import or For Review, and For Review finds payments recorded after the import
+instead of counting them twice. Estimates can be emailed to customers, who accept or
+reject them online. Each customer can have their own default email messages, and the
+Journal Entries list has filters, columns and downloads. Three migrations, no backfills
+and no new settings. See `UPGRADING.md`.
+
+### Added
+
+- **Filters, columns and downloads on the Journal Entries list.** Narrow the journal by
+  period or your own start and end dates, account, type (what created the entry), who
+  posted it and status. Each filter in use shows as a tag you can remove, and filters and
+  sorting stay in the address, so a view can be bookmarked. **Columns** adds the name,
+  accounts, posted date and who voided an entry and when, and is remembered per user and
+  organization. **Show lines** lists each entry's accounts with debits and credits, like
+  the General Ledger. **Download** saves every matching entry as CSV or Excel, for members
+  who may print. Members who can't open pay runs still see payroll entries as "Payroll",
+  with no accounts or lines.
+- **A default invoice email message per customer.** The customer form's **Payment & billing**
+  tab has a **Default message on invoice emails**. It pre-fills the message when you send that
+  customer an invoice and goes out with their recurring invoices. Left blank, the default
+  message in Settings → Invoices is used, as before. Sub-customers have their own too. The
+  API reads and writes it as `invoice_email_message` on contacts. One migration.
+- **Email estimates to customers** (#397). **Actions → Send by email** on an estimate sends it
+  with the PDF attached, to up to 10 addresses, with a subject and message you can edit.
+  **Save & send** on the estimate form saves and opens the same dialog. The estimate lists
+  every email sent, and the estimates list marks the ones that have been emailed. The default
+  message comes from the customer, then Settings → Invoices; the API reads and writes the
+  customer's as `estimate_email_message` on contacts. One migration.
+- **Customers can accept or reject an estimate online.** The email links to a page with the
+  estimate and its PDF, with no sign-in. The answer sets the estimate's status and is kept
+  with the customer's name, note and the total they saw. The link works through the
+  estimate's expiry date (90 days when it has none), and an answer is refused if the estimate
+  changed after the page was opened.
+- **An email when a customer answers an estimate.** Whoever sent the estimate is told straight
+  away that it was accepted or rejected, with the customer's name, note and total. If they have
+  left or can no longer see estimates, the Owner is told instead.
+- **Choose the fields on estimates.** The estimate form has the **Fields** menu invoices have,
+  and the estimate page has **Columns**. They share the organization's invoice settings, so
+  an estimate now starts with the fields your invoices show instead of all of them. With the
+  Account column hidden, lines take the default sales account.
+- **A log warning when a reverse proxy isn't trusted.** If a proxy reports HTTPS but isn't in
+  `TRUSTED_PROXIES`, email verification links give a 403 and file uploads fail, with nothing
+  to say why. The log now names the address to add, at most once an hour. On Docker it shows
+  in `docker compose logs app`. Nothing is trusted automatically.
+- **Apply a bank deposit to a customer's invoices.** Money in on a bank statement can now pay
+  open invoices from the import review screen or For Review, the way money out pays bills. When
+  one open invoice has the exact amount, or a chosen customer's invoices add up to it, it is
+  filled in for you; **Apply to invoices** splits a payment across several, pays one in part, or
+  keeps what is left as customer credit. Confirming records the customer payment into that bank
+  account and marks the invoice paid. Undoing the import takes it back. One migration.
+- **For Review finds payments recorded after the import.** Opening For Review checks waiting
+  lines against the books again, so a customer payment, deposit or bill payment you entered
+  after importing the statement shows as a **Possible match** to confirm, instead of a line that
+  would count the money twice. An entry you marked **Not a match** isn't offered again.
+
 ### Changed
 
 - **Account descriptions on hover in the Chart of Accounts.** Hovering over an account's
@@ -210,11 +237,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Category read "Record as expense" until you touched it, though accepting paid the bill.
 - **Built-in invoice email text follows the customer's language.** With no default message set,
   the text was in the sender's language while the rest of the email was in the customer's.
-- **The interactive API reference on Documentation → API renders again.** It loaded
-  Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the
-  page's plain script tag ran nothing and the reference stayed blank. The page now loads
-  a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
-  turns Redoc's telemetry off. No migration.
 
 ### Security
 
@@ -3115,7 +3137,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.6...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.7...HEAD
+[1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/lineledger/lineledger/compare/v1.5.5...v1.5.6
 [1.5.5]: https://github.com/lineledger/lineledger/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/lineledger/lineledger/compare/v1.5.3...v1.5.4
