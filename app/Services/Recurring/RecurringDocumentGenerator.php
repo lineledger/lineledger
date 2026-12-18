@@ -17,6 +17,7 @@ use App\Models\Invoice;
 use App\Models\Member;
 use App\Models\RecurringDocument;
 use App\Services\Posting\InvoicePoster;
+use App\Support\Mail\Recipients;
 use App\Support\Security\SensitiveFeatureGate;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -272,8 +273,13 @@ class RecurringDocumentGenerator
 
         $message = $company->invoiceEmailMessageFor($created->contact);
 
-        DB::afterCommit(function () use ($company, $created, $email, $message): void {
-            $this->withCompany($company, fn () => app(SendInvoiceToCustomer::class)->handle($company, $created, [$email], $message));
+        // No sender to fall back on: nobody is behind a scheduled send.
+        $cc = $company->invoiceSettingsOrNew()->email_cc_self
+            ? Recipients::withCopyTo($company->businessEmailFor(null), [], [$email])
+            : [];
+
+        DB::afterCommit(function () use ($company, $created, $email, $message, $cc): void {
+            $this->withCompany($company, fn () => app(SendInvoiceToCustomer::class)->handle($company, $created, [$email], $message, $cc));
         });
     }
 
