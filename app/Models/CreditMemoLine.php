@@ -4,11 +4,17 @@ namespace App\Models;
 
 use App\Concerns\RefusesRouteBinding;
 use App\Enums\DocumentLineType;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
+ * @property CarbonInterface|null $service_date
+ * @property int|null $line_discount_cents
+ * @property string|null $line_discount_pct
+ * @property int|null $class_id
+ * @property int|null $location_id
  * @property DocumentLineType $line_type
  * @property string|null $rate_pct
  */

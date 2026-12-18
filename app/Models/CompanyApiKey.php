@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
 /**
+ * @property list<string>|null $abilities
  * @property CarbonInterface|null $last_used_at
  * @property CarbonInterface|null $revoked_at
  * @property CarbonInterface|null $expires_at

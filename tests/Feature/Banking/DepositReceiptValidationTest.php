@@ -2,11 +2,14 @@
 
 use App\Actions\Banking\SaveDeposit;
 use App\Actions\Sales\RecordCustomerRefund;
+use App\Actions\Sales\SaveReceipt;
 use App\Actions\Sales\SaveSalesReceipt;
 use App\Enums\AccountSubtype;
 use App\Enums\CompanyRole;
 use App\Enums\DepositStatus;
+use App\Enums\ReceiptStatus;
 use App\Exceptions\Posting\PostingValidationException;
+use App\Exceptions\Posting\ReceiptOnDepositException;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
@@ -386,5 +389,74 @@ describe('SaveDeposit', function () {
 
         expect((int) $this->bank->fresh()->balance_cents)->toBe(10000)
             ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(0);
+    });
+});
+
+describe('A payment a deposit holds', function () {
+    beforeEach(function () {
+        $this->payment = depositGuardReceipt('H', 10000);
+        $this->deposit = app(SaveDeposit::class)->handle(depositGuardData([['customer_receipt_id' => $this->payment->id]]));
+        app(DepositPoster::class)->post($this->deposit);
+
+        $this->data = fn (array $overrides = []): array => array_merge([
+            'contact_id' => $this->payment->contact_id,
+            'receipt_date' => '2026-05-02',
+            'deposit_to_account_id' => $this->undeposited->id,
+            'amount_cents' => 10000,
+            'applications' => [['invoice_id' => $this->payment->applications()->value('invoice_id'), 'amount_cents' => 10000]],
+        ], $overrides);
+    });
+
+    it('can\'t be voided until it is taken off the deposit', function () {
+        $reason = "This payment is on deposit {$this->deposit->deposit_no}. Remove it from the deposit, or delete the deposit, first, then void the payment.";
+
+        expect(fn () => app(ReceiptPoster::class)->void($this->payment->fresh()))->toThrow(ReceiptOnDepositException::class, $reason);
+
+        // The payment page says why instead of voiding it.
+        Livewire::test('pages::receipts.show', ['company' => $this->company, 'receipt' => $this->payment->fresh()])
+            ->call('void')
+            ->assertNoRedirect();
+
+        expect($this->payment->fresh()->status)->toBe(ReceiptStatus::Posted)
+            ->and((int) $this->bank->fresh()->balance_cents)->toBe(10000)
+            ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(0);
+
+        // Off the deposit, it voids as before.
+        app(DepositPoster::class)->void($this->deposit->fresh());
+        app(ReceiptPoster::class)->void($this->payment->fresh());
+
+        expect($this->payment->fresh()->status)->toBe(ReceiptStatus::Void)
+            ->and((int) $this->bank->fresh()->balance_cents)->toBe(0)
+            ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(0);
+    });
+
+    it('can\'t change its amount or the account it was received into, and can change the rest', function () {
+        $reason = "This payment is on deposit {$this->deposit->deposit_no}, so its amount and the account it was received into can't change. Remove it from the deposit, or delete the deposit, first.";
+
+        expect(fn () => app(SaveReceipt::class)->handle(($this->data)(['amount_cents' => 8000, 'applications' => []]), $this->payment->fresh()))
+            ->toThrow(ReceiptOnDepositException::class, $reason);
+        expect(fn () => app(SaveReceipt::class)->handle(($this->data)(['deposit_to_account_id' => $this->bank->id]), $this->payment->fresh()))
+            ->toThrow(ReceiptOnDepositException::class, $reason);
+
+        expect((int) $this->payment->fresh()->amount_cents)->toBe(10000)
+            ->and($this->payment->fresh()->deposit_to_account_id)->toBe($this->undeposited->id);
+
+        $saved = app(SaveReceipt::class)->handle(($this->data)(['memo' => 'Cheque 1042', 'reference' => '1042']), $this->payment->fresh());
+        app(ReceiptPoster::class)->repost($saved);
+
+        expect($this->payment->fresh()->memo)->toBe('Cheque 1042')
+            ->and((int) $this->bank->fresh()->balance_cents)->toBe(10000)
+            ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(0);
+    });
+
+    it('shows the reason on the payment form when the amount is changed there', function () {
+        // 120.00 where the deposit banked 100.00.
+        Livewire::test('pages::receipts.form', ['company' => $this->company, 'receipt' => $this->payment->fresh()])
+            ->set('amount', '120.00')
+            ->call('save')
+            ->assertHasErrors('amount')
+            ->assertSee("This payment is on deposit {$this->deposit->deposit_no}, so its amount and the account it was received into can't change.");
+
+        expect((int) $this->payment->fresh()->amount_cents)->toBe(10000);
     });
 });

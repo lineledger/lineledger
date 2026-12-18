@@ -39,6 +39,9 @@ new #[Title('Pay run')] class extends Component {
 
     public string $pay_date = '';
 
+    /** Pay periods in the year, chosen by hand; '' = automatic. */
+    public string $pay_periods_override = '';
+
     public ?int $bank_account_id = null;
 
     /**
@@ -75,6 +78,7 @@ new #[Title('Pay run')] class extends Component {
             $this->period_start_date = $payRun->period_start_date->toDateString();
             $this->period_end_date = $payRun->period_end_date->toDateString();
             $this->pay_date = $payRun->pay_date->toDateString();
+            $this->pay_periods_override = (string) ($payRun->pay_periods_override ?? '');
             $this->bank_account_id = $payRun->bank_account_id;
             $this->datesAutofilled = false;
             $existing = $payRun->lines->keyBy('contact_id');
@@ -208,6 +212,8 @@ new #[Title('Pay run')] class extends Component {
 
     public function updatedPayrollScheduleId(): void
     {
+        $this->pay_periods_override = '';
+
         // Only re-derive for a brand-new run whose dates the user hasn't touched.
         if (($this->payRun?->exists ?? false) || ! $this->datesAutofilled) {
             return;
@@ -241,6 +247,21 @@ new #[Title('Pay run')] class extends Component {
     public function schedules()
     {
         return PayrollSchedule::query()->where('is_active', true)->orderBy('name')->get();
+    }
+
+    /**
+     * The pay-period counts to choose from; empty when the year always has the same number.
+     *
+     * @return list<int>
+     */
+    #[Computed]
+    public function payPeriodOptions(): array
+    {
+        $options = $this->payroll_schedule_id
+            ? (PayrollSchedule::find($this->payroll_schedule_id)?->frequency->payPeriodOptions() ?? [])
+            : [];
+
+        return count($options) > 1 ? $options : [];
     }
 
     #[Computed]
@@ -333,6 +354,7 @@ new #[Title('Pay run')] class extends Component {
             'period_start_date' => ['required', 'date'],
             'period_end_date' => ['required', 'date', 'after_or_equal:period_start_date'],
             'pay_date' => ['required', 'date'],
+            'pay_periods_override' => ['nullable', Rule::in($this->payPeriodOptions())],
             'bank_account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $this->company->id)->where('subtype', AccountSubtype::Bank->value)],
         ]);
 
@@ -343,6 +365,8 @@ new #[Title('Pay run')] class extends Component {
 
             return null;
         }
+
+        $validated['pay_periods_override'] = $this->pay_periods_override === '' ? null : (int) $this->pay_periods_override;
 
         return $action->handle([...$validated, 'lines' => $lines], $this->payRun);
     }
@@ -455,6 +479,14 @@ new #[Title('Pay run')] class extends Component {
                 <flux:input type="date" wire:model="period_start_date" :label="__('Period start')" />
                 <flux:input type="date" wire:model="period_end_date" :label="__('Period end')" />
                 <flux:input type="date" wire:model="pay_date" :label="__('Pay date')" :description="__('The cheque/posting date.')" />
+                @if ($this->payPeriodOptions() !== [])
+                    <flux:select wire:model="pay_periods_override" :label="__('Pay periods in the year')" :description="__('For tax and CPP only, not salaries.')" data-test="pay-periods-override">
+                        <flux:select.option value="">{{ __('Automatic') }}</flux:select.option>
+                        @foreach ($this->payPeriodOptions() as $count)
+                            <flux:select.option value="{{ $count }}">{{ $count }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                @endif
             </div>
             @unless ($payRun?->exists)
                 <flux:text class="mt-3 text-xs text-muted-foreground">{{ __('Dates auto-fill from the selected schedule. Edit any date to override.') }}</flux:text>
