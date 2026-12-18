@@ -7329,6 +7329,7 @@ components:
             sales-orders: { read: false, create: false, update: false, delete: false }
             invoices: { read: true, create: true, update: true, delete: false }
             receipts: { read: false, create: false, update: false, delete: false }
+            sales-receipts: { read: false, create: false, update: false, delete: false }
             credit-memos: { read: false, create: false, update: false, delete: false }
             vendors: { read: false, create: false, update: false, delete: false }
             employees: { read: false, create: false, update: false, delete: false }
