@@ -2,10 +2,12 @@
 
 namespace Tests;
 
+use App\Contracts\HostResolver;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Artisan;
 use Laravel\Fortify\Features;
 use Laravel\Passport\Passport;
+use Tests\Support\Webhooks\FakeHostResolver;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -17,6 +19,10 @@ abstract class TestCase extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // No test looks a real host name up: the outbound address guard gets
+        // an empty table, which a test fills with fakeWebhookDns().
+        $this->app->instance(HostResolver::class, new FakeHostResolver);
 
         $this->ensurePassportKeys();
     }

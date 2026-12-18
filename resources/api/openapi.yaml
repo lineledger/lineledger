@@ -44,6 +44,17 @@ info:
     `updated_since` (changed records, oldest first, paged by `cursor`), and
     `GET /deletions` lists deleted records.
 
+    **Webhooks** — instead of polling, register an address under
+    `/webhook-endpoints` and LineLedger POSTs a small signed event to it whenever
+    a record of any resource is created, updated or deleted, whoever changed it
+    (`invoices.updated`, `customers.created`, `bills.deleted`, …). The event names
+    the record and its `row_version`, not its contents: read it with your key.
+    An endpoint is only sent events about resources the key that registered it
+    could read. Delivery is retried but not guaranteed, so keep a periodic
+    `updated_since` and `GET /deletions` sync as well. The `recordChanged`
+    webhook below documents the request your address receives, its
+    `LineLedger-Signature` header and the retries.
+
     **Rate limits** — 120 requests/minute per IP and 60 requests/minute per key,
     whichever is hit first. Exceeding either returns **429** with the standard
     `Retry-After` and `X-RateLimit-*` headers. Every response also carries the
@@ -79,7 +90,8 @@ info:
     and retry. Reads and creates are never refused. Bank reconciliations, stock
     adjustments and tax-return payments are not covered by edit locks and never
     return 423 — a member can be working on a reconciliation in the web app at
-    the same time, and the last write wins.
+    the same time, and the last write wins. Webhook endpoints aren't covered
+    either; use `If-Match`.
 
 servers:
   - url: /api/v1
@@ -103,6 +115,8 @@ tags:
     description: Tax codes, agencies, returns and return payments.
   - name: Settings
     description: Payment terms and payment methods.
+  - name: Webhooks
+    description: 'Being told when a record changes: the endpoints LineLedger calls, their signing secrets and their delivery log.'
 
   - name: Sync
     description: 'Keeping a copy in step: `updated_since` on every list, and the deletions feed.'
@@ -2539,6 +2553,148 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deletePaymentMethod, tags: [Settings], summary: "Delete an unused payment method (409 while a payment or contact names it — deactivate instead)" }
+
+  /webhook-endpoints:
+    get:
+      operationId: listWebhookEndpoints
+      tags: [Webhooks]
+      summary: List webhook endpoints
+      description: "Searches: url, description. Default order: id descending. A signing secret is never listed."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/search' }
+        - { $ref: '#/components/parameters/sortWebhookEndpoints' }
+        - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/statusWebhookEndpoints' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookEndpointCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createWebhookEndpoint
+      tags: [Webhooks]
+      summary: Register a webhook endpoint
+      description: "Registers an address to be sent events, and returns its signing `secret`: this response is the only place it appears, so store it. The address must be `https://` and on the public internet: `422` otherwise (a host that doesn't resolve or that is on a private, loopback, link-local or cloud-metadata address, which get the same message; credentials in the URL; a host ending in a dot; or this site's own host), and again when the organization already has its limit of endpoints (10 by default). The address is stored and returned in the form it is called: scheme and host in lower case, nothing after a `#`. The endpoint is sent only events about resources this key can read (its scopes, and its creator's role), whatever `events` says, and it is paused if this key is revoked or its creator loses their access. Send `status: paused` to register it without starting deliveries."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody: { $ref: '#/components/requestBodies/WebhookEndpoint' }
+      responses:
+        '201': { $ref: '#/components/responses/WebhookEndpointWithSecret' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /webhook-endpoints/{webhookEndpoint}:
+    parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
+    get:
+      operationId: getWebhookEndpoint
+      tags: [Webhooks]
+      summary: Get a webhook endpoint
+      responses:
+        '200': { $ref: '#/components/responses/WebhookEndpoint' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateWebhookEndpoint
+      tags: [Webhooks]
+      summary: Update, pause, resume or re-enable a webhook endpoint
+      description: "Unlike the documents, this is a true partial update: a field left out stays as it is. `status: paused` stops deliveries (what is still waiting to be sent is dropped) and `status: active` resumes them. `status: active` on a `disabled` endpoint turns it back on and starts its count of failures again. A new `url` is checked like a new endpoint's. Changing `url`, or setting `status: active` on an endpoint that isn't, counts as setting the endpoint up afresh: it needs what creating one needs (`422 two-factor-required` where the installation asks for it), and from then on the endpoint is sent what this key can read and is paused if this key is revoked. Never returns 423: webhook endpoints aren't covered by edit locks."
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody: { $ref: '#/components/requestBodies/WebhookEndpointUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookEndpoint' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: deleteWebhookEndpoint
+      tags: [Webhooks]
+      summary: Delete a webhook endpoint and its delivery log
+      description: "Nothing more is sent to it; deliveries still waiting are dropped."
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '204': { description: "Deleted." }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /webhook-endpoints/{webhookEndpoint}/ping:
+    parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
+    post:
+      operationId: pingWebhookEndpoint
+      tags: [Webhooks]
+      summary: Send a test event to a webhook endpoint
+      description: "Queues a `ping` event for this endpoint, whatever it subscribes to, and returns the delivery. It is sent once (a failed ping is not retried and doesn't count towards switching the endpoint off); read how it went from the delivery log. `409` when the endpoint is paused or disabled. `429` once the organization has sent 6 test events in a minute (pings and the web app's Send again, together)."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '202': { $ref: '#/components/responses/WebhookDelivery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /webhook-endpoints/{webhookEndpoint}/rotate:
+    parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
+    post:
+      operationId: rotateWebhookEndpointSecret
+      tags: [Webhooks]
+      summary: Replace a webhook endpoint's signing secret
+      description: "Makes a new signing `secret` and returns it: this response is the only place it appears. The old secret stops signing at once, and deliveries still waiting are signed with the new one, so switch your receiver over as soon as you have it."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookEndpointWithSecret' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /webhook-endpoints/{webhookEndpoint}/deliveries:
+    parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
+    get:
+      operationId: listWebhookDeliveries
+      tags: [Webhooks]
+      summary: List a webhook endpoint's deliveries
+      description: "The endpoint's delivery log, newest first: each event sent or waiting to be sent, how many attempts it took, the status code your address answered and when the next attempt is due. Read-only. Like `GET /deletions`, it shows only the rows about resources this key can read (its scopes, and its creator's View permission); `ping` rows are always shown. Deliveries are kept 30 days by default."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookDeliveryCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /deletions:
     get:
       operationId: listDeletions
@@ -2720,6 +2876,69 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
 
+# ---- What LineLedger sends to a registered webhook endpoint ----------------
+webhooks:
+  recordChanged:
+    post:
+      operationId: receiveWebhookEvent
+      tags: [Webhooks]
+      summary: An event, sent to each webhook endpoint subscribed to it
+      description: >
+        LineLedger POSTs this to every active endpoint whose `events` cover it,
+        after the change has been saved. It is sent once per record and unit of
+        work: several changes to one record in one request arrive as one event
+        (`created` rather than `updated` for a record made in that request,
+        `deleted` whatever else happened to it). An endpoint is sent an event
+        only if whoever set it up may read that resource: the person, and the
+        API key's scopes when a key registered it.
+
+
+        **Verify it.** `LineLedger-Signature` is `t=<unix time>,v1=<signature>`,
+        where the signature is the hex HMAC-SHA256 of `<t>.<raw request body>`
+        keyed with the endpoint's secret. Compute it over the bytes you received,
+        compare in constant time, and refuse a `t` more than a few minutes old.
+
+
+        **Answer quickly.** Any 2xx within 10 seconds is success; do the work
+        afterwards. Anything else (a redirect included: none is followed) is a
+        failure and is retried after 1, 5 and 15 minutes, 1, 2 and 4 hours, then 8
+        hours twice: nine attempts over about 23 hours. Only the status code of
+        your answer is read; its body is ignored. An endpoint that has failed 20
+        times in a row AND has been failing for 24 hours is switched to
+        `disabled`, and whoever set it up and the organization's owners are
+        emailed; nothing is sent, or kept for later, until it is set back to
+        `active`.
+
+
+        **Expect repeats, reordering and gaps.** Delivery is not guaranteed. An
+        event is held in memory from the moment the change is saved until the end
+        of the request that made it, so a process killed in between loses it, and
+        an endpoint that is down, paused or disabled misses events. An event that
+        was queued can also arrive twice, or after a newer one for the same
+        record. `LineLedger-Delivery` and the body's `id` stay the same across
+        retries, so skip what you have already handled, and compare
+        `data.row_version` with the version you hold before acting on an event.
+        A webhook is a prompt, not a ledger: a periodic `updated_since` and
+        `GET /deletions` sync is required, not optional.
+      security: []
+      parameters:
+        - { name: LineLedger-Event, in: header, required: true, schema: { type: string }, description: 'The event type, the same as `type` in the body.', example: invoices.updated }
+        - { name: LineLedger-Delivery, in: header, required: true, schema: { type: string }, description: 'The delivery id. The same on every retry of this delivery.', example: '5127' }
+        - { name: LineLedger-Signature, in: header, required: true, schema: { type: string, pattern: '^t=\d+,v1=[0-9a-f]{64}$' }, description: '`t=<unix time>,v1=<hex HMAC-SHA256 of "<t>.<raw body>" with the endpoint secret>`.', example: 't=1797699791,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd' }
+        - { name: User-Agent, in: header, required: true, schema: { type: string }, description: '`LineLedger/<version> (webhooks)`.', example: 'LineLedger/1.6.0 (webhooks)' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent' }
+            examples:
+              updated: { $ref: '#/components/examples/WebhookEventBody' }
+              deleted: { $ref: '#/components/examples/WebhookEventDeletedBody' }
+              ping: { $ref: '#/components/examples/WebhookEventPingBody' }
+      responses:
+        '2XX':
+          description: Received. The body is ignored; only the status code is kept.
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2764,6 +2983,7 @@ components:
     assetCategory: { name: assetCategory, in: path, required: true, schema: { type: integer } }
     paymentTerm: { name: paymentTerm, in: path, required: true, schema: { type: integer } }
     paymentMethod: { name: paymentMethod, in: path, required: true, schema: { type: integer } }
+    webhookEndpoint: { name: webhookEndpoint, in: path, required: true, schema: { type: integer } }
     sortContacts: { name: sort, in: query, schema: { type: string, enum: [display_name, created_at, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortSalesOrders: { name: sort, in: query, schema: { type: string, enum: [order_date, expected_date, order_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     statusSalesOrders: { name: status, in: query, schema: { type: string, enum: [open, cancelled] }, description: Only rows with this status. A value outside the list matches nothing. }
@@ -2792,6 +3012,8 @@ components:
     sortTaxAgencies: { name: sort, in: query, schema: { type: string, enum: [name, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortPaymentTerms: { name: sort, in: query, schema: { type: string, enum: [name, days, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortPaymentMethods: { name: sort, in: query, schema: { type: string, enum: [name, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    sortWebhookEndpoints: { name: sort, in: query, schema: { type: string, enum: [created_at, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    statusWebhookEndpoints: { name: status, in: query, schema: { type: string, enum: [active, paused, disabled] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortTaxReturns: { name: sort, in: query, schema: { type: string, enum: [period_end, period_start, tax_return_no, net_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     statusTaxReturns: { name: status, in: query, schema: { type: string, enum: [draft, filed, void] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortTaxReturnPayments: { name: sort, in: query, schema: { type: string, enum: [payment_date, payment_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
@@ -4331,6 +4553,96 @@ components:
         is_cheque: { type: boolean, description: "Marks the method as a cheque so receipts using it feed the deposit workflow." }
         is_card: { type: boolean, description: "Marks the method as a card (credit, debit or prepaid) or a payment app such as PayPal. The card company or app reports these payments on Form 1099-K, so the US 1099 Summary leaves them out." }
         is_active: { type: boolean }
+    WebhookEndpoint:
+      type: object
+      description: "An address LineLedger calls when a record changes. Delivery results (`consecutive_failures`, `failing_since`, `last_success_at`, `last_failure_at`, `last_failure_reason`) are bookkeeping and move neither `row_version` nor `updated_at`; a change of `status` moves both, including LineLedger switching the endpoint to `disabled` or pausing it."
+      properties:
+        id: { type: integer }
+        url: { type: string, format: uri, description: 'Where events are POSTed, in the form it is called: scheme and host in lower case, nothing after a `#`.' }
+        description: { type: [string, 'null'] }
+        events:
+          type: array
+          description: 'What the endpoint subscribes to: `*` for everything, a resource with `.*` for all of its events (`invoices.*`), or single events (`invoices.updated`). Of those it is sent only the events about resources that whoever set it up may read.'
+          items: { $ref: '#/components/schemas/WebhookEventPattern' }
+        status: { type: string, enum: [active, paused, disabled], description: '`active`: events are being sent. `paused`: someone stopped them, or LineLedger did (see `paused_reason`). `disabled`: LineLedger stopped them because the endpoint had failed 20 times in a row and had been failing for 24 hours (the defaults). Set `active` to turn it back on.' }
+        paused_reason: { type: [string, 'null'], description: 'Why LineLedger paused the endpoint: whoever set it up was removed from the organization, had their role changed or their account disabled, or the API key that registered it was revoked. Null when a person paused it, or it is not paused.' }
+        secret: { type: string, description: 'The signing secret (`whsec_…`). Present only in the response to creating the endpoint or rotating its secret; never returned again.' }
+        consecutive_failures: { type: integer, minimum: 0, description: Failed attempts in a row; a success puts it back to zero. }
+        failing_since: { type: [string, 'null'], format: date-time, description: When the current run of failures began; null while the last attempt succeeded. }
+        last_success_at: { type: [string, 'null'], format: date-time }
+        last_failure_at: { type: [string, 'null'], format: date-time }
+        last_failure_reason: { type: [string, 'null'], description: 'Why the last failed attempt failed: the status your address answered, or that it could not be reached.' }
+        disabled_at: { type: [string, 'null'], format: date-time, description: When LineLedger switched it off; null unless status is disabled. }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
+    WebhookEventPattern:
+      type: string
+      maxLength: 80
+      pattern: '^(\*|[a-z][a-z-]*\.(\*|created|updated|deleted))$'
+      description: '`*`, `{resource}.*` or `{resource}.{created|updated|deleted}`, where the resource is any this API serves except `webhook-endpoints` and `reports` (`invoices`, `sales-orders`, `customers`, …). An unknown resource is a 422.'
+    WebhookEndpointInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri, maxLength: 2048, description: 'An `https://` address on the public internet, without a user name or password in it. Redirects are never followed, so give the final address.' }
+        description: { type: [string, 'null'], maxLength: 255 }
+        events:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: 'Defaults to `["*"]`: every event.'
+          items: { $ref: '#/components/schemas/WebhookEventPattern' }
+        status: { type: string, enum: [active, paused], description: 'Defaults to active.' }
+    WebhookEndpointUpdateInput:
+      type: object
+      description: Every field is optional; what is left out stays as it is.
+      properties:
+        url: { type: string, format: uri, maxLength: 2048 }
+        description: { type: [string, 'null'], maxLength: 255 }
+        events:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: '#/components/schemas/WebhookEventPattern' }
+        status: { type: string, enum: [active, paused], description: '`paused` stops deliveries; `active` resumes them, or turns a disabled endpoint back on.' }
+    WebhookDelivery:
+      type: object
+      description: One event sent, or waiting to be sent, to one endpoint.
+      properties:
+        id: { type: integer, description: 'The delivery, sent as the `LineLedger-Delivery` header. The same across retries.' }
+        webhook_endpoint_id: { type: integer }
+        event_id: { type: string, description: 'The event (`evt_…`), also `id` in the body. The same for every endpoint the event went to, and when a delivery is sent again from the web app.' }
+        event_type: { type: string, description: '`invoices.updated`, `customers.created`, …, or `ping`.' }
+        status: { type: string, enum: [pending, succeeded, failed], description: '`pending`: not sent yet, or failed and waiting for its next attempt. `succeeded`: your address answered 2xx. `failed`: given up on, after the last retry or because the endpoint was paused, disabled or deleted.' }
+        attempts: { type: integer, minimum: 0 }
+        response_status: { type: [integer, 'null'], description: The status code of the last answer; null when the address could not be reached. Nothing else of the answer is kept. }
+        error: { type: [string, 'null'], description: Why the last attempt failed. }
+        duration_ms: { type: [integer, 'null'], description: How long the last attempt took. }
+        next_attempt_at: { type: [string, 'null'], format: date-time, description: When a pending delivery is next due. }
+        last_attempt_at: { type: [string, 'null'], format: date-time }
+        delivered_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: [string, 'null'], format: date-time }
+        payload: { $ref: '#/components/schemas/WebhookEvent' }
+    WebhookEvent:
+      type: object
+      description: "The JSON body LineLedger POSTs to a webhook endpoint. Small on purpose: it says which record changed, not what it now holds. Read the record at `data.url` with your API key, so the key's scopes and its creator's role apply as for any other read."
+      required: [id, type, created_at, data]
+      properties:
+        id: { type: string, description: 'The event (`evt_…`). An event can be delivered more than once, so use it to skip one you have already handled.' }
+        type: { type: string, description: '`{resource}.created`, `{resource}.updated` or `{resource}.deleted`, or `ping` for a test event.' }
+        created_at: { type: string, format: date-time, description: When the event was recorded (UTC). }
+        data:
+          type: object
+          description: 'For a record event: `resource`, `id`, `row_version`, `document_number` and (unless deleted) `url`. For a `ping`: only `webhook_endpoint_id`.'
+          additionalProperties: false
+          properties:
+            resource: { type: string, description: 'The API resource (`invoices`, `customers`, …). A contact that is both a customer and a vendor sends one event for each.' }
+            id: { type: integer, description: The record's id. }
+            row_version: { type: [integer, 'null'], description: "The record's version when the event was recorded. Events can arrive out of order: ignore one whose row_version is not above what you already hold." }
+            document_number: { type: [string, 'null'], description: 'Its document number (invoice_no, entry_no, …); null for list records.' }
+            url: { type: string, format: uri, description: 'Where to read the record. Absent when it was deleted.' }
+            webhook_endpoint_id: { type: integer, description: 'ping only: the endpoint the test event was sent to.' }
     ConflictError:
       description: Alias of Problem, kept so generated clients keep the type name.
       allOf:
@@ -4340,7 +4652,7 @@ components:
       type: object
       description: A record the API exposed that has been deleted.
       properties:
-        resource: { type: string, description: 'The API resource it was served as (`invoices`, `customers`, …). A contact that was both a customer and a vendor appears once for each.', enum: [accounts, asset-categories, assets, bank-reconciliations, bill-payments, bills, cheques, credit-memos, customers, deposits, employees, invoices, items, journal-entries, payment-methods, payment-terms, receipts, sales-orders, stock-adjustments, tax-agencies, tax-codes, tax-return-payments, tax-returns, transfers, vendors] }
+        resource: { type: string, description: 'The API resource it was served as (`invoices`, `customers`, …). A contact that was both a customer and a vendor appears once for each.', enum: [accounts, asset-categories, assets, bank-reconciliations, bill-payments, bills, cheques, credit-memos, customers, deposits, employees, invoices, items, journal-entries, payment-methods, payment-terms, receipts, sales-orders, stock-adjustments, tax-agencies, tax-codes, tax-return-payments, tax-returns, transfers, vendors, webhook-endpoints] }
         id: { type: integer, description: The id it had. }
         document_number: { type: [string, 'null'], description: 'Its document number (invoice_no, entry_no, …); null for list records.' }
         deleted_at: { type: string, format: date-time, description: When it was deleted (UTC). }
@@ -4550,6 +4862,8 @@ components:
     TaxReturnPayment: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TaxReturnPaymentInput' }, examples: { default: { $ref: '#/components/examples/TaxReturnPaymentRequest' } } } } }
     PaymentTerm: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentTermInput' }, examples: { default: { $ref: '#/components/examples/PaymentTermRequest' } } } } }
     PaymentMethod: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentMethodInput' }, examples: { default: { $ref: '#/components/examples/PaymentMethodRequest' } } } } }
+    WebhookEndpoint: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WebhookEndpointInput' }, examples: { default: { $ref: '#/components/examples/WebhookEndpointRequest' } } } } }
+    WebhookEndpointUpdate: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WebhookEndpointUpdateInput' }, examples: { default: { $ref: '#/components/examples/WebhookEndpointUpdateRequest' }, pause: { $ref: '#/components/examples/WebhookEndpointPauseRequest' } } } } }
   examples:
     UnauthorizedError:
       summary: Missing or invalid API key
@@ -6476,6 +6790,176 @@ components:
           per_page: 25
           to: 1
           total: 1
+    WebhookEndpointResponse:
+      summary: A webhook endpoint
+      value:
+        data:
+          id: 3
+          url: https://shop.example.com/wc-api/lineledger
+          description: Online store
+          events:
+            - invoices.*
+            - customers.updated
+          status: active
+          paused_reason: null
+          consecutive_failures: 0
+          failing_since: null
+          last_success_at: '2026-12-19T17:03:12+00:00'
+          last_failure_at: null
+          last_failure_reason: null
+          disabled_at: null
+          row_version: 1
+          created_at: '2026-12-18T15:20:00+00:00'
+          updated_at: '2026-12-18T15:20:00+00:00'
+    WebhookEndpointWithSecretResponse:
+      summary: A webhook endpoint just created, with the signing secret shown this once
+      value:
+        data:
+          id: 3
+          url: https://shop.example.com/wc-api/lineledger
+          description: Online store
+          events:
+            - invoices.*
+            - customers.updated
+          status: active
+          paused_reason: null
+          secret: whsec_Zx81mKq4Tn6Vb0Yp2Rf7Lc5Hd3Wj9Sg1Ua4Ei8Oo
+          consecutive_failures: 0
+          failing_since: null
+          last_success_at: null
+          last_failure_at: null
+          last_failure_reason: null
+          disabled_at: null
+          row_version: 1
+          created_at: '2026-12-18T15:20:00+00:00'
+          updated_at: '2026-12-18T15:20:00+00:00'
+    WebhookEndpointCollectionResponse:
+      summary: One page of webhook endpoints
+      value:
+        data:
+          - id: 3
+            url: https://shop.example.com/wc-api/lineledger
+            description: Online store
+            events:
+              - invoices.*
+              - customers.updated
+            status: active
+            paused_reason: null
+            consecutive_failures: 0
+            failing_since: null
+            last_success_at: '2026-12-19T17:03:12+00:00'
+            last_failure_at: null
+            last_failure_reason: null
+            disabled_at: null
+            row_version: 1
+            created_at: '2026-12-18T15:20:00+00:00'
+            updated_at: '2026-12-18T15:20:00+00:00'
+        links:
+          first: https://ledger.example.com/api/v1/webhook-endpoints?page=1
+          last: https://ledger.example.com/api/v1/webhook-endpoints?page=1
+          prev: null
+          next: null
+        meta:
+          current_page: 1
+          from: 1
+          last_page: 1
+          links:
+            - url: null
+              label: '&laquo; Previous'
+              page: null
+              active: false
+            - url: https://ledger.example.com/api/v1/webhook-endpoints?page=1
+              label: '1'
+              page: 1
+              active: true
+            - url: null
+              label: Next &raquo;
+              page: null
+              active: false
+          path: https://ledger.example.com/api/v1/webhook-endpoints
+          per_page: 25
+          to: 1
+          total: 1
+    WebhookDeliveryResponse:
+      summary: A delivery that was answered 200
+      value:
+        data:
+          id: 5127
+          webhook_endpoint_id: 3
+          event_id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+          event_type: invoices.updated
+          status: succeeded
+          attempts: 1
+          response_status: 200
+          error: null
+          duration_ms: 184
+          next_attempt_at: null
+          last_attempt_at: '2026-12-19T17:03:12+00:00'
+          delivered_at: '2026-12-19T17:03:12+00:00'
+          created_at: '2026-12-19T17:03:11+00:00'
+          payload:
+            id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+            type: invoices.updated
+            created_at: '2026-12-19T17:03:11Z'
+            data:
+              resource: invoices
+              id: 901
+              row_version: 7
+              document_number: INV-000123
+              url: https://ledger.example.com/api/v1/invoices/901
+    WebhookDeliveryCollectionResponse:
+      summary: One page of an endpoint's deliveries
+      value:
+        data:
+          - id: 5127
+            webhook_endpoint_id: 3
+            event_id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+            event_type: invoices.updated
+            status: succeeded
+            attempts: 1
+            response_status: 200
+            error: null
+            duration_ms: 184
+            next_attempt_at: null
+            last_attempt_at: '2026-12-19T17:03:12+00:00'
+            delivered_at: '2026-12-19T17:03:12+00:00'
+            created_at: '2026-12-19T17:03:11+00:00'
+            payload:
+              id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+              type: invoices.updated
+              created_at: '2026-12-19T17:03:11Z'
+              data:
+                resource: invoices
+                id: 901
+                row_version: 7
+                document_number: INV-000123
+                url: https://ledger.example.com/api/v1/invoices/901
+        links:
+          first: https://ledger.example.com/api/v1/webhook-endpoints/3/deliveries?page=1
+          last: https://ledger.example.com/api/v1/webhook-endpoints/3/deliveries?page=1
+          prev: null
+          next: null
+        meta:
+          current_page: 1
+          from: 1
+          last_page: 1
+          links:
+            - url: null
+              label: '&laquo; Previous'
+              page: null
+              active: false
+            - url: https://ledger.example.com/api/v1/webhook-endpoints/3/deliveries?page=1
+              label: '1'
+              page: 1
+              active: true
+            - url: null
+              label: Next &raquo;
+              page: null
+              active: false
+          path: https://ledger.example.com/api/v1/webhook-endpoints/3/deliveries
+          per_page: 25
+          to: 1
+          total: 1
     TooManyRequestsError:
       summary: 'Rate limited: more than 60 requests a minute for this key, or 120 from this address'
       value:
@@ -6769,6 +7253,54 @@ components:
         is_cheque: false
         is_card: false
         is_active: true
+    WebhookEndpointRequest:
+      summary: 'Request body: a webhook endpoint for invoices and customer changes'
+      value:
+        url: https://shop.example.com/wc-api/lineledger
+        description: Online store
+        events:
+          - invoices.*
+          - customers.updated
+    WebhookEndpointUpdateRequest:
+      summary: 'Request body: subscribe the endpoint to everything'
+      value:
+        events:
+          - '*'
+    WebhookEndpointPauseRequest:
+      summary: 'Request body: pause the endpoint'
+      value:
+        status: paused
+    WebhookEventBody:
+      summary: An invoice changed
+      value:
+        id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+        type: invoices.updated
+        created_at: '2026-12-19T17:03:11Z'
+        data:
+          resource: invoices
+          id: 901
+          row_version: 7
+          document_number: INV-000123
+          url: https://ledger.example.com/api/v1/invoices/901
+    WebhookEventDeletedBody:
+      summary: A customer was deleted (no url)
+      value:
+        id: evt_01jfc3y2b7k9d1f3h5j7m9p1r3
+        type: customers.deleted
+        created_at: '2026-12-19T17:10:42Z'
+        data:
+          resource: customers
+          id: 58
+          row_version: 4
+          document_number: null
+    WebhookEventPingBody:
+      summary: A test event
+      value:
+        id: evt_01jfc3z5w4x6y8z0a2c4e6g8j0
+        type: ping
+        created_at: '2026-12-19T17:12:00Z'
+        data:
+          webhook_endpoint_id: 3
 
     ConflictDeletionBlockedError:
       summary: A delete refused because a payment is applied
@@ -7026,6 +7558,11 @@ components:
     PaymentTermCollection: { description: "A paginated list of payment terms.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentTerm' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentTermCollectionResponse' } } } } }
     PaymentMethod: { description: "A payment method.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentMethod' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodResponse' } } } } }
     PaymentMethodCollection: { description: "A paginated list of payment methods.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentMethod' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodCollectionResponse' } } } } }
+    WebhookEndpoint: { description: "A webhook endpoint, without its signing secret.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WebhookEndpoint' } } }, examples: { default: { $ref: '#/components/examples/WebhookEndpointResponse' } } } } }
+    WebhookEndpointWithSecret: { description: "A webhook endpoint with its signing secret: shown here and never again.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WebhookEndpoint' } } }, examples: { default: { $ref: '#/components/examples/WebhookEndpointWithSecretResponse' } } } } }
+    WebhookEndpointCollection: { description: "A paginated list of webhook endpoints.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/WebhookEndpoint' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/WebhookEndpointCollectionResponse' } } } } }
+    WebhookDelivery: { description: "A delivery queued for the endpoint.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WebhookDelivery' } } }, examples: { default: { $ref: '#/components/examples/WebhookDeliveryResponse' } } } } }
+    WebhookDeliveryCollection: { description: "A paginated list of an endpoint's deliveries, newest first.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }, meta: { $ref: '#/components/schemas/PageMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/WebhookDeliveryCollectionResponse' } } } } }
     TooManyRequests:
       description: 'Rate limited: more than 60 requests a minute for this key, or 120 from this address. Wait Retry-After seconds.'
       headers:

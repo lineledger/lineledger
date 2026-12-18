@@ -26,6 +26,9 @@ use App\Models\TaxCode;
 use App\Models\TaxReturn;
 use App\Models\TaxReturnPayment;
 use App\Models\Transfer;
+use App\Models\WebhookEndpoint;
+use App\Services\Webhooks\WebhookEventRecorder;
+use App\Support\Webhooks\WebhookEvents;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -33,6 +36,9 @@ use Illuminate\Database\Eloquent\Model;
  * its own on delete (RecordsApiTombstones); recordJournalEntries() covers the
  * entries TransactionDeleter removes with a builder delete, which fires no
  * model events. A restored soft-deleted record takes its tombstone back.
+ *
+ * A tombstone written here is also what webhooks report as
+ * `<resource>.deleted` (WebhookEventRecorder), and a restore as `.updated`.
  */
 final class ApiTombstones
 {
@@ -66,6 +72,18 @@ final class ApiTombstones
         TaxReturn::class => ['tax-returns', 'tax_return_no'],
         TaxReturnPayment::class => ['tax-return-payments', 'payment_no'],
         Transfer::class => ['transfers', 'transfer_no'],
+        WebhookEndpoint::class => ['webhook-endpoints', null],
+    ];
+
+    /**
+     * The contact flag behind each of the three resources a contact is served as.
+     *
+     * @var array<string, string>
+     */
+    public const array CONTACT_ROLES = [
+        'is_customer' => 'customers',
+        'is_vendor' => 'vendors',
+        'is_employee' => 'employees',
     ];
 
     public static function record(Model $model): void
@@ -90,8 +108,10 @@ final class ApiTombstones
             ];
         }
 
-        if ($rows !== []) {
-            ApiTombstone::query()->insertOrIgnore($rows);
+        // Nothing inserted means the record already had its tombstone (a
+        // soft-deleted record deleted for good): it was reported then.
+        if ($rows !== [] && ApiTombstone::query()->insertOrIgnore($rows) > 0) {
+            WebhookEventRecorder::capture($model, WebhookEvents::DELETED);
         }
     }
 
@@ -105,18 +125,21 @@ final class ApiTombstones
         }
 
         $now = now();
-        $rows = JournalEntry::withoutGlobalScopes()->where('company_id', $companyId)->whereIn('id', $entryIds)
-            ->get(['id', 'entry_no'])
-            ->map(fn (JournalEntry $entry): array => [
-                'company_id' => $companyId,
-                'resource' => 'journal-entries',
-                'resource_id' => (int) $entry->id,
-                'document_number' => self::number($entry->entry_no),
-                'deleted_at' => $now,
-            ])->all();
+        $entries = JournalEntry::withoutGlobalScopes()->where('company_id', $companyId)->whereIn('id', $entryIds)
+            ->get(['id', 'entry_no', 'row_version']);
 
-        if ($rows !== []) {
-            ApiTombstone::query()->insertOrIgnore($rows);
+        $rows = $entries->map(fn (JournalEntry $entry): array => [
+            'company_id' => $companyId,
+            'resource' => 'journal-entries',
+            'resource_id' => (int) $entry->id,
+            'document_number' => self::number($entry->entry_no),
+            'deleted_at' => $now,
+        ])->all();
+
+        if ($rows !== [] && ApiTombstone::query()->insertOrIgnore($rows) > 0) {
+            foreach ($entries as $entry) {
+                WebhookEventRecorder::captureDeleted($companyId, 'journal-entries', (int) $entry->id, self::number($entry->entry_no), (int) $entry->row_version);
+            }
         }
     }
 
@@ -133,6 +156,19 @@ final class ApiTombstones
             ->whereIn('resource', self::resourcesFor($model, everyRole: true))
             ->where('resource_id', $model->getKey())
             ->delete();
+
+        WebhookEventRecorder::capture($model, WebhookEvents::UPDATED, revive: true);
+    }
+
+    /**
+     * The record's document number as the API reports it, or null for a list
+     * record (and for a model the API doesn't serve).
+     */
+    public static function documentNumber(Model $model): ?string
+    {
+        $numberColumn = self::MODELS[$model::class][1] ?? null;
+
+        return $numberColumn === null ? null : self::number($model->getAttribute($numberColumn));
     }
 
     /**
@@ -141,11 +177,11 @@ final class ApiTombstones
     private static function resourcesFor(Model $model, bool $everyRole = false): array
     {
         if ($model instanceof Contact) {
-            return array_values(array_filter([
-                ($everyRole || $model->is_customer) ? 'customers' : null,
-                ($everyRole || $model->is_vendor) ? 'vendors' : null,
-                ($everyRole || $model->is_employee) ? 'employees' : null,
-            ]));
+            return array_values(array_filter(array_map(
+                fn (string $flag, string $resource): ?string => ($everyRole || $model->getAttribute($flag)) ? $resource : null,
+                array_keys(self::CONTACT_ROLES),
+                self::CONTACT_ROLES,
+            )));
         }
 
         return [(string) self::MODELS[$model::class][0]];

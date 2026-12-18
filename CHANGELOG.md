@@ -30,6 +30,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Register the two new addresses shown there with your provider. Run the migrations: a new
   `sso_sessions` table, pruned daily by `sso:prune-sessions`.
 
+- **Webhooks: LineLedger tells another system when a record changes.** Add an address under
+  **Settings → Webhooks** (linked from the API keys panel under Settings → Security), or let
+  an integration register its own with `POST /api/v1/webhook-endpoints`, and it is sent
+  `<resource>.created`, `.updated` and `.deleted` for every resource the REST API serves
+  (`invoices.updated`, `customers.created`, `bills.deleted`, …), whoever made the change: the
+  web app, the API, an import or a scheduled job. Each endpoint takes every event or the ones
+  you pick. The message is small and signed: it names the record and its `row_version`, and
+  the receiver reads the record with its own API key. `LineLedger-Signature` is an
+  HMAC-SHA256 of the time and the body with the endpoint's secret, which is shown once when
+  the endpoint is created or its secret rotated.
+  - **Who is told what.** An endpoint is sent only events about records that whoever set it
+    up may view (and, when an API key registered it, that the key's scopes cover), and the
+    delivery log shows each person and key only the rows they could read. When that person is
+    removed from the organization, has their role changed or their account disabled, or the
+    key is revoked or rotated, the endpoint is paused and says why; whoever turns it back on
+    takes it over.
+  - **Retries and switching off.** A failed delivery is retried for about a day. An endpoint
+    that has failed 20 times in a row *and* has been failing for 24 hours is switched off and
+    whoever set it up and the organization's owners are emailed. Delivery is not guaranteed:
+    receivers should keep a periodic `updated_since` sync.
+  - **The page** shows each endpoint's status, last result and recent deliveries, with pause,
+    resume, turn back on, rotate secret, send test event, send again and delete. Managing
+    endpoints needs the **API keys** permission; creating one, changing its address, turning
+    it on and rotating its secret follow `TWO_FACTOR_REQUIRED_FOR=api`.
+  - **Where it may call.** Because these are addresses people type, LineLedger calls only
+    `https://` addresses on the public internet: private, loopback, link-local, cloud-metadata
+    and reserved addresses are refused when saved and again when called, the connection is
+    held to the address that was checked, and redirects are never followed. On a private
+    network, `WEBHOOKS_ALLOW_PRIVATE_ADDRESSES=true` allows private addresses.
+  - **To run it.** Run the migration: two new tables, `webhook_endpoints` and
+    `webhook_deliveries`, neither included in organization backups (a restored copy must not
+    call the original's receivers). Two new scheduled commands: `webhooks:dispatch` every
+    minute (retries) and `webhooks:prune` daily (delivery log older than 30 days). Deliveries
+    are queued jobs, so the queue worker and the scheduler must be running. Don't change
+    `APP_KEY` afterwards: stored signing secrets would have to be rotated.
+
 - **The REST API's OpenAPI spec is now an enforced contract.** Every request and
   response in the API test suite is checked against the served spec
   (`GET /api/v1/openapi.json`), so the document can no longer drift from what the

@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\V1\TaxReturnController;
 use App\Http\Controllers\Api\V1\TaxReturnPaymentController;
 use App\Http\Controllers\Api\V1\TransferController;
 use App\Http\Controllers\Api\V1\VendorController;
+use App\Http\Controllers\Api\V1\WebhookEndpointController;
 use Illuminate\Support\Facades\Route;
 
 // Public machine-readable spec (no auth — documents the surface, no secrets).
@@ -101,6 +102,15 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('tax-agencies', 'taxAgency', TaxAgencyController::class, 'tax');
         $resource('payment-terms', 'paymentTerm', PaymentTermController::class, 'settings');
         $resource('payment-methods', 'paymentMethod', PaymentMethodController::class, 'settings');
+
+        // ---- Webhooks ----
+        // The addresses LineLedger calls when a record changes. `ping` queues a
+        // test event and `rotate` replaces the signing secret; the delivery log
+        // is read-only.
+        $resource('webhook-endpoints', 'webhookEndpoint', WebhookEndpointController::class, 'settings', ['ping', 'rotate']);
+        Route::get('webhook-endpoints/{webhookEndpoint}/deliveries', [WebhookEndpointController::class, 'deliveries'])
+            ->name('webhook-endpoints.deliveries')
+            ->middleware('api.ability:webhook-endpoints:read');
 
         // ---- Tax / Assets / Inventory ----
         $resource('tax-returns', 'taxReturn', TaxReturnController::class, 'tax', ['file', 'void']);
