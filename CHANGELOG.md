@@ -118,7 +118,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on `APP_URL`'s host. The API page now covers only the REST API and links to the
   new page.
 
-- **Payroll for 2027.** The CRA's January 2027 payroll formulas (T4127, 124th edition)
+- **Payroll for 2027 (Canada only, experimental).** Payroll works only for Canadian
+  organizations; there is none for the United States, the United Kingdom or any other
+  country. It is still experimental, so check each pay run against the CRA's Payroll
+  Deductions Online Calculator (PDOC), or Revenu Québec's WebRAS for Quebec, before you pay
+  employees or send a remittance. The CRA's January 2027 payroll formulas (T4127, 124th edition)
   and Revenu Québec's 2027 tables (TP-1015.G-V, TP-1015.F-V and TP-1015.TI-V) are
   loaded, so pay runs dated in 2027 calculate and post instead of being refused. The
   base CPP rate drops from 4.95% to 4.75% (5.75% in all) on maximum pensionable
