@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
+  from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
+  on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a
+  `Proxy` request header could become the HTTP proxy for the app's outgoing requests. The
+  supported setups aren't affected: the Docker image and DigitalOcean run FrankenPHP in
+  classic mode, Forge runs PHP-FPM, and development uses `php artisan serve`, none of which
+  the advisory affects. Lock file only.
+
 ## [1.5.7] - 2026-12-16
 
 **Highlights.** Symfony moves to 8.2.2 for security advisories published on 2026-12-16, so
