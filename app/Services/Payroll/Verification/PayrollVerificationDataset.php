@@ -691,8 +691,7 @@ class PayrollVerificationDataset
      * 2027 income-tax anchors, hand-derived from the T4127 124th edition Option 1
      * formulas with the Table 8.1 constants (K, KP) and Table 8.2 amounts, working
      * from CRA's published figures rather than the app's tables. No anchor has a
-     * factor S for Ontario (T4 is too high) or a K5P for Alberta (K1P + K2P is
-     * under $4,993.92).
+     * K5P for Alberta (K1P + K2P is under $4,993.92).
      *
      * @return list<PayrollCheck>
      */
@@ -747,6 +746,26 @@ class PayrollVerificationDataset
                 75904,  // A = $128,735.00, 26% bracket with K = $10,508; T3 = $19,735.10 → $759.04
                 41758,  // T4 = $8,994.92; V1 = 0.20 × $3,054.92 + 0.36 × $1,391.92 = $1,112.08; OHP $750
                 'Ontario surtax (V1) on T4 over both thresholds: 20% over $5,940 plus 36% over $7,603.',
+            ),
+            $case(
+                'on-biweekly-1000-factor-s-2027',
+                'Ontario · biweekly · $1,000 gross (2027 low-income tax reduction)',
+                'ON', PayFrequency::Biweekly, 100000, self::FED_BPA_2027, self::PROVINCE_BPA_2027['ON'],
+                4976,   // (1000 − 134.61) × 5.75%
+                1640,
+                3156,   // A = $25,775.10; T3 = $820.51 → $31.56 a pay
+                3080,   // T4 = $556.45; S = 2 × $306 − $556.45 = $55.55; OHP $300 → $30.80 a pay
+                'Factor S on the 2027 S2 of $306 (T4127 Table 8.2); the health premium is not reduced.',
+            ),
+            $case(
+                'yt-biweekly-1500-2027',
+                'Yukon · biweekly · $1,500 gross (2027 Canada employment credit)',
+                'YT', PayFrequency::Biweekly, 150000, self::FED_BPA_2027, self::PROVINCE_BPA_2027['YT'],
+                7851,
+                2460,
+                9639,
+                4406,   // T4 = $2,473.28 − K1P $1,080.26 − K2P $148.86 − K4P $98.56 = $1,145.60
+                'K4P = 0.064 × the Canada employment amount of $1,540 (T4127, Yukon).',
             ),
             $case(
                 'bc-semimonthly-2500-2027',

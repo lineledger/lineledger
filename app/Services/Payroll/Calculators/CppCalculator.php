@@ -36,8 +36,11 @@ class CppCalculator
         $exemptionPerPeriod = bcdiv((string) $c->cppBasicExemptionCents(), (string) $payPeriodsPerYear, 0);
         $contributory = bcsub((string) $pensionableEarningsCents, $exemptionPerPeriod, 8);
 
-        if (bccomp($contributory, '0', 8) <= 0) {
-            return new CppResult(0, 0, 0, 0, 0, 0, 0);
+        // A pay within the exemption owes no base CPP, but its earnings are still
+        // pensionable: they count toward the YMPE (and T4 box 26), and CPP2 has no
+        // exemption (T4127: C2 = (PIYTD + PI − W) × 4%), so carry on below.
+        if (bccomp($contributory, '0', 8) < 0) {
+            $contributory = '0';
         }
 
         // Base CPP (4.95% + 1% enhanced = 5.95%), capped by the annual maximum.

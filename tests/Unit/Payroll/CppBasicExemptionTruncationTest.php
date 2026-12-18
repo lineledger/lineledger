@@ -56,3 +56,19 @@ it('truncates the exemption at the 2027 CPP rate too', function () {
 
     expect((new CppCalculator)->compute($constants, 125000, 52, 0, 0, 0, false)->cppEmployeeCents)->toBe(6801);
 });
+
+it('still counts a pay within the basic exemption as pensionable, and charges CPP2 on it', function () {
+    // CPP2 has no exemption (T4127: C2 = (PIYTD + PI − W) × 4%): past the 2027
+    // YMPE of $76,700, a biweekly pay of $100.00, under the $134.61 exemption,
+    // owes 100.00 × 4% = $4.00, and its earnings belong in T4 box 26.
+    $constants = (new PayrollConstantsRepository)->resolve('ON', CarbonImmutable::parse('2027-12-15'));
+    $aboveCeiling = (new CppCalculator)->compute($constants, 10000, 26, 7670000, 420900, 0, false);
+    $belowCeiling = (new CppCalculator)->compute($constants, 10000, 26, 0, 0, 0, false);
+
+    expect($aboveCeiling->cppEmployeeCents)->toBe(0)
+        ->and($aboveCeiling->cpp2EmployeeCents)->toBe(400)
+        ->and($aboveCeiling->pensionableUsedCents)->toBe(10000)
+        ->and($belowCeiling->cppEmployeeCents)->toBe(0)
+        ->and($belowCeiling->cpp2EmployeeCents)->toBe(0)
+        ->and($belowCeiling->pensionableUsedCents)->toBe(10000);
+});

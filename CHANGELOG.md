@@ -141,7 +141,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
   which the engine now matches to the cent ($494.88 and $504.76 a pay).
 
+- **2027 withholding is checked against the CRA's and Revenu Québec's printed tables.** Every
+  2027 row of the CRA's T4032 tables, and of its T4008 tables for 27 and 53 pay periods, was
+  compared with the engine for all provinces and territories, along with deduction codes
+  0 and A on all six schedules of Revenu Québec's TP-1015.TI-V. A sample of those rows is
+  now a test.
+
+- **Ontario's low-income tax reduction (factor S) applies from 2027.** Without it, someone
+  earning up to about $27,000 a year on the basic claim had up to $306 a year too much Ontario
+  tax withheld, recovered only on their tax return. The extra amount for dependants on Form
+  TD1ON is not included yet. Pay dates before 2027 calculate as before.
+
 ### Fixed
+
+- **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
+  each Yukon employee had $98.56 a year too much territorial tax withheld. Pay dates before
+  2027 calculate as before.
+
+- **CPP2 and QPP2 are charged on a small pay late in the year.** A pay at or under the basic
+  exemption ($134.61 biweekly) skipped CPP2 even after the employee had passed the year's
+  maximum pensionable earnings, and CPP2 has no exemption. Such a pay also counts as
+  pensionable earnings now, for the year to date and for T4 box 26. Pay runs already
+  calculated keep their figures.
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
   Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the

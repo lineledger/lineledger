@@ -293,13 +293,31 @@ final readonly class PayrollConstantSet
 
     /**
      * The provincial low-income tax reduction (T4127 factor S) parameters, or
-     * null when the province/period defines none. Applies to BC and Ontario;
-     * see IncomeTaxCalculator for how S is computed and subtracted.
+     * null when the province/period defines none. British Columbia only; Ontario's
+     * factor S has its own rule, see ontarioTaxReductionCents().
      *
      * @return array{base_cents: int, threshold_cents: int, rate: string, ceiling_cents: int}|null
      */
     public function provincialTaxReduction(): ?array
     {
         return $this->provincial['tax_reduction'] ?? null;
+    }
+
+    /**
+     * The basic amount (S2) of Ontario's tax reduction (T4127 factor S), or null
+     * when the province/period defines none.
+     */
+    public function ontarioTaxReductionCents(): ?int
+    {
+        return $this->provincial['ontario_tax_reduction_cents'] ?? null;
+    }
+
+    /**
+     * The Canada employment amount credited at the lowest provincial or
+     * territorial rate (T4127 factor K4P). Yukon only; 0 everywhere else.
+     */
+    public function provincialEmploymentAmountMaxCents(): int
+    {
+        return $this->provincial['canada_employment_max_cents'] ?? 0;
     }
 }
