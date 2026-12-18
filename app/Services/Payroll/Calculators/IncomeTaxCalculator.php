@@ -17,10 +17,10 @@ use App\Support\Payroll\RoundingPolicy;
  * calls this calculator twice (with and without the lump) and withholds the
  * annual-tax DELTA from the bonus — see PayrollDeductionEngine.
  *
- * v1 notes: the provincial low-income tax reduction (factor S) is applied for
- * British Columbia (see taxReduction()); Ontario's factor S — which sits after
- * the surtax and uses a dependant amount (Y) not yet modelled — is still
- * omitted and slightly over-withholds (a safe direction).
+ * The provincial low-income tax reduction (factor S) is applied for British
+ * Columbia (see taxReduction()) and, from 2027, for Ontario (see
+ * ontarioTaxReduction()). Ontario's dependant amount (Y) isn't modelled, so an
+ * employee who claims dependants for it is over-withheld (a safe direction).
  *
  * Personal credits (K1, K1P, and the Quebec line 10 credit) come from the TD1
  * total claim the way T4127 Chapter 2 reads it: a $0 claim is claim code 0 (no
@@ -99,13 +99,18 @@ class IncomeTaxCalculator
             $tcp = $this->provincialTotalClaim($c, $provincialClaimCents, $c->provincialBpaForIncome($a));
             $k1p = RoundingPolicy::centsTimesRate($tcp, $c->provincialLowestRate());
             $k2p = RoundingPolicy::centsTimesRate($cppEiCreditBase, $c->provincialLowestRate());
+            // K4P — Yukon's credit for the Canada employment amount (0 elsewhere).
+            $k4p = RoundingPolicy::centsTimesRate(min($a, $c->provincialEmploymentAmountMaxCents()), $c->provincialLowestRate());
             // Factor S — provincial low-income tax reduction (BC). Subtracted with
             // the credits here, which is correct for provinces with no surtax.
             $s = $this->taxReduction($c, $a, $t4Basic);
-            $provincialBasic = max(0, $t4Basic - $k1p - $k2p - $s);
+            $provincialBasic = max(0, $t4Basic - $k1p - $k2p - $k4p - $s);
             $surtax = $this->surtax($provincialBasic, $c->provincialSurtax());
             $healthPremium = $this->healthPremium($a, $c->provincialHealthPremium());
-            $provincialAnnual = $provincialBasic + $surtax + $healthPremium;
+            // Ontario's factor S comes off T4 + V1 and never touches the health premium.
+            $provincialAnnual = $provincialBasic + $surtax
+                - $this->ontarioTaxReduction($c, $provincialBasic + $surtax)
+                + $healthPremium;
         }
 
         // Income-tax-exempt employment (status-Indian / treaty): withhold no income
@@ -309,9 +314,8 @@ class IncomeTaxCalculator
      * Returns 0 when the province/period defines no reduction.
      *
      * NOTE: the caller subtracts this alongside K1P/K2P, which is correct for
-     * British Columbia (no surtax). Ontario applies its reduction after the
-     * surtax and uses a dependant amount (Y) not yet modelled — when Ontario is
-     * given a 'tax_reduction', handle it in the surtax path, not here.
+     * British Columbia (no surtax). Ontario's comes after the surtax and has its
+     * own rule: ontarioTaxReduction().
      */
     private function taxReduction(PayrollConstantSet $c, int $aCents, int $basicTaxCents): int
     {
@@ -328,6 +332,24 @@ class IncomeTaxCalculator
         }
 
         return min($basicTaxCents, max(0, $amount));
+    }
+
+    /**
+     * Factor S for Ontario: the lesser of (i) T4 + V1 and (ii) 2 × (S2 + Y) less
+     * T4 + V1, never negative. It wipes out the tax up to S2, then shrinks to
+     * nothing at twice S2. Y, the amount for dependants on Form TD1ON, isn't
+     * modelled and counts as 0 (T4127: any over-deduction is settled on the
+     * employee's return).
+     */
+    private function ontarioTaxReduction(PayrollConstantSet $c, int $taxWithSurtaxCents): int
+    {
+        $basicAmount = $c->ontarioTaxReductionCents();
+
+        if ($basicAmount === null) {
+            return 0;
+        }
+
+        return max(0, min($taxWithSurtaxCents, 2 * $basicAmount - $taxWithSurtaxCents));
     }
 
     /**

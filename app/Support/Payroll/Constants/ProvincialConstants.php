@@ -28,17 +28,27 @@ namespace App\Support\Payroll\Constants;
  *                       second (T4127: V1 = 0.20 × (T4 − t1) + 0.36 × (T4 − t2)).
  *   'health_premium' => [[upper_income_cents, base_cents, rate, cap_cents], ...] (Ontario)
  *   'tax_reduction'  => ['base_cents', 'threshold_cents', 'rate', 'ceiling_cents']
- *                       — the low-income "tax reduction" (factor S), BC (and, when
- *                       modelled, Ontario). See IncomeTaxCalculator::taxReduction().
+ *                       — British Columbia's low-income "tax reduction" (factor S).
+ *                       See IncomeTaxCalculator::taxReduction().
+ *   'ontario_tax_reduction_cents' => int — the basic amount (S2) of Ontario's
+ *                       factor S, from 2027. See IncomeTaxCalculator::ontarioTaxReduction().
+ *   'canada_employment_max_cents' => int — the Canada employment amount Yukon
+ *                       credits at its lowest rate (factor K4P), from 2027.
  *   'quebec'         => [...] Quebec-only bag (abatement, worker deduction, qpp,
  *                       qpp2, ei, qpip)
  *
- * Deliberately omitted (each OVER-withholds slightly, which the employee
+ * Deliberately omitted (unless noted, each OVER-withholds, which the employee
  * reconciles at filing — a safe direction):
- *   - Ontario's factor S tax reduction (needs the after-surtax ordering and the
- *     dependant amount Y; BC's factor S IS applied via 'tax_reduction');
+ *   - Ontario's factor S before 2027, and its dependant amount Y in every year
+ *     (T4127: "If Y is not used, any over deduction of tax will be considered
+ *     when the individual files");
+ *   - Yukon's Canada employment credit (factor K4P) before 2027;
  *   - Alberta's Supplemental Tax Credit (factor K5P, for TD1 claims > ~$60k);
- *   - Manitoba's BPAMB phase-out over $200k–$400k income (the maximum is used).
+ *   - Manitoba's BPAMB phase-out over $200k–$400k income (the maximum is used;
+ *     this one UNDER-withholds).
+ *
+ * The 2027 tables are checked against CRA's printed T4032 and T4008 and Revenu
+ * Québec's TP-1015.TI-V in PublishedTables2027Test.
  *
  * Quebec PROVINCIAL income tax (brackets / BPA / worker deduction) and the QPP /
  * QPP2 / QPIP parameters are published by Revenu Québec, NOT the CRA T4127. The
@@ -676,6 +686,7 @@ final class ProvincialConstants
                     [594000, '0.20'],
                     [760300, '0.36'],
                 ],
+                'ontario_tax_reduction_cents' => 30600, // factor S basic amount S2 $306 (Table 8.2)
                 'health_premium' => [ // Ontario Health Premium (not indexed)
                     [2000000, 0, '0', 0],
                     [3600000, 0, '0.06', 30000],
@@ -880,6 +891,7 @@ final class ProvincialConstants
                 'bpa_min_cents' => 1521400, // $15,214
                 'bpa_phaseout_low_cents' => 18615700,  // $186,157
                 'bpa_phaseout_high_cents' => 26520300, // $265,203
+                'canada_employment_max_cents' => 154000, // factor K4P: CEA $1,540 (Table 8.2)
             ],
         ],
         'QC' => [

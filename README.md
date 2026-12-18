@@ -50,9 +50,12 @@ Entries list has filters, columns and downloads.
 `php artisan app:upgrade` path for both Docker and Forge, and the same material is in
 the in-app docs under **Self-hosting & upgrades** (`/docs/self-hosting`, once signed in).
 
-**Payroll for 2027 is not in this release.** LineLedger 1.5.7 calculates payroll for pay
-dates through December 31, 2026 and refuses later ones rather than use superseded
-rates. The 2027 tables are on the `next` branch, planned for 1.6.0.
+**Payroll for 2027 is in LineLedger 1.6.0, for Canada only, and it is experimental.** It
+covers every province and territory, Quebec included. There is no payroll for the United
+States, the United Kingdom or any other country. Check each pay run against the CRA's
+Payroll Deductions Online Calculator (PDOC), or Revenu Québec's WebRAS for Quebec, before
+you pay employees or send a remittance. LineLedger 1.5.7 and earlier refuse pay dates after
+December 31, 2026.
 
 The software is provided **as is, used at your own risk, and is not a substitute for
 professional accounting or tax advice**. Please read the
@@ -69,7 +72,7 @@ LineLedger is under active development. Our usual rhythm, though not a guarantee
 
 **Planned for 1.6.0.** These are on `next` now and may still change:
 
-- Payroll tables for 2027
+- Payroll for 2027 (Canada only, experimental)
 - Single sign-on (OpenID Connect) for self-hosted installs
 - Subtotal, Discount and Payment items on sales forms
 - REST API: reports, safe retries, conditional writes and incremental sync

@@ -118,7 +118,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on `APP_URL`'s host. The API page now covers only the REST API and links to the
   new page.
 
-- **Payroll for 2027.** The CRA's January 2027 payroll formulas (T4127, 124th edition)
+- **Payroll for 2027 (Canada only, experimental).** Payroll works only for Canadian
+  organizations; there is none for the United States, the United Kingdom or any other
+  country. It is still experimental, so check each pay run against the CRA's Payroll
+  Deductions Online Calculator (PDOC), or Revenu Québec's WebRAS for Quebec, before you pay
+  employees or send a remittance. The CRA's January 2027 payroll formulas (T4127, 124th edition)
   and Revenu Québec's 2027 tables (TP-1015.G-V, TP-1015.F-V and TP-1015.TI-V) are
   loaded, so pay runs dated in 2027 calculate and post instead of being refused. The
   base CPP rate drops from 4.95% to 4.75% (5.75% in all) on maximum pensionable
@@ -141,7 +145,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by hand from the T4127, and Revenu Québec's own worked example from TP-1015.F-V,
   which the engine now matches to the cent ($494.88 and $504.76 a pay).
 
+- **2027 withholding is checked against the CRA's and Revenu Québec's printed tables.** Every
+  2027 row of the CRA's T4032 tables, and of its T4008 tables for 27 and 53 pay periods, was
+  compared with the engine for all provinces and territories, along with deduction codes
+  0 and A on all six schedules of Revenu Québec's TP-1015.TI-V. A sample of those rows is
+  now a test.
+
+- **Ontario's low-income tax reduction (factor S) applies from 2027.** Without it, someone
+  earning up to about $27,000 a year on the basic claim had up to $306 a year too much Ontario
+  tax withheld, recovered only on their tax return. The extra amount for dependants on Form
+  TD1ON is not included yet. Pay dates before 2027 calculate as before.
+
 ### Fixed
+
+- **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
+  each Yukon employee had $98.56 a year too much territorial tax withheld. Pay dates before
+  2027 calculate as before.
+
+- **CPP2 and QPP2 are charged on a small pay late in the year.** A pay at or under the basic
+  exemption ($134.61 biweekly) skipped CPP2 even after the employee had passed the year's
+  maximum pensionable earnings, and CPP2 has no exemption. Such a pay also counts as
+  pensionable earnings now, for the year to date and for T4 box 26. Pay runs already
+  calculated keep their figures.
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
   Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the
