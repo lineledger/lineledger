@@ -4,6 +4,7 @@ use App\Enums\AssetStatus;
 use App\Enums\BillStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\ReceiptStatus;
+use App\Enums\SalesReceiptStatus;
 use App\Enums\TaxReturnStatus;
 use App\Http\Api\ListConfig;
 use Illuminate\Support\Facades\Route;
@@ -300,7 +301,7 @@ it('documents a payment\'s own exchange rate on receipts and bill payments', fun
     }
 });
 
-it('documents a document\'s own exchange rate on invoices, bills, credit memos, cheques and deposits', function (string $resource, string $homeField) {
+it('documents a document\'s own exchange rate on invoices, sales receipts, bills, credit memos, cheques and deposits', function (string $resource, string $homeField) {
     $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
     $schemas = $spec['components']['schemas'];
 
@@ -315,11 +316,69 @@ it('documents a document\'s own exchange rate on invoices, bills, credit memos, 
         ->and($schemas["{$resource}Input"]['required'] ?? [])->not->toContain('fx_rate');
 })->with([
     'invoices' => ['Invoice', 'home_total_cents'],
+    'sales receipts' => ['SalesReceipt', 'home_total_cents'],
     'bills' => ['Bill', 'home_total_cents'],
     'credit memos' => ['CreditMemo', 'home_total_cents'],
     'cheques' => ['Cheque', 'home_amount_cents'],
     'deposits' => ['Deposit', 'home_amount_cents'],
 ]);
+
+it('documents sales receipts, the deposit lines that take them, and what a sales line carries', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+    $schemas = $spec['components']['schemas'];
+
+    // A first-class Sales resource, beside the receipts it is not.
+    expect($spec['paths'])->toHaveKeys(['/sales-receipts', '/sales-receipts/{salesReceipt}', '/sales-receipts/{salesReceipt}/post', '/sales-receipts/{salesReceipt}/void'])
+        ->and($spec['paths']['/sales-receipts']['get']['tags'])->toBe(['Sales'])
+        ->and($spec['paths']['/sales-receipts']['post']['summary'])->toBe('Create (and post) a sales receipt')
+        ->and($spec['paths']['/sales-receipts/{salesReceipt}']['patch']['responses'])->toHaveKeys(['200', '409', '412', '422', '423'])
+        ->and(array_keys($spec['paths']))->toContain('/receipts')
+        ->and(array_search('/sales-receipts', array_keys($spec['paths']), true))->toBeGreaterThan(array_search('/receipts/{receipt}/void', array_keys($spec['paths']), true))
+        ->and(array_search('/sales-receipts', array_keys($spec['paths']), true))->toBeLessThan(array_search('/credit-memos', array_keys($spec['paths']), true));
+
+    // The customer is optional; the number, the currency and the rate are documented.
+    expect($schemas['SalesReceiptInput']['required'])->toBe(['receipt_date', 'deposit_to_account_id', 'lines'])
+        ->and($schemas['SalesReceiptInput']['properties'])->toHaveKeys(['post', 'sales_receipt_no', 'contact_id', 'payment_method_id', 'reference', 'memo', 'currency_code', 'fx_rate'])
+        ->and($schemas['SalesReceiptInput']['properties']['contact_id']['type'])->toBe(['integer', 'null'])
+        ->and($schemas['SalesReceipt']['properties']['contact_id']['type'])->toBe(['integer', 'null'])
+        ->and($schemas['SalesReceipt']['properties'])->toHaveKeys(['sales_receipt_no', 'reference', 'status', 'total_cents', 'currency_code', 'journal_entry_id', 'row_version'])
+        ->and($schemas['SalesReceiptLineInput']['properties'])->toHaveKeys(['line_discount_pct', 'line_discount_cents', 'service_date', 'class_id', 'location_id', 'fund_id', 'rate_pct'])
+        ->and($schemas['SalesReceiptLineInput']['properties']['unit_price_cents']['minimum'])->toBeLessThan(0)
+        ->and($schemas['Tombstone']['properties']['resource']['enum'])->toContain('sales-receipts');
+
+    // Every sales line reports, and takes back, its discount and the rest.
+    expect($schemas['DocumentLine']['properties'])->toHaveKeys(['line_discount_pct', 'line_discount_cents', 'line_markup_pct', 'line_markup_cents', 'service_date', 'class_id', 'location_id', 'fund_id'])
+        ->and($schemas['SalesOrder']['properties']['lines']['items']['properties'])->toHaveKeys(['line_discount_pct', 'line_discount_cents', 'service_date', 'class_id', 'location_id']);
+
+    foreach (['InvoiceLineInput', 'CreditMemoLineInput', 'SalesOrderLineInput'] as $input) {
+        expect($schemas[$input]['properties'])->toHaveKeys(['line_discount_pct', 'line_discount_cents', 'service_date', 'class_id', 'location_id'], $input);
+    }
+
+    expect($schemas['InvoiceLineInput']['properties'])->toHaveKeys(['line_markup_pct', 'line_markup_cents'])
+        ->and($schemas['CreditMemoLineInput']['properties'])->not->toHaveKey('line_markup_pct')
+        ->and($schemas['Invoice']['properties'])->toHaveKeys(['document_discount_pct', 'document_discount_cents'])
+        ->and($schemas['InvoiceInput']['properties'])->toHaveKeys(['document_discount_pct', 'document_discount_cents']);
+
+    // A deposit line names a customer payment, a sales receipt or an account.
+    expect($schemas['Deposit']['properties']['lines']['items']['properties'])->toHaveKeys(['customer_receipt_id', 'sales_receipt_id', 'account_id', 'class_id', 'location_id'])
+        ->and($schemas['DepositInput']['properties']['lines']['items']['properties'])->toHaveKeys(['customer_receipt_id', 'sales_receipt_id', 'account_id', 'class_id', 'location_id']);
+
+    // Both kinds of receipt say which deposit holds them, read-only.
+    expect($schemas['SalesReceipt']['properties']['deposit_id']['type'])->toBe(['integer', 'null'])
+        ->and($schemas['Receipt']['properties']['deposit_id']['type'])->toBe(['integer', 'null'])
+        ->and($schemas['SalesReceiptInput']['properties'])->not->toHaveKey('deposit_id')
+        ->and($schemas['ReceiptInput']['properties'])->not->toHaveKey('deposit_id');
+
+    // What a read returns can be sent back: a Subtotal line's null account, a
+    // Discount line's negative price, and a sales order's qty_ordered.
+    foreach (['InvoiceLineInput', 'SalesReceiptLineInput', 'CreditMemoLineInput', 'SalesOrderLineInput'] as $input) {
+        expect($schemas[$input]['properties']['account_id']['type'])->toBe(['integer', 'null'], $input)
+            ->and($schemas[$input]['properties']['unit_price_cents']['minimum'])->toBeLessThan(0, $input);
+    }
+
+    expect($schemas['SalesOrderLineInput']['properties'])->toHaveKey('qty_ordered')
+        ->and($schemas['DocumentLine']['description'])->toContain('ONE EXCEPTION')->toContain('sales_order_id');
+});
 
 /**
  * Every operation of the served spec as [path, method, operation].
@@ -453,6 +512,7 @@ it('names each status enum after the model\'s own status enum', function (string
     'invoices' => ['invoices', InvoiceStatus::class],
     'bills' => ['bills', BillStatus::class],
     'receipts' => ['receipts', ReceiptStatus::class],
+    'sales receipts' => ['sales-receipts', SalesReceiptStatus::class],
     'tax returns' => ['tax-returns', TaxReturnStatus::class],
     'assets' => ['assets', AssetStatus::class],
 ]);

@@ -12,6 +12,7 @@ use App\Enums\DepositStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\ReceiptStatus;
 use App\Enums\SalesOrderStatus;
+use App\Enums\SalesReceiptStatus;
 use App\Enums\TaxReturnPaymentStatus;
 use App\Enums\TaxReturnStatus;
 use App\Enums\TransferStatus;
@@ -63,6 +64,13 @@ final class ListConfig
             'status' => ReceiptStatus::class,
             'search' => ['receipt_no', 'reference', 'memo'],
             'sortable' => ['receipt_date', 'receipt_no', 'amount_cents', 'id'],
+        ],
+        // A paid sale with no invoice; `receipts` above are payments against invoices.
+        'sales-receipts' => [
+            'date_column' => 'receipt_date',
+            'status' => SalesReceiptStatus::class,
+            'search' => ['sales_receipt_no', 'reference', 'memo'],
+            'sortable' => ['receipt_date', 'sales_receipt_no', 'total_cents', 'id'],
         ],
         'credit-memos' => [
             'date_column' => 'credit_memo_date',

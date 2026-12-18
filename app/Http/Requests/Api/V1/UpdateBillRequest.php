@@ -9,6 +9,8 @@ use Illuminate\Validation\Rule;
 
 class UpdateBillRequest extends FormRequest
 {
+    use KeepsLineOrder;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');

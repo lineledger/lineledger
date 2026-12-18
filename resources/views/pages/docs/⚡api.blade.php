@@ -68,14 +68,14 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         />
 
         <x-docs.callout type="tip">
-            {{ __('Give a storefront sync invoices:write and customers:write rather than sales:write: it can then create customers and invoices but not touch receipts, credit memos, or sales orders, and revoking it never disturbs your other integrations.') }}
+            {{ __('Give a storefront sync invoices:write and customers:write rather than sales:write: it can then create customers and invoices but not touch receipts, sales receipts, credit memos, or sales orders, and revoking it never disturbs your other integrations. A store whose orders are paid at checkout wants sales-receipts:write instead of invoices:write.') }}
         </x-docs.callout>
 
         {{-- ─────────────────────── Document lifecycle ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Document lifecycle') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('POST creates and posts a document by default; send "post": false to create a draft.') }}</li>
-            <li>{{ __('PATCH edits a draft, or reposts a posted document in place where supported (invoices, credit memos, receipts, bills, bill payments, journal entries, deposits, cheques). A voided document is frozen, and so is a journal entry that another document created — an invoice\'s or a bill\'s entry, for example: PATCH /journal-entries/{id} on it returns 409, so change the invoice or bill instead.') }}</li>
+            <li>{{ __('PATCH edits a draft, or reposts a posted document in place where supported (invoices, sales receipts, credit memos, receipts, bills, bill payments, journal entries, deposits, cheques). A voided document is frozen, and so is a journal entry that another document created — an invoice\'s or a bill\'s entry, for example: PATCH /journal-entries/{id} on it returns 409, so change the invoice or bill instead.') }}</li>
             <li>{{ __('Documents without in-place repost (stock adjustments, transfers, tax-return payments) return 409 if edited after posting — void and recreate.') }}</li>
             <li>{{ __('DELETE deletes a draft, keeping a record of it, or voids a posted document with a reversing journal entry (deprecated: the response carries a Deprecation header pointing at POST …/void). DELETE …?permanent=true deletes any document as if it was never entered, whether draft, posted or voided: it returns 204, or 409 listing what still depends on it, or 422 for a closed period. POST …/void voids a posted document. Voiding an already-voided document returns 409.') }}</li>
             <li>{{ __('DELETE /journal-entries/{id} acts on manual entries only. An entry another document created, or the reversing entry a void wrote, returns 422: void that document instead.') }}</li>
@@ -160,7 +160,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         {{-- ─────────────── What's new in 1.6.0 for integrators ─────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What\'s new in 1.6.0 for integrators') }}</flux:heading>
         <flux:text>
-            {{ __('Nothing was removed or renamed, and no request that worked before gets a different status code. Everything new is opt-in:') }}
+            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields that used to be ignored (see Line discounts below) or changes a receipt that a deposit holds (see deposit_id below). Everything else new is opt-in:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>
@@ -171,6 +171,11 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li><code>updated_since</code> — {{ __('every list can return only what changed since your last sync, paged by cursor, and GET /deletions lists what was deleted.') }}</li>
             <li><code>is_active</code> — {{ __('customers, vendors and employees now return it, so a sync can tell when someone was made inactive. An invoice or payment posted to a customer doesn\'t count as a change to them.') }}</li>
             <li>{{ __('Reports') }} — {{ __('GET /reports/trial-balance, profit-and-loss, balance-sheet, cash-flow, general-ledger, ar-aging, ap-aging and sales-tax, with the same figures as the app and the AI assistant, and GET /invoice-lines. A new read-only reports:read scope covers them.') }}</li>
+            <li>{{ __('Sales receipts') }} — {{ __('/sales-receipts records a sale that was paid on the spot, with no invoice, such as an online order paid at checkout. The customer is optional, reference takes the payment processor\'s transaction ID, and it has post and void like any document. It is not /receipts, which are payments against invoices. Its scopes are sales-receipts:read and sales-receipts:write.') }}</li>
+            <li>{{ __('Card payouts') }} — {{ __('a deposit line accepts sales_receipt_id, so one deposit records a card payout: the sales receipts it covers, plus a negative line for the processor\'s fee.') }}</li>
+            <li>{{ __('Line discounts') }} — {{ __('lines on invoices, credit memos, sales orders and sales receipts accept and return line_discount_pct (with line_discount_cents, the amount it works out to), service_date, class_id and location_id; invoices also take line_markup_pct and document_discount_pct. The web app always saved these, but the API ignored them, so an invoice discounted in the web app lost its discount when a client read it and sent it back. A discount is a percentage; for a fixed amount off, add a Discount item line. If you already send these fields, they take effect now.') }}</li>
+            <li><code>deposit_id</code> — {{ __('payments and sales receipts report which deposit holds them. While one does, voiding the receipt, or changing its amount or the account it was received into, is refused with a 422 that names the deposit: take it off the deposit first. A foreign-currency payment or sales receipt can no longer be put on a deposit; receive it straight into the bank account.') }}</li>
+            <li>{{ __('Line order') }} — {{ __('lines are saved in the order you send them. A line sent without a description used to be saved after the lines that had one.') }}</li>
         </ul>
         <flux:text>
             {{ __('The integration guide (docs/api-v1.md in the source) has the details, and what changed for integrators in every release from 1.3.0 to 1.5.6.') }}

@@ -27,6 +27,7 @@ final class ApiRoutePermissionMap
         'sales-orders' => Activity::SalesOrders,
         'invoices' => Activity::Invoices,
         'receipts' => Activity::Receipts,
+        'sales-receipts' => Activity::SalesReceipts,
         'credit-memos' => Activity::CreditMemos,
         'vendors' => Activity::Vendors,
         'employees' => Activity::Employees,

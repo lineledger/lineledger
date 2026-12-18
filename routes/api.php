@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\V1\PaymentTermController;
 use App\Http\Controllers\Api\V1\ReceiptController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SalesOrderController;
+use App\Http\Controllers\Api\V1\SalesReceiptController;
 use App\Http\Controllers\Api\V1\StockAdjustmentController;
 use App\Http\Controllers\Api\V1\TaxAgencyController;
 use App\Http\Controllers\Api\V1\TaxCodeController;
@@ -85,6 +86,8 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('sales-orders', 'salesOrder', SalesOrderController::class, 'sales', ['fulfill', 'cancel']);
         $resource('invoices', 'invoice', InvoiceController::class, 'sales', ['post', 'refund', 'void']);
         $resource('receipts', 'receipt', ReceiptController::class, 'sales', ['post', 'void']);
+        // A paid sale with no invoice (receipts, above, are payments against invoices).
+        $resource('sales-receipts', 'salesReceipt', SalesReceiptController::class, 'sales', ['post', 'void']);
         $resource('credit-memos', 'creditMemo', CreditMemoController::class, 'sales', ['post', 'refund', 'void']);
 
         // ---- AP / Purchasing ----
