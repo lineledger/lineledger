@@ -32,6 +32,9 @@ enum SecurityEvent: string
     case SsoConnected = 'sso_connected';
     case SsoDisconnected = 'sso_disconnected';
     case SsoFailed = 'sso_failed';
+    // The provider said someone logged out there, and their logins through it
+    // ended here too (`sessions` says how many).
+    case SsoLoggedOutByProvider = 'sso_logged_out_by_provider';
 
     case TwoFactorEnabled = 'two_factor_enabled';
     case TwoFactorDisabled = 'two_factor_disabled';
@@ -128,7 +131,7 @@ enum SecurityEvent: string
             self::PasswordReset, self::EmailVerified, self::AccountReclaimed, self::TwoFactorEnabled,
             self::TwoFactorDisabled, self::TwoFactorChallenged, self::TwoFactorPassed, self::TwoFactorFailed,
             self::RecoveryCodeUsed, self::McpConnectionRevoked, self::SsoConnected, self::SsoDisconnected,
-            self::SsoFailed,
+            self::SsoFailed, self::SsoLoggedOutByProvider,
         ], true);
     }
 }

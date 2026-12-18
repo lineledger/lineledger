@@ -11,6 +11,7 @@ use App\Http\Middleware\AuthenticateApiKey;
 use App\Http\Middleware\BindMcpCompany;
 use App\Http\Middleware\CheckIfMatch;
 use App\Http\Middleware\CheckSiteMaintenance;
+use App\Http\Middleware\EndEndedSsoSession;
 use App\Http\Middleware\EnsureAiFeaturesEnabled;
 use App\Http\Middleware\EnsureApiAbility;
 use App\Http\Middleware\EnsureApiPermission;
@@ -101,6 +102,8 @@ return Application::configure(basePath: dirname(__DIR__))
             SecurityHeaders::class,
             CheckSiteMaintenance::class,
             EnsureUserIsActive::class,
+            // A login through the identity provider that was ended there.
+            EndEndedSsoSession::class,
             EnsureLegalAcceptance::class,
             EnsureUserHasCompany::class,
             SetCompanyUrlDefaults::class,
@@ -188,6 +191,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'stripe/webhook',
             // Inbound-email provider webhook — verified by HMAC signature, not CSRF.
             'inbound-email/*',
+            // The identity provider's logout notice: a signed logout token, not a session.
+            'auth/sso/backchannel-logout',
             // CSP violation reports — browsers post them with no CSRF token.
             'csp-report',
         ]);

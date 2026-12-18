@@ -4,6 +4,7 @@ namespace App\Actions\Fortify;
 
 use App\Providers\FortifyServiceProvider;
 use App\Services\Security\TrustedDeviceManager;
+use App\Services\Sso\SsoSessions;
 use Illuminate\Http\Request;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable as FortifyRedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Fortify;
@@ -29,6 +30,9 @@ class RedirectIfTwoFactorAuthenticatable extends FortifyRedirectIfTwoFactorAuthe
      */
     public function handle($request, $next)
     {
+        // A password login: nothing single sign-on left waiting is theirs.
+        app(SsoSessions::class)->forgetPending($request);
+
         $user = $this->validateCredentials($request);
 
         return $this->challenge($request, $user) ?? $next($request);

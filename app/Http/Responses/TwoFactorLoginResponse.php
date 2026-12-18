@@ -5,6 +5,7 @@ namespace App\Http\Responses;
 use App\Http\Responses\Concerns\RedirectsToCurrentCompany;
 use App\Models\User;
 use App\Services\Security\TrustedDeviceManager;
+use App\Services\Sso\SsoSessions;
 use Illuminate\Http\JsonResponse;
 use Laravel\Fortify\Contracts\TwoFactorLoginResponse as TwoFactorLoginResponseContract;
 use Laravel\Fortify\Fortify;
@@ -17,6 +18,11 @@ class TwoFactorLoginResponse implements TwoFactorLoginResponseContract
     public function toResponse($request): Response
     {
         $this->rememberDeviceIfRequested($request);
+
+        // A login through the identity provider counts from now.
+        if ($request->user() instanceof User) {
+            app(SsoSessions::class)->promote($request, $request->user());
+        }
 
         return $request->wantsJson()
             ? new JsonResponse(['two_factor' => false], 200)

@@ -4,6 +4,7 @@ namespace App\Support\Sso;
 
 use App\Models\User;
 use App\Models\UserIdentity;
+use App\Services\Sso\OidcClient;
 use App\Support\Http\CanonicalUrl;
 use App\Support\MailSettings;
 use App\Support\SiteSettings;
@@ -81,6 +82,11 @@ final class SsoSettings
             nameClaim: (string) ($value['name_claim'] ?? 'name'),
             trustEmail: (bool) ($value['trust_email'] ?? false),
             createAccounts: (bool) ($value['create_accounts'] ?? true),
+            groupsClaim: (string) ($value['groups_claim'] ?? SsoProvider::DEFAULT_GROUPS_CLAIM),
+            requiredGroups: array_values(array_filter(
+                (array) ($value['required_groups'] ?? []),
+                fn (mixed $group): bool => is_string($group) && $group !== '',
+            )),
         );
     }
 
@@ -96,6 +102,8 @@ final class SsoSettings
             'name_claim' => $provider->nameClaim,
             'trust_email' => $provider->trustEmail,
             'create_accounts' => $provider->createAccounts,
+            'groups_claim' => $provider->groupsClaim,
+            'required_groups' => $provider->requiredGroups,
         ]);
     }
 
@@ -139,6 +147,47 @@ final class SsoSettings
         $label = self::saved()->label ?? '';
 
         return $label !== '' ? $label : __('single sign-on');
+    }
+
+    /**
+     * Where logging out may lead besides this site: the provider, to log out
+     * there too. A page's security policy only lets its forms go to these.
+     *
+     * @return list<string> origins (scheme, host and port)
+     */
+    public static function logoutOrigins(): array
+    {
+        $provider = self::provider();
+
+        if ($provider === null) {
+            return [];
+        }
+
+        $origins = [];
+
+        foreach ([$provider->issuer, OidcClient::cachedEndSessionEndpoint($provider->issuer)] as $url) {
+            $parts = is_string($url) ? parse_url($url) : false;
+
+            // Only plain host names reach the header: nothing that could end a directive.
+            if (is_array($parts) && in_array($parts['scheme'] ?? null, ['https', 'http'], true)
+                && preg_match('/^[A-Za-z0-9.-]+$/', $parts['host'] ?? '') === 1) {
+                $origins[] = $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '');
+            }
+        }
+
+        return array_values(array_unique($origins));
+    }
+
+    /** Where the provider sends people once it has logged them out too. Registered with it. */
+    public static function postLogoutRedirectUri(): string
+    {
+        return CanonicalUrl::route('login');
+    }
+
+    /** Where the provider tells LineLedger that someone logged out there. Registered with it. */
+    public static function backchannelLogoutUri(): string
+    {
+        return CanonicalUrl::route('sso.backchannel-logout');
     }
 
     /** The one address the provider may send people back to, always on APP_URL. */

@@ -14,6 +14,7 @@ use App\Models\DeadlineNotificationSetting;
 use App\Models\DeadlineOccurrence;
 use App\Models\EmployeePayrollProfile;
 use App\Models\ReportEmailSchedule;
+use App\Models\SsoSession;
 use App\Models\User;
 use App\Services\Deadlines\DeadlineAssignees;
 use Illuminate\Support\Collection;
@@ -242,6 +243,10 @@ class AccessRevoker
 
     protected function forgetSessions(User $user): void
     {
+        // Logins through the identity provider end on any session driver:
+        // EndEndedSsoSession logs out a browser whose login row is gone.
+        SsoSession::query()->where('user_id', $user->id)->delete();
+
         $driver = config('session.driver');
 
         if ($driver === 'database') {

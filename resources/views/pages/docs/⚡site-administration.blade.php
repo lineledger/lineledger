@@ -112,7 +112,11 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Create accounts gives someone new an account the first time they log in. They see no organization’s books until an owner invites them. Turned off, they are told to ask for an account.') }}</li>
             <li>{{ __('Trust email addresses connects people to the account with the same address even when the provider doesn’t say it is verified. Turn it on only if nobody but your own administrators can change an address at the provider.') }}</li>
+            <li>{{ __('Allowed groups or roles lets in only people with at least one of them, one per line and exactly as the provider sends them. Groups claim says which claim lists them, such as groups, realm_access.roles for Keycloak’s realm roles, or roles for Microsoft Entra ID’s app roles. Leave the list empty to let in everyone.') }}</li>
         </ul>
+        <flux:text>
+            {{ __('Register the Post-logout redirect address with the provider too: logging out of LineLedger then logs people out of the provider as well. Where the provider offers back-channel logout, as Keycloak does, register the Back-channel logout address, and logging out at the provider logs them out of LineLedger too. Microsoft Entra ID doesn’t offer it.') }}
+        </flux:text>
         <flux:text>
             {{ __('Anyone can connect their own account under Settings → Security, and a site admin’s account is only ever connected that way. Two-factor authentication still applies after single sign-on. With SSO_ONLY=true in .env, passwords, passkeys, sign-up and password resets are refused; connect your own account first, and set it back to false if the provider is ever down. Disconnect single sign-on, in an account’s row menu on the Users page, is for when the wrong person was connected. If someone’s email address passes to a new person, change the address of the old account instead: disconnecting it would give the new person that account.') }}
         </flux:text>

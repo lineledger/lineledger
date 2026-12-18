@@ -72,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `user_identities` table (not included in organization backups), and `users.password`
   becomes nullable.
 
+- **Single sign-on: logging out at either end, and allowed groups (#343).** Logging out of
+  LineLedger also logs out of the identity provider, so its button no longer logs people
+  straight back in. Logging out at the provider (Keycloak and others with back-channel logout)
+  logs them out of LineLedger too. **Allowed groups or roles** on Site Admin → Single sign-on
+  lets in only people with one of them, checked before any account is created or connected.
+  Register the two new addresses shown there with your provider. Run the migrations: a new
+  `sso_sessions` table, pruned daily by `sso:prune-sessions`.
+
 - **The REST API's OpenAPI spec is now an enforced contract.** Every request and
   response in the API test suite is checked against the served spec
   (`GET /api/v1/openapi.json`), so the document can no longer drift from what the
