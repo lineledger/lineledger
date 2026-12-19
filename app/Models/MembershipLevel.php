@@ -18,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'company_id', 'name', 'default_dues_cents', 'billing_frequency',
-    'revenue_account_id', 'default_terms_id', 'default_tax_code_id', 'is_active',
+    'revenue_account_id', 'default_terms_id', 'default_tax_code_id', 'default_secondary_tax_code_id', 'is_active',
 ])]
 class MembershipLevel extends Model
 {

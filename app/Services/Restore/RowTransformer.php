@@ -393,6 +393,7 @@ final class RowTransformer
             'parent_id' => 'contacts',
             'default_terms_id' => 'payment_terms',
             'default_tax_code_id' => 'tax_codes',
+            'default_secondary_tax_code_id' => 'tax_codes',
             'default_income_account_id' => 'accounts',
             'default_expense_account_id' => 'accounts',
             'preferred_payment_method_id' => 'payment_methods',
@@ -421,6 +422,7 @@ final class RowTransformer
             'revenue_account_id' => 'accounts',
             'default_terms_id' => 'payment_terms',
             'default_tax_code_id' => 'tax_codes',
+            'default_secondary_tax_code_id' => 'tax_codes',
         ],
         'members' => [
             'contact_id' => 'contacts',

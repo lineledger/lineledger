@@ -58,6 +58,8 @@ class UpdateContactRequest extends FormRequest
 
             'default_terms_id' => ['nullable', 'integer', $belongsToCompany('payment_terms')->where('is_active', true)],
             'default_tax_code_id' => ['nullable', 'integer', $belongsToCompany('tax_codes')->where('is_active', true)],
+            // A second default tax (e.g. QST beside GST); both prefill a line.
+            'default_secondary_tax_code_id' => ['nullable', 'integer', 'different:default_tax_code_id', $belongsToCompany('tax_codes')->where('is_active', true)],
             'default_income_account_id' => ['nullable', 'integer', $belongsToCompany('accounts')->where('is_active', true)->where('type', AccountType::Income->value)],
             'default_expense_account_id' => ['nullable', 'integer', $belongsToCompany('accounts')->where('is_active', true)->where('type', AccountType::Expense->value)],
         ];

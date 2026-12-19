@@ -3,6 +3,7 @@
 namespace App\Actions\Contacts;
 
 use App\Models\Contact;
+use App\Models\TaxCode;
 
 /**
  * Creates or updates a Contact in a given role (customer / vendor / employee /
@@ -16,6 +17,7 @@ use App\Models\Contact;
  *   billing_address: {line1,line2,city,region,postal_code,country},
  *   shipping_address: {...},
  *   default_terms_id, default_tax_code_id,
+ *   default_secondary_tax_code_id (absent keeps the stored one while the first is unchanged),
  *   default_income_account_id, default_expense_account_id,
  *   invoice_email_message, estimate_email_message (absent leaves them alone on update)
  */
@@ -53,10 +55,20 @@ final class SaveContact
             'shipping_country' => $data['shipping_address']['country'] ?? null,
 
             'default_terms_id' => $data['default_terms_id'] ?? null,
-            'default_tax_code_id' => $data['default_tax_code_id'] ?? null,
             'default_income_account_id' => $data['default_income_account_id'] ?? null,
             'default_expense_account_id' => $data['default_expense_account_id'] ?? null,
         ];
+
+        // A client that predates the second code sends only the first. The stored
+        // second one belongs beside the stored first, so it stays with it and goes
+        // when the first changes: QST has no place beside a newly picked HST.
+        $primaryTaxId = $data['default_tax_code_id'] ?? null;
+        $secondaryTaxId = match (true) {
+            array_key_exists('default_secondary_tax_code_id', $data) => $data['default_secondary_tax_code_id'],
+            $primaryTaxId !== null && (int) $primaryTaxId === (int) $contact?->default_tax_code_id => $contact?->default_secondary_tax_code_id,
+            default => null,
+        };
+        [$attributes['default_tax_code_id'], $attributes['default_secondary_tax_code_id']] = TaxCode::compactPair($primaryTaxId, $secondaryTaxId);
 
         if (array_key_exists('is_active', $data)) {
             $attributes['is_active'] = (bool) $data['is_active'];

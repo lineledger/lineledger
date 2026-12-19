@@ -54,11 +54,14 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Livewire\Mechanisms\HandleRequests\EndpointResolver;
 use PHPUnit\Framework\ExpectationFailedException;
 use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mime\Email;
 use Tests\Support\Access\ReadOnlyCompanies;
 use Tests\Support\Api\WatchApiWriteLocks;
 use Tests\Support\OpenApi\ValidateAgainstOpenApi;
@@ -1044,4 +1047,17 @@ function emailableEstimate(Company $company, array $customer = [], array $data =
         ]],
         ...$data,
     ]);
+}
+
+/**
+ * The message as the mail server gets it, through the array transport.
+ */
+function deliveredEmail(object $notification): Email
+{
+    $transport = Mail::mailer()->getSymfonyTransport();
+    $transport->flush();
+
+    Notification::route('mail', ['buyer@client.test'])->notifyNow($notification);
+
+    return $transport->messages()->last()->getOriginalMessage();
 }

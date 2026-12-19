@@ -6,6 +6,7 @@ use App\Enums\ExpenseStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Concerns\AppliesBusinessUse;
 use App\Livewire\Concerns\EntersExchangeRate;
+use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Livewire\Concerns\ManagesPayeeCombo;
@@ -39,6 +40,7 @@ new #[Title('Expense')] class extends Component
 {
     use AppliesBusinessUse;
     use EntersExchangeRate;
+    use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
     use ManagesPayeeCombo;
@@ -181,14 +183,17 @@ new #[Title('Expense')] class extends Component
 
     /**
      * Default the memo to the supplier's account number, mirroring the cheque
-     * flow. The user can still overwrite it. A payee who is only a customer
-     * has no such number (Contact::paymentMemoDefault()).
+     * flow, and fill blank lines with their default account and tax. The user
+     * can still overwrite any of it. A payee who is only a customer has no
+     * such number (Contact::paymentMemoDefault()).
      */
     protected function afterPayeeSelected(Contact $contact): void
     {
         if ($this->memo === '' && ($memo = $contact->paymentMemoDefault()) !== null) {
             $this->memo = $memo;
         }
+
+        $this->fillVendorLineDefaults($contact);
     }
 
     protected function emptyLine(): array
