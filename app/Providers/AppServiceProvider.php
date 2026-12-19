@@ -45,6 +45,7 @@ use App\Support\CurrentCompany;
 use App\Support\Http\CanonicalUrl;
 use App\Support\Http\DnsHostResolver;
 use App\Support\MailSettings;
+use App\Support\Validation\CappedListValidator;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
@@ -52,6 +53,7 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
+use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Events\Routing;
@@ -65,6 +67,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Factory as ValidationFactory;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Mcp\Facades\Mcp;
 use Laravel\Passport\Passport;
@@ -239,6 +242,12 @@ class AppServiceProvider extends ServiceProvider
         // Mail settings saved in /admin/mail win over MAIL_*; with neither, mail
         // goes to the log instead of failing. Applied when something first sends.
         $this->callAfterResolving('mail.manager', fn () => MailSettings::apply());
+
+        // Every validator refuses a list over its own max before it writes out
+        // the rules for each item in it. See CappedListValidator.
+        $this->callAfterResolving('validator', fn (ValidationFactory $factory) => $factory->resolver(
+            fn (Translator $translator, array $data, array $rules, array $messages, array $attributes): CappedListValidator => new CappedListValidator($translator, $data, $rules, $messages, $attributes),
+        ));
     }
 
     /**

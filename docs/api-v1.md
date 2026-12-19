@@ -39,7 +39,8 @@ list filters under "Exact-match filters on lists" below, the sales-line fields u
 read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
 longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
 deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
-below). The spec got stricter and more complete:
+below). Three lists that had no limit take at most 1,000 items (see "A list over its
+limit"). The spec got stricter and more complete:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.
@@ -69,6 +70,12 @@ below). The spec got stricter and more complete:
   a `from` / `to` that isn't a date, used to end in a server error. Each is now a
   `validation-failed` problem naming the parameter, and so is an array `per_page`
   on a list, which was read as 1. A single value behaves as before.
+- **A list over its limit is refused at once.** `lines` and `applications` take at
+  most 1,000 items, and a longer list is a `422` on that field, as before. The items
+  are no longer checked as well, so `errors` has the one message instead of one or
+  more for every item, and the answer takes milliseconds instead of seconds. A tax
+  return's `adjustments`, a Flat Rate Scheme's `rates` and the `lines` of
+  `POST /sales-orders/{id}/fulfill` had no limit; they take at most 1,000 now too.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
   `500` everywhere, `404` wherever there's an id in the path, `422` on every write
   (including a delete refused by a closed period) and `423` where edit locks apply.
@@ -2137,6 +2144,8 @@ Laravel's `message` and `errors`, inside the problem:
 Common causes:
 
 - Missing required field.
+- A list longer than its limit (`maxItems` in the spec: 1,000 `lines` or
+  `applications`). `errors` then names the list and nothing inside it.
 - A foreign key from a **different company** (`contact_id`, `account_id`,
   `tax_code_id`, `terms_id`, `item_id`, `payment_method_id`,
   `deposit_to_account_id`). Every `*_id` is validated against the calling key's

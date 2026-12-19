@@ -367,6 +367,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lines. Where a Subtotal or a percentage Discount line follows the lines it works on,
   that could change its amount. No migration.
 
+- **A list over its limit is refused at once.** A document takes at most 1,000 lines,
+  but every line sent was checked before they were counted: 50,000 empty lines, a
+  150 KB request to the REST API, took up to 15 seconds and 600 MB of memory to be
+  refused, or ended in a server error where PHP may not use that much. The lines are
+  now counted first, for every list with a limit, in the REST API and the web app. The
+  message is the same, without an error for each line after it. Through the REST API,
+  a tax return's `adjustments`, a Flat Rate Scheme's `rates` and the `lines` of a sales
+  order fulfillment had no limit, and now take at most 1,000 as well. No migration.
+
 ### Security
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`

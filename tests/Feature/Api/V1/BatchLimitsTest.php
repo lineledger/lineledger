@@ -361,7 +361,12 @@ it('keeps the status of a refusal whose list of errors is too large', function (
     $this->freezeSecond();
     config(['api.batch.response_budget_mb' => 1]);
 
-    $refused = ['method' => 'POST', 'path' => '/journal-entries', 'body' => ['entry_date' => '2026-05-20', 'lines' => array_fill(0, 5000, ['memo' => null])], 'idempotency_key' => 'too-many-errors'];
+    // A list over its cap is refused with one error (CappedListRulesTest), so this takes a route of its own.
+    Route::post('api/v1/finds-fault', fn () => ProblemResponse::make(ProblemType::ValidationFailed, 'Nothing about this is right.', [
+        'errors' => array_fill_keys(array_map(fn (int $i): string => "field_{$i}", range(1, 9000)), [str_repeat('x', 120)]),
+    ]))->middleware(['api', 'auth.api_key', 'api.idempotency']);
+
+    $refused = ['method' => 'POST', 'path' => '/finds-fault', 'idempotency_key' => 'too-many-errors'];
     $response = $this->postJson('/api/v1/batch', ['operations' => [$refused, batchCreateCustomer('After'), $refused]], $this->h)->assertOk();
 
     $detail = 'This operation answered 422. The rest of what it answered is over the 1 MB a batch can hold, so it is left out. Send the operation as a request of its own to read it.';
@@ -372,11 +377,11 @@ it('keeps the status of a refusal whose list of errors is too large', function (
         ->and($response->json('data.2'))->toBe(['status' => 422, 'headers' => ['Idempotent-Replayed' => 'true'], 'body' => $body]);
 
     // On its own: the refusal itself, with its errors.
-    $this->postJson('/api/v1/journal-entries', $refused['body'], $this->h + ['Idempotency-Key' => 'too-many-errors'])
+    $this->postJson('/api/v1/finds-fault', [], $this->h + ['Idempotency-Key' => 'too-many-errors'])
         ->assertUnprocessable()
         ->assertHeader('Idempotent-Replayed', 'true')
         ->assertJsonPath('type', ProblemResponse::typeUri(ProblemType::ValidationFailed))
-        ->assertJsonStructure(['errors' => ['lines', 'lines.4999.account_id']]);
+        ->assertJsonCount(9000, 'errors');
 });
 
 it('gives a write too large to show a null record when its answer names none', function () {
