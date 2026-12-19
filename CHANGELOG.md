@@ -262,6 +262,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name a documented operation with a body its schema accepts, and every response and
   error shown must match. `TODOS.md` records the changes held back for an API v2.
 
+- **A walkthrough for connecting an online store.** The API guide has a new section,
+  "Syncing an online store" (`docs/api-v1.md` §5.6, linked from Documentation → API), for
+  people who write a shop plug-in and have never kept books. It follows a WooCommerce order
+  to the bank statement: connecting, matching the shop's taxes and payment methods to the
+  books, customers, paid and unpaid orders, card payouts, past orders, staying in step
+  afterwards and what to do when a request is refused. It includes a PHP function that turns
+  a WooCommerce order into a sales receipt, which the test suite runs. No migration.
+
 - **Connecting an AI assistant is easier to find.** The MCP documentation moves off
   the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
   with your own organizations' server URLs, ready to copy, and steps for adding
@@ -382,6 +390,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page's plain script tag ran nothing and the reference stayed blank. The page now loads
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
+
+- **Documentation → API describes errors and retries correctly.** The page said a `429`
+  carries no `Retry-After` or `X-RateLimit-*` headers (it carries both), that every error
+  is a bare JSON envelope with only a message (errors are RFC 9457 problem objects with a
+  stable `type`), and that the way to retry a create safely is to send your own document
+  number, without a word of the `Idempotency-Key` header. It also left out the `412` an
+  out-of-date `If-Match` gets, and the `403` for a key whose creator may not do something.
+  No migration.
 
 - **Discounts survive a round trip through the REST API.** Lines on invoices, credit
   memos and sales orders now accept and return their own discount (`line_discount_pct`,

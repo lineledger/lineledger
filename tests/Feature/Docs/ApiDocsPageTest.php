@@ -37,3 +37,21 @@ it('sends people building a connect link to the section of the guide that explai
         ->assertOk()
         ->assertSee("(docs/api-v1.md dans le code source, section {$heading[1]})", escape: false);
 });
+
+it('links the online store walkthrough by the number and the anchor it has in the guide', function () {
+    $guide = (string) file_get_contents(base_path('docs/api-v1.md'));
+    expect(preg_match('/^### ((\d+)\.(\d+) Syncing an online store)$/m', $guide, $heading))->toBe(1);
+
+    $number = "{$heading[2]}.{$heading[3]}";
+    $anchor = $heading[2].$heading[3].'-syncing-an-online-store';
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->get(route('docs.api'))
+        ->assertOk()
+        ->assertSee("docs/api-v1.md#{$anchor}", escape: false)
+        ->assertSee("(docs/api-v1.md in the source, section {$number})", escape: false);
+
+    $this->actingAs($user)->get(route('docs.api', ['lang' => 'fr']))
+        ->assertOk()
+        ->assertSee("(docs/api-v1.md dans le code source, section {$number})", escape: false);
+});

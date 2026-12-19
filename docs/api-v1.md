@@ -2347,6 +2347,767 @@ An account appears only when its balance isn't zero, in the column of the side i
 sits on. The two totals are equal in a balanced ledger. To drill into an account,
 page its lines with `GET /reports/general-ledger?account_id=1&start=2026-05-01&end=2026-05-31`.
 
+### 5.6 Syncing an online store
+
+This walkthrough is for someone who writes a shop plug-in and has never kept books. It
+takes an order from checkout to the bank statement. WooCommerce is the example; a
+Shopify app or your own store makes the same calls, and only the shop's field names
+differ.
+
+The requests run in order, each using ids from the answers before it. They were run
+against a sample Canadian company and the answers are the ones it gave.
+[`jq`](https://jqlang.org) cuts them down to the fields that matter here.
+
+1. [Connect the shop](#connect-the-shop)
+2. [Map the shop to the books](#map-the-shop-to-the-books), once
+3. [Customers](#customers)
+4. [A paid order](#a-paid-order) is a sales receipt
+5. [An order that isn't paid yet](#an-order-that-isnt-paid-yet) is an invoice, then a payment
+6. [The card payout](#the-card-payout) is a deposit
+7. [Order history](#order-history) goes through `/batch`
+8. [Staying in step](#staying-in-step) afterwards
+9. [When something goes wrong](#when-something-goes-wrong)
+
+Six words you will meet:
+
+- **Post**: put a document in the books. Creating one posts it, unless you send
+  `"post": false` ([§4.1](#41-drafts)).
+- **Sales receipt**: a sale that was paid on the spot.
+- **Invoice**: a sale the customer still owes.
+- **Income account**: where a sale is counted, such as "Sales". Every line names one.
+- **Undeposited Funds**: an account for money the card processor has taken and not yet
+  paid out to the bank.
+- **Tax code**: one sales tax at one rate, and the government it is owed to.
+
+#### Connect the shop
+
+On your settings screen, ask for the address of the LineLedger site. Beside it put a
+**Connect** button that opens the
+[connect link](#14-connect-link-a-key-without-copy-and-paste), and a field for pasting a
+key made by hand ([§5.1](#51-mint-a-key)). Ask for what the sync uses and nothing more:
+
+```text
+sales:write,deposits:write,accounts:read,tax-codes:read,payment-methods:read,webhook-endpoints:write
+```
+
+`sales:write` covers customers, sales receipts, invoices and payments. Add `items:read`
+if you match products to LineLedger items. The `redirect_uri` can be your own screen in
+the WordPress admin, `https://shop.example/wp-admin/admin.php?page=lineledger`: the
+`code` and `state` are added to the query it already has. Call LineLedger from your
+server only: in the browser, anyone could read the key.
+
+Then make `GET /me` your **Test connection** button:
+
+```bash
+curl -s https://your-host/api/v1/me -H "Authorization: Bearer $KEY" | jq '.data.organization'
+```
+
+The answer, when the key works (a `401` means it doesn't):
+
+```json
+{
+  "name": "Demo Company Inc.",
+  "slug": "demo",
+  "country": "CA",
+  "region": "ON",
+  "currency_code": "CAD",
+  "timezone": "America/New_York",
+  "fiscal_year_start_month": 1,
+  "lock_date": "2026-11-30"
+}
+```
+
+Show the name, so people see which organization they connected. Keep three of the rest:
+
+- **`timezone`** decides which day a sale falls on.
+- **`currency_code`** is the home currency. An order in another one can only be recorded
+  if the organization has turned that currency on (see
+  [Sales receipts](#sales-receipts)).
+- **`lock_date`**: the books are closed up to and including this day. A sale dated on or
+  before it is refused. The date moves, so read it again before a big import.
+
+The same answer has `access`, what the key may do with each resource
+([§1.3](#13-check-a-key)). Check `create` on `sales-receipts`, `customers` and
+`deposits` now and say what is missing, before the first order fails.
+
+#### Map the shop to the books
+
+Somebody who knows the books makes these choices once, on your settings screen. Fill
+the lists from LineLedger and save the `id`s: names and codes can change, ids don't.
+
+```bash
+# Where a sale is counted
+curl -s "https://your-host/api/v1/accounts?type=income&is_active=true&per_page=100" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, code, name}'
+
+# Where the money lands
+curl -s "https://your-host/api/v1/accounts?subtype=bank,undeposited_funds&is_active=true&per_page=100" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, code, name, subtype}'
+
+# Taxes
+curl -s "https://your-host/api/v1/tax-codes?is_active=true&per_page=100" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, code, name}'
+
+# Payment methods
+curl -s "https://your-host/api/v1/payment-methods?is_active=true&per_page=100" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, name}'
+```
+
+```text
+{"id":34,"code":"4000","name":"Sales"}
+{"id":35,"code":"4100","name":"Services"}
+{"id":36,"code":"4900","name":"Other Income"}
+
+{"id":1,"code":"1000","name":"Chequing","subtype":"bank"}
+{"id":2,"code":"1010","name":"Savings","subtype":"bank"}
+{"id":4,"code":"1200","name":"Undeposited Funds","subtype":"undeposited_funds"}
+
+{"id":5,"code":"EX","name":"Exempt"}
+{"id":1,"code":"GST","name":"GST (5%)"}
+{"id":3,"code":"HST-NS","name":"HST Nova Scotia (15%)"}
+{"id":2,"code":"HST-ON","name":"HST Ontario (13%)"}
+{"id":11,"code":"PST-BC","name":"PST British Columbia (7%)"}
+{"id":4,"code":"ZR","name":"Zero-rated (0%)"}
+
+{"id":1,"name":"Cash"}
+{"id":2,"name":"Cheque"}
+{"id":6,"name":"Credit card"}
+{"id":3,"name":"E-transfer"}
+{"id":4,"name":"EFT"}
+{"id":5,"name":"Wire"}
+```
+
+- **Income accounts:** one for products, one for shipping, one for fees. They can be the
+  same one. If each product can have its own, offer this list on the product screen too.
+- **Each payment gateway** (the order's `payment_method`; the shop lists its gateways at
+  `GET /wp-json/wc/v3/payment_gateways`) gets two answers: a payment method, and where
+  the money lands. A card processor pays out later, many sales at once: choose
+  Undeposited Funds. Money that arrives by itself, like a bank transfer (`bacs`), goes
+  to the bank account.
+- **Each of the shop's tax rates** (`GET /wp-json/wc/v3/taxes`) gets a tax code. Match
+  the tax, not just the percentage: two places can charge the same rate and be owed
+  separately. If there is no tax code for a rate, ask for one to be added (Settings →
+  Lists → Tax codes) and don't pick a near one. It needs a tax agency, or LineLedger
+  refuses the amounts you send for it. Leave out codes whose `applies_to` is
+  `purchase_only`.
+- **A line has room for two tax codes**, which is enough for GST and PST or GST and QST.
+  If the shop charges three rates on one line, map two that are owed to the same agency
+  to one tax code and send their sum.
+
+#### Customers
+
+A guest order (`customer_id` is `0`) needs no customer. Leave `contact_id` out of the
+sale and skip this step.
+
+For anyone else, use the LineLedger id you stored the last time. If you have none, look
+for your own number, then for the email address:
+
+```bash
+curl -s "https://your-host/api/v1/customers?account_no=WC-25" \
+  -H "Authorization: Bearer $KEY" | jq -c '[.data[].id]'
+
+curl -s "https://your-host/api/v1/customers?email=maya.chen%40example.com" \
+  -H "Authorization: Bearer $KEY" | jq -c '[.data[].id]'
+```
+
+Both answer `[]`, so this one is new:
+
+```bash
+curl -s -X POST https://your-host/api/v1/customers \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: customer-25-1" \
+  -d '{
+    "display_name": "Maya Chen",
+    "first_name": "Maya",
+    "last_name": "Chen",
+    "email": "maya.chen@example.com",
+    "phone": "604-555-0142",
+    "account_no": "WC-25",
+    "billing_address": {
+      "line1": "1200 Granville Street",
+      "city": "Vancouver",
+      "region": "BC",
+      "postal_code": "V6Z 1M4",
+      "country": "CA"
+    }
+  }' | jq -c '.data | {id, account_no, row_version}'
+```
+
+```text
+{"id":18,"account_no":"WC-25","row_version":1}
+```
+
+Store `id` and `row_version` with the shop's customer.
+
+- **`account_no` is where your own id goes.** People see it on the customer and can
+  search for it. Put a prefix in front, so two shops can't both be customer 25.
+- **Nothing stops two customers from having the same number or email.** Look first, and
+  create customers from one queue, or two orders placed at once make two customers. If a
+  search finds more than one, ask; don't guess.
+- **Percent-encode the email** in the query: a `+` in it arrives as a space otherwise.
+- **An update replaces the whole customer.** Read it, change what changed, send all of it
+  back. `If-Match` refuses the write if somebody edited the customer in between
+  ([§2.4](#24-versions-etag-and-if-match)):
+
+```bash
+curl -s https://your-host/api/v1/customers/18 \
+  -H "Authorization: Bearer $KEY" | jq '.data | .phone = "604-555-0199"' > customer.json
+
+curl -s -X PATCH https://your-host/api/v1/customers/18 \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H 'If-Match: "1"' \
+  -d @customer.json | jq -c '.data | {id, phone, account_no, row_version}'
+```
+
+```text
+{"id":18,"phone":"604-555-0199","account_no":"WC-25","row_version":2}
+```
+
+#### A paid order
+
+Record an order once it has been paid, which is when its `date_paid_gmt` is set. Until
+then no money has come in, whatever its status says.
+
+Here is order 1042, as `GET /wp-json/wc/v3/orders/1042` or an `order.updated` webhook
+gives it, with only the fields you need. Two mugs at 24.00 with a 10% coupon, 12.00 for
+shipping, 5.00 for gift wrapping, plus 5% GST (the shop's rate 3) and 7% PST (rate 4):
+
+```json
+{
+  "id": 1042,
+  "number": "1042",
+  "currency": "CAD",
+  "prices_include_tax": false,
+  "customer_id": 25,
+  "payment_method": "stripe",
+  "transaction_id": "ch_3QXk2eLkdIwHu7ix0tJ9aB1c",
+  "date_paid_gmt": "2026-12-13T02:14:09",
+  "total": "67.42",
+  "line_items": [
+    {
+      "name": "Ceramic mug",
+      "quantity": 2,
+      "subtotal": "48.00",
+      "subtotal_tax": "5.76",
+      "total": "43.20",
+      "total_tax": "5.18",
+      "taxes": [{ "id": 3, "total": "2.16" }, { "id": 4, "total": "3.02" }]
+    }
+  ],
+  "shipping_lines": [
+    {
+      "method_title": "Flat rate",
+      "total": "12.00",
+      "total_tax": "1.44",
+      "taxes": [{ "id": 3, "total": "0.60" }, { "id": 4, "total": "0.84" }]
+    }
+  ],
+  "fee_lines": [
+    {
+      "name": "Gift wrapping",
+      "total": "5.00",
+      "total_tax": "0.60",
+      "taxes": [{ "id": 3, "total": "0.25" }, { "id": 4, "total": "0.35" }]
+    }
+  ],
+  "coupon_lines": [{ "code": "MUGS10", "discount": "4.80" }]
+}
+```
+
+It becomes one [sales receipt](#sales-receipts):
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1042-1" \
+  -d '{
+    "sales_receipt_no": "WC-1042",
+    "contact_id": 18,
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "payment_method_id": 6,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB1c",
+    "currency_code": "CAD",
+    "memo": "WooCommerce order 1042",
+    "prices_include_tax": false,
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":2400,"line_discount_cents":480,"account_id":34,"tax_code_id":1,"tax_override_cents":216,"secondary_tax_code_id":11,"secondary_tax_override_cents":302},
+      {"description":"Flat rate","quantity":"1","unit_price_cents":1200,"line_discount_cents":0,"account_id":36,"tax_code_id":1,"tax_override_cents":60,"secondary_tax_code_id":11,"secondary_tax_override_cents":84},
+      {"description":"Gift wrapping","quantity":"1","unit_price_cents":500,"line_discount_cents":0,"account_id":34,"tax_code_id":1,"tax_override_cents":25,"secondary_tax_code_id":11,"secondary_tax_override_cents":35}
+    ]
+  }' | jq -c '.data | {id, sales_receipt_no, status, subtotal_cents, tax_cents, total_cents, row_version}'
+```
+
+```text
+{"id":1,"sales_receipt_no":"WC-1042","status":"posted","subtotal_cents":6020,"tax_cents":722,"total_cents":6742,"row_version":3}
+```
+
+`total_cents` is 6742 and the customer paid 67.42. **Compare the two every time.** If they
+differ, something was mapped wrong.
+
+**Field by field**, the WooCommerce order on the left:
+
+- `number` → `sales_receipt_no`, with a prefix. LineLedger refuses a number it already
+  has, so an order can't be recorded twice.
+- `customer_id` → `contact_id`, through the customer you stored. `0` → leave it out.
+- `date_paid_gmt` → `receipt_date`, as a date in the organization's `timezone`. Order
+  1042 was paid at 02:14 GMT on the 13th, when it was still the 12th in New York.
+- `payment_method` → `deposit_to_account_id` and `payment_method_id`, from your mapping.
+- `transaction_id` → `reference`, which is how you match a payout later.
+- `currency` → `currency_code`. The answer says `null` when it is the home currency.
+- `id` → `memo`, or wherever you like. It isn't always the same as `number`.
+- `prices_include_tax` → `prices_include_tax` ([below](#when-the-shops-prices-include-tax)).
+- `line_items[]`, `shipping_lines[]` and `fee_lines[]` → one line each, in `lines`:
+  - `name`, or `method_title` for shipping → `description`
+  - `quantity` → `quantity`, as a string; `"1"` for shipping and fees
+  - `subtotal` ÷ `quantity` → `unit_price_cents`
+  - `subtotal` − `total`, what the coupons took off → `line_discount_cents`
+  - `taxes[].id` → `tax_code_id` and `secondary_tax_code_id`, from your mapping
+  - `taxes[].total` → `tax_override_cents` and `secondary_tax_override_cents`
+  - `sku` → `item_id`, if you match products to items (`GET /items?sku=…`). Do it when
+    LineLedger counts the stock; a sale then takes it off the shelf, and is refused with
+    `insufficient-stock` when there isn't enough.
+- `coupon_lines[]` → nothing. The lines' `total` already has the coupons taken off.
+- `total` → nothing. Compare it with the `total_cents` you get back.
+
+**The amounts.** WooCommerce sends a line's amounts as decimal strings, always without
+tax, with the tax beside them. LineLedger takes whole cents. Round, don't cut: in PHP
+`"19.99" * 100` is a hair under 1999, and `(int)` makes it 1998.
+
+Send the shop's own tax, not just the tax codes. Tax worked out a second time can land a
+cent away from what the customer paid
+([Recording tax as it was charged](#recording-tax-as-it-was-charged)).
+
+This function does all of it. `$order` is the order as above, and `$map` is what was
+chosen in [Map the shop to the books](#map-the-shop-to-the-books):
+
+```php
+function lineledgerCents(string $amount): int
+{
+    return (int) round((float) $amount * 100);
+}
+
+function lineledgerSalesReceipt(array $order, array $map): array
+{
+    $inclusive = $order['prices_include_tax'];
+    $lines = [];
+    $total = 0;
+
+    foreach (['line_items', 'shipping_lines', 'fee_lines'] as $kind) {
+        foreach ($order[$kind] as $item) {
+            // What was charged for the line, and the same before coupons.
+            $charged = lineledgerCents($item['total']) + ($inclusive ? lineledgerCents($item['total_tax']) : 0);
+            $before = isset($item['subtotal'])
+                ? lineledgerCents($item['subtotal']) + ($inclusive ? lineledgerCents($item['subtotal_tax']) : 0)
+                : $charged;
+
+            // 10.00 for three is 3.3333 each. Round the price up, and let the
+            // discount take the extra cents off again along with the coupon.
+            $quantity = $item['quantity'] ?? 1;
+            $price = (int) ceil($before / $quantity);
+
+            $line = [
+                'description' => $item['name'] ?? $item['method_title'],
+                'quantity' => (string) $quantity,
+                'unit_price_cents' => $price,
+                'line_discount_cents' => $price * $quantity - $charged,
+                'account_id' => $map['accounts'][$kind],
+            ];
+
+            // The shop's tax per tax code. Two rates can share a code.
+            $taxes = [];
+            foreach ($item['taxes'] as $tax) {
+                $code = $map['tax_codes'][$tax['id']]
+                    ?? throw new RuntimeException("Tax rate {$tax['id']} has no tax code.");
+                $taxes[$code] = ($taxes[$code] ?? 0) + lineledgerCents($tax['total']);
+            }
+
+            foreach (array_keys($taxes) as $i => $code) {
+                $prefix = ['', 'secondary_'][$i] ?? throw new RuntimeException('A line has room for two tax codes.');
+                $line["{$prefix}tax_code_id"] = $code;
+                $line["{$prefix}tax_override_cents"] = $taxes[$code];
+            }
+
+            $lines[] = $line;
+            $total += $charged + ($inclusive ? 0 : array_sum($taxes));
+        }
+    }
+
+    // The shop may round the order as a whole: settle a stray cent or two on a
+    // line of its own. More than that is a mistake, not rounding.
+    $difference = lineledgerCents($order['total']) - $total;
+    if (abs($difference) > count($lines)) {
+        throw new RuntimeException("The lines of order {$order['number']} are {$difference} cents away from its total.");
+    }
+    if ($difference !== 0) {
+        $lines[] = ['description' => 'Rounding', 'quantity' => '1', 'unit_price_cents' => $difference, 'account_id' => $map['accounts']['line_items']];
+    }
+
+    $paid = new DateTimeImmutable($order['date_paid_gmt'], new DateTimeZone('UTC'));
+
+    return [
+        'sales_receipt_no' => 'WC-'.$order['number'],
+        'contact_id' => $order['customer_id'] === 0 ? null : $map['contacts'][$order['customer_id']],
+        'receipt_date' => $paid->setTimezone(new DateTimeZone($map['timezone']))->format('Y-m-d'),
+        'deposit_to_account_id' => $map['gateways'][$order['payment_method']]['deposit_to_account_id'],
+        'payment_method_id' => $map['gateways'][$order['payment_method']]['payment_method_id'],
+        'reference' => $order['transaction_id'],
+        'currency_code' => $order['currency'],
+        'memo' => 'WooCommerce order '.$order['id'],
+        'prices_include_tax' => $inclusive,
+        'lines' => $lines,
+    ];
+}
+
+$map = [
+    'timezone' => 'America/New_York',                      // GET /me
+    'accounts' => ['line_items' => 34, 'shipping_lines' => 36, 'fee_lines' => 34],
+    'gateways' => ['stripe' => ['deposit_to_account_id' => 4, 'payment_method_id' => 6]],
+    'tax_codes' => [3 => 1, 4 => 11, 5 => 2],              // the shop's rate id => tax_code_id
+    'contacts' => [25 => 18],                              // the shop's customer id => contact_id
+];
+```
+
+An order that comes to 0.00, paid entirely by a coupon, has nothing to record. LineLedger
+refuses it, so skip it.
+
+##### When the shop's prices include tax
+
+Some shops show prices with the tax already in them, and the order says
+`prices_include_tax: true`. WooCommerce still sends the amounts without tax. Three
+coasters at 4.99 with 13% HST inside arrive as `total: "13.25"` and `total_tax: "1.72"`,
+and 13.25 doesn't divide by three. So add the tax back, send the price people saw, and
+say that it includes tax. The function above does that. This one is a guest's order, so there
+is no `contact_id`:
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1044-1" \
+  -d '{
+    "sales_receipt_no": "WC-1044",
+    "receipt_date": "2026-12-13",
+    "deposit_to_account_id": 4,
+    "payment_method_id": 6,
+    "reference": "ch_3QXm81LkdIwHu7ix1aB2cD3e",
+    "memo": "WooCommerce order 1044",
+    "prices_include_tax": true,
+    "lines": [
+      {"description":"Cork coaster","quantity":"3","unit_price_cents":499,"account_id":34,"tax_code_id":2,"tax_override_cents":172}
+    ]
+  }' | jq -c '.data | {id, sales_receipt_no, subtotal_cents, tax_cents, total_cents}'
+```
+
+```text
+{"id":2,"sales_receipt_no":"WC-1044","subtotal_cents":1325,"tax_cents":172,"total_cents":1497}
+```
+
+##### Sending it again
+
+Send orders from a job queue, not from the checkout page, and make the
+`Idempotency-Key` when you queue the order. Then a lost answer is harmless
+([§5.4](#54-retries-and-idempotency)):
+
+- **Keep the key** while you retry the same body, after a timeout, a `429` or a `5xx`. If
+  the first try did go through, you get its answer back with `Idempotent-Replayed: true`
+  and nothing is recorded twice.
+- **Make a new key** once you have dealt with a refusal. For 24 hours the old key repeats
+  the old answer, and with a changed body it is a `422` `idempotency-key-reused`.
+- **After 24 hours** the order number still protects you. A second try is refused:
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/validation-failed",
+  "title": "Validation failed",
+  "status": 422,
+  "detail": "The sales receipt no has already been taken.",
+  "message": "The sales receipt no has already been taken.",
+  "errors": {
+    "sales_receipt_no": ["The sales receipt no has already been taken."]
+  }
+}
+```
+
+Then find the one that is there. `search` matches part of a number too, so compare the
+whole of it:
+
+```bash
+curl -s "https://your-host/api/v1/sales-receipts?search=WC-1042" \
+  -H "Authorization: Bearer $KEY" \
+  | jq -c '.data[] | select(.sales_receipt_no == "WC-1042") | {id, status, total_cents, row_version}'
+```
+
+```text
+{"id":1,"status":"posted","total_cents":6742,"row_version":3}
+```
+
+#### An order that isn't paid yet
+
+Most unpaid orders are just waiting: leave them alone until `date_paid_gmt` is set. Use an
+invoice only when the goods go out first and the customer owes you for them, such as a
+wholesale buyer with 30 days to pay. An invoice always needs a customer. Its lines are
+built exactly like a sales receipt's:
+
+```bash
+curl -s -X POST https://your-host/api/v1/invoices \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1043-1" \
+  -d '{
+    "invoice_no": "WC-1043",
+    "contact_id": 18,
+    "invoice_date": "2026-12-10",
+    "due_date": "2027-01-09",
+    "memo": "WooCommerce order 1043",
+    "lines": [
+      {"description":"Serving bowl","quantity":"4","unit_price_cents":3000,"account_id":34,"tax_code_id":1,"tax_override_cents":600,"secondary_tax_code_id":11,"secondary_tax_override_cents":840}
+    ]
+  }' | jq -c '.data | {id, invoice_no, status, total_cents, balance_cents}'
+```
+
+```text
+{"id":5,"invoice_no":"WC-1043","status":"posted","total_cents":13440,"balance_cents":13440}
+```
+
+When the money comes, record a payment against it. That is a `/receipts` record, not a
+sales receipt, which would count the sale a second time:
+
+```bash
+curl -s -X POST https://your-host/api/v1/receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1043-payment-1" \
+  -d '{
+    "contact_id": 18,
+    "receipt_date": "2026-12-17",
+    "deposit_to_account_id": 1,
+    "payment_method_id": 4,
+    "reference": "WooCommerce order 1043",
+    "amount_cents": 13440,
+    "applications": [{"invoice_id": 5, "amount_cents": 13440}]
+  }' | jq -c '.data | {id, receipt_no, status, unapplied_cents}'
+
+curl -s https://your-host/api/v1/invoices/5 \
+  -H "Authorization: Bearer $KEY" | jq -c '.data | {status, balance_cents}'
+```
+
+```text
+{"id":2,"receipt_no":"REC-000002","status":"posted","unapplied_cents":0}
+
+{"status":"paid","balance_cents":0}
+```
+
+More on both in [§5.3](#53-invoice--payment-end-to-end).
+
+#### The card payout
+
+The bank statement won't show 67.42. It shows one amount for many orders, less the
+processor's fee. Record that payout as one deposit: the sales receipts in it, and the fee
+as a negative line on an expense account (`?type=expense` lists them; 39 is Bank Charges
+here). That moves the money from Undeposited Funds to the bank.
+
+```bash
+curl -s -X POST https://your-host/api/v1/deposits \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: payout-po_1Qb8-1" \
+  -d '{
+    "bank_account_id": 1,
+    "deposit_date": "2026-12-15",
+    "memo": "Card payout po_1Qb8",
+    "lines": [
+      {"sales_receipt_id": 1},
+      {"sales_receipt_id": 2},
+      {"account_id": 39, "amount_cents": -299, "description": "Card processing fees"}
+    ]
+  }' | jq -c '.data | {id, deposit_no, status, amount_cents}'
+```
+
+```text
+{"id":1,"deposit_no":"DEP-000001","status":"posted","amount_cents":7940}
+```
+
+67.42 + 14.97 − 2.99 = 79.40, the amount on the bank statement.
+
+- **Which orders, what date and what fee** come from the processor's payout report. They
+  aren't on the WooCommerce order. Match its transactions to your orders by
+  `transaction_id`.
+- **If you can't read payouts**, stop here. The bookkeeper can tick the same sales
+  receipts on the Deposits screen when the money arrives.
+- **From then on the money has moved**: while a deposit holds a sales receipt, voiding it
+  or changing its total is a `422` ([Card payouts](#card-payouts)).
+
+#### Order history
+
+**Ask for a start date first.** If the shop's past sales are already in the books, even as
+one total a month, importing those orders counts them twice, and the API can't tell you so.
+Leave out orders dated on or before `lock_date` as well.
+
+`POST /batch` takes up to 50 requests at a time
+([§2.7](#27-batch-many-operations-in-one-request)). Create the customers in the first
+batches, because one request can't use an id that another in the same batch made. Then send
+the sales:
+
+```bash
+curl -s -X POST https://your-host/api/v1/batch \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"operations": [
+        {"method": "POST", "path": "/sales-receipts", "idempotency_key": "history-1038-1",
+         "body": {"sales_receipt_no": "WC-1038", "receipt_date": "2026-12-03", "deposit_to_account_id": 4,
+                  "payment_method_id": 6, "reference": "ch_3QVb20LkdIwHu7ix0aQ1wE2r", "memo": "WooCommerce order 1038",
+                  "lines": [{"description": "Ceramic mug", "quantity": "1", "unit_price_cents": 2400,
+                             "account_id": 34, "tax_code_id": 2, "tax_override_cents": 312}]}},
+        {"method": "POST", "path": "/sales-receipts", "idempotency_key": "history-1044-1",
+         "body": {"sales_receipt_no": "WC-1044", "receipt_date": "2026-12-13", "deposit_to_account_id": 4,
+                  "payment_method_id": 6, "reference": "ch_3QXm81LkdIwHu7ix1aB2cD3e", "memo": "WooCommerce order 1044",
+                  "prices_include_tax": true,
+                  "lines": [{"description": "Cork coaster", "quantity": "3", "unit_price_cents": 499,
+                             "account_id": 34, "tax_code_id": 2, "tax_override_cents": 172}]}}
+      ]}' | jq -c '.data[] | {status, id: .body.data.id, detail: .body.detail}'
+```
+
+```text
+{"status":201,"id":3,"detail":null}
+{"status":422,"id":null,"detail":"The sales receipt no has already been taken."}
+```
+
+The batch itself answered `200`. Order 1038 went in. Order 1044 was there from the live
+sync, so it was refused and counted once, which is what you want. **Read every entry.**
+
+- **Speed:** 50 operations a batch and 600 a minute, so 6,000 orders take ten minutes at
+  best. A batch that runs for 20 seconds answers `503` for the operations it didn't reach;
+  send those again.
+- **If the connection drops**, send the same batch again with the same keys. What was
+  recorded is replayed, and the rest runs.
+- **Old payouts** can be recorded the same way, or left to the bookkeeper. Until somebody
+  does, the imported card sales sit in Undeposited Funds.
+
+#### Staying in step
+
+People work in LineLedger too: they correct an address, void a sale, record a payment.
+Register a webhook to hear about it ([§2.6](#26-webhooks)):
+
+```bash
+curl -s -X POST https://your-host/api/v1/webhook-endpoints \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: webhook-1" \
+  -d '{
+    "url": "https://shop.example/wc-api/lineledger",
+    "description": "Maple Street Shop",
+    "events": ["customers.*", "sales-receipts.*", "invoices.*"]
+  }' | jq -c '.data | {id, url, events, status}'
+```
+
+```text
+{"id":1,"url":"https://shop.example/wc-api/lineledger","events":["customers.*","sales-receipts.*","invoices.*"],"status":"active"}
+```
+
+The full answer also has `secret`, this once. Store it: it
+[proves an event is real](#verifying-the-signature), and an event that fails the check must
+be thrown away. An event only names a record. Read the record to see what changed.
+
+**Skip your own echoes.** Whatever you write comes back as an event, and if you copy it to
+the shop, which tells you it changed, the two systems never stop. Keep the last
+`row_version` you saw of every record, from each answer and each read:
+
+```php
+$event = json_decode($payload, true);                       // after checking the signature
+$record = $event['data'];
+$seen = $versions[$record['resource']][$record['id']] ?? 0; // the last row_version you stored
+
+if (str_ends_with($event['type'], '.deleted')) {
+    // Gone. Check this first: a delete carries the version you already have.
+} elseif ($record['row_version'] <= $seen) {
+    // Your own write, a repeat, or something older than what you have. Ignore it.
+} else {
+    // Somebody changed it. GET $record['url'], compare the fields you copy, store row_version.
+}
+```
+
+Two echoes get past that check, so always compare the fields before you write anything:
+
+- The event can arrive before you have stored the answer to your own request.
+- A deposit changes every sales receipt on it (each gets a `deposit_id`). You are sent an
+  event for each, with versions the answer to your deposit didn't mention.
+
+**Then check once a day anyway.** Webhooks are prompt, but not guaranteed. Ask for what
+changed and what was deleted since your last run
+([§2.5](#25-keeping-in-sync)), with the newest `updated_at` you stored:
+
+```bash
+curl -s "https://your-host/api/v1/customers?updated_since=2026-12-18T00:00:00Z&per_page=100" \
+  -H "Authorization: Bearer $KEY" \
+  | jq -c '(.data[] | {id, display_name, is_active, row_version}), {next_cursor: .meta.next_cursor}'
+
+curl -s "https://your-host/api/v1/deletions?since=2026-12-18T00:00:00Z" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {resource, id, document_number}'
+```
+
+```text
+{"id":18,"display_name":"Maya Chen","is_active":true,"row_version":2}
+{"next_cursor":null}
+
+{"resource":"sales-receipts","id":3,"document_number":"WC-1038"}
+```
+
+Maya's record is at version 2, which is our own change, so there is nothing to do. Order
+1038 has been deleted in LineLedger since we recorded it. Do the same for `sales-receipts`
+and `invoices`. A voided sale isn't deleted: it stays in its list with `status: "void"`.
+
+**When a paid order changes in the shop**, read its sales receipt, change it and send all
+of it back with `PATCH`, as for a customer. An order recorded by mistake is voided with
+`POST /sales-receipts/{id}/void`.
+
+#### When something goes wrong
+
+Every error has a `type` that ends in a stable name ([§6](#6-error-reference)). Go by that,
+and show `detail` to a person. An order dated in a closed period, for instance:
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/period-locked",
+  "title": "Period locked",
+  "status": 422,
+  "detail": "The accounting period for this date is locked; posting is blocked.",
+  "message": "The accounting period for this date is locked; posting is blocked."
+}
+```
+
+**Try again by yourself, with the same key:**
+
+- **No answer, or a `5xx`.** You can't know whether it was recorded. The key makes sure it
+  is recorded once.
+- **`429` `rate-limited`.** More than 60 requests in a minute. Wait `Retry-After` seconds.
+- **`423` `record-being-edited`.** Somebody has the record open in LineLedger. Wait
+  `Retry-After` seconds, try a few times, then leave it for later. You only meet it when you
+  change or void something; creating is never refused this way.
+- **`409` `idempotency-request-in-progress`.** Your first try is still running. Wait
+  `Retry-After` seconds. If it keeps answering this, the sale may be in the books already:
+  search for its number before you send it with a new key.
+
+**Read the record again first:**
+
+- **`412` `precondition-failed`.** It changed after you read it. Read it, make your change
+  again, send it with the new version.
+
+**Stop and tell a person.** The same request will fail the same way:
+
+- **`422` `period-locked`.** The sale is dated in a period that has been closed. Don't move
+  the date to get it in; ask whoever keeps the books.
+- **`422` `validation-failed`.** `errors` names the field. If it is `sales_receipt_no`, the
+  order is already there ([Sending it again](#sending-it-again)).
+- **`422`, anything else.** A rule of the books, explained in `detail`.
+- **`403`.** The key may not do this: `insufficient-scope` is the key's scopes,
+  `insufficient-permission` the role of the person who made it.
+- **`401`.** The key was revoked or has expired. Stop the queue and show the Connect button
+  again.
+
 ---
 
 ## 6. Error reference
