@@ -27,6 +27,7 @@ final class ApiRoutePermissionMap
         'sales-orders' => Activity::SalesOrders,
         'invoices' => Activity::Invoices,
         'receipts' => Activity::Receipts,
+        'sales-receipts' => Activity::SalesReceipts,
         'credit-memos' => Activity::CreditMemos,
         'vendors' => Activity::Vendors,
         'employees' => Activity::Employees,
@@ -81,6 +82,12 @@ final class ApiRoutePermissionMap
     {
         if ($routeName === null || ! str_starts_with($routeName, 'api.v1.')) {
             return null;
+        }
+
+        // Checking a key needs nothing of its own: GET /me only reports what
+        // the key and its creator may do (ApiKeyAccess), so any valid key may ask.
+        if ($routeName === 'api.v1.me') {
+            return [];
         }
 
         // The deletions feed needs nothing of its own: DeletionController shows

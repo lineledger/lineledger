@@ -181,12 +181,13 @@ new #[Title('Expense')] class extends Component
 
     /**
      * Default the memo to the supplier's account number, mirroring the cheque
-     * flow. The user can still overwrite it.
+     * flow. The user can still overwrite it. A payee who is only a customer
+     * has no such number (Contact::paymentMemoDefault()).
      */
     protected function afterPayeeSelected(Contact $contact): void
     {
-        if ($this->memo === '' && $contact->account_no) {
-            $this->memo = $contact->account_no;
+        if ($this->memo === '' && ($memo = $contact->paymentMemoDefault()) !== null) {
+            $this->memo = $memo;
         }
     }
 

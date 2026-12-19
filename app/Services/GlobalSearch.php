@@ -42,6 +42,7 @@ use BackedEnum;
 use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -96,13 +97,20 @@ class GlobalSearch
         }
 
         $best = $this->bestMatches($terms, $raw);
-        $bestUrls = $best->pluck('url')->flip();
+        $bestUrls = $best->where('type', '!=', 'contact')->pluck('url')->flip();
+
+        // A lifted row leaves its group. Documents go by URL, as they always
+        // have; contacts by the row itself, because every contact a viewer
+        // can't open the statement of links to the same list page.
+        $lifted = fn (GlobalSearchResult $row): bool => $row->type === 'contact'
+            ? $best->contains(fn (GlobalSearchResult $match): bool => $match === $row)
+            : $bestUrls->has($row->url);
 
         $groups = [];
         $viewAll = [];
 
         foreach ($raw as $key => $rows) {
-            $rest = $rows->reject(fn (GlobalSearchResult $row): bool => $bestUrls->has($row->url))->values();
+            $rest = $rows->reject($lifted)->values();
             $groups[$key] = $rest->take(self::LIMIT_PER_GROUP)->values();
 
             // The raw rows say whether there are more than a group shows (a
@@ -251,6 +259,10 @@ class GlobalSearch
      * search (a number shared by several, like "DD", lifts none), or up to
      * three documents for an exact amount ("4405.44").
      *
+     * Contacts whose account number is exactly the search join those rows
+     * while the three places allow. They never compete with a document for
+     * its place: customer 1042 does not stop cheque 1042 being the best match.
+     *
      * @param  array<string, Collection<int, GlobalSearchResult>>  $groups
      * @return Collection<int, GlobalSearchResult>
      */
@@ -259,12 +271,28 @@ class GlobalSearch
         $all = collect($groups)->flatten(1);
         $needle = mb_strtolower($terms->raw);
 
-        $byNumber = $all->filter(fn (GlobalSearchResult $row): bool => $row->number !== null && mb_strtolower($row->number) === $needle);
+        [$contacts, $numbered] = $all
+            ->filter(fn (GlobalSearchResult $row): bool => $row->number !== null && mb_strtolower($row->number) === $needle)
+            ->partition(fn (GlobalSearchResult $row): bool => $row->type === 'contact');
 
-        if ($byNumber->count() === 1) {
-            return $byNumber->values();
+        $best = $numbered->count() === 1 ? $numbered->values() : $this->exactAmountMatches($terms, $all);
+
+        if ($contacts->isNotEmpty() && $best->count() + $contacts->count() <= self::BEST_MATCH_LIMIT) {
+            $best = $best->concat($contacts)->values();
         }
 
+        return $best;
+    }
+
+    /**
+     * Up to three documents for the exact amount searched; more than three
+     * lifts none.
+     *
+     * @param  Collection<int, GlobalSearchResult>  $all
+     * @return Collection<int, GlobalSearchResult>
+     */
+    private function exactAmountMatches(SearchTerms $terms, Collection $all): Collection
+    {
         $cents = $terms->exactAmountCents();
 
         if ($cents === null) {
@@ -746,27 +774,79 @@ class GlobalSearch
             'is_other_name' => $this->reaches(Section::Lists) ? 'lists.other-names' : null,
         ]);
 
-        $query = Contact::query()
+        $listed = fn (): Builder => Contact::query()
             ->when(count($roles) < 4, fn (Builder $query) => $query->where(function (Builder $q) use ($roles): void {
                 foreach (array_keys($roles) as $flag) {
                     $q->orWhere($flag, true);
                 }
             }));
 
-        return $terms->apply($query, new SearchFields(text: ['display_name', 'company_name', 'email', 'phone']))
+        // account_no is the contact's number: the organization's own reference
+        // for a customer (its ID in an online store), or its account number
+        // with a vendor. It is a field of the Customers and Vendors lists, so
+        // it is matched, and shown, only on a contact the searcher could open
+        // one of those lists for. Name, email and phone go by section, as before.
+        $numberRoles = array_keys(array_filter([
+            'is_customer' => $this->reachesRoute('customers.index'),
+            'is_vendor' => $this->reachesRoute('vendors.index'),
+        ]));
+
+        $holdsNumberRole = function (Builder $query) use ($numberRoles): void {
+            $query->where(function (Builder $any) use ($numberRoles): void {
+                foreach ($numberRoles as $flag) {
+                    $any->orWhere($flag, true);
+                }
+            });
+        };
+
+        $seesNumber = fn (Contact $contact): bool => $contact->account_no !== null
+            && array_filter($numberRoles, fn (string $flag): bool => (bool) $contact->{$flag}) !== [];
+
+        // The contact whose number is exactly the search comes first, whatever
+        // its name: ten customers numbered 120 to 129 must not crowd customer
+        // 12 out of the six rows read, or out of Best match.
+        $exact = $numberRoles === [] ? new EloquentCollection : $listed()
+            ->tap($holdsNumberRole)
+            ->whereRaw('LOWER(account_no) = ?', [strtolower($terms->raw)])
             ->orderBy('display_name')
             ->limit(self::LIMIT_PER_GROUP + 1)
-            ->get()
-            ->map(fn (Contact $c) => new GlobalSearchResult(
-                type: 'contact',
-                label: $c->display_name,
-                secondary: $c->company_name ?: $c->email,
-                meta: $links->roleLabel($c),
-                amountCents: null,
-                url: $this->contactUrl($c, $company, $links, $roles),
-                context: $this->context($c->company_name ? $c->email : null, $c->phone),
-                typeLabel: __('Contact'),
-            ));
+            ->get();
+
+        $fields = new SearchFields(
+            numbers: $numberRoles === [] ? [] : ['account_no'],
+            text: ['display_name', 'company_name', 'email', 'phone'],
+            numberScope: $holdsNumberRole,
+        );
+
+        $matching = $terms->apply($listed(), $fields)
+            ->when($exact->isNotEmpty(), fn (Builder $query) => $query->whereKeyNot($exact->modelKeys()))
+            ->orderBy('display_name')
+            ->limit(self::LIMIT_PER_GROUP + 1)
+            ->get();
+
+        return $exact->concat($matching)
+            ->take(self::LIMIT_PER_GROUP + 1)
+            ->values()
+            ->toBase()
+            ->map(function (Contact $c) use ($links, $company, $roles, $seesNumber): GlobalSearchResult {
+                $number = $seesNumber($c) ? (string) $c->account_no : null;
+
+                return new GlobalSearchResult(
+                    type: 'contact',
+                    label: $c->display_name,
+                    secondary: $c->company_name ?: $c->email,
+                    meta: $links->roleLabel($c),
+                    amountCents: null,
+                    url: $this->contactUrl($c, $company, $links, $roles),
+                    context: $this->context(
+                        $number !== null ? __('Account no. :number', ['number' => $number]) : null,
+                        $c->company_name ? $c->email : null,
+                        $c->phone,
+                    ),
+                    typeLabel: __('Contact'),
+                    number: $number,
+                );
+            });
     }
 
     /**

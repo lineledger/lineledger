@@ -20,6 +20,7 @@ use App\Models\JournalEntry;
 use App\Models\PaymentMethod;
 use App\Models\PaymentTerm;
 use App\Models\SalesOrder;
+use App\Models\SalesReceipt;
 use App\Models\StockAdjustment;
 use App\Models\TaxAgency;
 use App\Models\TaxCode;
@@ -66,6 +67,7 @@ final class ApiTombstones
         PaymentMethod::class => ['payment-methods', null],
         PaymentTerm::class => ['payment-terms', null],
         SalesOrder::class => ['sales-orders', 'order_no'],
+        SalesReceipt::class => ['sales-receipts', 'sales_receipt_no'],
         StockAdjustment::class => ['stock-adjustments', 'adjustment_no'],
         TaxAgency::class => ['tax-agencies', null],
         TaxCode::class => ['tax-codes', null],

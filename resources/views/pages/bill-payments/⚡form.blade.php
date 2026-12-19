@@ -147,9 +147,10 @@ new #[Title('Pay bills')] class extends Component {
 
         // Default the memo to the supplier's account number so it prints on the
         // payment cheque (QuickBooks behaviour). The user can still overwrite it.
+        // Only a vendor has one (Contact::paymentMemoDefault()).
         if ($this->memo === '' && $this->contact_id && $contact = Contact::find($this->contact_id)) {
-            if ($contact->account_no) {
-                $this->memo = $contact->account_no;
+            if (($memo = $contact->paymentMemoDefault()) !== null) {
+                $this->memo = $memo;
             }
         }
     }

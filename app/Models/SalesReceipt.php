@@ -4,11 +4,16 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\HasRowVersion;
+use App\Concerns\RecordsApiTombstones;
+use App\Enums\DepositStatus;
 use App\Enums\SalesReceiptStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -36,7 +41,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class SalesReceipt extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes;
 
     /**
      * @return BelongsTo<Contact, $this>
@@ -76,6 +81,18 @@ class SalesReceipt extends Model
     public function journalEntry(): BelongsTo
     {
         return $this->belongsTo(JournalEntry::class);
+    }
+
+    /**
+     * The deposit line that has this receipt on a deposit that still stands: a
+     * draft or posted one, not voided or deleted. A receipt is on at most one.
+     *
+     * @return HasOne<DepositLine, $this>
+     */
+    public function holdingDepositLine(): HasOne
+    {
+        return $this->hasOne(DepositLine::class, 'sales_receipt_id')
+            ->whereHas('deposit', fn (Builder $deposits) => $deposits->where('status', '!=', DepositStatus::Void->value));
     }
 
     /**

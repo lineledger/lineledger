@@ -10,6 +10,8 @@ use Illuminate\Validation\Rule;
 
 class StoreDepositRequest extends FormRequest
 {
+    use KeepsLineOrder;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');
@@ -43,8 +45,14 @@ class StoreDepositRequest extends FormRequest
 
             'lines' => ['required', 'array', 'min:1', 'max:1000'],
             'lines.*.customer_receipt_id' => ['nullable', 'integer', $inCompany('customer_receipts')],
+            // A sales receipt parked in Undeposited Funds: a card payout is a
+            // deposit of several of them plus a negative fee line.
+            'lines.*.sales_receipt_id' => ['nullable', 'integer', $inCompany('sales_receipts')->withoutTrashed()],
             'lines.*.account_id' => ['nullable', 'integer', $inCompany('accounts')],
             'lines.*.contact_id' => ['nullable', 'integer', $inCompany('contacts')],
+            // Account lines only: a receipt line takes neither.
+            'lines.*.class_id' => ['nullable', 'integer', $inCompany('classifications')],
+            'lines.*.location_id' => ['nullable', 'integer', $inCompany('locations')],
             'lines.*.description' => ['nullable', 'string', 'max:1000'],
             // Signed: a negative line nets a card refund or a merchant fee out of
             // the batch, and the deposit total may go negative (money out).
@@ -56,11 +64,19 @@ class StoreDepositRequest extends FormRequest
     {
         $validator->after(function (Validator $v) {
             foreach ((array) $this->input('lines', []) as $i => $line) {
-                $hasReceipt = ! empty($line['customer_receipt_id']);
+                $hasPayment = ! empty($line['customer_receipt_id']);
+                $hasSalesReceipt = ! empty($line['sales_receipt_id']);
+                $hasReceipt = $hasPayment || $hasSalesReceipt;
                 $hasAccount = ! empty($line['account_id']);
 
+                if ($hasPayment && $hasSalesReceipt) {
+                    $v->errors()->add("lines.$i", 'A deposit line takes one receipt: a customer_receipt_id or a sales_receipt_id, not both.');
+
+                    continue;
+                }
+
                 if (! $hasReceipt && ! $hasAccount) {
-                    $v->errors()->add("lines.$i", 'Each deposit line needs a customer_receipt_id or an account_id.');
+                    $v->errors()->add("lines.$i", 'Each deposit line needs a customer_receipt_id, a sales_receipt_id or an account_id.');
 
                     continue;
                 }

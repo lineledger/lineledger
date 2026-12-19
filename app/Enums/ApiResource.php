@@ -16,6 +16,7 @@ enum ApiResource: string
     case SalesOrders = 'sales-orders';
     case Invoices = 'invoices';
     case Receipts = 'receipts';
+    case SalesReceipts = 'sales-receipts';
     case CreditMemos = 'credit-memos';
 
     // Purchases / AP
@@ -61,7 +62,7 @@ enum ApiResource: string
     public function domain(): string
     {
         return match ($this) {
-            self::Customers, self::SalesOrders, self::Invoices, self::Receipts, self::CreditMemos => 'sales',
+            self::Customers, self::SalesOrders, self::Invoices, self::Receipts, self::SalesReceipts, self::CreditMemos => 'sales',
             self::Vendors, self::Employees, self::Bills, self::BillPayments => 'purchases',
             self::Cheques, self::Deposits, self::Transfers, self::BankReconciliations => 'banking',
             self::Accounts, self::JournalEntries, self::Assets, self::AssetCategories, self::Reports => 'accounting',

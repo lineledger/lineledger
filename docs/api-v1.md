@@ -29,8 +29,16 @@ webhooks that tell you when a record changes.
 
 ## What's new in 1.6.0 for integrators
 
-Nothing was removed or renamed, and no request that worked before gets a different
-status code. The spec got stricter and more complete:
+Nothing was removed or renamed. A request that worked before gets a different answer
+in these cases only. Parameters and fields that used to be ignored are now read: the
+list filters under "Exact-match filters on lists" below, the sales-line fields under
+"Line discounts", and on a deposit line `class_id`, `location_id` and
+`sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
+`account_id` it also carries). An array sent as `per_page` is refused where it was
+read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
+longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
+deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
+below). The spec got stricter and more complete:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.
@@ -41,6 +49,25 @@ status code. The spec got stricter and more complete:
   and, where it has one, its own `status` values. The searched columns follow
   "Searches:" in each list's description. Behaviour is unchanged: an unknown
   `sort` is still ignored, and an unknown `status` still matches nothing.
+- **Exact-match filters on lists.** Ask for what you need instead of paging through
+  everything: `GET /accounts?type=income,expense`, `GET /customers?email=…`,
+  `GET /items?sku=…`, `GET /invoices?contact_id=…`. Accounts take `type`, `subtype`
+  and `is_active`; customers, vendors and employees take `email`, `account_no` and
+  `is_active`; items take `sku`, `type` and `is_active`; invoices, receipts, sales
+  receipts, credit memos, sales orders, bills and bill payments take `contact_id`;
+  tax codes, tax agencies, payment terms, payment methods, assets and asset
+  categories take `is_active`. They combine with `search`, `sort`, paging and
+  `updated_since`. A value a filter can't use is a `422` naming the parameter,
+  where `status` and `sort` stay lenient. **Check this if you upgrade:** these
+  parameter names were ignored before 1.6.0, so a request that already sent one
+  (`?is_active=1`, say) now gets the filtered list, or a `422` if the value isn't
+  valid. See [§2.1](#21-listing-filtering-sorting-pagination).
+- **A malformed list parameter is a `422`, not a `500`.** An array for `status`,
+  `search`, `sort`, `direction`, `from`, `to` or `updated_since`
+  (`?status[]=posted`), for `bill_type` on bills or for `since` on `/deletions`, or
+  a `from` / `to` that isn't a date, used to end in a server error. Each is now a
+  `validation-failed` problem naming the parameter, and so is an array `per_page`
+  on a list, which was read as 1. A single value behaves as before.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
   `500` everywhere, `404` wherever there's an id in the path, `422` on every write
   (including a delete refused by a closed period) and `423` where edit locks apply.
@@ -56,6 +83,11 @@ status code. The spec got stricter and more complete:
   type. See [§6](#6-error-reference).
 - **RateLimit fields.** Every response carries `RateLimit-Policy` and `RateLimit`
   (the IETF httpapi syntax) alongside `X-RateLimit-*`.
+- **Test a key: `GET /me`.** One call tells an integration whether its key works,
+  which organization it is for (name, country, home currency, time zone, and the
+  closing date for a key that can write) and what the key can read, create, update
+  and delete in each resource once its scopes and its creator's role are both
+  applied. Any valid key may call it. See [§1.3](#13-check-a-key).
 - **Retries are safe: `Idempotency-Key` on every POST.** Send a unique key with a
   create or an action, and a retry returns the stored response (marked
   `Idempotent-Replayed: true`) instead of creating or posting twice. See
@@ -78,6 +110,17 @@ status code. The spec got stricter and more complete:
   keep your `updated_since` sync as well. See [§2.6](#26-webhooks).
 - **Contacts return `is_active`.** Customers, vendors and employees always accepted
   it; now they report it too, so a sync can tell when someone was made inactive.
+- **Fixed: contacts return `account_no` and `default_expense_account_id`.** Both
+  were accepted but never returned, so the read-then-update this guide recommends
+  cleared them: you couldn't send back what you were never shown. They are in every
+  contact response now. If you update contacts with 1.5.x or earlier, send both
+  fields yourself. Tax returns likewise now return `excluded_journal_line_ids`
+  (nothing was lost there: an update that leaves it out keeps the saved list).
+- **`account_no` is your number for a customer.** Put the customer's ID in your own
+  system there (a shop's customer number, a CRM id) and look them up with
+  `GET /customers?account_no=…`; `search` matches it too. The web app now shows it
+  on the customer form and, as an optional column, in the customer list, and people
+  can search by it. See [§5.2](#52-create-a-customer).
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
   `sales-tax` return the organization's reports as JSON, in integer cents of the
@@ -86,11 +129,63 @@ status code. The spec got stricter and more complete:
   `reports:read` scope covers them all, and each also accepts its domain's scope.
   `GET /invoice-lines` searches lines across invoices like the MCP `invoice-lines`
   tool. See [§3.1](#31-reports) and [§5.5](#55-month-end-trial-balance).
+- **Sales receipts.** `/sales-receipts` records a sale that was paid on the spot, with
+  no invoice and nothing owed: an online order paid at checkout, a counter sale. The
+  customer is optional (a guest checkout has none), `reference` takes the payment
+  processor's transaction id, and `currency_code` a sale in a foreign currency. It
+  has `post` and `void`, its own `sales-receipts:read` and `sales-receipts:write`
+  scopes (`sales:read` and `sales:write` cover them), and everything else a document
+  has. Don't confuse it with `/receipts`, which are payments against invoices. See
+  [Sales receipts](#sales-receipts).
+- **Deposits take sales receipts.** A deposit line accepts and returns
+  `sales_receipt_id` beside `customer_receipt_id`, so a card payout is one deposit:
+  the sales receipts it covers plus a negative line for the processor's fee. See
+  [Card payouts](#card-payouts). Deposit lines on an account also accept and return
+  `class_id` and `location_id`.
+- **Line discounts, and the rest of what a sales line stores.** Lines on invoices,
+  credit memos, sales orders and sales receipts accept and return
+  `line_discount_pct` / `line_discount_cents`, `service_date`, `class_id` and
+  `location_id`; invoice lines also `line_markup_pct` / `line_markup_cents`, and an
+  invoice its own `document_discount_pct` / `document_discount_cents`. The web app
+  has always saved these, but the API neither returned nor accepted them, so an
+  invoice discounted in the web app lost its discount, and changed its total, when a
+  client read it and sent it back. A discount or markup is a percentage, and its
+  `_cents` field the amount that works out to. **If you already send any of these
+  fields**, they were ignored before: they take effect now, and a value out of range,
+  or an amount with no percentage, is a `422`. See
+  [What a sales line carries](#what-a-sales-line-carries).
+- **A receipt on a deposit is protected.** Customer payments (`/receipts`) and sales
+  receipts report a read-only `deposit_id`: the deposit that has moved them from
+  Undeposited Funds to the bank. While it is set, voiding the receipt, or changing
+  its amount or `deposit_to_account_id`, is a `422` naming the deposit; take it off
+  the deposit (or delete the deposit) first. Its other fields can still change.
+  Before, those requests succeeded and left the bank holding money for a sale that
+  was gone or another size. `row_version` and `updated_at` now move when a deposit
+  takes or releases a receipt, so `If-Match` and `updated_since` see it.
+- **Foreign-currency receipts don't go through Undeposited Funds.** Putting a
+  foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
+  could only clear the foreign figure, not the home value Undeposited Funds holds, and
+  the difference stayed there for good. Receive foreign money straight into the bank
+  account. A sales receipt into a bank account in a foreign currency must be in that
+  currency.
+- **Sales orders can be sent back as read.** A sales order line takes `qty_ordered`
+  (what a read returns) as its quantity when `quantity` is left out; before, an item
+  line sent back fell to a quantity of 1. On sales orders and credit memos a Discount
+  item line accepts the negative `unit_price_cents` it is returned with.
+- **Impossible figures are a `422`, not a `500`.** On invoices, sales receipts, credit
+  memos and sales orders: a quantity × unit price above 9,999,999,999.99; a line
+  discount, markup or invoice discount that comes to more than 21,474,836.47; and an
+  `fx_rate` that gives the document no home value. Each names the field.
+- **Lines keep the order you send them.** On an invoice, bill, credit memo, sales
+  order or deposit, a line that left out the first optional field (`description`,
+  on the documents with priced lines) was saved after the lines that sent it. With a
+  Subtotal or percentage Discount line, which work on the lines above them, that
+  could change the amounts. Lines are now saved in the order of the request.
 - **Three refusals got clearer.** An account's type change refused because it's a
   system account or has transactions is now a validation error on `subtype`
-  (still `422`, same message, now with `errors`). A zero-total invoice, credit
-  memo or cheque reaching the poster is a client-safe `zero-total` problem rather
-  than the generic "This document could not be posted." text.
+  (still `422`, same message, now with `errors`). A zero-total invoice, sales
+  receipt, credit memo or cheque reaching the poster is a client-safe `zero-total`
+  problem rather than the generic "This document could not be posted." text.
 - **Spec corrections.** The list `meta` now documents everything it always
   returned (`from`, `to`, `path` and the pager `links`); a `409` refusing a delete
   documents its `blockers`; and an item's `income_account_id` is documented as
@@ -328,7 +423,7 @@ A key can be restricted to a set of **abilities**. There are two grains:
 
 | Grain | Example | Meaning |
 |---|---|---|
-| Domain | `sales:write` | Everything under sales — customers, sales orders, invoices, receipts, credit memos. |
+| Domain | `sales:write` | Everything under sales — customers, sales orders, invoices, receipts, sales receipts, credit memos. |
 | Resource | `invoices:read` | Just that one resource. |
 
 The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`,
@@ -386,6 +481,103 @@ RateLimit: "key";r=57
 `r` is what's left of this key's minute. On a `429`, `RateLimit` adds `t`, the
 seconds until the window resets (the same as `Retry-After`).
 
+### 1.3 Check a key
+
+`GET /me` tests the key you send with it. Any valid key may call it, whatever its
+scopes, and it only reads, so it's the call to put behind a "Test connection"
+button:
+
+```bash
+curl -s https://your-host/api/v1/me -H "Authorization: Bearer $KEY"
+```
+
+```json
+{
+  "data": {
+    "organization": {
+      "name": "Maple Leaf Consulting Inc.",
+      "slug": "maple-leaf-consulting",
+      "country": "CA",
+      "region": "BC",
+      "currency_code": "CAD",
+      "timezone": "America/Vancouver",
+      "fiscal_year_start_month": 1,
+      "lock_date": "2025-12-31"
+    },
+    "key": {
+      "label": "Storefront sync",
+      "last_four": "R823",
+      "scopes": ["customers:write", "invoices:write", "items:read", "reports:read"],
+      "full_access": false,
+      "expires_at": "2027-05-01T00:00:00+00:00",
+      "created_at": "2026-05-01T16:20:00+00:00"
+    },
+    "access": {
+      "customers": { "read": true, "create": true, "update": true, "delete": false },
+      "invoices": { "read": true, "create": true, "update": true, "delete": false },
+      "receipts": { "read": false, "create": false, "update": false, "delete": false },
+      "items": { "read": true, "create": false, "update": false, "delete": false },
+      "reports": { "read": true, "create": false, "update": false, "delete": false }
+    },
+    "report_access": {
+      "trial-balance": false,
+      "profit-and-loss": false,
+      "balance-sheet": false,
+      "cash-flow": false,
+      "general-ledger": false,
+      "ar-aging": true,
+      "ap-aging": false,
+      "sales-tax": false
+    },
+    "application": {
+      "version": "1.6.0",
+      "openapi_url": "https://ledger.example.com/api/v1/openapi.json"
+    }
+  }
+}
+```
+
+`access` has an entry for every resource in [§3](#3-the-resource-map); five are shown
+here.
+
+- **`organization`** is where every request made with this key lands. `country` is
+  `CA`, `US` or `GB`; `region` is the province, state or nation from its address, or
+  `null`. `currency_code` is the home currency and `timezone` an IANA name.
+- **`organization.lock_date`** is the closing date: the books are closed through it.
+  For a document dated on or before it, three things are refused with a `422`
+  `period-locked` problem: posting it (as it is created, or with `POST …/post`) and,
+  once it is posted, editing it or deleting it for good with `?permanent=true`.
+  Two things are not. A draft can be created, edited and deleted whatever its date;
+  it is checked when it is posted. A void (`POST …/void`, or a plain `DELETE` of a
+  posted document) writes a reversing entry dated today, so today's date is checked,
+  not the document's. Read `lock_date` before you post an order from an earlier
+  period. It is `null` when no period is closed, and also when the key can't create,
+  update or delete anything: only a key that can write is shown the date.
+- **`key`** is the key itself: its label, last four characters, `scopes` exactly as
+  they were given, and `expires_at` and `created_at` in UTC (`expires_at` is `null`
+  for a key that never expires). `full_access` is `true` when the key has no scopes,
+  so its scopes limit nothing; its creator's role still does, which is what `access`
+  is for. Nothing identifies the person who created it.
+- **`access`** is what the key can do with each resource: `read` (list, and get one),
+  `create`, `update` and `delete`. Each is `true` only when the key's scopes
+  ([§1.1](#11-scopes)) **and** the role of the person who created it both allow it,
+  as they stand when you ask. In the example the key holds `invoices:write`, but it
+  was made by someone whose role can't delete invoices, so `invoices.delete` is
+  `false` and a `DELETE` would get a `403` `insufficient-permission` problem. The
+  actions follow these: `post`, `file` and `complete` need what `update` needs, and
+  `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
+  document, so the creator's role must also allow creating that one; `access` doesn't
+  answer for those two.
+- **`report_access`** lists the reports one by one, because each has its own scope
+  and permission ([§3.1](#31-reports)). `access.reports.read` is `true` when at least
+  one of them is.
+- **`application`** is the LineLedger release that answered, and where it serves its
+  OpenAPI document.
+
+A key that is missing, unknown, revoked or expired gets the `401` `unauthenticated`
+problem shown under [Authentication](#1-authentication): that is the "test failed"
+answer. `GET /me` counts toward the rate limits like any other request.
+
 ---
 
 ## 2. Conventions
@@ -396,7 +588,7 @@ seconds until the window resets (the same as `Retry-After`).
 | Content type | `application/json` for both request and response |
 | Money | All money fields are **integer cents** (e.g. `total_cents: 10500` = $105.00). Never floats. |
 | Quantities | Strings, up to 4 decimal places (e.g. `"quantity": "1.5"`). |
-| Negative lines | `unit_price_cents` may be **negative** on an invoice line to record a discount or credit against the invoice (e.g. a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The invoice **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. |
+| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
 | Document numbers | Optional on create for every numbered document except sales orders (`invoice_no`, `bill_no`, `deposit_no`, …); omit the field and the server assigns the next free number. **Unique per organization** — a duplicate is a `422` naming the field. See [§2.2](#22-document-numbers). |
 | Dates | ISO `YYYY-MM-DD`. |
@@ -426,6 +618,7 @@ description names the searched columns after "Searches:".
 | `search` | Case-insensitive `LIKE` across that resource's text columns (e.g. `invoice_no`, `memo`). |
 | `status` | Exact match on the status column, where the resource has one. |
 | `from` / `to` | Inclusive date range on the resource's document date, where it has one. |
+| Exact-match filters | A parameter named after the field it matches: `contact_id`, `type`, `is_active`, … Which list takes which is in the table below. |
 | `sort` + `direction` | Sort by a **whitelisted** column, `asc` or `desc`. An unrecognized `sort` is silently ignored and the resource's default ordering applies. |
 | `updated_since` | Sync feed: only records changed at or after this moment, oldest change first, paged by `cursor` — see [§2.5](#25-keeping-in-sync). `sort` and `direction` are ignored with it. |
 | `cursor` | With `updated_since`: the previous page's `meta.next_cursor`. |
@@ -442,6 +635,64 @@ GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_da
 }
 ```
 
+**Exact-match filters** narrow a list to the records whose field is exactly the
+value you send. Each is documented as its own parameter on the list in the spec.
+
+| List | Filters |
+|---|---|
+| `accounts` | `type` (`asset`, `liability`, `equity`, `income`, `expense`), `subtype` (`bank`, `accounts_receivable`, … the same values the record returns), `is_active` |
+| `customers`, `vendors`, `employees` | `email`, `account_no`, `is_active` |
+| `items` | `sku`, `type` (`service`, `non_inventory`, `other_charge`, `inventory`, `bundle`, `subtotal`, `discount`, `payment`), `is_active` |
+| `invoices`, `receipts`, `sales-receipts`, `credit-memos`, `sales-orders`, `bills`, `bill-payments` | `contact_id` |
+| `tax-codes`, `tax-agencies`, `payment-terms`, `payment-methods`, `assets`, `asset-categories` | `is_active` |
+
+```http
+GET /api/v1/accounts?type=income,expense&is_active=true&sort=code&direction=asc
+GET /api/v1/customers?email=billing@acme.com
+GET /api/v1/invoices?contact_id=42&status=posted&from=2026-01-01
+```
+
+- **`type` and `subtype`** take one value or several separated by commas, and
+  return the records matching any of them.
+- **`email`, `account_no` and `sku`** match the whole value: `?account_no=WC-104`
+  does not match `WC-1042`. Unaccented letters match whatever their case. Accented
+  letters follow the database: MySQL ignores their case and accents (`?sku=CAFE`
+  matches `CAFÉ`), SQLite compares them exactly. Use `search` for a partial match.
+  None of the three is unique, so a filter can return more than one record.
+- **`is_active`** is `true` or `false` (`1` and `0` work too). Left out, a list
+  returns active and inactive records alike, as it always has.
+- **`contact_id`** is the customer's or vendor's id. An id nobody has returns an
+  empty list. A sales receipt recorded with no customer has no `contact_id`, so no
+  value of the filter returns it.
+- **Filters combine** with each other and with `search`, `status`, `from`/`to`,
+  `sort`, paging and `updated_since` (every condition must hold). Don't filter a
+  sync feed on a field that can change (`is_active`, `status`): a record that
+  stops matching drops out of the feed unseen, so read it whole and filter what
+  you read.
+- **A value a filter can't use is a `422`**, a `validation-failed` problem whose
+  `errors` names the parameter: an unknown `type`, an `is_active` that is neither
+  true nor false, a `contact_id` that isn't a whole number above zero, or an empty
+  value (`?email=`). `status` and `sort` are older and stay lenient: an unknown
+  `status` matches nothing and an unknown `sort` is ignored. A list ignores a
+  filter it doesn't have (`?type=` on customers).
+- **No list parameter takes an array.** `?status[]=posted`, and the same for
+  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`, for
+  `bill_type` on bills and for `since` on the deletions feed, is a `422` naming the
+  parameter. So is a `from` or `to` that doesn't read as a date.
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/validation-failed",
+  "title": "Validation failed",
+  "status": 422,
+  "detail": "The type filter must be one of: asset, liability, equity, income, expense. Separate several with commas.",
+  "message": "The type filter must be one of: asset, liability, equity, income, expense. Separate several with commas.",
+  "errors": {
+    "type": ["The type filter must be one of: asset, liability, equity, income, expense. Separate several with commas."]
+  }
+}
+```
+
 ### 2.2 Document numbers
 
 Every numbered document except sales orders takes its number on create. Omit the
@@ -454,6 +705,7 @@ field and the server assigns the next free number in the organization's own form
 | `bills` | `bill_no` | ignored |
 | `credit-memos` | `credit_memo_no` | ignored |
 | `receipts`, `POST /credit-memos/{id}/refund`, `POST /invoices/{id}/refund` | `receipt_no` | ignored |
+| `sales-receipts` | `sales_receipt_no` | ignored |
 | `sales-orders` | `order_no` | not accepted on create or update; always server-assigned |
 | `bill-payments`, `tax-return-payments` | `payment_no` | ignored |
 | `deposits` | `deposit_no` | accepted |
@@ -477,7 +729,7 @@ checks against every deposit but the one being edited. Two exceptions:
 
 Where the table says *ignored*, the number is fixed once the document exists —
 sending the field on an update neither errors nor changes anything. Invoices, credit
-memos, receipts, bills, bill payments and deposits can be renumbered in the web app;
+memos, receipts, sales receipts, bills, bill payments and deposits can be renumbered in the web app;
 transfers, assets, stock adjustments, tax returns and tax-return payments keep the
 number they were created with. Because a number you supply is unique, it also works
 as a retry guard: create with your own number, and a retried request that would
@@ -598,7 +850,10 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
   [§2.4](#24-versions-etag-and-if-match)).
 - A sync page carries `meta.next_cursor` (and `prev_cursor`) instead of page counts,
   and the order is fixed (`updated_at`, then `id`), so rows can't shift between
-  pages while you read. Other filters (`status`, `from`/`to`, `search`) still apply.
+  pages while you read. Other filters (`status`, `from`/`to`, `search`) still apply,
+  but don't filter a sync feed on a field that can change: a customer made inactive
+  never appears in `?updated_since=…&is_active=true`, so read the feed unfiltered
+  and filter what you read.
 - **`GET /deletions`** lists `{resource, id, document_number, deleted_at}` for every
   record deleted at or after `since`, oldest first, paged by `cursor` (`per_page` up
   to 500). Deleting a posted document lists the journal entries it posted too, and
@@ -628,6 +883,11 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
 
 - **Match on `id`.** Store it with your own record when you create or first match the
   customer. Names and emails change.
+- **To find a customer you haven't matched yet**, filter instead of downloading the
+  list: `GET /customers?account_no=WC-1042` if you stored your own number in
+  `account_no` when you created them ([§5.2](#52-create-a-customer)), or
+  `GET /customers?email=billing@acme.com`. Neither is unique: if more than one
+  comes back, don't guess.
 - **Only real changes appear.** An edit to the customer's details does; an invoice or
   payment posted to them doesn't.
 - **Your own writes appear too.** After you `PATCH` a customer it's in the next run's
@@ -877,6 +1137,7 @@ always requiring `{resource}:write`:
 | `sales` | `sales-orders` | `fulfill`, `cancel` |
 | `sales` | `invoices` | `post`, `refund`, `void` |
 | `sales` | `receipts` | `post`, `void` |
+| `sales` | `sales-receipts` | `post`, `void` |
 | `sales` | `credit-memos` | `post`, `refund`, `void` |
 | `purchases` | `vendors` | — |
 | `purchases` | `employees` | — |
@@ -900,9 +1161,15 @@ always requiring `{resource}:write`:
 | `settings` | `payment-methods` | — |
 | `settings` | `webhook-endpoints` | `ping`, `rotate` |
 
-Two endpoints sit outside that shape. **`GET /api/v1/deletions`** is the feed of
-deleted records for sync clients ([§2.5](#25-keeping-in-sync)); any key may call it,
-and it shows only the resources the key can read.
+**`receipts` and `sales-receipts` are different things.** A receipt is a customer's
+payment against invoices; a sales receipt is a paid sale with no invoice at all
+([Sales receipts](#sales-receipts)).
+
+Three endpoints sit outside that shape. **`GET /api/v1/me`** tests the key a request
+carries: the organization it is for and what it can do ([§1.3](#13-check-a-key)).
+**`GET /api/v1/deletions`** is the feed of deleted records for sync clients
+([§2.5](#25-keeping-in-sync)); it shows only the resources the key can read. Any key
+may call either of those two.
 **`GET /api/v1/webhook-endpoints/{id}/deliveries`** is a webhook endpoint's delivery
 log ([§2.6](#26-webhooks)), read with `webhook-endpoints:read`.
 
@@ -955,7 +1222,7 @@ have a posted state, and the HTTP verbs map onto it:
 |---|---|---|
 | `POST /{resource}` | Creates **and posts** by default. Send `"post": false` to leave a draft. | — |
 | `PATCH /{resource}/{id}` | Edits the draft. | **Reposts in place** where supported; `409` where not. |
-| `POST /{resource}/{id}/post` | Posts it. | Reposts invoices, bills, receipts, credit memos and bill payments. `409` for cheques, deposits and journal entries (edit those with `PATCH`) and for the types that never repost. |
+| `POST /{resource}/{id}/post` | Posts it. | Reposts invoices, sales receipts, bills, receipts, credit memos and bill payments. `409` for cheques, deposits and journal entries (edit those with `PATCH`) and for the types that never repost. |
 | `DELETE /{resource}/{id}` | **Deletes**, returns `204`; the audit log and the Voided/Deleted Transactions report keep a record. | **Voids** with a reversing journal entry, returns `200` and the voided document, with a `Deprecation: true` header and a `Link` to `POST /{resource}/{id}/void` (API v2 makes `DELETE` delete). |
 | `DELETE /{resource}/{id}?permanent=true` | Deletes, `204`. | **Deletes** it as if never entered (posted or voided): the document, its lines and its journal entries leave the books and every report; the audit log keeps the record. `204`, or `409` with a `blockers` array when something still depends on it (a payment applied, a deposit holding it, …), or `422` for a closed period or a filed tax return. An optional `reason` is kept with the record. |
 | `POST /{resource}/{id}/void` | `409` (nothing to reverse; delete it). | **Voids**, returns `200` and the voided document; `409` once voided. |
@@ -970,6 +1237,155 @@ void a filed return with `POST /tax-returns/{id}/void`.
 return **`423`** while someone has that record open for editing in the web app
 (bank reconciliations, stock adjustments and tax-return payments excepted) — see
 [Being edited (423)](#being-edited-423).
+
+### Sales receipts
+
+A **sales receipt** is a sale that was paid on the spot, with no invoice: an online
+order paid at checkout, a counter sale. (A **receipt**, at `/receipts`, is something
+else: a customer's payment against invoices.) One sales receipt posts one entry —
+the money into `deposit_to_account_id`, income for each line, and sales tax — with
+no receivable, so nothing is ever owed on it and there is nothing to apply.
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1042" \
+  -d '{
+    "sales_receipt_no": "WEB-1042",
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "payment_method_id": 6,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB1c",
+    "memo": "Online order #1042",
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":2400,"line_discount_pct":"10","account_id":34,"tax_code_id":1},
+      {"description":"Shipping","quantity":"1","unit_price_cents":1200,"account_id":34,"tax_code_id":1}
+    ]
+  }'
+```
+
+- **`contact_id` is optional.** A guest checkout has no customer account, so leave
+  it out; the receipt reports `contact_id: null` and shows as a cash sale in the web
+  app. When you send one it must be a customer.
+- **`sales_receipt_no` and `reference`.** The number (up to 40 characters, unique in
+  the organization) is a good place for the order number of the system the sale came
+  from; omit it for the next number in sequence. `reference` (up to 100 characters)
+  takes the payment's own reference, such as the processor's transaction id. Both
+  are searched by `?search=`.
+- **`deposit_to_account_id`** is where the money landed: a bank account, or
+  Undeposited Funds when it reaches the bank later as part of a batch (see
+  [Card payouts](#card-payouts)). It takes the accounts the web form offers, and a
+  receipt being updated may keep the one it has; anything else is a `422`.
+- **Lines are invoice lines.** `unit_price_cents` may be negative for a coupon or fee
+  taken off as its own line, the total must stay above zero, and Subtotal and
+  Discount item lines work as they do on an invoice (a Payment item is refused). A
+  line also takes everything in
+  [What a sales line carries](#what-a-sales-line-carries), plus `fund_id`, which is
+  kept with the line and returned but does not split the ledger entry by fund.
+- **Foreign currency.** `currency_code` on create is the home currency or a foreign
+  currency the organization has turned on; left out, it is the customer's currency,
+  or the home currency when there is no customer. A receipt keeps its currency: an
+  update may send the same code back, and another is a `422`. `fx_rate` works as on
+  an invoice ([§5.3](#53-invoice--payment-end-to-end)), and the receipt reports
+  `currency_code`, `fx_rate` and `home_total_cents`. A different `fx_rate` while a
+  deposit holds the receipt is a `422`.
+- **A foreign-currency bank account takes its own currency only.** A sales receipt
+  received into a USD bank account must be a USD receipt (`422` otherwise). A foreign
+  receipt may also go into a home-currency account, where it lands at its home value.
+- **The rest is the lifecycle above.** `"post": false` leaves a draft,
+  `PATCH`/`PUT` is a full update that reposts a posted receipt in place,
+  `POST …/void` reverses it, and `DELETE …?permanent=true` removes it.
+- **While a deposit holds it, the money has moved.** `deposit_id` names the deposit
+  (a draft or posted one). Until the receipt is taken off that deposit, or the
+  deposit is deleted, it can't be voided (`422`), its total and
+  `deposit_to_account_id` can't change (`422`), and it can't be deleted (`409`). Each
+  answer names the deposit. Everything else about the receipt can still be edited.
+
+#### Card payouts
+
+A card processor pays out many sales at once, less its fee, so the bank statement
+shows one amount that matches no single sale. Receive each sales receipt into
+Undeposited Funds, then record the payout as one deposit: a line per sales receipt
+it covers, and a negative line on your fees account.
+
+```bash
+curl -X POST https://your-host/api/v1/deposits \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{
+    "bank_account_id": 1,
+    "deposit_date": "2026-12-14",
+    "memo": "Card payout po_1Qa7",
+    "lines": [
+      {"sales_receipt_id": 1},
+      {"sales_receipt_id": 2},
+      {"account_id": 39, "amount_cents": -419, "description": "Card processing fee"}
+    ]
+  }'
+```
+
+The deposit's `amount_cents` is the receipts less the fee, which is the figure on the
+statement. Each sales receipt must be posted, received into Undeposited Funds and on
+no other deposit; `amount_cents` on its line may be left out, and if sent must equal
+the receipt's `total_cents`. A line names one of `sales_receipt_id`,
+`customer_receipt_id` (a payment against invoices, which a payout can also contain)
+or `account_id`; one that names a receipt is a receipt line, and anything else on it
+but `description` and `amount_cents` is ignored. Updating the deposit without a
+receipt's line puts that receipt back in Undeposited Funds.
+
+Only home-currency receipts can be deposited this way. A sale or payment in a foreign
+currency on a deposit line is a `422`: receive it straight into the bank account
+(`deposit_to_account_id`) instead of Undeposited Funds.
+
+### What a sales line carries
+
+Besides its quantity, price, account, item and tax codes, a line on an invoice,
+sales receipt, credit memo or sales order stores the fields below. Each is returned
+on every read and accepted on create and update, so a document you read and send
+back with its lines unchanged stays exactly as it was. Leave one out of an update
+and it is cleared, like any other optional field.
+
+> **One exception: an invoice that came from a sales order** (`sales_order_id` is
+> set). Each of its lines is tied to the order line it invoices. The API neither
+> returns nor accepts that tie, and any update of the invoice rewrites its lines
+> without it: the order then shows those quantities as not yet invoiced and can be
+> fulfilled a second time. **Don't update the lines of an invoice made by
+> `POST /sales-orders/{id}/fulfill`.** Post it as it is, or delete it (void it, once
+> posted) and fulfil the order again. (Editing such an invoice in the web app does
+> the same.)
+
+| Field | On | Meaning |
+|---|---|---|
+| `line_discount_pct` | all four | A discount on this line: a percentage (0–100, up to 4 decimal places) of quantity × unit price, taken off before tax. On an invoice line with a markup it is taken on the marked-up amount. A line with a negative unit price takes no discount: the percentage is kept and returned, and `line_discount_cents` is 0. |
+| `line_discount_cents` | all four | The amount that percentage works out to. It is returned on every read, and accepted beside `line_discount_pct` so you can send a line back as you read it; the percentage is what is used. |
+| `service_date` | all four | When the work or goods on the line were provided. |
+| `class_id`, `location_id` | all four | The class and location the line is tracked under. No endpoint lists classes or locations yet, so use ids read from lines that already have them. |
+| `line_markup_pct`, `line_markup_cents` | invoices | A markup added before the discount and tax: a percentage (up to 999.9999), and the amount it works out to, on the same terms as the discount. |
+| `fund_id` | sales receipts | The fund recorded on the line. |
+
+`line_subtotal_cents` is already net of the discount and includes the markup, and tax
+is worked out on that. An invoice also has a discount on the whole document:
+`document_discount_pct`, a percentage of the lines' subtotal, with
+`document_discount_cents` the amount it works out to. It comes off `total_cents`,
+not `subtotal_cents`, and posts to Sales Discounts.
+
+**Discounts and markups are percentages.** That is how the web forms hold them, so
+an amount with no percentage (`line_discount_cents`, `line_markup_cents` or
+`document_discount_cents` above zero on its own) is a `422`: the web app could not
+show it, and saving the document there would drop it. For a fixed amount off, add a
+Discount item line (`item_id` of a Discount item, with `unit_price_cents`), or on an
+invoice or sales receipt a line with a negative `unit_price_cents`.
+
+A discount or markup applies to standard lines; a Subtotal, Discount or Payment item
+line ignores one sent with it.
+
+A Subtotal line is returned with `account_id: null`, and a Discount line with a
+negative `unit_price_cents` (the amount off); both are accepted back as they are. A
+sales order returns each line's quantity as `qty_ordered`, beside `qty_invoiced` and
+`qty_backordered`, and takes `qty_ordered` as the quantity when `quantity` is left out.
+
+Quantity × unit price can't come to more than 9,999,999,999.99 on one line, and a
+discount or markup percentage can't come to more than 21,474,836.47; either is a
+`422` naming the field.
 
 ### Cheques
 
@@ -1024,9 +1440,9 @@ Three consequences worth designing around:
   writes a reversing entry and returns the resource; calling it again returns `409`
   (`"Invoice is already voided."`). Check the status code, not just success. Prefer
   `POST …/void` to void, and `DELETE …?permanent=true` to delete.
-- **Repost support is per document type.** Invoices, credit memos, receipts, bills,
-  bill payments, journal entries, deposits and — since 1.1.0 — cheques repost in
-  place. Stock adjustments, transfers and tax-return payments do **not** — editing
+- **Repost support is per document type.** Invoices, sales receipts, credit memos,
+  receipts, bills, bill payments, journal entries, deposits and — since 1.1.0 —
+  cheques repost in place. Stock adjustments, transfers and tax-return payments do **not** — editing
   one after posting returns `409` (`"This posted document cannot be edited; void and
   recreate."`). Two more `409`s to expect: a voided document of any type can't be
   edited, and a journal entry another document owns (an invoice's, a bill's, …)
@@ -1199,11 +1615,32 @@ curl -X POST https://your-host/api/v1/customers \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "Acme Corp",
+    "account_no": "WC-1042",
     "email": "billing@acme.com",
     "invoice_emails_enabled": true,
     "reminder_emails_enabled": true
   }'
 ```
+
+**`account_no` is your own reference for the customer** (up to 100 characters): its
+ID in your shop or CRM. LineLedger stores it, returns it, shows it on the customer
+form and in the customer list's optional Account no. column, and finds the customer
+by it: `GET /customers?account_no=WC-1042` for the exact number, `search` for part
+of one.
+
+```bash
+curl -s "https://your-host/api/v1/customers?account_no=WC-1042" -H "Authorization: Bearer $KEY"
+```
+
+- **It isn't unique.** Nothing stops two customers from having the same number, so
+  check that the filter returned exactly one.
+- **A contact who is both a customer and a vendor has one account number.** On the
+  vendor side the same field is your account number with that supplier, and it
+  prefills the memo on a payment to them. Setting it through `/customers` changes
+  what `/vendors` returns for that contact, and the other way round. The number of
+  a customer who isn't a vendor is never put on a payment.
+- **Send it back on every update.** An update replaces the contact, so leaving
+  `account_no` out clears it, like any other field.
 
 > **Customer emails are opt-in.** `invoice_emails_enabled` and
 > `reminder_emails_enabled` both default to **false**, and LineLedger will not email
@@ -1628,13 +2065,22 @@ When validating `*_id` fields you'll see referenced in payloads:
 
 | Field | Table | Where it comes from |
 |---|---|---|
-| `account_id`, `default_income_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
+| `account_id`, `default_income_account_id`, `default_expense_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
 | `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. |
 | `terms_id`, `default_terms_id` | `payment_terms` | **Settings → Lists → Payment terms**, or `/api/v1/payment-terms`. |
 | `item_id` | `items` | **Settings → Lists → Items**, or `/api/v1/items`. The MCP `items-catalog-tool` reports the id as `API id`. |
 | `payment_method_id` | `payment_methods` | **Settings → Lists → Payment methods**, or `/api/v1/payment-methods`. The MCP `payment-methods-tool` reports the id as `API id`. |
 | `contact_id` | `contacts` | `/api/v1/customers`, `/vendors`, `/employees`, or the web UI. The MCP `contacts-directory-tool` reports the id as `API id`. |
 | `sales_rep_id` | `contacts` | `/api/v1/employees`, or the **Employees** page in the web UI — edit an employee and read **Contact ID (API)**. Only a contact with `is_employee` qualifies; a customer id here is a validation error. |
+| `sales_receipt_id`, `customer_receipt_id` (deposit lines) | `sales_receipts`, `customer_receipts` | `/api/v1/sales-receipts` and `/api/v1/receipts`. |
+| `class_id`, `location_id`, `fund_id` | `classifications`, `locations`, `funds` | **Settings → Lists** in the web UI. No endpoint lists them yet: read the id from a line that already carries one. |
 
 All of these are scoped per company; an ID is only valid for the
 company that owns the API key making the call.
+
+To find an id without paging through a whole list, filter it
+([§2.1](#21-listing-filtering-sorting-pagination)): `GET /accounts?type=income`,
+`GET /accounts?subtype=bank`, `GET /items?sku=WID-1`,
+`GET /customers?email=billing@acme.com`. And once you have a contact's id,
+`contact_id` narrows that contact's invoices, receipts, sales receipts, credit memos,
+sales orders, bills or bill payments.
