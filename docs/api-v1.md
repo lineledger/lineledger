@@ -1035,7 +1035,9 @@ for list records such as customers and items.
   `invoices.created` and no `customers.updated`.
 - **One event per record per request.** Several changes to a record in one request
   arrive as one event: `created` if the record was made in it, `deleted` if it was
-  deleted in it, otherwise `updated`.
+  deleted in it, otherwise `updated`. A batch
+  ([§2.7](#27-batch-many-operations-in-one-request)) is one request here: operations
+  that change the same record give one event, sent once the batch has answered.
 - **Only after the change is saved.** A write that is rolled back sends nothing.
 - **Not guaranteed.** The event waits in memory until the request that made the
   change ends; if that process is killed first, the event is never sent. See

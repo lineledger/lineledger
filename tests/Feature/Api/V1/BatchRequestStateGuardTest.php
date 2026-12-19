@@ -41,10 +41,12 @@ const BATCH_REQUEST_STATE_DECISIONS = [
     // ---- Scoped: one per request, as the container sees it -------------------
     'scoped PermissionResolver::class' => ['reset', 'PermissionResolver::class', 'Memoises memberships and permissions. An operation that changes a role must be seen by the next.'],
     'scoped PayrollDetail::REVERSED_SOURCES' => ['reset', 'PayrollDetail::forget()', 'Memoises the source type of reversed entries for the request.'],
+    'scoped WebhookEventRecorder::class' => ['survives', 'A batch is one unit of work: the events of every operation wait here, merged per record, and are sent once the batch has answered. Forgetting it between operations would drop the events held so far. Its memo of who is listening is keyed by organization and dropped when an endpoint changes (BatchWebhooksTest).'],
 
     // ---- Singletons: one for the process -------------------------------------
     'singleton CompanyAccess::class' => ['survives', 'Answers from the organization it is asked about; keeps nothing between calls.'],
     'singleton StripeClient::class' => ['survives', 'An HTTP client configured from the environment; nothing of a request.'],
+    'singleton HostResolver::class' => ['survives', 'Looks a host name up for the outbound address guard; no properties, nothing of a request.'],
     'singleton WeightedAverageCostingService::class' => ['survives', 'No properties: every figure is read from the database when asked.'],
     'singleton FifoCostingService::class' => ['survives', 'No properties: every figure is read from the database when asked.'],
     'singleton InventoryCostingFactory::class' => ['survives', 'Picks one of the two costing services; holds nothing else.'],
@@ -74,6 +76,8 @@ const BATCH_REQUEST_STATE_DECISIONS = [
     'static RowTransformer::$morphTables' => ['survives', 'Which table each model class uses: a property of the code.'],
     'static BackupTableRegistry $models (in a method)' => ['survives', 'Model classes by table: a property of the code.'],
     'once CompanyName' => ['survives', 'Reserved organization names, from the route list: the same for every request.'],
+    'static WebhookEvents::$resources' => ['survives', 'The resources that send webhook events, read off the API models and their traits: a property of the code.'],
+    'static OutboundUrlGuard $binary (in a method)' => ['survives', 'The cloud metadata addresses in binary form, from a constant: a property of the code.'],
 
     // ---- Test-only -------------------------------------------------------------
     'static IdempotencyClaims::$unstamped' => ['survives', 'Filled only under test, where tests/Pest.php reads it after each test: operations must add to it, not clear it.'],
