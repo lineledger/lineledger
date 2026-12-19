@@ -169,6 +169,7 @@ final class RoutePermissionMap
         'settings.stripe' => Activity::CompanySettings,
         'migration' => Activity::DataImport,
         'settings.users-and-roles' => [Activity::Users, Activity::Invitations, Activity::Roles],
+        'settings.webhooks' => Activity::ApiKeys,
         'settings.roles' => Activity::Roles,
         'reports.role-permissions' => Activity::Roles,
     ];

@@ -43,6 +43,8 @@ envs:
   - {key: CACHE_STORE, value: database}
   # Longer than the slowest job (the QuickBooks ledger replay, 3600 s).
   - {key: DB_QUEUE_RETRY_AFTER, value: "3700"}
+  # The queue webhooks are sent on. The queue worker below takes it last.
+  - {key: WEBHOOKS_QUEUE, value: webhooks}
   - {key: MAIL_MAILER, value: smtp}
   - {key: MAIL_HOST, value: __MAIL_HOST__}
   - {key: MAIL_PORT, value: __MAIL_PORT__}
@@ -96,7 +98,7 @@ workers:
     image: *image
     instance_size_slug: apps-s-1vcpu-1gb
     instance_count: 1
-    run_command: entrypoint.sh php artisan queue:work --queue=default --tries=3 --timeout=120 --sleep=3
+    run_command: entrypoint.sh php artisan queue:work --queue=default,webhooks --tries=3 --timeout=120 --sleep=3
     envs:
       - {key: CONTAINER_ROLE, value: queue}
       - {key: DB_HOST, value: "${db.HOSTNAME}"}

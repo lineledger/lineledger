@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Contracts\CompanyAccess;
+use App\Contracts\HostResolver;
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
 use App\Enums\SensitiveFeature;
@@ -17,6 +18,7 @@ use App\Http\Middleware\EnsureSectionAccess;
 use App\Http\Middleware\EnsureSectionEnabled;
 use App\Http\Middleware\EnsureSiteAdmin;
 use App\Http\Middleware\EnsureSsoEnabled;
+use App\Http\Middleware\EnsureWebhooksEnabled;
 use App\Http\Middleware\RequireTwoFactorForFeature;
 use App\Http\Middleware\ResolvePortalCompany;
 use App\Listeners\Security\SecurityLogListener;
@@ -36,11 +38,13 @@ use App\Services\Access\PermissionResolver;
 use App\Services\Currency\ExchangeRateProvider;
 use App\Services\Currency\Providers\FrankfurterProvider;
 use App\Services\Currency\Providers\NullExchangeRateProvider;
+use App\Services\Webhooks\WebhookEventRecorder;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\DefaultCompanyAccess;
 use App\Support\Api\OrganizationWriteLock;
 use App\Support\CurrentCompany;
 use App\Support\Http\CanonicalUrl;
+use App\Support\Http\DnsHostResolver;
 use App\Support\MailSettings;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -115,6 +119,13 @@ class AppServiceProvider extends ServiceProvider
         // Who may do what, resolved once per request (and per queued job).
         $this->app->scoped(PermissionResolver::class);
 
+        // Webhook events noticed during one request or job, held until it ends.
+        $this->app->scoped(WebhookEventRecorder::class);
+
+        // How the outbound address guard looks a host name up. singletonIf so a
+        // test's table of names, bound first, is the one used.
+        $this->app->singletonIf(HostResolver::class, DnsHostResolver::class);
+
         // Every Livewire method call is checked against what the method
         // declares it needs (#[Requires] / #[RequiresSave]) before any other
         // hook runs — ahead of the edit-lock guard and the method itself.
@@ -174,6 +185,7 @@ class AppServiceProvider extends ServiceProvider
             EnsureSiteAdmin::class,
             EnsureEmailIsVerified::class,
             EnsureSsoEnabled::class,
+            EnsureWebhooksEnabled::class,
         ]);
 
         // Mail views escape what they print for HTML only; this escapes it for
@@ -191,6 +203,14 @@ class AppServiceProvider extends ServiceProvider
         Queue::looping(function (): void {
             CurrentCompany::forget();
         });
+
+        // Webhook events wait in memory until the unit of work that caused them
+        // is over, then become deliveries: when a request or a console command
+        // terminates (after the response has gone out), and after each queued job,
+        // finished or failed, since a worker never terminates.
+        $this->app->terminating(static fn () => WebhookEventRecorder::flushPending());
+        Queue::after(static fn () => WebhookEventRecorder::flushPending());
+        Queue::exceptionOccurred(static fn () => WebhookEventRecorder::flushPending());
 
         // A changed membership, role or role permission changes what members
         // may do: drop anything resolved earlier in this request.

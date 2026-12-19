@@ -170,12 +170,13 @@ it('documents the 423 edit-lock response on lockable writes only', function () {
         // …but resources with no web editor never answer 423.
         ->and($spec['paths']['/stock-adjustments/{stockAdjustment}/post']['post']['responses'])->not->toHaveKey('423')
         ->and($spec['paths']['/tax-return-payments/{taxReturnPayment}']['delete']['responses'])->not->toHaveKey('423')
-        ->and($spec['paths']['/bank-reconciliations/{bankReconciliation}']['patch']['responses'])->not->toHaveKey('423');
+        ->and($spec['paths']['/bank-reconciliations/{bankReconciliation}']['patch']['responses'])->not->toHaveKey('423')
+        ->and($spec['paths']['/webhook-endpoints/{webhookEndpoint}/rotate']['post']['responses'])->not->toHaveKey('423');
 
     // Every update / delete / action on a lockable resource documents 423 and
     // every non-lockable one omits it — derived from the same registry the
     // middleware uses, so the spec can't drift from it.
-    $unlockable = ['/bank-reconciliations', '/stock-adjustments', '/tax-return-payments'];
+    $unlockable = ['/bank-reconciliations', '/stock-adjustments', '/tax-return-payments', '/webhook-endpoints'];
 
     foreach ($spec['paths'] as $path => $item) {
         if (! str_contains($path, '{')) {
@@ -707,7 +708,8 @@ it('documents If-Match and 412 on every update, delete and action, ETag on recor
                 ->and(in_array('#/components/parameters/cursor', $refs, true))->toBeTrue("{$label} cursor");
         }
 
-        if ($method === 'get' && str_contains($path, '{')) {
+        // One record (the path ends in its id), not a list nested under one.
+        if ($method === 'get' && str_ends_with($path, '}')) {
             $name = basename((string) $operation['responses']['200']['$ref']);
             expect($spec['components']['responses'][$name]['headers'] ?? [])->toHaveKey('ETag', message: "{$label} ETag");
         }

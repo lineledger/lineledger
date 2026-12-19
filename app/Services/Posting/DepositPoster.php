@@ -423,7 +423,7 @@ class DepositPoster
 
             // Its receipts are back in Undeposited Funds, free to be deposited
             // again, voided or changed: that is a change to each of them.
-            $this->depositedReceipts->markChanged(DepositedReceipts::idsOn($deposit->lines));
+            $this->depositedReceipts->markChanged(DepositedReceipts::idsOn($deposit->lines), (int) $deposit->company_id);
 
             $this->auditRecorder->record(
                 (int) $deposit->company_id,

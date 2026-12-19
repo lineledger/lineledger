@@ -539,6 +539,11 @@ Route::prefix('{company}')
             Route::livewire('settings/users-and-roles', 'pages::settings.users-and-roles')->name('settings.users-and-roles');
             Route::livewire('settings/roles/create', 'pages::settings.roles.form')->name('settings.roles.create');
             Route::livewire('settings/roles/{role}/edit', 'pages::settings.roles.form')->name('settings.roles.edit');
+
+            // Webhook endpoints: where the organization is told about changes
+            // (Activity::ApiKeys, like the API keys panel it sits beside).
+            // 404 where the operator turned them off (WEBHOOKS_ENABLED=false).
+            Route::livewire('settings/webhooks', 'pages::settings.webhooks')->middleware('webhooks.enabled')->name('settings.webhooks');
         });
         Route::livewire('reports/role-permissions', 'pages::reports.role-permissions')->name('reports.role-permissions');
 

@@ -11,6 +11,7 @@ use App\Http\Middleware\AuthenticateApiKey;
 use App\Http\Middleware\BindMcpCompany;
 use App\Http\Middleware\CheckIfMatch;
 use App\Http\Middleware\CheckSiteMaintenance;
+use App\Http\Middleware\CheckWebhookAddress;
 use App\Http\Middleware\EndEndedSsoSession;
 use App\Http\Middleware\EnsureAiFeaturesEnabled;
 use App\Http\Middleware\EnsureApiAbility;
@@ -21,6 +22,7 @@ use App\Http\Middleware\EnsureLegalAcceptance;
 use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureUserHasCompany;
 use App\Http\Middleware\EnsureUserIsActive;
+use App\Http\Middleware\EnsureWebhooksEnabled;
 use App\Http\Middleware\HandleIdempotencyKey;
 use App\Http\Middleware\IgnoreRememberMe;
 use App\Http\Middleware\LockOrganizationForApiWrite;
@@ -137,6 +139,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.precondition' => CheckIfMatch::class,
             'api.etag' => AddEntityTag::class,
             'api.write_lock' => LockOrganizationForApiWrite::class,
+            'api.webhook_address' => CheckWebhookAddress::class,
+            'webhooks.enabled' => EnsureWebhooksEnabled::class,
         ]);
 
         // API-key auth (and the ability gate) must run before route-model
@@ -161,6 +165,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(
             SubstituteBindings::class,
             EnsureApiPermission::class,
+        );
+
+        // With webhooks turned off the API resource isn't there, whatever the
+        // key's scopes and whichever endpoint is named.
+        $middleware->prependToPriorityList(
+            EnsureApiAbility::class,
+            EnsureWebhooksEnabled::class,
         );
 
         // Same reason on the web side: EnsureCompanyMembership binds

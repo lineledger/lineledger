@@ -1,8 +1,9 @@
 # LineLedger API v1 — Integration Guide
 
-A company-scoped REST API over a single organization's books: **full CRUD on 26
+A company-scoped REST API over a single organization's books: **full CRUD on 27
 resources**, plus the lifecycle actions (post, void, fulfill, file, complete) that
-drive documents through the general ledger, read-only reports, and a sync feed.
+drive documents through the general ledger, read-only reports, a sync feed, and
+webhooks that tell you when a record changes.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
@@ -113,6 +114,15 @@ below). The spec got stricter and more complete:
   oldest first, paged by `cursor`), and the new `GET /deletions` lists what was
   deleted. See [§2.5](#25-keeping-in-sync), which has a worked example for
   [customers](#keeping-customers-in-step-with-another-system).
+- **Webhooks.** Register an address with `POST /webhook-endpoints` (or under
+  Settings → Webhooks) and LineLedger POSTs a small signed event to it whenever a
+  record is created, updated or deleted, whoever made the change:
+  `invoices.updated`, `customers.created`, `bills.deleted`, and so on for every
+  resource your key can read. The event names the record and its `row_version`;
+  you read the record with your key. Delivery is retried but not guaranteed, so
+  keep your `updated_since` sync as well. A key needs the `webhook-endpoints:write`
+  scope by name (no domain scope covers it) and reaches only the endpoints it
+  registered itself. See [§2.6](#26-webhooks).
 - **Contacts return `is_active`.** Customers, vendors and employees always accepted
   it; now they report it too, so a sync can tell when someone was made inactive.
 - **Fixed: contacts return `account_no` and `default_expense_account_id`.** Both
@@ -166,7 +176,7 @@ below). The spec got stricter and more complete:
   the deposit (or delete the deposit) first. Its other fields can still change.
   Before, those requests succeeded and left the bank holding money for a sale that
   was gone or another size. `row_version` and `updated_at` now move when a deposit
-  takes or releases a receipt, so `If-Match` and `updated_since` see it.
+  takes or releases a receipt, so `If-Match`, `updated_since` and webhooks see it.
 - **Foreign-currency receipts don't go through Undeposited Funds.** Putting a
   foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
   could only clear the foreign figure, not the home value Undeposited Funds holds, and
@@ -440,9 +450,14 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
 - A `:write` grant satisfies the matching `:read` requirement.
 - A **domain** grant is a superset of every resource under it — `sales:write`
   satisfies `invoices:write`, `customers:read`, and so on.
+- **`webhook-endpoints` is under no domain.** A restricted key has it only if it was
+  given `webhook-endpoints:read` or `webhook-endpoints:write` by name: `settings:write`
+  doesn't include it, so a settings key made before 1.6.0 can't start registering
+  addresses.
 
 Every read endpoint requires `{resource}:read`; every write and every action
-endpoint requires `{resource}:write`. `reports` is a read-only resource under
+endpoint requires `{resource}:write`. For `webhook-endpoints`, the person who created
+the key must also be allowed to manage API keys in the organization. `reports` is a read-only resource under
 `accounting`: there is no `reports:write`. Each report also accepts the scope of
 its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
 `insufficient-scope` problem:
@@ -576,7 +591,9 @@ here.
   actions follow these: `post`, `file` and `complete` need what `update` needs, and
   `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
   document, so the creator's role must also allow creating that one; `access` doesn't
-  answer for those two.
+  answer for those two. For `webhook-endpoints` it means the endpoints this key
+  registered itself ([§2.6](#26-webhooks)), and all four are `false` while webhooks are
+  turned off on the installation.
 - **`report_access`** lists the reports one by one, because each has its own scope
   and permission ([§3.1](#31-reports)). `access.reports.read` is `true` when at least
   one of them is.
@@ -928,6 +945,247 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
   `GET /deletions` with `resource: "customers"`. So is one merged into another
   customer: its invoices and payments now belong to the one that was kept.
 
+### 2.6 Webhooks
+
+Polling tells you what changed when you ask. A webhook tells you when it happens:
+register an address, and LineLedger sends it a small signed `POST` each time a record
+is created, updated or deleted.
+
+Whoever runs the installation can turn webhooks off. Every `/webhook-endpoints` request
+is then a `404` whose `detail` is `Webhooks are turned off on this installation.`, and
+`GET /me` shows no access to them. Your endpoints are kept. Once webhooks are back on
+they work again, but what changed in between is not sent: your `updated_since` sync
+([§2.5](#25-keeping-in-sync)) picks it up.
+
+```bash
+curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://shop.example.com/wc-api/lineledger", "description": "Online store", "events": ["invoices.*", "customers.updated"]}'
+```
+
+```json
+{
+  "data": {
+    "id": 3,
+    "url": "https://shop.example.com/wc-api/lineledger",
+    "description": "Online store",
+    "events": ["invoices.*", "customers.updated"],
+    "status": "active",
+    "paused_reason": null,
+    "secret": "whsec_Zx81mKq4Tn6Vb0Yp2Rf7Lc5Hd3Wj9Sg1Ua4Ei8Oo",
+    "consecutive_failures": 0,
+    "failing_since": null,
+    "last_success_at": null,
+    "last_failure_at": null,
+    "last_failure_reason": null,
+    "disabled_at": null,
+    "row_version": 1,
+    "created_at": "2026-12-18T15:20:00+00:00",
+    "updated_at": "2026-12-18T15:20:00+00:00"
+  }
+}
+```
+
+**Store `secret` now.** It signs every event, and this response and
+`POST /webhook-endpoints/{id}/rotate` are the only places it ever appears.
+
+- **The address** must be `https://`, on the public internet, with no user name or
+  password in it and no dot at the end of the host. A host that doesn't resolve, or
+  that is on a private, loopback, link-local or cloud-metadata address, is a `422`
+  on `url` (one message for both, so the answer says nothing about the server's
+  own network); so is this LineLedger site's own host. The check is repeated on
+  every delivery, and redirects are never followed, so give the final address.
+  The address comes back as it will be called: scheme and host in lower case,
+  nothing after a `#`. (The operator of a self-hosted install on a private network
+  can allow private addresses.)
+- **`events`** takes `*` (everything, the default), a resource with `.*`
+  (`invoices.*`), or single events (`invoices.updated`). There is a `created`,
+  `updated` and `deleted` event for every resource in [§3](#3-the-resource-map)
+  except `webhook-endpoints` itself.
+- **Who can.** The key needs `webhook-endpoints:write`, by name
+  ([§1.1](#11-scopes)), and the person who created it must be allowed to manage API
+  keys in the organization. An organization can have 10 endpoints, counting the ones
+  your key can't see.
+- **A key reaches only its own.** It lists, reads, changes, rotates, tests and deletes
+  the endpoints it registered itself; any other is left out of the list and is a
+  `404`, including one registered with another key of the same person or set up in the
+  web app. Settings → Webhooks in the web app shows them all. An endpoint stops being
+  your key's when someone points it elsewhere, adds events to it or turns it back on
+  there. After a key is rotated, register again with the new one; the old endpoint
+  stays paused until someone deletes it in Settings. (`GET /deletions` gives the ids of
+  deleted endpoints, whoever registered them, and nothing else about them.)
+- **What it is sent.** Only events about resources your key can read: its scopes,
+  and what the person who created it may view, exactly as for a `GET`. A key with
+  `invoices:read` that subscribes to `*` is sent invoice events and nothing else.
+  This is asked again at every attempt, retries included: if the role or scopes are
+  narrowed, or the key expires, what was already waiting isn't sent either, and its
+  delivery is marked `failed` with the reason. Subscribing to a resource you can't read is not an error; nothing arrives.
+- **It stops with the key.** An endpoint answers to the key that registered it. If
+  that key is revoked or rotated, or the person who created it is removed from the
+  organization, has their role changed or their account disabled, the endpoint is
+  set to `paused` with a `paused_reason`.
+- **Who answers for it can change.** Whoever points it at another address, adds
+  events to it or sets it back to `active` takes it over: from then on it is sent what
+  *they* can read, and what was still waiting under the person before is dropped.
+  Taking events away, or changing the description, hands nothing over.
+
+#### What an event says
+
+This is the whole body, and the only kind of body:
+
+```json
+{
+  "id": "evt_01jfc3x9q8t2m4n6p8r0s2v4w6",
+  "type": "invoices.updated",
+  "created_at": "2026-12-19T17:03:11Z",
+  "data": {
+    "resource": "invoices",
+    "id": 901,
+    "row_version": 7,
+    "document_number": "INV-000123",
+    "url": "https://ledger.example.com/api/v1/invoices/901"
+  }
+}
+```
+
+It names the record; it doesn't carry it. `GET` the `url` with your key to read the
+record, so your key's scopes and its creator's role decide what you see, exactly as
+for any other read. A `deleted` event has no `url`, and `document_number` is `null`
+for list records such as customers and items.
+
+- **Whoever made the change.** The web app, the API (your own writes included), an
+  import, a recurring document: the event is the same.
+- **`updated` means `row_version` moved** ([§2.4](#24-versions-etag-and-if-match)).
+  Posting, voiding, a payment applied to an invoice and a change to its lines all
+  move it. So does a deposit taking or releasing a payment or a sales receipt, which
+  sends `receipts.updated` or `sales-receipts.updated`. A cached balance recomputed
+  from the ledger doesn't, so an invoice posted to a customer sends
+  `invoices.created` and no `customers.updated`.
+- **One event per record per request.** Several changes to a record in one request
+  arrive as one event: `created` if the record was made in it, `deleted` if it was
+  deleted in it, otherwise `updated`.
+- **Only after the change is saved.** A write that is rolled back sends nothing.
+- **Not guaranteed.** The event waits in memory until the request that made the
+  change ends; if that process is killed first, the event is never sent. See
+  [below](#events-repeat-arrive-out-of-order-and-can-go-missing).
+- **Contacts** send one event per role, like `/deletions`: a contact that is both a
+  customer and a vendor sends `customers.updated` and `vendors.updated`. Gaining a
+  role is `created` for that resource and losing one is `deleted`.
+- **A restored record** (one that was deleted and brought back) sends `updated`.
+
+#### Verifying the signature
+
+Each request carries:
+
+| Header | Value |
+|---|---|
+| `LineLedger-Event` | The event type, e.g. `invoices.updated`. |
+| `LineLedger-Delivery` | The delivery's id. The same on every retry of it. |
+| `LineLedger-Signature` | `t=<unix time>,v1=<signature>` |
+| `User-Agent` | `LineLedger/<version> (webhooks)` |
+
+The signature is the hex HMAC-SHA256 of `<t>.<raw body>`, keyed with the endpoint's
+secret. Compute it over the bytes you received, before decoding the JSON, and
+compare in constant time. Refuse a `t` more than a few minutes old, so a captured
+request can't be replayed later:
+
+```php
+function lineledgerSignatureIsValid(string $payload, string $header, string $secret, int $tolerance = 300): bool
+{
+    parse_str(str_replace(',', '&', $header), $parts);   // "t=…,v1=…" → ['t' => '…', 'v1' => '…']
+
+    $expected = hash_hmac('sha256', ($parts['t'] ?? '').'.'.$payload, $secret);
+
+    return hash_equals($expected, (string) ($parts['v1'] ?? ''))
+        && abs(time() - (int) ($parts['t'] ?? 0)) <= $tolerance;
+}
+
+$payload = file_get_contents('php://input');             // the raw bytes
+
+if (! lineledgerSignatureIsValid($payload, $_SERVER['HTTP_LINELEDGER_SIGNATURE'] ?? '', $secret)) {
+    http_response_code(400);
+    exit;
+}
+
+http_response_code(204);                                 // answer first, then do the work
+```
+
+#### Retries, and what "disabled" means
+
+- **Any `2xx` within 10 seconds is success.** Answer first and do the work
+  afterwards. Anything else is a failure: another status, a redirect, a timeout, a
+  refused connection.
+- **A failed delivery is retried** after 1, 5 and 15 minutes, 1, 2 and 4 hours, then
+  8 hours twice: nine attempts over about 23 hours. Then it is given up on.
+- **No answer at all holds the rest back.** After three attempts in a row that time out
+  or can't connect, nothing more is sent to the endpoint for a minute. Then one
+  delivery tries it: if that goes unanswered too, the next try is 5 minutes later, then
+  every 15. The others wait without using up an attempt, and all go out as soon as your
+  receiver answers, with any status. A `ping` is sent whatever the hold.
+- **Events come a few at a time.** LineLedger sends at most three of an organization's
+  at once and the next as each is answered, so a quick answer gets you a long run of
+  events sooner.
+- **An endpoint that keeps failing is switched off**: once it has failed 20 times in
+  a row, with no success in between, *and* has been failing for 24 hours
+  (`failing_since`), its `status` becomes `disabled`. Both must be true, so a burst
+  of events during a short outage doesn't switch it off. Nothing more is sent to
+  it, the events that happen meanwhile are not kept for later, and whoever set the
+  endpoint up and the organization's owners are emailed. `PATCH` it with
+  `{"status": "active"}` (or use Turn back on in the web app) once your receiver
+  works again; that starts the count from zero. Then catch up with `updated_since`
+  ([§2.5](#25-keeping-in-sync)).
+- **`paused`** is the same switch in your hands: `{"status": "paused"}` stops
+  deliveries and `{"status": "active"}` resumes them.
+- **Pointing an endpoint at a new `url`, adding events to it, or setting it back to
+  `active`**, counts as setting it up afresh. Where the installation keeps API access behind two-factor
+  authentication, that needs it, like creating one (`422`
+  `two-factor-required`).
+- **`POST /webhook-endpoints/{id}/ping`** queues a `ping` event (its `data` is just
+  `webhook_endpoint_id`) so you can test your receiver. It is sent once and doesn't
+  count towards the 20. An organization can send 6 test events a minute; after
+  that the answer is `429`.
+- **`GET /webhook-endpoints/{id}/deliveries`** is the endpoint's log, newest first:
+  each delivery's status, attempts, the status code you answered, how long you took
+  (`duration_ms`, `null` when nothing answered) and when the next attempt is due. Like `GET /deletions`, it shows your key only the rows about
+  resources it can read (`ping` rows always). Only the status code of your answer
+  is read; its body is ignored and never kept. The log is kept 30 days.
+
+```bash
+curl -s -X PATCH "https://your-host/api/v1/webhook-endpoints/3" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "active"}'
+
+curl -s -X POST "https://your-host/api/v1/webhook-endpoints/3/ping" -H "Authorization: Bearer $KEY"
+
+curl -s "https://your-host/api/v1/webhook-endpoints/3/deliveries" -H "Authorization: Bearer $KEY"
+```
+
+#### Events repeat, arrive out of order, and can go missing
+
+Delivery is **not guaranteed**. Treat a webhook as a prompt to look, never as the
+record of what happened.
+
+- **Events can be lost.** An event is held in memory from the moment the change is
+  saved until the request (or job) that made it ends, and only then written down
+  and queued. If that process is killed in between, the change stays and the event
+  is never sent. An endpoint that is down for a day, paused or disabled misses
+  events too. **A periodic `updated_since` and `GET /deletions` sync
+  ([§2.5](#25-keeping-in-sync)) is required, not optional**: webhooks make you
+  prompt, the sync makes you correct.
+- **Events can repeat.** An answer that got lost on the way back means the same
+  event comes again. `LineLedger-Delivery` and the body's `id` are the same on
+  every retry, so skip what you have already handled.
+- **Events are unordered.** A retry can land after a newer event for the same
+  record. Keep the `row_version` of your copy of each record and ignore an event
+  that isn't above it. When you read the record, trust what the read returns, not
+  the event.
+- **Your own writes come back.** A `PATCH` you make sends `updated` too; the
+  `row_version` in its response is the one the event carries, so you can tell.
+- **After an organization is restored from a backup**, the copy has no webhook
+  endpoints, so that it never calls the original's receivers: register them again.
+
 ---
 
 ## 3. The resource map
@@ -974,16 +1232,24 @@ always requiring `{resource}:write`:
 | `tax` | `tax-return-payments` | `post`, `void` |
 | `settings` | `payment-terms` | — |
 | `settings` | `payment-methods` | — |
+| by name only | `webhook-endpoints` | `ping`, `rotate` |
 
 **`receipts` and `sales-receipts` are different things.** A receipt is a customer's
 payment against invoices; a sales receipt is a paid sale with no invoice at all
 ([Sales receipts](#sales-receipts)).
 
-Two endpoints sit outside that shape, and any key may call either.
-**`GET /api/v1/me`** tests the key a request carries: the organization it is for and
-what it can do ([§1.3](#13-check-a-key)). **`GET /api/v1/deletions`** is the feed of
-deleted records for sync clients ([§2.5](#25-keeping-in-sync)); it shows only the
-resources the key can read.
+Three endpoints sit outside that shape. **`GET /api/v1/me`** tests the key a request
+carries: the organization it is for and what it can do ([§1.3](#13-check-a-key)).
+**`GET /api/v1/deletions`** is the feed of deleted records for sync clients
+([§2.5](#25-keeping-in-sync)); it shows only the resources the key can read. Any key
+may call either of those two.
+**`GET /api/v1/webhook-endpoints/{id}/deliveries`** is a webhook endpoint's delivery
+log ([§2.6](#26-webhooks)), read with `webhook-endpoints:read`.
+
+`webhook-endpoints` differs from the other resources in four ways: `PATCH` is a true
+partial update (send only what changes), it is never locked for editing, so it never
+answers `423`, no domain scope covers it, and a key reaches only the ones it registered
+([§2.6](#26-webhooks)).
 
 ### 3.1 Reports
 
@@ -1889,8 +2155,11 @@ clients (a `DELETE` that deletes instead of voiding, true partial updates, and
 others) are collected for an API v2 and won't arrive in v1.
 
 - **No bulk endpoints.** One document per request.
-- **No webhooks.** Payment state changes won't push to you; poll with
-  `updated_since` and `GET /deletions` ([§2.5](#25-keeping-in-sync)).
+- **No record contents in webhooks, and no guarantee.** An event says which record
+  changed, never what it now holds: read the record with your key
+  ([§2.6](#26-webhooks)). Events aren't replayed, and one can be lost outright, so
+  what an endpoint missed you catch up on with `updated_since` and
+  `GET /deletions` ([§2.5](#25-keeping-in-sync)).
 - **No cross-company access.** One key, one company, always. To integrate with
   several organizations, mint a key per organization.
 - **No key rotation over the API.** Keys are created, given an optional expiry,
@@ -1899,8 +2168,8 @@ others) are collected for an API v2 and won't arrive in v1.
 - **No way to override a web edit.** An API key can't take over a record someone is
   editing in the web app, and it can't see who is editing — only an Owner or Admin
   in the web app can take over. Retry after the `423`'s `Retry-After`.
-- **No true partial updates.** `PATCH` and `PUT` are the same operation: send the
-  document's full payload. Required fields stay required on update, and for line
+- **No true partial updates** (webhook endpoints aside). `PATCH` and `PUT` are the
+  same operation: send the document's full payload. Required fields stay required on update, and for line
   documents `lines` is **required and replaces the entire set** — the existing lines
   are deleted and rebuilt from what you send. Read the record first, modify, send it
   back whole.

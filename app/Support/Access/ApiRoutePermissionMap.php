@@ -44,6 +44,7 @@ final class ApiRoutePermissionMap
         'tax-agencies' => Activity::TaxCodes,
         'payment-terms' => Activity::OtherLists,
         'payment-methods' => Activity::OtherLists,
+        'webhook-endpoints' => Activity::ApiKeys,
         'tax-returns' => Activity::TaxReturns,
         'tax-return-payments' => Activity::TaxReturns,
         'assets' => Activity::Assets,
@@ -116,9 +117,11 @@ final class ApiRoutePermissionMap
         $on = fn (PermissionAction $action, ?Activity $other = null): array => [new Requirement($other ?? $activity, $action)];
 
         return match ($verb) {
-            'index', 'show' => [$on(PermissionAction::View)],
+            // deliveries: a webhook endpoint's delivery log.
+            'index', 'show', 'deliveries' => [$on(PermissionAction::View)],
             'store' => [$on(PermissionAction::Create)],
-            'update', 'post', 'complete', 'file' => [$on(PermissionAction::Modify)],
+            // ping and rotate: a webhook endpoint's test event and new secret.
+            'update', 'post', 'complete', 'file', 'ping', 'rotate' => [$on(PermissionAction::Modify)],
             'destroy', 'void', 'cancel' => [$on(PermissionAction::Delete)],
             // A refund writes a refund cheque or a customer refund receipt.
             'refund' => [$on(PermissionAction::Modify), [

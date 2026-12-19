@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\Webhooks\PauseWebhookEndpoints;
 use App\Concerns\BelongsToCompany;
 use App\Enums\ApiResource;
 use Carbon\CarbonInterface;
@@ -68,7 +69,8 @@ class CompanyApiKey extends Model
      *  - an exact grant matches;
      *  - a `:write` grant satisfies the matching `:read` requirement;
      *  - a parent-domain grant satisfies any resource scope under it (so
-     *    `sales:write` covers `invoices:write`, `customers:read`, …).
+     *    `sales:write` covers `invoices:write`, `customers:read`, …). A resource
+     *    with no domain (ApiResource::domain()) is only ever granted by name.
      */
     public function hasAbility(string $required): bool
     {
@@ -116,6 +118,11 @@ class CompanyApiKey extends Model
         return $this->expires_at !== null && $this->expires_at->isPast();
     }
 
+    /**
+     * Revoke the key. The webhook endpoints it registered are paused with it:
+     * a revoked (or rotated) key must not leave a feed of events running to an
+     * address its holder chose.
+     */
     public function revoke(): void
     {
         if ($this->revoked_at) {
@@ -123,6 +130,8 @@ class CompanyApiKey extends Model
         }
 
         $this->forceFill(['revoked_at' => now()])->save();
+
+        app(PauseWebhookEndpoints::class)->forApiKey($this, __('The API key that registered this endpoint was revoked or replaced.'));
     }
 
     public function touchUsage(): void

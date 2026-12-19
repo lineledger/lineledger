@@ -6,6 +6,7 @@ use App\Actions\Sales\SaveEstimate;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sso\ConnectSsoIdentity;
 use App\Contracts\CompanyAccess;
+use App\Contracts\HostResolver;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\Activity;
@@ -36,12 +37,14 @@ use App\Models\ReportGroupLine;
 use App\Models\Role;
 use App\Models\RolePermission;
 use App\Models\User;
+use App\Models\WebhookEndpoint;
 use App\Services\Access\PermissionResolver;
 use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Posting\ReceiptPoster;
+use App\Services\Webhooks\WebhookEventRecorder;
 use App\Support\Access\Grant;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\ProblemResponse;
@@ -63,6 +66,7 @@ use Tests\Support\Access\ReadOnlyCompanies;
 use Tests\Support\Api\WatchApiWriteLocks;
 use Tests\Support\OpenApi\ValidateAgainstOpenApi;
 use Tests\Support\Sso\FakeOidcProvider;
+use Tests\Support\Webhooks\FakeHostResolver;
 use Tests\TestCase;
 
 /*
@@ -397,6 +401,74 @@ function claimLinesForReconciliation(BankReconciliation $rec, JournalEntry $entr
     ]);
 
     $rec->forceFill(['marked_line_ids' => array_values(array_unique([...$rec->markedLineIds(), ...$ids]))])->save();
+}
+
+/**
+ * Teach the outbound address guard's stand-in resolver some host names, so a
+ * webhook test never touches the network. `hooks.example.com` always resolves
+ * to a public address. Returns the resolver, which records what was looked up.
+ *
+ * @param  array<string, list<string>>  $hosts  name => addresses
+ */
+function fakeWebhookDns(array $hosts = []): FakeHostResolver
+{
+    $resolver = app(HostResolver::class);
+
+    if (! $resolver instanceof FakeHostResolver) {
+        $resolver = new FakeHostResolver;
+        app()->instance(HostResolver::class, $resolver);
+    }
+
+    $resolver->hosts = $hosts + $resolver->hosts + ['hooks.example.com' => ['93.184.216.34']];
+
+    return $resolver;
+}
+
+/**
+ * An active webhook endpoint for $company, subscribed to everything unless
+ * told otherwise. Written without going through the save action, so a test
+ * can set any state (a status, a run of failures). It is set up by the
+ * organization's owner (one is added if it has none), since an endpoint is
+ * only sent what whoever set it up may read.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function makeWebhookEndpoint(Company $company, array $attributes = []): WebhookEndpoint
+{
+    if (! array_key_exists('created_by_user_id', $attributes) && ! array_key_exists('created_by_api_key_id', $attributes)) {
+        $owner = $company->owner();
+
+        if ($owner === null) {
+            $owner = User::factory()->create(['email_verified_at' => now()]);
+            $company->members()->attach($owner, ['role' => CompanyRole::Owner->value]);
+        }
+
+        $attributes['created_by_user_id'] = $owner->id;
+    }
+
+    $endpoint = new WebhookEndpoint;
+
+    $endpoint->forceFill($attributes + [
+        'company_id' => $company->id,
+        'updated_by_user_id' => $attributes['created_by_user_id'] ?? null,
+        'updated_by_api_key_id' => $attributes['created_by_api_key_id'] ?? null,
+        'url' => 'https://hooks.example.com/lineledger',
+        'secret' => 'whsec_test',
+        'events' => ['*'],
+    ])->saveQuietly();
+
+    WebhookEventRecorder::forget($company->id);
+
+    return $endpoint->refresh();
+}
+
+/**
+ * Hand the webhook events recorded so far to delivery, as the end of a request
+ * or job does. For tests that change records without making a request.
+ */
+function flushWebhookEvents(): void
+{
+    app(WebhookEventRecorder::class)->flush();
 }
 
 /**

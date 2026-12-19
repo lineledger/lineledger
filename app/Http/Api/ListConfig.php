@@ -19,6 +19,7 @@ use App\Enums\SalesReceiptStatus;
 use App\Enums\TaxReturnPaymentStatus;
 use App\Enums\TaxReturnStatus;
 use App\Enums\TransferStatus;
+use App\Enums\WebhookEndpointStatus;
 use BackedEnum;
 use InvalidArgumentException;
 
@@ -180,6 +181,11 @@ final class ListConfig
             'filters' => ['is_active' => ListFilter::Boolean],
             'sortable' => ['name', 'id'],
             'default_sort' => ['name', 'asc'],
+        ],
+        'webhook-endpoints' => [
+            'status' => WebhookEndpointStatus::class,
+            'search' => ['url', 'description'],
+            'sortable' => ['created_at', 'id'],
         ],
         'tax-returns' => [
             'date_column' => 'period_end',

@@ -30,6 +30,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Register the two new addresses shown there with your provider. Run the migrations: a new
   `sso_sessions` table, pruned daily by `sso:prune-sessions`.
 
+- **Webhooks: LineLedger tells another system when a record changes.** Add an address under
+  **Settings → Webhooks** (linked from the API keys panel under Settings → Security), or let
+  an integration register its own with `POST /api/v1/webhook-endpoints`, and it is sent
+  `<resource>.created`, `.updated` and `.deleted` for every resource the REST API serves
+  (`invoices.updated`, `customers.created`, `bills.deleted`, …), whoever made the change: the
+  web app, the API, an import or a scheduled job. Each endpoint takes every event or the ones
+  you pick. The message is small and signed: it names the record and its `row_version`, and
+  the receiver reads the record with its own API key. `LineLedger-Signature` is an
+  HMAC-SHA256 of the time and the body with the endpoint's secret, which is shown once when
+  the endpoint is created or its secret rotated.
+  - **Who is told what.** An endpoint is sent only events about records that whoever set it
+    up may view (and, when an API key registered it, that the key's scopes cover), and the
+    delivery log shows each person and key only the rows they could read. This is asked when
+    the event happens and again at every attempt, so a retry is not sent once its reader may
+    no longer see the record or its key has expired. When that person is removed from the
+    organization, has their role changed or their account disabled, or the key is revoked or
+    rotated, the endpoint is paused and says why. Whoever turns it back on, points it at
+    another address or adds events to it takes it over: what was still waiting is dropped, and
+    from then on it is sent what they may view. If someone else changed the endpoint
+    meanwhile, the page says so instead of saving over it.
+  - **What an API key may do with them.** A key lists, reads, changes, rotates, tests and
+    deletes only the endpoints it registered itself; any other is a 404. Settings → Webhooks
+    shows them all. Registering them takes the `webhook-endpoints:write` scope by name:
+    `settings:write` doesn't include it, so a settings key you already have can't start
+    sending events anywhere. A key with full access can.
+  - **Retries and switching off.** A failed delivery is retried for about a day. After three
+    attempts in a row with no answer at all, an endpoint is left alone for 1, 5, then 15
+    minutes at a time and tried with one delivery after each, while the rest wait. An endpoint
+    that has failed 20 times in a row *and* has been failing for 24 hours is switched off and
+    whoever set it up and the organization's owners are emailed. Delivery is not guaranteed:
+    receivers should keep a periodic `updated_since` sync.
+  - **The page** shows each endpoint's status, last result and recent deliveries, with pause,
+    resume, turn back on, rotate secret, send test event, send again and delete. Managing
+    endpoints needs the **API keys** permission; creating one, changing its address, adding
+    events to it, turning it on and rotating its secret follow `TWO_FACTOR_REQUIRED_FOR=api`.
+  - **Where it may call.** Because these are addresses people type, LineLedger calls only
+    `https://` addresses on the public internet: private, loopback, link-local, cloud-metadata
+    and reserved addresses are refused when saved and again when called, the connection is
+    held to the address that was checked, and redirects are never followed. They are called
+    directly, never through `HTTPS_PROXY` or `ALL_PROXY`, so the server must be able to reach
+    them without a proxy. On a private network, `WEBHOOKS_ALLOW_PRIVATE_ADDRESSES=true` allows
+    private addresses.
+  - **Other work goes first.** Only three of an organization's deliveries are on the queue at
+    once (`WEBHOOKS_MAX_QUEUED`) and the rest follow as those finish, so no organization's
+    backlog holds up another's webhooks, or mail and backups. `WEBHOOKS_QUEUE` names a queue
+    of their own for a worker to take last (`queue:work --queue=default,webhooks`). The Docker
+    and App Platform setups do that; with the setting empty, webhooks go on the default queue
+    and an upgraded server needs no change. On Forge, change the worker's command first and
+    set `WEBHOOKS_QUEUE=webhooks` second.
+  - **An off switch.** `WEBHOOKS_ENABLED=false` turns webhooks off for the whole
+    installation: nothing is sent any more, retries, test events and deliveries already on
+    the queue included; no event is recorded; Settings → Webhooks, its menu entry and
+    `/api/v1/webhook-endpoints` answer 404. Restart the queue worker after changing it.
+    Endpoints are kept and work again once it is back on. What happened in between is not
+    sent, and a delivery that was waiting goes only if its retry schedule (about a day) isn't
+    over; a receiver's `updated_since` sync covers the gap. In the same way, a delivery that
+    waited more than a day because no queue worker was running is dropped, not sent late.
+  - **To run it.** Run the migration: two new tables, `webhook_endpoints` and
+    `webhook_deliveries`, neither included in organization backups (a restored copy must not
+    call the original's receivers). Two new scheduled commands: `webhooks:dispatch` every
+    minute (retries) and `webhooks:prune` daily (delivery log older than 30 days). Deliveries
+    are queued jobs, so the queue worker and the scheduler must be running. Don't change
+    `APP_KEY` afterwards: stored signing secrets would have to be rotated.
+
 - **The REST API's OpenAPI spec is now an enforced contract.** Every request and
   response in the API test suite is checked against the served spec
   (`GET /api/v1/openapi.json`), so the document can no longer drift from what the

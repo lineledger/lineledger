@@ -8,6 +8,7 @@ use App\Enums\DepositStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\StockAdjustmentReason;
 use App\Enums\TaxReturnPaymentDirection;
+use App\Jobs\DeliverWebhook;
 use App\Models\Account;
 use App\Models\ApiIdempotencyKey;
 use App\Models\Company;
@@ -27,6 +28,7 @@ use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -83,6 +85,8 @@ afterEach(function () {
 
 it('begins every write route of the API with the organization\'s lock', function () {
     RateLimiter::for('api', fn () => Limit::none());
+    fakeWebhookDns();
+    Queue::fake([DeliverWebhook::class]);
     $write = $this->write;
     $payment = ['contact_id' => $this->customer, 'receipt_date' => '2026-05-21', 'deposit_to_account_id' => $this->uf, 'amount_cents' => 5000];
     $refund = ['refund_date' => '2026-05-22', 'deposit_to_account_id' => $this->uf, 'amount_cents' => 1000];
@@ -113,6 +117,7 @@ it('begins every write route of the API with the organization\'s lock', function
         'stock-adjustments' => [$draft + ['adjustment_date' => '2026-05-20', 'reason' => StockAdjustmentReason::OpeningBalance->value, 'lines' => [['item_id' => $this->tracked, 'qty_change' => '10', 'unit_cost_cents' => 500]]], ['post', 'void']],
         'sales-orders' => [['contact_id' => $this->customer, 'order_date' => '2026-05-20', 'lines' => [$this->line]], ['cancel']],
         'tax-returns' => [['tax_agency_id' => $this->agency, 'period_start' => '2026-01-01', 'period_end' => '2026-03-31']],
+        'webhook-endpoints' => [['url' => 'https://hooks.example.com/lineledger', 'events' => ['items.*']], ['ping', 'rotate']],
     ];
 
     foreach ($walk as $uri => $steps) {

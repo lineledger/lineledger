@@ -9,6 +9,7 @@ use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -49,6 +50,9 @@ class HandleIdempotencyKey
 
     public const int STALE_AFTER_MINUTES = 5;
 
+    /** Marks a stored response body that was encrypted (IdempotencyClaims::seal()). */
+    private const string SEALED_PREFIX = 'sealed:';
+
     /** Response headers a replay repeats. */
     private const array REPLAYED_HEADERS = ['Content-Type', 'Location', 'ETag', 'Last-Modified', 'Deprecation', 'Link'];
 
@@ -88,7 +92,7 @@ class HandleIdempotencyKey
             throw $e;
         }
 
-        $this->finish($claim, $response);
+        $this->finish($claim, $response, $request->attributes->get(IdempotencyClaims::SEALED) === true);
 
         return $response;
     }
@@ -206,7 +210,7 @@ class HandleIdempotencyKey
         );
     }
 
-    private function finish(ApiIdempotencyKey $claim, Response $response): void
+    private function finish(ApiIdempotencyKey $claim, Response $response, bool $sealed = false): void
     {
         $claim->refresh();
         $status = $response->getStatusCode();
@@ -235,14 +239,24 @@ class HandleIdempotencyKey
             'status' => ApiIdempotencyKey::COMPLETED,
             'response_status' => $status,
             'response_headers' => $headers,
-            'response_body' => (string) $response->getContent(),
+            // A response that shows a secret once is kept encrypted, so the
+            // secret isn't readable in this table while the retry window lasts.
+            'response_body' => $sealed
+                ? self::SEALED_PREFIX.Crypt::encryptString((string) $response->getContent())
+                : (string) $response->getContent(),
         ])->save();
     }
 
     private function replay(ApiIdempotencyKey $claim): Response
     {
+        $body = (string) $claim->response_body;
+
+        if (str_starts_with($body, self::SEALED_PREFIX)) {
+            $body = Crypt::decryptString(substr($body, strlen(self::SEALED_PREFIX)));
+        }
+
         return new Response(
-            (string) $claim->response_body,
+            $body,
             (int) $claim->response_status,
             ($claim->response_headers ?? []) + ['Idempotent-Replayed' => 'true'],
         );

@@ -30,6 +30,7 @@ const ACCOUNT_AND_OPS_NOTIFICATIONS = [
     'App\Notifications\SecurityAnomalyAlert',
     'App\Notifications\Support\SupportTicketActivityNotification',
     'App\Notifications\Support\SupportTicketReplyNotification',
+    'App\Notifications\Webhooks\WebhookEndpointDisabledNotification',
 ];
 
 it('marks every notification as customer-facing or as account and ops mail', function () {

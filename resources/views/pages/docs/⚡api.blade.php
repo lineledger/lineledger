@@ -58,7 +58,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         {{-- ───────────────────────────── Scopes ───────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Scopes') }}</flux:heading>
         <flux:text>
-            {{ __('Scopes come in two tiers. A domain scope is written domain:action — sales, purchases, banking, accounting, inventory, tax, or settings, each with read or write — and grants every resource under that domain. Open Refine by resource under a domain in the Create API key dialog to grant narrower resource scopes instead, such as invoices:read or invoices:write, and the badge on the key shows exactly that. Each endpoint checks its own resource scope (invoices:write for POST /invoices), and a key holding the parent domain scope satisfies it as a superset. A write scope also grants read. A key with no scopes selected has full access. A request whose key lacks the scope returns 403.') }}
+            {{ __('Scopes come in two tiers. A domain scope is written domain:action — sales, purchases, banking, accounting, inventory, tax, or settings, each with read or write — and grants every resource under that domain. Open Refine by resource under a domain in the Create API key dialog to grant narrower resource scopes instead, such as invoices:read or invoices:write, and the badge on the key shows exactly that. Each endpoint checks its own resource scope (invoices:write for POST /invoices), and a key holding the parent domain scope satisfies it as a superset. A write scope also grants read. A key with no scopes selected has full access. Webhook endpoints are the one resource no domain scope covers: a key has webhook-endpoints:read or webhook-endpoints:write only when it is given them by name. A request whose key lacks the scope returns 403.') }}
         </flux:text>
 
         <x-docs.figure
@@ -127,6 +127,24 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             {{ __('Every write made through the API is recorded in the organization\'s audit log and attributed to the key that made it, not to a user — so automated activity is easy to tell apart from manual work. Creating, editing, rotating, and revoking keys are logged as security events. Removing a member or lowering their role also revokes, on the spot, every API key that person created for the organization — so hand a departing admin\'s integrations a fresh key minted by someone who stays. The API keys panel is pinned to the organization it opened for, so opening another organization in a new tab from the switcher never re-targets a key you are creating or revoking — the panel\'s heading tells you which organization it manages.') }}
         </flux:text>
 
+        {{-- ──────────────────────────── Webhooks ──────────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Webhooks') }}</flux:heading>
+        <flux:text>
+            {{ __('Instead of asking over and over what changed, have LineLedger tell you. Add an address under Settings → Webhooks, or let an integration register its own with POST /webhook-endpoints, and each time a record is created, updated or deleted LineLedger sends that address a small signed message, whoever made the change: someone in the web app, the API, an import or a recurring document.') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('Events') }} — {{ __('one each for created, updated and deleted on every resource, named like invoices.updated or customers.created. An endpoint takes all of them or the ones you pick.') }}</li>
+            <li>{{ __('The message') }} — {{ __('names the record, its row_version and where to read it, and nothing more. The receiving system reads the record with its own API key, so the key\'s scopes and its creator\'s role still decide what it sees.') }}</li>
+            <li><code>LineLedger-Signature</code> — {{ __('each message is signed with the endpoint\'s secret (an HMAC-SHA256 of the time and the body). The secret is shown once, when the endpoint is created or its secret rotated.') }}</li>
+            <li>{{ __('Who is told what') }} — {{ __('an endpoint is sent only messages about records that whoever set it up may view (and, when an API key registered it, that the key\'s scopes cover). If that person is removed, has their role changed or their account disabled, or the key is revoked, the endpoint is paused and says why. Whoever turns it back on, points it at another address or adds events to it takes it over: what was still waiting is dropped, and from then on it is sent what they may view.') }}</li>
+            <li>{{ __('Retries') }} — {{ __('any 2xx answer within 10 seconds counts as delivered. A failed delivery is tried again for about a day, and while an address doesn\'t answer at all, one delivery at a time tries it, at most every 15 minutes, and the rest wait. An endpoint that has failed 20 times in a row and has been failing for 24 hours is switched off, whoever set it up and the organization\'s owners are emailed, and nothing is sent until someone turns it back on.') }}</li>
+            <li>{{ __('No guarantee') }} — {{ __('a message can arrive twice or out of order, and one can be lost: it waits in memory until the request that caused it ends. Compare row_version with the copy you hold, and keep a regular updated_since sync; it is required, not optional.') }}</li>
+            <li>{{ __('Addresses') }} — {{ __('must start with https:// and be on the public internet. Private, local, cloud-metadata and reserved network addresses are refused, and redirects are not followed.') }}</li>
+        </ul>
+        <flux:text>
+            {{ __('Managing webhook endpoints needs the API keys permission, and the webhook-endpoints scope over the API, where a key sees and changes only the endpoints it registered itself. Settings → Webhooks shows them all. Endpoints are not included in organization backups, so a restored copy never calls the original\'s addresses.') }}
+        </flux:text>
+
         {{-- ───────────────────────── Best practices ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Best practices') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
@@ -179,6 +197,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Line discounts') }} — {{ __('lines on invoices, credit memos, sales orders and sales receipts accept and return line_discount_pct (with line_discount_cents, the amount it works out to), service_date, class_id and location_id; invoices also take line_markup_pct and document_discount_pct. The web app always saved these, but the API ignored them, so an invoice discounted in the web app lost its discount when a client read it and sent it back. A discount is a percentage; for a fixed amount off, add a Discount item line. If you already send these fields, they take effect now.') }}</li>
             <li><code>deposit_id</code> — {{ __('payments and sales receipts report which deposit holds them. While one does, voiding the receipt, or changing its amount or the account it was received into, is refused with a 422 that names the deposit: take it off the deposit first. A foreign-currency payment or sales receipt can no longer be put on a deposit; receive it straight into the bank account.') }}</li>
             <li>{{ __('Line order') }} — {{ __('lines are saved in the order you send them. A line sent without a description used to be saved after the lines that had one.') }}</li>
+            <li>{{ __('Webhooks') }} — {{ __('register an address and LineLedger sends it a small signed message whenever a record is created, updated or deleted. See Webhooks above.') }}</li>
         </ul>
         <flux:text>
             {{ __('The integration guide (docs/api-v1.md in the source) has the details, and what changed for integrators in every release from 1.3.0 to 1.5.6.') }}

@@ -24,6 +24,10 @@ services:
       # boot. false/0/no skips it so an operator can back up first and run
       # `docker compose exec app php artisan app:upgrade` by hand.
       MIGRATE_ON_BOOT: ${MIGRATE_ON_BOOT:-true}
+      # The queue webhooks are sent on, the same in all three services. The
+      # queue service below takes it last, so a webhook whose receiver never
+      # answers holds up nothing but other webhooks.
+      WEBHOOKS_QUEUE: ${WEBHOOKS_QUEUE:-webhooks}
     ports:
       # Behind your own reverse proxy, set TRUSTED_PROXIES in .env to the
       # address it connects from, and HTTP_PORT=127.0.0.1:8080 so only it can
@@ -50,7 +54,8 @@ services:
     <<: *app-base
     environment:
       CONTAINER_ROLE: queue
-    command: php artisan queue:work --queue=default --tries=3 --timeout=120 --sleep=3
+      WEBHOOKS_QUEUE: ${WEBHOOKS_QUEUE:-webhooks}
+    command: php artisan queue:work --queue=default,${WEBHOOKS_QUEUE:-webhooks} --tries=3 --timeout=120 --sleep=3
     # The image healthcheck probes HTTP :8080, which worker roles don't serve.
     healthcheck:
       disable: true
@@ -64,6 +69,7 @@ services:
     <<: *app-base
     environment:
       CONTAINER_ROLE: scheduler
+      WEBHOOKS_QUEUE: ${WEBHOOKS_QUEUE:-webhooks}
     command: php artisan schedule:work
     healthcheck:
       disable: true
