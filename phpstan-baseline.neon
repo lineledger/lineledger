@@ -217,33 +217,9 @@ parameters:
 			path: app/Console/Commands/VerifyPayrollCalculationsCommand.php
 
 		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AbstractContactController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Contact\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AbstractContactController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AbstractContactController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Contact\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AbstractContactController.php
-
-		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
 			count: 2
-			path: app/Http/Controllers/Api/V1/AccountController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AccountController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Account\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AccountController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AccountController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Account\> given\.$#'
-			identifier: argument.type
-			count: 1
 			path: app/Http/Controllers/Api/V1/AccountController.php
 
 		-
@@ -253,70 +229,10 @@ parameters:
 			path: app/Http/Controllers/Api/V1/AccountController.php
 
 		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AssetCategoryController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\AssetCategory\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AssetCategoryController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AssetCategoryController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\AssetCategory\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AssetCategoryController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AssetController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Asset\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AssetController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\AssetController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Asset\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/AssetController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BankReconciliationController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\BankReconciliation\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BankReconciliationController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BankReconciliationController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\BankReconciliation\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BankReconciliationController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BillController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Bill\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BillController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BillController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Bill\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BillController.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\BillStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 2
 			path: app/Http/Controllers/Api/V1/BillController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BillPaymentController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\BillPayment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BillPaymentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\BillPaymentController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\BillPayment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/BillPaymentController.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\BillPaymentStatus\:\:Void will always evaluate to false\.$#'
@@ -325,178 +241,10 @@ parameters:
 			path: app/Http/Controllers/Api/V1/BillPaymentController.php
 
 		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ChequeController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Cheque\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ChequeController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ChequeController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Cheque\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ChequeController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\CreditMemoController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CreditMemo\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/CreditMemoController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\CreditMemoController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CreditMemo\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/CreditMemoController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\DepositController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Deposit\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/DepositController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\DepositController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Deposit\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/DepositController.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\DepositStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 2
 			path: app/Http/Controllers/Api/V1/DepositController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\InvoiceController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Invoice\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/InvoiceController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\InvoiceController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Invoice\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/InvoiceController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ItemController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Item\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ItemController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ItemController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Item\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ItemController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\JournalEntryController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\JournalEntry\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/JournalEntryController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\JournalEntryController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\JournalEntry\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/JournalEntryController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\PaymentMethodController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PaymentMethod\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/PaymentMethodController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\PaymentMethodController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PaymentMethod\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/PaymentMethodController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\PaymentTermController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PaymentTerm\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/PaymentTermController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\PaymentTermController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\PaymentTerm\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/PaymentTermController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ReceiptController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CustomerReceipt\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ReceiptController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\ReceiptController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\CustomerReceipt\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/ReceiptController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\SalesOrderController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SalesOrder\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/SalesOrderController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\SalesOrderController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\SalesOrder\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/SalesOrderController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\StockAdjustmentController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\StockAdjustment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/StockAdjustmentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\StockAdjustmentController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\StockAdjustment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/StockAdjustmentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxAgencyController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxAgency\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxAgencyController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxAgencyController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxAgency\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxAgencyController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxCodeController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxCode\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxCodeController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxCodeController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxCode\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxCodeController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxReturnController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxReturn\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxReturnController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxReturnController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxReturn\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxReturnController.php
 
 		-
 			message: '#^Strict comparison using \!\=\= between string and App\\Enums\\TaxReturnStatus\:\:Draft will always evaluate to true\.$#'
@@ -517,34 +265,10 @@ parameters:
 			path: app/Http/Controllers/Api/V1/TaxReturnController.php
 
 		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxReturnPaymentController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxReturnPayment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxReturnPaymentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TaxReturnPaymentController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\TaxReturnPayment\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TaxReturnPaymentController.php
-
-		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\TaxReturnPaymentStatus\:\:Void will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 2
 			path: app/Http/Controllers/Api/V1/TaxReturnPaymentController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TransferController\:\:applyApiListFilters\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Transfer\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TransferController.php
-
-		-
-			message: '#^Parameter \#1 \$query of method App\\Http\\Controllers\\Api\\V1\\TransferController\:\:paginateApi\(\) expects Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>, Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\Transfer\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Controllers/Api/V1/TransferController.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\TransferStatus\:\:Void will always evaluate to false\.$#'
@@ -1928,24 +1652,6 @@ parameters:
 			path: app/Services/Posting/CreditMemoPoster.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\CreditMemoLine\:\:\$class_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\CreditMemoLine\:\:\$location_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
-			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
 			message: '#^Strict comparison using \!\=\= between int\<0, max\> and null will always evaluate to true\.$#'
 			identifier: notIdentical.alwaysTrue
 			count: 1
@@ -1968,24 +1674,6 @@ parameters:
 			identifier: identical.alwaysFalse
 			count: 2
 			path: app/Services/Posting/DepositPoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InvoiceLine\:\:\$class_id\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Services/Posting/InvoicePoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\InvoiceLine\:\:\$location_id\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Services/Posting/InvoicePoster.php
-
-		-
-			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
-			path: app/Services/Posting/InvoicePoster.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between int\<0, max\> and null will always evaluate to false\.$#'

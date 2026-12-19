@@ -54,7 +54,7 @@ class TaxReturnController extends ApiController
             $this->conflict('Only draft tax returns can be edited.');
         }
 
-        $taxReturn = app(SaveTaxReturn::class)->handle($request->validated(), $taxReturn);
+        $taxReturn = $this->writing(fn (): TaxReturn => app(SaveTaxReturn::class)->handle($request->validated(), $taxReturn));
 
         return new TaxReturnResource($taxReturn->fresh(['lines', 'adjustments']));
     }

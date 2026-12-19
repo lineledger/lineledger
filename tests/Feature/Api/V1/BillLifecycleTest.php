@@ -163,3 +163,16 @@ it('allows writes with a purchases:write key', function () {
     $this->postJson('/api/v1/bills', billPayload(), ['Authorization' => "Bearer {$writePlain}"])
         ->assertStatus(201);
 });
+
+it('keeps bill lines in the order they were sent, whatever each one leaves out', function () {
+    // The first line has no description: it used to be saved after the one that has.
+    $response = $this->postJson('/api/v1/bills', billPayload([
+        'lines' => [
+            ['quantity' => '1', 'unit_price_cents' => 1000, 'account_id' => $this->expense->id],
+            ['description' => 'Widgets', 'quantity' => '1', 'unit_price_cents' => 2000, 'account_id' => $this->expense->id],
+            ['quantity' => '1', 'unit_price_cents' => 3000, 'account_id' => $this->expense->id],
+        ],
+    ]), billAuthHeader())->assertStatus(201);
+
+    expect(array_column($response->json('data.lines'), 'unit_price_cents'))->toBe([1000, 2000, 3000]);
+});

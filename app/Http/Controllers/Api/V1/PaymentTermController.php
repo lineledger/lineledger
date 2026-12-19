@@ -41,7 +41,7 @@ class PaymentTermController extends ApiController
 
     public function update(UpdatePaymentTermRequest $request, PaymentTerm $paymentTerm): PaymentTermResource
     {
-        $term = app(SavePaymentTerm::class)->handle($request->validated(), $paymentTerm);
+        $term = $this->writing(fn (): PaymentTerm => app(SavePaymentTerm::class)->handle($request->validated(), $paymentTerm));
 
         return new PaymentTermResource($term);
     }

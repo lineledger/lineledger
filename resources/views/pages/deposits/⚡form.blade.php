@@ -22,6 +22,7 @@ use App\Models\Location;
 use App\Models\SalesReceipt;
 use App\Rules\MoneyString;
 use App\Services\Posting\DepositPoster;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Reporting\CsvExporter;
 use App\Services\Reporting\PdfExporter;
@@ -31,7 +32,6 @@ use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -233,6 +233,19 @@ new #[Title('Make deposit')] class extends Component
             ->pluck($column)
             ->all();
 
+        // A deposit clears Undeposited Funds by each receipt's own figure, which
+        // for a foreign-currency receipt is not what Undeposited Funds holds, so
+        // SaveDeposit refuses one. Leave them out of the picker, except one this
+        // deposit already holds: that has to stay in sight to be taken off.
+        $homeCurrency = mb_strtoupper((string) $this->company->currency_code);
+        $depositable = fn ($query, array $currentIds) => $query->where(function ($q) use ($homeCurrency, $currentIds) {
+            $q->whereNull('currency_code')->orWhere('currency_code', $homeCurrency);
+
+            if ($currentIds !== []) {
+                $q->orWhereIn('id', $currentIds);
+            }
+        });
+
         $rows = collect();
 
         // --- Customer receipts (Receive Payment) ---
@@ -245,6 +258,7 @@ new #[Title('Make deposit')] class extends Component
             ->where('deposit_to_account_id', $undep->id)
             ->where('status', ReceiptStatus::Posted->value)
             ->whereNotIn('id', $depositedIds('customer_receipt_id'))
+            ->tap(fn ($query) => $depositable($query, $currentCustomerIds))
             ->orderBy('receipt_date')
             ->get()
             ->each(fn ($r) => $rows->push([
@@ -269,6 +283,7 @@ new #[Title('Make deposit')] class extends Component
             ->where('deposit_to_account_id', $undep->id)
             ->where('status', SalesReceiptStatus::Posted->value)
             ->whereNotIn('id', $depositedIds('sales_receipt_id'))
+            ->tap(fn ($query) => $depositable($query, $currentSalesIds))
             ->orderBy('receipt_date')
             ->get()
             ->each(fn ($r) => $rows->push([
@@ -634,14 +649,15 @@ new #[Title('Make deposit')] class extends Component
 
         // Save the deposit and (re)post its GL entry in one transaction so a lock
         // failure on repost can't leave the deposit lines out of sync with the ledger.
+        // It begins by locking the receipts involved, then the deposit.
         try {
-            $deposit = DB::transaction(function () use ($data, $poster, $wasPosted): Deposit {
+            $deposit = app(ReceiptRowLocks::class)->transaction($this->deposit, function () use ($data, $poster, $wasPosted): Deposit {
                 $deposit = app(SaveDeposit::class)->handle($data, $this->deposit);
 
                 $wasPosted ? $poster->repost($deposit) : $poster->post($deposit);
 
                 return $deposit;
-            });
+            }, $data['lines']);
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'save')) {
                 $this->addError('deposit', $e->getMessage());

@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\V1\PaymentTermController;
 use App\Http\Controllers\Api\V1\ReceiptController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SalesOrderController;
+use App\Http\Controllers\Api\V1\SalesReceiptController;
 use App\Http\Controllers\Api\V1\StockAdjustmentController;
 use App\Http\Controllers\Api\V1\TaxAgencyController;
 use App\Http\Controllers\Api\V1\TaxCodeController;
@@ -39,7 +40,9 @@ Route::get('v1/openapi.json', OpenApiController::class)->name('api.v1.openapi');
 // api.ratelimit_headers wraps the throttle so even a 429 carries the RateLimit fields.
 // api.payroll_detail refuses a payroll journal entry that person can't open, before
 // anything reads or answers about it.
-Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api.permission', 'api.payroll_detail', 'api.etag'])
+// api.write_lock takes writes one at a time per organization (OrganizationWriteLock):
+// a route that writes belongs in this group.
+Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api.permission', 'api.payroll_detail', 'api.etag', 'api.write_lock'])
     ->prefix('v1')
     ->name('api.v1.')
     ->group(function () {
@@ -81,6 +84,8 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('sales-orders', 'salesOrder', SalesOrderController::class, 'sales', ['fulfill', 'cancel']);
         $resource('invoices', 'invoice', InvoiceController::class, 'sales', ['post', 'refund', 'void']);
         $resource('receipts', 'receipt', ReceiptController::class, 'sales', ['post', 'void']);
+        // A paid sale with no invoice (receipts, above, are payments against invoices).
+        $resource('sales-receipts', 'salesReceipt', SalesReceiptController::class, 'sales', ['post', 'void']);
         $resource('credit-memos', 'creditMemo', CreditMemoController::class, 'sales', ['post', 'refund', 'void']);
 
         // ---- AP / Purchasing ----

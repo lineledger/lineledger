@@ -7,6 +7,7 @@ use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Inventory\InsufficientStockException;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\JournalEntry;
@@ -50,6 +51,8 @@ class SalesReceiptPoster
         protected InventoryCostingFactory $costingFactory,
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected DepositedReceipts $depositedReceipts,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     public function post(SalesReceipt $receipt): JournalEntry
@@ -77,7 +80,7 @@ class SalesReceiptPoster
             $receipt->recalculateTotals();
 
             if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw new RuntimeException('Sales receipt has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal('Sales receipt has no lines or zero total; cannot post.');
             }
 
             $this->preflightStockCheck($receipt);
@@ -131,11 +134,12 @@ class SalesReceiptPoster
      * Re-post a posted sales receipt in place after the user edits it. Mutates the
      * existing journal entry: reverses the original stock movements, deletes the
      * lines, rebuilds them, and recomputes balances on every touched account.
+     * Works from the receipt's locked row, so a void that got there first is seen.
      * Lock-date is enforced on both the original and the (possibly new) date.
      */
     public function repost(SalesReceipt $receipt): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($receipt) {
+        return $this->locks->transaction($receipt, fn () => AuditMute::silence(function () use ($receipt) {
             $receipt->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'lines.item', 'company', 'journalEntry.lines', 'contact');
 
             if (! $receipt->journal_entry_id) {
@@ -171,7 +175,7 @@ class SalesReceiptPoster
             $receipt->recalculateTotals();
 
             if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw new RuntimeException('Sales receipt has no lines or zero total; cannot repost.');
+                throw PostingValidationException::zeroTotal('Sales receipt has no lines or zero total; cannot repost.');
             }
 
             // The rebuild deletes and rewrites every line, so refuse it if a
@@ -225,16 +229,17 @@ class SalesReceiptPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
      * Void: write a reversing JE and mark the receipt voided. Releases any stock
-     * issued back into inventory.
+     * issued back into inventory. Works from the receipt's locked row, the one a
+     * deposit locks before it takes the receipt.
      */
     public function void(SalesReceipt $receipt, ?CarbonImmutable $voidDate = null): void
     {
-        DB::transaction(fn () => AuditMute::silence(function () use ($receipt, $voidDate) {
+        $this->locks->transaction($receipt, fn () => AuditMute::silence(function () use ($receipt, $voidDate) {
             $receipt->loadMissing('journalEntry', 'company');
 
             if (! $receipt->journal_entry_id) {
@@ -244,6 +249,11 @@ class SalesReceiptPoster
             if ($receipt->status === SalesReceiptStatus::Void) {
                 throw new RuntimeException('Sales receipt is already voided.');
             }
+
+            // A deposit that holds the receipt has already moved its money from
+            // Undeposited Funds to the bank. Voiding it now would leave the bank
+            // holding money for a sale that no longer exists.
+            $this->depositedReceipts->ensureNotHeld($receipt);
 
             $this->reverseStockMovements($receipt, $receipt->journalEntry);
 
@@ -266,7 +276,7 @@ class SalesReceiptPoster
                 ],
                 $receipt->journalEntry,
             );
-        }));
+        }), rerun: true);
     }
 
     protected function entryMemo(SalesReceipt $receipt): string

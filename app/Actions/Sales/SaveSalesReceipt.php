@@ -4,15 +4,19 @@ namespace App\Actions\Sales;
 
 use App\Enums\SalesDocumentKind;
 use App\Enums\SalesReceiptStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\SalesReceipt;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptPoster;
+use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Builds or updates a sales-receipt header and its line items, recalculating
@@ -44,6 +48,8 @@ final class SaveSalesReceipt
         protected SalesLineBuilder $lineBuilder,
         protected DocumentNumberGenerator $numbers,
         protected FixedExchangeRate $fixedRates,
+        protected DepositedReceipts $depositedReceipts,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -51,7 +57,16 @@ final class SaveSalesReceipt
      */
     public function handle(array $data, ?SalesReceipt $receipt = null): SalesReceipt
     {
-        return DB::transaction(function () use ($data, $receipt): SalesReceipt {
+        $existing = $receipt && $receipt->exists ? $receipt : null;
+
+        // An edit begins by locking the receipt's row, as a deposit does before
+        // it takes the receipt, so one can't take it halfway through. What
+        // $existing holds from there on is what the locked row holds.
+        return $this->locks->transaction($existing, function () use ($data, $existing): SalesReceipt {
+            if ($existing?->status === SalesReceiptStatus::Void) {
+                throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+            }
+
             $company = app('current_company');
             $receiptDate = CarbonImmutable::parse($data['receipt_date']);
 
@@ -74,10 +89,16 @@ final class SaveSalesReceipt
             // A sales receipt keeps the currency it was created in. A rate sent
             // with it is this receipt's own; one already saved stays unless
             // replaced, and can't be while a deposit holds the receipt.
-            $existing = $receipt && $receipt->exists ? $receipt : null;
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);
+
+            $this->ensureAccountTakesCurrency($company, $data['deposit_to_account_id'], $currencyCode);
+
+            // What a deposit holding this receipt has banked: its total, out of
+            // the account it was received into.
+            $totalBefore = (int) $existing?->total_cents;
+            $accountBefore = (int) $existing?->deposit_to_account_id;
 
             $header += DocumentExchangeRate::columns(
                 ! $company->isHomeCurrency($currencyCode),
@@ -101,6 +122,10 @@ final class SaveSalesReceipt
             }
 
             $receipt->lines()->delete();
+            // Lines are rewritten without touching the header: move its version.
+            if (! $receipt->wasRecentlyCreated) {
+                $receipt->bumpRowVersion();
+            }
 
             foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id']) as $row) {
                 $receipt->lines()->create($row);
@@ -109,8 +134,41 @@ final class SaveSalesReceipt
             $receipt->refresh();
             $receipt->recalculateTotals();
 
+            // Refused inside this transaction, so an edit that would leave a
+            // deposit banking another amount than the receipt's writes nothing.
+            if ($existing) {
+                $this->depositedReceipts->ensureUnchangedWhileHeld($receipt, $totalBefore, $accountBefore);
+            }
+
             return $receipt;
-        });
+        }, rerun: true);
+    }
+
+    /**
+     * A bank account in a foreign currency only takes a sale in that currency.
+     * Every line on such an account has to carry its currency, rate and foreign
+     * amount, or revaluation books its home balance away as an unrealized loss,
+     * and the receipt's entry can only supply those in the receipt's own
+     * currency. (A foreign sale into a home-currency account is fine: it lands
+     * at its home value.)
+     *
+     * @throws ValidationException
+     */
+    protected function ensureAccountTakesCurrency(Company $company, mixed $accountId, ?string $currencyCode): void
+    {
+        $accountCurrency = AccountForeignCurrency::of($company, $accountId);
+        $receiptCurrency = mb_strtoupper((string) ($currencyCode ?? $company->currency_code));
+
+        if ($accountCurrency === null || $accountCurrency === $receiptCurrency) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'deposit_to_account_id' => __('That account is in :currency, so it can only take a sale in :currency. This sales receipt is in :receipt: choose an account in :receipt, or one in the home currency.', [
+                'currency' => $accountCurrency,
+                'receipt' => $receiptCurrency,
+            ]),
+        ]);
     }
 
     /**

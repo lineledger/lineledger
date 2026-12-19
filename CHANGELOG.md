@@ -100,6 +100,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the app, and the general ledger hides payroll memos from anyone who can't open
   pay runs. No migration.
 
+- **WooCommerce integration (beta).** The REST API gains what a plug-in needs to send a
+  WooCommerce store's sales to LineLedger; other entries in this release say what each
+  part does. LineLedger doesn't ship a plug-in: these are the parts for someone writing
+  one. The beta is using them together for a store, not the REST API as a whole, and not
+  anything you already use in the web app. The integration has been checked against
+  WooCommerce's documentation and source, but not yet against a live store, and details
+  may still change before it leaves beta. Try it on a test organization first, and check
+  the books for the first days of real sales. Tell us how it goes in
+  [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+
+- **Sales receipts over the REST API (#411).** An online store or a point of sale can
+  now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
+  Sales → Sales receipts: the money, the income and the sales tax in one entry, with no
+  invoice and nothing owed. The customer is optional, for a guest checkout; `reference`
+  holds the payment processor's transaction ID; `currency_code` records a sale in a
+  foreign currency. It can be left as a draft, posted, edited (a posted one is reposted
+  in place), voided and deleted like the other documents. API keys get
+  `sales-receipts:read` and `sales-receipts:write` scopes (Settings → Security → API
+  keys, under Sales), and a key still does no more than its creator's role allows for
+  sales receipts. `/api/v1/receipts` is unchanged: those are payments against invoices.
+  A line's service date, class, location and fund can be set through the API, and the
+  web form keeps them when the receipt is edited there. Run the migration:
+  `sales_receipts` gains a `row_version` column and an index.
+
+- **Card payouts over the REST API.** A deposit line now accepts `sales_receipt_id`, as
+  the Deposits screen already let you tick a sales receipt. A payout from a card
+  processor is then one deposit: the sales receipts it covers, plus a negative line for
+  the processor's fee, which leaves the amount on the bank statement. Deposit lines on an
+  account also accept and return their class and location. No migration.
+
 - **The API guide catches up.** `docs/api-v1.md` now lists what changed for
   integrators in every release from 1.3.0 to 1.5.4 (saying so where nothing did), and
   Documentation → API gets a "What's new in 1.6.0" list. The guide's examples are
@@ -181,6 +211,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A payment or sales receipt on a deposit can't be voided or re-amounted until it is
+  taken off the deposit.** A deposit moves a receipt's money from Undeposited Funds to
+  the bank. Until now you could then void that payment or sales receipt, change its
+  amount, or point it at another account, and the bank account kept the money for a
+  sale that was gone or another size, with Undeposited Funds out by the same amount
+  and nothing flagging it. Those three changes are now refused, in the web app and the
+  REST API, with a message naming the deposit: remove the receipt from the deposit, or
+  delete the deposit, first. Everything else about the receipt (date, memo, customer,
+  what it pays, its lines while the total stays the same) can still be edited. A sales
+  receipt's page shows "On deposit" with a link and no longer offers Void while it is
+  held. If you have voided or changed a deposited receipt in the past, compare your
+  Undeposited Funds balance with the receipts still waiting to be deposited. No
+  migration.
+
+- **A foreign-currency payment or sales receipt can't be put on a deposit.** Undeposited
+  Funds holds such a receipt at its home value, and a deposit could only clear the
+  foreign figure, so the difference stayed in Undeposited Funds for good (USD 100.00
+  received at 1.40 left CAD 40.00 behind). The Deposits screen no longer lists them
+  and a deposit naming one is refused: receive foreign money straight into the bank
+  account. A sales receipt received into a bank account in a foreign currency must
+  now be in that currency. No migration.
+
 - **Tax pickers say a line can take two taxes.** The menu opens with "Pick up to two taxes"
   and counts them, and once one is picked **+ Add a second tax** shows under it. This is on
   every form with a tax picker, except for UK organizations, where VAT is a single code.
@@ -211,6 +263,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
 
+- **Discounts survive a round trip through the REST API.** Lines on invoices, credit
+  memos and sales orders now accept and return their own discount (`line_discount_pct`,
+  with `line_discount_cents` the amount it works out to), service date, class and
+  location; invoice lines their markup; and an invoice the discount on the whole
+  document (`document_discount_pct`, `document_discount_cents`). The API used to leave
+  all of these out, so an invoice discounted in the web app lost its discount, and its
+  total changed, when an integration read it and sent it back. A discount or markup is
+  a percentage, as on the web forms; an amount sent without one is refused. An
+  integration that already sent these fields had them ignored: they take effect now.
+  No migration.
+
+- **A sales order read from the REST API can be sent back as it came.** A line's
+  quantity is returned as `qty_ordered` and was only accepted as `quantity`, so an item
+  line sent back as read fell to a quantity of 1 (an order for 4 at 25.00 became 25.00).
+  `qty_ordered` is now accepted. On sales orders and credit memos a Discount item line
+  is also accepted with the negative price it is returned with. No migration.
+
+- **The REST API refuses figures it can't work out or store, instead of failing.** A
+  quantity times a unit price above 9,999,999,999.99, a line discount, markup or invoice
+  discount that comes to more than 21,474,836.47, and an exchange rate that gives a
+  document no home value are each a validation error naming the field. A saved exchange
+  rate under 0.0001 is also read correctly on SQLite, where it used to stop the
+  document posting. No migration.
+
+- **The REST API keeps a document's lines in the order they were sent.** On an invoice,
+  bill, credit memo or sales order, a line sent without a description was saved after
+  the lines that had one; on a deposit, an account line was saved after the receipt
+  lines. Where a Subtotal or a percentage Discount line follows the lines it works on,
+  that could change its amount. No migration.
+
+- **A deposit and a void at the same moment can't both go through.** On MySQL, a payment
+  or sales receipt voided, or given another amount, in the instant a deposit took it could
+  end up gone or changed while the deposit still held its money, and two deposits made
+  together could bank the same receipt. Each now waits for the other, then works from
+  what it left and is refused if that no longer fits. The same goes for editing, voiding
+  or deleting a deposit while someone works on one of its receipts. No migration.
+
+- **REST API: two requests at the same moment for one organization no longer fail.** On
+  MySQL, two orders sent in the same second could both reach for the next document or
+  journal entry number, and one of them was lost with an error. An organization's API
+  writes now wait for each other and all go through. Other organizations' writes, and
+  people working in the web app, aren't part of that queue. If the record a request is
+  about changes while it waits (two requests posting the same invoice, or someone saving it
+  in the web app), it is stopped before anything is saved and can be sent again, instead of
+  working from what the record was before. Run the migration: a new `api_write_locks`
+  table, with one row for each organization that writes over the API (not included in
+  organization backups).
+
 - **The REST API names a document number that is too long.** Invoice, credit memo and receipt
   numbers, and the receipt number of a refund, were accepted up to 50 characters, but only 40
   fit. On MySQL a longer one was refused with "This document could not be posted." and no reason.
@@ -240,6 +340,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
+  from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
+  on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a
+  `Proxy` request header could become the HTTP proxy for the app's outgoing requests. The
+  supported setups aren't affected: the Docker image and DigitalOcean run FrankenPHP in
+  classic mode, Forge runs PHP-FPM, and development uses `php artisan serve`, none of which
+  the advisory affects. Lock file only.
+
 - **API keys follow the payroll rule on journal entries.** Payroll detail in the ledger is
   for people who can open pay runs, and an API key is now held to that like the person who
   made it. For a key made by someone who can't open pay runs, `/api/v1/journal-entries` gives
@@ -248,17 +356,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   withheld, and opening or changing such an entry answers `403`. Keys made by the Owner or by
   anyone who can open pay runs, and keys with no recorded creator, work as before. An
   integration that needs payroll lines needs one of those. No migration.
+
 - **Bank reconciliations follow the payroll rule too.** For someone who can't open pay runs,
   payroll cheques and remittances read "Payroll" with their amount on the reconcile page, a
   finished reconciliation and its CSV, Excel and PDF downloads, as they do in the bank
   register. Reconciling them works as before.
-- **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
-  from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
-  on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a
-  `Proxy` request header could become the HTTP proxy for the app's outgoing requests. The
-  supported setups aren't affected: the Docker image and DigitalOcean run FrankenPHP in
-  classic mode, Forge runs PHP-FPM, and development uses `php artisan serve`, none of which
-  the advisory affects. Lock file only.
 
 ## [1.5.7] - 2026-12-16
 

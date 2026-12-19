@@ -23,6 +23,7 @@ use App\Http\Middleware\EnsureUserHasCompany;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleIdempotencyKey;
 use App\Http\Middleware\IgnoreRememberMe;
+use App\Http\Middleware\LockOrganizationForApiWrite;
 use App\Http\Middleware\RecordRequestStart;
 use App\Http\Middleware\RefuseHiddenPayrollEntries;
 use App\Http\Middleware\RefuseLocalLogin;
@@ -135,6 +136,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.idempotency' => HandleIdempotencyKey::class,
             'api.precondition' => CheckIfMatch::class,
             'api.etag' => AddEntityTag::class,
+            'api.write_lock' => LockOrganizationForApiWrite::class,
         ]);
 
         // API-key auth (and the ability gate) must run before route-model
