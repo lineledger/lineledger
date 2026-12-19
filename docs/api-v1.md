@@ -436,7 +436,8 @@ GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_da
 
 Every numbered document except sales orders takes its number on create. Omit the
 field and the server assigns the next free number in the organization's own format
-(`INV-000124`, `DEP-000012`, …), skipping any that already exist.
+(`INV-000124`, `DEP-000012`, …), skipping any that already exist. A number
+you supply can be up to 40 characters long; a longer one is a `422` naming the field.
 
 | Resource | Field | On `PATCH`/`PUT` |
 |---|---|---|

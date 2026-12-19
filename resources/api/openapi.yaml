@@ -3192,7 +3192,7 @@ components:
       required: [contact_id, invoice_date, lines]
       properties:
         post: { type: boolean, default: true, description: "Set false to create a draft. Create only." }
-        invoice_no: { type: [string, "null"], maxLength: 50, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        invoice_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
         contact_id: { type: integer, description: "A customer contact." }
         sales_rep_id: { type: [integer, "null"], description: "Employee contact credited with the sale. Must be a contact with is_employee set; reps only surface in the UI when the Employees feature is on." }
         invoice_date: { type: string, format: date }
@@ -3245,7 +3245,7 @@ components:
       required: [contact_id, receipt_date, deposit_to_account_id, amount_cents]
       properties:
         post: { type: boolean, default: true, description: "Create only." }
-        receipt_no: { type: [string, "null"], maxLength: 50, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        receipt_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
         contact_id: { type: integer, description: "A customer contact." }
         receipt_date: { type: string, format: date }
         deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account. An update may also keep the account the receipt is already saved on." }
@@ -3293,7 +3293,7 @@ components:
       required: [contact_id, credit_memo_date, lines]
       properties:
         post: { type: boolean, default: true, description: "Create only." }
-        credit_memo_no: { type: [string, "null"], maxLength: 50, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
+        credit_memo_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the company. Omit for the next number in sequence." }
         contact_id: { type: integer, description: "A customer contact." }
         sales_rep_id: { type: [integer, "null"], description: "Employee contact credited with the sale. Must be a contact with is_employee set; reps only surface in the UI when the Employees feature is on." }
         credit_memo_date: { type: string, format: date }
@@ -3305,7 +3305,7 @@ components:
       required: [refund_date, amount_cents, deposit_to_account_id]
       properties:
         refund_date: { type: string, format: date }
-        receipt_no: { type: [string, "null"], maxLength: 50, description: "Number for the refund receipt that is created; must be unique within the company. Omit for the next number in sequence." }
+        receipt_no: { type: [string, "null"], maxLength: 40, description: "Number for the refund receipt that is created; must be unique within the company. Omit for the next number in sequence." }
         amount_cents: { type: integer, minimum: 1, maximum: 999999999999, description: "Positive amount to refund; may not exceed the memo's remaining refundable balance." }
         deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account the refund is paid from." }
         payment_method_id: { type: [integer, "null"] }
@@ -3317,7 +3317,7 @@ components:
       properties:
         refunded_receipt_id: { type: integer, description: "The payment (customer receipt) whose unapplied credit is paid back: a posted, home-currency payment by the invoice's customer." }
         refund_date: { type: string, format: date, description: "Not before the payment's receipt_date." }
-        receipt_no: { type: [string, "null"], maxLength: 50, description: "Number for the refund receipt that is created; must be unique within the company. Omit for the next number in sequence." }
+        receipt_no: { type: [string, "null"], maxLength: 40, description: "Number for the refund receipt that is created; must be unique within the company. Omit for the next number in sequence." }
         amount_cents: { type: integer, minimum: 1, maximum: 999999999999, description: "Positive amount to refund; may not exceed the payment's unapplied_cents." }
         deposit_to_account_id: { type: integer, description: "Home-currency Bank or Undeposited Funds account the refund is paid from." }
         payment_method_id: { type: [integer, "null"] }
