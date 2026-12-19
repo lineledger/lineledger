@@ -30,6 +30,7 @@ use App\Models\Bill;
 use App\Models\Budget;
 use App\Models\BudgetLine;
 use App\Models\Company;
+use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\DocumentFolder;
 use App\Models\Estimate;
@@ -95,7 +96,9 @@ use Illuminate\Support\Facades\Storage;
  *    beside the share they book;
  *  - tax as an online shop charged it: an invoice, a sales receipt and a credit
  *    memo whose prices include tax, with a tax amount stated on a line (one of
- *    them negative, one zero) and a line discount that is an amount.
+ *    them negative, one zero) and a line discount that is an amount;
+ *  - an API key an app collected through the connect link, which records the
+ *    host it was sent to (the key itself comes back revoked, as every key does).
  *
  * Each call to the methods the seeder doesn't make goes through the same
  * actions and posters the app uses, where one exists.
@@ -125,6 +128,7 @@ final class AdversarialBackupFixture
             self::businessUse($company, $ctx);
             self::emailedEstimate($company, $owner);
             self::taxAsCharged($ctx);
+            self::connectedApiKey($company, $owner);
         } finally {
             Auth::logout();
             app()->forgetInstance('current_company');
@@ -714,6 +718,13 @@ final class AdversarialBackupFixture
 
         $employee = Contact::factory()->create(['company_id' => $company->id, 'display_name' => 'Backup Employee', 'is_employee' => true]);
         DB::table('contacts')->where('id', $employee->id)->update(['portal_password' => Hash::make('portal-secret')]);
+    }
+
+    private static function connectedApiKey(Company $company, User $owner): void
+    {
+        CompanyApiKey::mint($company, 'Backup Shop', $owner->id, ['sales:write', 'items:read'])['key']
+            ->forceFill(['connected_app_host' => 'shop.example:8443'])
+            ->save();
     }
 
     private static function emailedEstimate(Company $company, User $owner): void

@@ -4,9 +4,11 @@ use App\Http\Controllers\Api\V1\AccountController;
 use App\Http\Controllers\Api\V1\AssetCategoryController;
 use App\Http\Controllers\Api\V1\AssetController;
 use App\Http\Controllers\Api\V1\BankReconciliationController;
+use App\Http\Controllers\Api\V1\BatchController;
 use App\Http\Controllers\Api\V1\BillController;
 use App\Http\Controllers\Api\V1\BillPaymentController;
 use App\Http\Controllers\Api\V1\ChequeController;
+use App\Http\Controllers\Api\V1\ConnectTokenController;
 use App\Http\Controllers\Api\V1\CreditMemoController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\DeletionController;
@@ -16,6 +18,7 @@ use App\Http\Controllers\Api\V1\InvoiceController;
 use App\Http\Controllers\Api\V1\InvoiceLineController;
 use App\Http\Controllers\Api\V1\ItemController;
 use App\Http\Controllers\Api\V1\JournalEntryController;
+use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\OpenApiController;
 use App\Http\Controllers\Api\V1\PaymentMethodController;
 use App\Http\Controllers\Api\V1\PaymentTermController;
@@ -30,10 +33,20 @@ use App\Http\Controllers\Api\V1\TaxReturnController;
 use App\Http\Controllers\Api\V1\TaxReturnPaymentController;
 use App\Http\Controllers\Api\V1\TransferController;
 use App\Http\Controllers\Api\V1\VendorController;
+use App\Http\Controllers\Api\V1\WebhookEndpointController;
 use Illuminate\Support\Facades\Route;
 
 // Public machine-readable spec (no auth — documents the surface, no secrets).
 Route::get('v1/openapi.json', OpenApiController::class)->name('api.v1.openapi');
+
+// The last step of the connect link (/connect/authorize): an app swaps the
+// one-time code its redirect address received for an API key. The only write
+// under /api/v1 without a key, so it has none of the key middleware below (no
+// Idempotency-Key either: claims belong to a key, and a code works once
+// anyway) and its own, much tighter, limit per address.
+Route::post('v1/connect/token', ConnectTokenController::class)
+    ->middleware('throttle:connect-token')
+    ->name('api.v1.connect.token');
 
 // api.permission caps every key at what the person who created it may do
 // in the organization (EnsureApiPermission), on top of the key's own scopes.
@@ -42,6 +55,11 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
     ->prefix('v1')
     ->name('api.v1.')
     ->group(function () {
+        // ---- Connection ----
+        // Test a key: the organization it is for and what it may do. Open to any
+        // key, with no ability of its own, so a narrowly scoped key can ask too.
+        Route::get('me', [MeController::class, 'show'])->name('me');
+
         /**
          * Register a full-lifecycle document resource: index/show (read scope),
          * store/update/destroy (write scope), plus any extra write actions
@@ -105,6 +123,15 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('payment-terms', 'paymentTerm', PaymentTermController::class, 'settings');
         $resource('payment-methods', 'paymentMethod', PaymentMethodController::class, 'settings');
 
+        // ---- Webhooks ----
+        // The addresses LineLedger calls when a record changes. `ping` queues a
+        // test event and `rotate` replaces the signing secret; the delivery log
+        // is read-only.
+        $resource('webhook-endpoints', 'webhookEndpoint', WebhookEndpointController::class, 'settings', ['ping', 'rotate']);
+        Route::get('webhook-endpoints/{webhookEndpoint}/deliveries', [WebhookEndpointController::class, 'deliveries'])
+            ->name('webhook-endpoints.deliveries')
+            ->middleware('api.ability:webhook-endpoints:read');
+
         // ---- Tax / Assets / Inventory ----
         $resource('tax-returns', 'taxReturn', TaxReturnController::class, 'tax', ['file', 'void']);
         $resource('tax-return-payments', 'taxReturnPayment', TaxReturnPaymentController::class, 'tax', ['post', 'void']);
@@ -137,4 +164,13 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         // Deleted records, for clients syncing with updated_since. Open to any
         // key: each row is filtered to the resources the key can read.
         Route::get('deletions', [DeletionController::class, 'index'])->name('deletions.index');
+
+        // ---- Batch ----
+        // Up to fifty operations in one request, each dispatched to its own
+        // route above and checked there, so the batch needs no scope of its
+        // own. Operations carry their own idempotency keys; the batch refuses
+        // one, hence no api.idempotency here. And no api.etag: a batch is a
+        // list, which never has one, and looking for one would decode the
+        // whole answer, fifty bodies at once.
+        Route::post('batch', BatchController::class)->name('batch')->withoutMiddleware('api.etag');
     });

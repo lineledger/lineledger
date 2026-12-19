@@ -80,6 +80,13 @@ new #[Title('Vendors')] class extends Component
 
     public string $f_account_no = '';
 
+    /**
+     * Whether the vendor being edited is a customer too: the two records are
+     * one contact with one account number. Locked: only openEdit() sets it.
+     */
+    #[Locked]
+    public bool $editingAlsoCustomer = false;
+
     public string $f_first_name = '';
 
     public string $f_last_name = '';
@@ -188,6 +195,7 @@ new #[Title('Vendors')] class extends Component
         $this->f_email = $c->email ?? '';
         $this->f_phone = $c->phone ?? '';
         $this->f_account_no = $c->account_no ?? '';
+        $this->editingAlsoCustomer = (bool) $c->is_customer;
         $this->f_first_name = $c->first_name ?? '';
         $this->f_last_name = $c->last_name ?? '';
         $this->f_job_title = $c->job_title ?? '';
@@ -292,7 +300,7 @@ new #[Title('Vendors')] class extends Component
             'company_name' => $validated['f_company_name'] ?: null,
             'email' => $validated['f_email'] ?: null,
             'phone' => $validated['f_phone'] ?: null,
-            'account_no' => $validated['f_account_no'] ?: null,
+            'account_no' => Contact::accountNoFrom($validated['f_account_no']),
             'first_name' => $validated['f_first_name'] ?: null,
             'last_name' => $validated['f_last_name'] ?: null,
             'job_title' => $validated['f_job_title'] ?: null,
@@ -565,7 +573,7 @@ new #[Title('Vendors')] class extends Component
     private function resetForm(): void
     {
         $this->reset([
-            'editingId', 'f_display_name', 'f_company_name', 'f_email', 'f_phone',
+            'editingId', 'editingAlsoCustomer', 'f_display_name', 'f_company_name', 'f_email', 'f_phone',
             'f_account_no', 'f_first_name', 'f_last_name', 'f_job_title', 'f_mobile',
             'f_billing_line1', 'f_billing_line2', 'f_billing_city', 'f_billing_region', 'f_billing_postal_code', 'f_billing_country',
             'f_currency_code', 'f_default_expense_account_id',
@@ -720,7 +728,12 @@ new #[Title('Vendors')] class extends Component
                     @endif
                 </div>
                 <flux:input wire:model="f_company_name" :label="__('Company name')" />
-                <flux:input wire:model="f_account_no" :label="__('Account no.')" :description="__('Your account number with this supplier; prints on payment cheque memos.')" data-test="vendor-account-no" />
+                <div>
+                    <flux:input wire:model="f_account_no" :label="__('Account no.')" :description="__('Your account number with this supplier; prints on payment cheque memos.')" data-test="vendor-account-no" />
+                    @if ($editingAlsoCustomer)
+                        <flux:text class="mt-1 text-xs text-muted-foreground" data-test="vendor-account-no-shared">{{ __('This vendor is also a customer. The two share one account number, so a change here also changes their customer number.') }}</flux:text>
+                    @endif
+                </div>
                 <flux:input wire:model="f_email" type="email" :label="__('Email')" />
                 <flux:input wire:model="f_phone" :label="__('Phone')" />
             </div>

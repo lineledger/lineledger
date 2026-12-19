@@ -1,8 +1,10 @@
 # LineLedger API v1 — Integration Guide
 
-A company-scoped REST API over a single organization's books: **full CRUD on 26
+A company-scoped REST API over a single organization's books: **full CRUD on 27
 resources**, plus the lifecycle actions (post, void, fulfill, file, complete) that
-drive documents through the general ledger, read-only reports, and a sync feed.
+drive documents through the general ledger, read-only reports, a sync feed, webhooks
+that tell you when a record changes, and a batch endpoint that takes up to 50 of
+those requests in one call.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
@@ -29,13 +31,15 @@ drive documents through the general ledger, read-only reports, and a sync feed.
 ## What's new in 1.6.0 for integrators
 
 Nothing was removed or renamed. A request that worked before gets a different answer
-in three cases only. Fields that used to be ignored are now read: the sales-line
-fields under "Line discounts" below, and on a deposit line `class_id`, `location_id`
-and `sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
-`account_id` it also carries). A payment that a deposit holds can no longer be voided
-or re-amounted, and a foreign-currency payment can no longer go on a deposit; both
-used to succeed and leave the books wrong (see "A receipt on a deposit" below). The
-spec got stricter and more complete:
+in these cases only. Parameters and fields that used to be ignored are now read: the
+list filters under "Exact-match filters on lists" below, the sales-line fields under
+"Line discounts", and on a deposit line `class_id`, `location_id` and
+`sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
+`account_id` it also carries). An array sent as `per_page` is refused where it was
+read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
+longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
+deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
+below). The spec got stricter and more complete:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.
@@ -46,6 +50,25 @@ spec got stricter and more complete:
   and, where it has one, its own `status` values. The searched columns follow
   "Searches:" in each list's description. Behaviour is unchanged: an unknown
   `sort` is still ignored, and an unknown `status` still matches nothing.
+- **Exact-match filters on lists.** Ask for what you need instead of paging through
+  everything: `GET /accounts?type=income,expense`, `GET /customers?email=…`,
+  `GET /items?sku=…`, `GET /invoices?contact_id=…`. Accounts take `type`, `subtype`
+  and `is_active`; customers, vendors and employees take `email`, `account_no` and
+  `is_active`; items take `sku`, `type` and `is_active`; invoices, receipts, sales
+  receipts, credit memos, sales orders, bills and bill payments take `contact_id`;
+  tax codes, tax agencies, payment terms, payment methods, assets and asset
+  categories take `is_active`. They combine with `search`, `sort`, paging and
+  `updated_since`. A value a filter can't use is a `422` naming the parameter,
+  where `status` and `sort` stay lenient. **Check this if you upgrade:** these
+  parameter names were ignored before 1.6.0, so a request that already sent one
+  (`?is_active=1`, say) now gets the filtered list, or a `422` if the value isn't
+  valid. See [§2.1](#21-listing-filtering-sorting-pagination).
+- **A malformed list parameter is a `422`, not a `500`.** An array for `status`,
+  `search`, `sort`, `direction`, `from`, `to` or `updated_since`
+  (`?status[]=posted`), for `bill_type` on bills or for `since` on `/deletions`, or
+  a `from` / `to` that isn't a date, used to end in a server error. Each is now a
+  `validation-failed` problem naming the parameter, and so is an array `per_page`
+  on a list, which was read as 1. A single value behaves as before.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
   `500` everywhere, `404` wherever there's an id in the path, `422` on every write
   (including a delete refused by a closed period) and `423` where edit locks apply.
@@ -61,10 +84,32 @@ spec got stricter and more complete:
   type. See [§6](#6-error-reference).
 - **RateLimit fields.** Every response carries `RateLimit-Policy` and `RateLimit`
   (the IETF httpapi syntax) alongside `X-RateLimit-*`.
+- **Test a key: `GET /me`.** One call tells an integration whether its key works,
+  which organization it is for (name, country, home currency, time zone, and the
+  closing date for a key that can write) and what the key can read, create, update
+  and delete in each resource once its scopes and its creator's role are both
+  applied. Any valid key may call it. See [§1.3](#13-check-a-key).
 - **Retries are safe: `Idempotency-Key` on every POST.** Send a unique key with a
   create or an action, and a retry returns the stored response (marked
   `Idempotent-Replayed: true`) instead of creating or posting twice. See
   [§5.4](#54-retries-and-idempotency).
+- **Batch: `POST /batch`.** Send up to 50 operations in one request. Each is a
+  method, a path and a body, and runs exactly as it would on its own: the same
+  scopes, permissions, validation, idempotency, `If-Match` and edit lock, and the
+  same answer. Each succeeds or fails by itself, and the response lists a status,
+  headers and body per operation. A batch counts as one request against the rate
+  limits; its operations count against the key's own allowance of 600 a minute.
+  A batch stops starting operations after 20 seconds and answers `503`
+  `operation-not-run`, a new problem type, for each one it didn't reach.
+  See [§2.7](#27-batch-many-operations-in-one-request).
+- **Connect link: a key without copy and paste.** Your app can send a person to
+  `/connect/authorize` to approve it, then swap the one-time code it gets back for
+  an API key at the new `POST /connect/token` (an authorization-code flow with
+  PKCE). The key is an ordinary one, limited to the scopes they approved and to
+  their own role. Scopes are required: a full-access key can't be requested this
+  way. `POST /connect/token` is the one operation that takes no API key, and its
+  refusals carry the new `connect-code-invalid` problem type. See
+  [§1.4](#14-connect-link-a-key-without-copy-and-paste).
 - **Conditional writes: `ETag` and `If-Match`.** Every record now carries
   `row_version`, `created_at` and `updated_at`, and single-record responses send
   `ETag: "<row_version>"`. Send it back as `If-Match` on an update, delete or action
@@ -74,8 +119,26 @@ spec got stricter and more complete:
   oldest first, paged by `cursor`), and the new `GET /deletions` lists what was
   deleted. See [§2.5](#25-keeping-in-sync), which has a worked example for
   [customers](#keeping-customers-in-step-with-another-system).
+- **Webhooks.** Register an address with `POST /webhook-endpoints` (or under
+  Settings → Webhooks) and LineLedger POSTs a small signed event to it whenever a
+  record is created, updated or deleted, whoever made the change:
+  `invoices.updated`, `customers.created`, `bills.deleted`, and so on for every
+  resource your key can read. The event names the record and its `row_version`;
+  you read the record with your key. Delivery is retried but not guaranteed, so
+  keep your `updated_since` sync as well. See [§2.6](#26-webhooks).
 - **Contacts return `is_active`.** Customers, vendors and employees always accepted
   it; now they report it too, so a sync can tell when someone was made inactive.
+- **Fixed: contacts return `account_no` and `default_expense_account_id`.** Both
+  were accepted but never returned, so the read-then-update this guide recommends
+  cleared them: you couldn't send back what you were never shown. They are in every
+  contact response now. If you update contacts with 1.5.x or earlier, send both
+  fields yourself. Tax returns likewise now return `excluded_journal_line_ids`
+  (nothing was lost there: an update that leaves it out keeps the saved list).
+- **`account_no` is your number for a customer.** Put the customer's ID in your own
+  system there (a shop's customer number, a CRM id) and look them up with
+  `GET /customers?account_no=…`; `search` matches it too. The web app now shows it
+  on the customer form and, as an optional column, in the customer list, and people
+  can search by it. See [§5.2](#52-create-a-customer).
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
   `sales-tax` return the organization's reports as JSON, in integer cents of the
@@ -126,7 +189,7 @@ spec got stricter and more complete:
   the deposit (or delete the deposit) first. Its other fields can still change.
   Before, those requests succeeded and left the bank holding money for a sale that
   was gone or another size. `row_version` and `updated_at` now move when a deposit
-  takes or releases a receipt, so `If-Match` and `updated_since` see it.
+  takes or releases a receipt, so `If-Match`, `updated_since` and webhooks see it.
 - **Foreign-currency receipts don't go through Undeposited Funds.** Putting a
   foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
   could only clear the foreign figure, not the home value Undeposited Funds holds, and
@@ -354,6 +417,8 @@ All requests authenticate with a **company-scoped API key**.
   and revoke keys from **Settings → Security → API keys** in the web UI.
 - Keys are shown **once** at creation. We store only a SHA-256 hash, plus
   the prefix and last 4 characters for display. Lost keys must be rotated.
+- An app can also collect its own key, with nobody copying one: the
+  [connect link](#14-connect-link-a-key-without-copy-and-paste).
 
 Send the key on every request as a bearer token:
 
@@ -402,7 +467,9 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
   satisfies `invoices:write`, `customers:read`, and so on.
 
 Every read endpoint requires `{resource}:read`; every write and every action
-endpoint requires `{resource}:write`. `reports` is a read-only resource under
+endpoint requires `{resource}:write`. `webhook-endpoints` sits under `settings`, and
+the person who created the key must be allowed to manage API keys in the
+organization. `reports` is a read-only resource under
 `accounting`: there is no `reports:write`. Each report also accepts the scope of
 its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
 `insufficient-scope` problem:
@@ -433,6 +500,21 @@ Exceeding either returns `429` with `Retry-After` and `X-RateLimit-*` headers. T
 throttle runs *before* key authentication, so requests with bad keys are limited too
 — which is the point: it caps brute-forcing the key lookup.
 
+A `POST /batch` ([§2.7](#27-batch-many-operations-in-one-request)) counts as **one**
+request against both limits, however many operations it carries. Its operations
+count against a third limit instead:
+
+| Limit | Bucket |
+|---|---|
+| **600 operations / minute** | per API key, for the operations inside batches |
+
+The whole batch is weighed before anything runs. If it has more operations than the
+key has left for the minute, the batch gets `429` with `Retry-After`, and none of
+its operations ran. An operation the batch ran out of time to start
+([§2.7](#27-batch-many-operations-in-one-request)) doesn't count. (The person who
+runs your LineLedger can change the 600, the 50 operations a batch may hold and the
+20 seconds it may run.)
+
 Every response also carries the IETF httpapi fields, so a client can pace itself
 before it hits the limit:
 
@@ -443,6 +525,299 @@ RateLimit: "key";r=57
 
 `r` is what's left of this key's minute. On a `429`, `RateLimit` adds `t`, the
 seconds until the window resets (the same as `Retry-After`).
+
+A batch's response reports the operations allowance next to the request limit:
+
+```http
+RateLimit-Policy: "key";q=60;w=60, "ip";q=120;w=60, "operations";q=600;w=60
+RateLimit: "key";r=57, "operations";r=550
+```
+
+When it is the operations allowance that refused a batch, `t` is on `"operations"`.
+
+`POST /connect/token` ([§1.4](#14-connect-link-a-key-without-copy-and-paste)) takes
+no key and has a limit of its own: **10 / minute** per client IP, with
+`Retry-After` and `X-RateLimit-*` on its `429` and no `RateLimit` fields.
+
+### 1.3 Check a key
+
+`GET /me` tests the key you send with it. Any valid key may call it, whatever its
+scopes, and it only reads, so it's the call to put behind a "Test connection"
+button:
+
+```bash
+curl -s https://your-host/api/v1/me -H "Authorization: Bearer $KEY"
+```
+
+```json
+{
+  "data": {
+    "organization": {
+      "name": "Maple Leaf Consulting Inc.",
+      "slug": "maple-leaf-consulting",
+      "country": "CA",
+      "region": "BC",
+      "currency_code": "CAD",
+      "timezone": "America/Vancouver",
+      "fiscal_year_start_month": 1,
+      "lock_date": "2025-12-31"
+    },
+    "key": {
+      "label": "Storefront sync",
+      "last_four": "R823",
+      "scopes": ["customers:write", "invoices:write", "items:read", "reports:read"],
+      "full_access": false,
+      "expires_at": "2027-05-01T00:00:00+00:00",
+      "created_at": "2026-05-01T16:20:00+00:00"
+    },
+    "access": {
+      "customers": { "read": true, "create": true, "update": true, "delete": false },
+      "invoices": { "read": true, "create": true, "update": true, "delete": false },
+      "receipts": { "read": false, "create": false, "update": false, "delete": false },
+      "items": { "read": true, "create": false, "update": false, "delete": false },
+      "reports": { "read": true, "create": false, "update": false, "delete": false }
+    },
+    "report_access": {
+      "trial-balance": false,
+      "profit-and-loss": false,
+      "balance-sheet": false,
+      "cash-flow": false,
+      "general-ledger": false,
+      "ar-aging": true,
+      "ap-aging": false,
+      "sales-tax": false
+    },
+    "application": {
+      "version": "1.6.0",
+      "openapi_url": "https://ledger.example.com/api/v1/openapi.json"
+    }
+  }
+}
+```
+
+`access` has an entry for every resource in [§3](#3-the-resource-map); five are shown
+here.
+
+- **`organization`** is where every request made with this key lands. `country` is
+  `CA`, `US` or `GB`; `region` is the province, state or nation from its address, or
+  `null`. `currency_code` is the home currency and `timezone` an IANA name.
+- **`organization.lock_date`** is the closing date: the books are closed through it.
+  For a document dated on or before it, three things are refused with a `422`
+  `period-locked` problem: posting it (as it is created, or with `POST …/post`) and,
+  once it is posted, editing it or deleting it for good with `?permanent=true`.
+  Two things are not. A draft can be created, edited and deleted whatever its date;
+  it is checked when it is posted. A void (`POST …/void`, or a plain `DELETE` of a
+  posted document) writes a reversing entry dated today, so today's date is checked,
+  not the document's. Read `lock_date` before you post an order from an earlier
+  period. It is `null` when no period is closed, and also when the key can't create,
+  update or delete anything: only a key that can write is shown the date.
+- **`key`** is the key itself: its label, last four characters, `scopes` exactly as
+  they were given, and `expires_at` and `created_at` in UTC (`expires_at` is `null`
+  for a key that never expires). `full_access` is `true` when the key has no scopes,
+  so its scopes limit nothing; its creator's role still does, which is what `access`
+  is for. Nothing identifies the person who created it.
+- **`access`** is what the key can do with each resource: `read` (list, and get one),
+  `create`, `update` and `delete`. Each is `true` only when the key's scopes
+  ([§1.1](#11-scopes)) **and** the role of the person who created it both allow it,
+  as they stand when you ask. In the example the key holds `invoices:write`, but it
+  was made by someone whose role can't delete invoices, so `invoices.delete` is
+  `false` and a `DELETE` would get a `403` `insufficient-permission` problem. The
+  actions follow these: `post`, `file` and `complete` need what `update` needs, and
+  `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
+  document, so the creator's role must also allow creating that one; `access` doesn't
+  answer for those two.
+- **`report_access`** lists the reports one by one, because each has its own scope
+  and permission ([§3.1](#31-reports)). `access.reports.read` is `true` when at least
+  one of them is.
+- **`application`** is the LineLedger release that answered, and where it serves its
+  OpenAPI document.
+
+A key that is missing, unknown, revoked or expired gets the `401` `unauthenticated`
+problem shown under [Authentication](#1-authentication): that is the "test failed"
+answer. `GET /me` counts toward the rate limits like any other request.
+
+### 1.4 Connect link: a key without copy and paste
+
+Instead of asking someone to create a key and paste it into your app, send them to
+LineLedger to approve your app, and collect the key yourself. It is an
+authorization-code flow with PKCE ([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636))
+whose result is an ordinary API key. There is nothing to register first: no client
+id and no client secret.
+
+1. **Make a verifier and its challenge**, and keep the verifier on your server.
+2. **Send the person's browser** to `/connect/authorize` on the LineLedger
+   installation. That address is in the web app, not under `/api/v1`.
+3. **They log in, choose the organization and approve.** The screen shows your
+   app's name (marked as not verified: it is whatever you sent), your whole
+   `redirect_uri` with its host in bold, the scopes in plain words, and where
+   their own role allows less than you asked for.
+4. **Their browser comes back** to your `redirect_uri` with `code` and `state`, or
+   with `error=access_denied` and `state` if they cancelled.
+5. **Your server swaps the code** at `POST /api/v1/connect/token` and receives the
+   key.
+
+LineLedger never calls an address you supply. The code travels in the person's
+browser; the key travels only in the answer to a request your own server makes, and
+the verifier proves that the server asking is the one that started.
+
+#### The verifier, the challenge and the link
+
+```php
+// 32 random bytes, base64url-encoded: a 43-character verifier.
+$verifier = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+
+// S256: SHA-256 of the verifier (the raw bytes, not hex), base64url-encoded, no padding.
+$challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+
+// Yours, to recognise the answer when the browser comes back.
+$state = bin2hex(random_bytes(16));
+
+// Keep $verifier and $state with this person's session on your side, then redirect to:
+$url = 'https://your-host/connect/authorize?'.http_build_query([
+    'app_name' => 'Maple Street Shop',
+    'scopes' => 'sales:write,items:read',
+    'redirect_uri' => 'https://shop.example/lineledger/callback',
+    'state' => $state,
+    'code_challenge' => $challenge,
+    'code_challenge_method' => 'S256',
+]);
+```
+
+| Parameter | Required | Rules |
+|---|---|---|
+| `app_name` | yes | Up to 80 characters of plain text, no line breaks or invisible characters. It becomes the key's label. The person is told LineLedger hasn't verified it. |
+| `scopes` | yes | Comma-separated scopes from [§1.1](#11-scopes), at either grain: `sales:write,items:read`. |
+| `redirect_uri` | yes | A complete `https://` address of at most 2,000 characters: a host name, an optional port, a path and a query. The host must be a DNS name (not an IP address, in any notation) and not the LineLedger installation's own. No fragment (`#…`), no user name or password, no `code`, `state` or `error` parameter of its own (after `&` or `;`), and only ASCII (write an international domain in its `xn--` form). Plain `http://` is accepted for `localhost`, `127.0.0.1` and `[::1]` only, for development. The person is shown all of it, so keep it short and recognisable. |
+| `state` | no | Up to 512 printable ASCII characters, returned to you unchanged. |
+| `code_challenge` | yes | Base64url of the SHA-256 of your verifier: exactly 43 characters, no `=` padding. A hexadecimal hash is refused. |
+| `code_challenge_method` | yes | `S256`. There is no `plain`, and leaving it out is refused. |
+
+A link that breaks a rule gets a page listing what is wrong with it, for you to read
+while you build. The browser is never sent to the `redirect_uri` of a link that
+failed, so you get no `error` for a malformed link.
+
+**Why scopes are required.** A key with no scopes has full access
+([§1.1](#11-scopes)), and a link is something anyone can make and send to anyone, so
+a link can't ask for that. Name what your app needs, as narrowly as it will do the
+job. Whatever you ask for, the key is also capped at what the person who approves
+may do in the organization, now and later; the screen tells them where their role
+allows less, and those calls answer `403` `insufficient-permission`.
+
+**Who can approve.** Someone who may create API keys in the organization: the Owner,
+or a member whose role allows creating API keys. They confirm who they are on the
+screen (their password, or their identity provider where they log in through single
+sign-on, and a fresh two-factor code if they use two-factor authentication). Where
+the installation keeps API access behind two-factor authentication, they and the
+organization's owner must have it on. Someone in several organizations chooses one.
+Someone who can create keys in none is told so, and your `redirect_uri` hears
+nothing.
+
+#### Back at your redirect address
+
+```http
+GET /lineledger/callback?code=9YqT0mWl2cXv7RkPz4nB8dHs1gJf6uAe3oLiCtNyQwEx5ZrMbVaKpDhG0SjUo7Ia&state=5f3c…
+```
+
+or, when the person cancelled:
+
+```http
+GET /lineledger/callback?error=access_denied&state=5f3c…
+```
+
+Check that `state` is the one you sent before you do anything with `code`. If your
+`redirect_uri` had a query of its own, the answer is added to it.
+
+#### Swapping the code for the key
+
+```bash
+curl -X POST https://your-host/api/v1/connect/token \
+  -H "Content-Type: application/json" \
+  -d '{
+    "code": "9YqT0mWl2cXv7RkPz4nB8dHs1gJf6uAe3oLiCtNyQwEx5ZrMbVaKpDhG0SjUo7Ia",
+    "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+    "redirect_uri": "https://shop.example/lineledger/callback"
+  }'
+```
+
+```json
+{
+  "data": {
+    "api_key": "ll_live_4hT9cQ2mXw7Lr0Zb5VnK8sJd1FgP6yAe3uRiCoNt",
+    "key": {
+      "label": "Maple Street Shop",
+      "last_four": "CoNt",
+      "scopes": ["sales:write", "items:read"],
+      "expires_at": null
+    },
+    "organization": {
+      "name": "Demo Company Inc.",
+      "slug": "demo",
+      "country": "CA",
+      "currency_code": "CAD",
+      "timezone": "America/Vancouver"
+    },
+    "api_base_url": "https://ledger.example.com/api/v1"
+  }
+}
+```
+
+There is no `Authorization` header: this is the one call made without a key. The
+answer is `201` and is never cached. `api_key` is the key, shown this once; store it
+as you would a password and send it as `Authorization: Bearer <key>` from then on.
+It is an ordinary key: labelled with your `app_name`, limited to the approved
+scopes, created by the person who approved and so capped at their role, with no
+expiry.
+
+- A code lasts **10 minutes** and works **once**.
+- `redirect_uri` must be the one you sent to `/connect/authorize`, character for
+  character.
+- **Don't retry the exchange.** Any attempt that reaches the code uses it up, a
+  failed one included. And if the same complete exchange (the code, its
+  `redirect_uri` and its `code_verifier`) arrives a second time within the code's
+  10 minutes, the key the first one made is **revoked**: two parties holding all
+  three means they leaked. A code on its own, seen in a log or a browser's history,
+  can't revoke anything. That is also why this call takes no `Idempotency-Key`. If
+  you didn't get the `201`, send the person through the link again.
+- At most 10 exchanges a minute from one address ([§1.2](#12-rate-limits)).
+
+| Status | `type` slug | Meaning |
+|---|---|---|
+| `400` | `connect-code-invalid` | The code is unknown, expired or already used, or the `redirect_uri` or `code_verifier` isn't the approved one. The answer never says which. A wrong `redirect_uri` or `code_verifier` on a good code is recorded in the organization's security log. Start again. |
+| `403` | `insufficient-permission` | The code was right, but the person who approved has since left the organization, been disabled, or lost the permission to create API keys. No key was made. |
+| `403` | `organization-read-only` | The organization became read-only. No key was made. |
+| `422` | `validation-failed` | A field is missing or malformed; `errors` says which. The code is untouched, so fix the request and send it again. |
+| `422` | `two-factor-required` | The installation keeps API access behind two-factor authentication and the approver or the organization's owner no longer has it on, or the organization requires it of the approver and they have turned it off. |
+| `429` | `rate-limited` | More than 10 exchanges a minute from your address. Wait `Retry-After` seconds; the code keeps ageing meanwhile. |
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/connect-code-invalid",
+  "title": "Connect code not valid",
+  "status": 400,
+  "detail": "This code can't be exchanged: it is unknown, expired or already used, or the redirect_uri or code_verifier doesn't match the connection that was approved.",
+  "message": "This code can't be exchanged: it is unknown, expired or already used, or the redirect_uri or code_verifier doesn't match the connection that was approved."
+}
+```
+
+#### Afterwards
+
+The key appears under **Settings → Security → API keys** marked "Connected app" with
+your redirect host. The person can revoke it there at any time, and it is revoked
+with their other keys if they are removed from the organization or their role is
+narrowed. There is no refresh token: when the key starts answering `401`, run the
+connect link again.
+
+- **Check it with `GET /me`** ([§1.3](#13-check-a-key)). It names the organization
+  and the key as the answer above does, and adds what the key can do in each
+  resource once the approver's role is applied, which can be less than the scopes
+  they approved.
+- **A webhook endpoint the key registers** ([§2.6](#26-webhooks)) stops with the
+  key: it is paused when the key is revoked, by the person or by a repeated
+  exchange.
+- **`POST /connect/token` can't be an operation of a batch**
+  ([§2.7](#27-batch-many-operations-in-one-request)): a batch reaches only endpoints
+  that take a key. Sent as one, it is refused with a `422` in its place and the code
+  stays unspent.
 
 ---
 
@@ -486,6 +861,7 @@ description names the searched columns after "Searches:".
 | `search` | Case-insensitive `LIKE` across that resource's text columns (e.g. `invoice_no`, `memo`). |
 | `status` | Exact match on the status column, where the resource has one. |
 | `from` / `to` | Inclusive date range on the resource's document date, where it has one. |
+| Exact-match filters | A parameter named after the field it matches: `contact_id`, `type`, `is_active`, … Which list takes which is in the table below. |
 | `sort` + `direction` | Sort by a **whitelisted** column, `asc` or `desc`. An unrecognized `sort` is silently ignored and the resource's default ordering applies. |
 | `updated_since` | Sync feed: only records changed at or after this moment, oldest change first, paged by `cursor` — see [§2.5](#25-keeping-in-sync). `sort` and `direction` are ignored with it. |
 | `cursor` | With `updated_since`: the previous page's `meta.next_cursor`. |
@@ -499,6 +875,64 @@ GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_da
   "data": [ { "id": 901, "invoice_no": "INV-000123", "…": "…" } ],
   "meta": { "current_page": 1, "from": 1, "to": 50, "per_page": 50, "total": 214, "last_page": 5, "path": "…", "links": [ … ] },
   "links": { "first": "…", "last": "…", "prev": null, "next": "…" }
+}
+```
+
+**Exact-match filters** narrow a list to the records whose field is exactly the
+value you send. Each is documented as its own parameter on the list in the spec.
+
+| List | Filters |
+|---|---|
+| `accounts` | `type` (`asset`, `liability`, `equity`, `income`, `expense`), `subtype` (`bank`, `accounts_receivable`, … the same values the record returns), `is_active` |
+| `customers`, `vendors`, `employees` | `email`, `account_no`, `is_active` |
+| `items` | `sku`, `type` (`service`, `non_inventory`, `other_charge`, `inventory`, `bundle`, `subtotal`, `discount`, `payment`), `is_active` |
+| `invoices`, `receipts`, `sales-receipts`, `credit-memos`, `sales-orders`, `bills`, `bill-payments` | `contact_id` |
+| `tax-codes`, `tax-agencies`, `payment-terms`, `payment-methods`, `assets`, `asset-categories` | `is_active` |
+
+```http
+GET /api/v1/accounts?type=income,expense&is_active=true&sort=code&direction=asc
+GET /api/v1/customers?email=billing@acme.com
+GET /api/v1/invoices?contact_id=42&status=posted&from=2026-01-01
+```
+
+- **`type` and `subtype`** take one value or several separated by commas, and
+  return the records matching any of them.
+- **`email`, `account_no` and `sku`** match the whole value: `?account_no=WC-104`
+  does not match `WC-1042`. Unaccented letters match whatever their case. Accented
+  letters follow the database: MySQL ignores their case and accents (`?sku=CAFE`
+  matches `CAFÉ`), SQLite compares them exactly. Use `search` for a partial match.
+  None of the three is unique, so a filter can return more than one record.
+- **`is_active`** is `true` or `false` (`1` and `0` work too). Left out, a list
+  returns active and inactive records alike, as it always has.
+- **`contact_id`** is the customer's or vendor's id. An id nobody has returns an
+  empty list. A sales receipt recorded with no customer has no `contact_id`, so no
+  value of the filter returns it.
+- **Filters combine** with each other and with `search`, `status`, `from`/`to`,
+  `sort`, paging and `updated_since` (every condition must hold). Don't filter a
+  sync feed on a field that can change (`is_active`, `status`): a record that
+  stops matching drops out of the feed unseen, so read it whole and filter what
+  you read.
+- **A value a filter can't use is a `422`**, a `validation-failed` problem whose
+  `errors` names the parameter: an unknown `type`, an `is_active` that is neither
+  true nor false, a `contact_id` that isn't a whole number above zero, or an empty
+  value (`?email=`). `status` and `sort` are older and stay lenient: an unknown
+  `status` matches nothing and an unknown `sort` is ignored. A list ignores a
+  filter it doesn't have (`?type=` on customers).
+- **No list parameter takes an array.** `?status[]=posted`, and the same for
+  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`, for
+  `bill_type` on bills and for `since` on the deletions feed, is a `422` naming the
+  parameter. So is a `from` or `to` that doesn't read as a date.
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/validation-failed",
+  "title": "Validation failed",
+  "status": 422,
+  "detail": "The type filter must be one of: asset, liability, equity, income, expense. Separate several with commas.",
+  "message": "The type filter must be one of: asset, liability, equity, income, expense. Separate several with commas.",
+  "errors": {
+    "type": ["The type filter must be one of: asset, liability, equity, income, expense. Separate several with commas."]
+  }
 }
 ```
 
@@ -659,7 +1093,10 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
   [§2.4](#24-versions-etag-and-if-match)).
 - A sync page carries `meta.next_cursor` (and `prev_cursor`) instead of page counts,
   and the order is fixed (`updated_at`, then `id`), so rows can't shift between
-  pages while you read. Other filters (`status`, `from`/`to`, `search`) still apply.
+  pages while you read. Other filters (`status`, `from`/`to`, `search`) still apply,
+  but don't filter a sync feed on a field that can change: a customer made inactive
+  never appears in `?updated_since=…&is_active=true`, so read the feed unfiltered
+  and filter what you read.
 - **`GET /deletions`** lists `{resource, id, document_number, deleted_at}` for every
   record deleted at or after `since`, oldest first, paged by `cursor` (`per_page` up
   to 500). Deleting a posted document lists the journal entries it posted too, and
@@ -689,6 +1126,11 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
 
 - **Match on `id`.** Store it with your own record when you create or first match the
   customer. Names and emails change.
+- **To find a customer you haven't matched yet**, filter instead of downloading the
+  list: `GET /customers?account_no=WC-1042` if you stored your own number in
+  `account_no` when you created them ([§5.2](#52-create-a-customer)), or
+  `GET /customers?email=billing@acme.com`. Neither is unique: if more than one
+  comes back, don't guess.
 - **Only real changes appear.** An edit to the customer's details does; an invoice or
   payment posted to them doesn't.
 - **Your own writes appear too.** After you `PATCH` a customer it's in the next run's
@@ -699,6 +1141,349 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
 - **A deleted customer** is no longer listed and answers `404`; it's in
   `GET /deletions` with `resource: "customers"`. So is one merged into another
   customer: its invoices and payments now belong to the one that was kept.
+
+### 2.6 Webhooks
+
+Polling tells you what changed when you ask. A webhook tells you when it happens:
+register an address, and LineLedger sends it a small signed `POST` each time a record
+is created, updated or deleted.
+
+```bash
+curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://shop.example.com/wc-api/lineledger", "description": "Online store", "events": ["invoices.*", "customers.updated"]}'
+```
+
+```json
+{
+  "data": {
+    "id": 3,
+    "url": "https://shop.example.com/wc-api/lineledger",
+    "description": "Online store",
+    "events": ["invoices.*", "customers.updated"],
+    "status": "active",
+    "paused_reason": null,
+    "secret": "whsec_Zx81mKq4Tn6Vb0Yp2Rf7Lc5Hd3Wj9Sg1Ua4Ei8Oo",
+    "consecutive_failures": 0,
+    "failing_since": null,
+    "last_success_at": null,
+    "last_failure_at": null,
+    "last_failure_reason": null,
+    "disabled_at": null,
+    "row_version": 1,
+    "created_at": "2026-12-18T15:20:00+00:00",
+    "updated_at": "2026-12-18T15:20:00+00:00"
+  }
+}
+```
+
+**Store `secret` now.** It signs every event, and this response and
+`POST /webhook-endpoints/{id}/rotate` are the only places it ever appears.
+
+- **The address** must be `https://`, on the public internet, with no user name or
+  password in it and no dot at the end of the host. A host that doesn't resolve, or
+  that is on a private, loopback, link-local or cloud-metadata address, is a `422`
+  on `url` (one message for both, so the answer says nothing about the server's
+  own network); so is this LineLedger site's own host. The check is repeated on
+  every delivery, and redirects are never followed, so give the final address.
+  The address comes back as it will be called: scheme and host in lower case,
+  nothing after a `#`. (The operator of a self-hosted install on a private network
+  can allow private addresses.)
+- **`events`** takes `*` (everything, the default), a resource with `.*`
+  (`invoices.*`), or single events (`invoices.updated`). There is a `created`,
+  `updated` and `deleted` event for every resource in [§3](#3-the-resource-map)
+  except `webhook-endpoints` itself.
+- **Who can.** The key needs `webhook-endpoints:write` (or `settings:write`), and the
+  person who created it must be allowed to manage API keys in the organization. An
+  organization can have 10 endpoints. The same page in the web app is Settings →
+  Webhooks.
+- **What it is sent.** Only events about resources your key can read: its scopes,
+  and what the person who created it may view, exactly as for a `GET`. A key with
+  `invoices:read` that subscribes to `*` is sent invoice events and nothing else,
+  and if its role or scopes are narrowed later, so is what it is sent from then
+  on. Subscribing to a resource you can't read is not an error; nothing arrives.
+- **It stops with the key.** An endpoint answers to the key that registered it. If
+  that key is revoked or rotated, or the person who created it is removed from the
+  organization, has their role changed or their account disabled, the endpoint is
+  set to `paused` with a `paused_reason`. Whoever sets it back to `active` (with a
+  current key, or in the web app) takes it over: it is then sent what they can
+  read.
+
+#### What an event says
+
+This is the whole body, and the only kind of body:
+
+```json
+{
+  "id": "evt_01jfc3x9q8t2m4n6p8r0s2v4w6",
+  "type": "invoices.updated",
+  "created_at": "2026-12-19T17:03:11Z",
+  "data": {
+    "resource": "invoices",
+    "id": 901,
+    "row_version": 7,
+    "document_number": "INV-000123",
+    "url": "https://ledger.example.com/api/v1/invoices/901"
+  }
+}
+```
+
+It names the record; it doesn't carry it. `GET` the `url` with your key to read the
+record, so your key's scopes and its creator's role decide what you see, exactly as
+for any other read. A `deleted` event has no `url`, and `document_number` is `null`
+for list records such as customers and items.
+
+- **Whoever made the change.** The web app, the API (your own writes included), an
+  import, a recurring document: the event is the same.
+- **`updated` means `row_version` moved** ([§2.4](#24-versions-etag-and-if-match)).
+  Posting, voiding, a payment applied to an invoice and a change to its lines all
+  move it. So does a deposit taking or releasing a payment or a sales receipt, which
+  sends `receipts.updated` or `sales-receipts.updated`. A cached balance recomputed
+  from the ledger doesn't, so an invoice posted to a customer sends
+  `invoices.created` and no `customers.updated`.
+- **One event per record per request.** Several changes to a record in one request
+  arrive as one event: `created` if the record was made in it, `deleted` if it was
+  deleted in it, otherwise `updated`. A batch
+  ([§2.7](#27-batch-many-operations-in-one-request)) is one request here: operations
+  that change the same record give one event, sent once the batch has answered.
+- **Only after the change is saved.** A write that is rolled back sends nothing.
+- **Not guaranteed.** The event waits in memory until the request that made the
+  change ends; if that process is killed first, the event is never sent. See
+  [below](#events-repeat-arrive-out-of-order-and-can-go-missing).
+- **Contacts** send one event per role, like `/deletions`: a contact that is both a
+  customer and a vendor sends `customers.updated` and `vendors.updated`. Gaining a
+  role is `created` for that resource and losing one is `deleted`.
+- **A restored record** (one that was deleted and brought back) sends `updated`.
+
+#### Verifying the signature
+
+Each request carries:
+
+| Header | Value |
+|---|---|
+| `LineLedger-Event` | The event type, e.g. `invoices.updated`. |
+| `LineLedger-Delivery` | The delivery's id. The same on every retry of it. |
+| `LineLedger-Signature` | `t=<unix time>,v1=<signature>` |
+| `User-Agent` | `LineLedger/<version> (webhooks)` |
+
+The signature is the hex HMAC-SHA256 of `<t>.<raw body>`, keyed with the endpoint's
+secret. Compute it over the bytes you received, before decoding the JSON, and
+compare in constant time. Refuse a `t` more than a few minutes old, so a captured
+request can't be replayed later:
+
+```php
+function lineledgerSignatureIsValid(string $payload, string $header, string $secret, int $tolerance = 300): bool
+{
+    parse_str(str_replace(',', '&', $header), $parts);   // "t=…,v1=…" → ['t' => '…', 'v1' => '…']
+
+    $expected = hash_hmac('sha256', ($parts['t'] ?? '').'.'.$payload, $secret);
+
+    return hash_equals($expected, (string) ($parts['v1'] ?? ''))
+        && abs(time() - (int) ($parts['t'] ?? 0)) <= $tolerance;
+}
+
+$payload = file_get_contents('php://input');             // the raw bytes
+
+if (! lineledgerSignatureIsValid($payload, $_SERVER['HTTP_LINELEDGER_SIGNATURE'] ?? '', $secret)) {
+    http_response_code(400);
+    exit;
+}
+
+http_response_code(204);                                 // answer first, then do the work
+```
+
+#### Retries, and what "disabled" means
+
+- **Any `2xx` within 10 seconds is success.** Answer first and do the work
+  afterwards. Anything else is a failure: another status, a redirect, a timeout, a
+  refused connection.
+- **A failed delivery is retried** after 1, 5 and 15 minutes, 1, 2 and 4 hours, then
+  8 hours twice: nine attempts over about 23 hours. Then it is given up on.
+- **An endpoint that keeps failing is switched off**: once it has failed 20 times in
+  a row, with no success in between, *and* has been failing for 24 hours
+  (`failing_since`), its `status` becomes `disabled`. Both must be true, so a burst
+  of events during a short outage doesn't switch it off. Nothing more is sent to
+  it, the events that happen meanwhile are not kept for later, and whoever set the
+  endpoint up and the organization's owners are emailed. `PATCH` it with
+  `{"status": "active"}` (or use Turn back on in the web app) once your receiver
+  works again; that starts the count from zero. Then catch up with `updated_since`
+  ([§2.5](#25-keeping-in-sync)).
+- **`paused`** is the same switch in your hands: `{"status": "paused"}` stops
+  deliveries and `{"status": "active"}` resumes them.
+- **Pointing an endpoint at a new `url`, or setting it back to `active`**, counts as
+  setting it up afresh. Where the installation keeps API access behind two-factor
+  authentication, that needs it, like creating one (`422`
+  `two-factor-required`).
+- **`POST /webhook-endpoints/{id}/ping`** queues a `ping` event (its `data` is just
+  `webhook_endpoint_id`) so you can test your receiver. It is sent once and doesn't
+  count towards the 20. An organization can send 6 test events a minute; after
+  that the answer is `429`.
+- **`GET /webhook-endpoints/{id}/deliveries`** is the endpoint's log, newest first:
+  each delivery's status, attempts, the status code you answered and when the next
+  attempt is due. Like `GET /deletions`, it shows your key only the rows about
+  resources it can read (`ping` rows always). Only the status code of your answer
+  is read; its body is ignored and never kept. The log is kept 30 days.
+
+```bash
+curl -s -X PATCH "https://your-host/api/v1/webhook-endpoints/3" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "active"}'
+
+curl -s -X POST "https://your-host/api/v1/webhook-endpoints/3/ping" -H "Authorization: Bearer $KEY"
+
+curl -s "https://your-host/api/v1/webhook-endpoints/3/deliveries" -H "Authorization: Bearer $KEY"
+```
+
+#### Events repeat, arrive out of order, and can go missing
+
+Delivery is **not guaranteed**. Treat a webhook as a prompt to look, never as the
+record of what happened.
+
+- **Events can be lost.** An event is held in memory from the moment the change is
+  saved until the request (or job) that made it ends, and only then written down
+  and queued. If that process is killed in between, the change stays and the event
+  is never sent. An endpoint that is down for a day, paused or disabled misses
+  events too. **A periodic `updated_since` and `GET /deletions` sync
+  ([§2.5](#25-keeping-in-sync)) is required, not optional**: webhooks make you
+  prompt, the sync makes you correct.
+- **Events can repeat.** An answer that got lost on the way back means the same
+  event comes again. `LineLedger-Delivery` and the body's `id` are the same on
+  every retry, so skip what you have already handled.
+- **Events are unordered.** A retry can land after a newer event for the same
+  record. Keep the `row_version` of your copy of each record and ignore an event
+  that isn't above it. When you read the record, trust what the read returns, not
+  the event.
+- **Your own writes come back.** A `PATCH` you make sends `updated` too; the
+  `row_version` in its response is the one the event carries, so you can tell.
+- **After an organization is restored from a backup**, the copy has no webhook
+  endpoints, so that it never calls the original's receivers: register them again.
+
+### 2.7 Batch: many operations in one request
+
+At 60 requests a minute, importing a shop's order history one record at a time is
+slow. **`POST /batch`** takes up to **50 operations** in one request and runs them
+in order, one after another:
+
+```bash
+curl -s -X POST "https://your-host/api/v1/batch" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"operations": [
+        {"method": "POST", "path": "/customers",
+         "body": {"display_name": "Northwind Traders", "email": "ap@northwind.example"},
+         "idempotency_key": "order-1042-customer"},
+        {"method": "POST", "path": "/invoices",
+         "body": {"contact_id": 12, "invoice_date": "2026-05-20", "memo": "Order 1041",
+                  "lines": [{"quantity": "1", "unit_price_cents": 5000, "account_id": 34}]},
+         "idempotency_key": "order-1041-invoice"},
+        {"method": "POST", "path": "/invoices/901/void", "if_match": "\"7\""}
+      ]}'
+```
+
+The answer is `200` with one entry per operation, in the order you sent them. Here
+the customer was created, the invoice was refused because customer 12 doesn't
+exist, and the void went through:
+
+```json
+{
+  "data": [
+    {
+      "status": 201,
+      "headers": { "ETag": "\"1\"" },
+      "body": { "data": { "id": 57, "display_name": "Northwind Traders", "…": "…" } }
+    },
+    {
+      "status": 422,
+      "headers": {},
+      "body": {
+        "type": "https://ledger.example.com/docs/api/problems/validation-failed",
+        "title": "Validation failed",
+        "status": 422,
+        "detail": "The selected contact id is invalid.",
+        "message": "The selected contact id is invalid.",
+        "errors": { "contact_id": ["The selected contact id is invalid."] }
+      }
+    },
+    {
+      "status": 200,
+      "headers": { "ETag": "\"8\"" },
+      "body": { "data": { "id": 901, "status": "void", "…": "…" } }
+    }
+  ]
+}
+```
+
+- **Each operation is the request it describes.** `method` is `GET`, `POST`, `PUT`,
+  `PATCH` or `DELETE`; `path` is what follows `/api/v1` in the request's address,
+  query string included and percent-encoded as in a URL
+  (`/customers?search=acme%20studios&per_page=100`); `body` is the JSON the request
+  would carry, left out when it has none. The operation passes the checks a request
+  of its own passes — the key's scopes, its creator's permissions, validation, the
+  edit lock — and gets the same status, the same body and the same problem
+  ([§6](#6-error-reference)). The batch itself needs no scope.
+- **`idempotency_key` and `if_match`** are that operation's `Idempotency-Key` and
+  `If-Match` headers ([§5.4](#54-retries-and-idempotency),
+  [§2.4](#24-versions-etag-and-if-match)). The keys are the same ones ordinary
+  requests use: an operation sent again on its own with its key is a replay too.
+- **Each operation succeeds or fails by itself.** A failure doesn't stop the ones
+  after it, and nothing is rolled back across operations. `200` only says the batch
+  ran: **read every entry's `status`**.
+- **An entry holds** the operation's `status`, its `headers` and its `body`. The
+  headers are the ones you act on, each present only when the operation sent it:
+  `ETag`, `Retry-After`, `Idempotent-Replayed`, `Deprecation` and `Link`. `body` is
+  `null` where a request of its own would have had none (a `204`).
+- **Operations can't refer to each other.** One can't use the id of a customer that
+  an earlier one created. Create the customers in one batch, then the invoices,
+  with the ids you got back, in the next.
+- **A malformed envelope runs nothing.** It's a `422` whose `errors` name each
+  problem by its place: `operations.3.path`, `operations.0.method`. A path can't be
+  a full URL, contain `..` or name `/batch`, and an operation takes `method`,
+  `path`, `body`, `idempotency_key` and `if_match` and nothing else, so a misspelt
+  `idempotencyKey` is refused rather than ignored.
+- **A batch stays on the endpoints that take your key.** An operation whose path
+  leads outside `/api/v1`, or to an endpoint that needs no key (`/openapi.json`),
+  is refused with a `422` of its own. The rest of the batch runs.
+- **To retry a batch, send it again.** The batch call takes no `Idempotency-Key`
+  header of its own (that's a `422`). Give every `POST` operation an
+  `idempotency_key` instead: if the connection drops, send the same batch again,
+  and the operations that already ran are replayed (`Idempotent-Replayed: true`)
+  while the rest run.
+- **Rate limits.** A batch is one request; its operations count against the key's
+  allowance of 600 operations a minute ([§1.2](#12-rate-limits)). A batch with more
+  operations than the key has left gets `429` before anything runs.
+- **A batch runs for 20 seconds at most.** The operations run one after another
+  inside the one request, so a batch of 50 invoices takes about as long as posting
+  50 invoices. Once a batch has run for 20 seconds it starts no more operations:
+  the one in progress is finished, and each one not reached is answered in its
+  place with a `503` `operation-not-run` problem and `Retry-After`. It was not run
+  and changed nothing, and it doesn't count against the allowance. Send those
+  again in another batch. Give your HTTP client a timeout of a minute or so.
+
+#### When the batch itself fails
+
+A `200` from `/batch` always carries one entry per operation, and each entry says
+what happened to its operation. Anything else from the batch falls in two groups:
+
+- **`401`, `422`, `429`: nothing ran.** The key, the envelope or the rate limit was
+  refused before the first operation.
+- **A `5xx`, a timeout or a dropped connection: you can't tell from the reply.**
+  The operations ran in order and each was saved as it finished, so the ones at
+  the front of the batch may be in the books and the ones at the back not. This
+  should be rare (the 20-second limit exists so that a slow batch still answers
+  properly), but a server can run out of memory or be restarted halfway.
+
+To find out, and to finish the job, **send the same batch again with the same
+`idempotency_key` on each `POST` operation**. An operation that completed is
+replayed (`Idempotent-Replayed: true`, nothing runs twice) and the others run now.
+One that was cut off in the middle of saving answers `409`
+`idempotency-request-in-progress` for a while: wait for its `Retry-After` and send
+it again, and if it keeps answering `409`, read the record
+([§5.4](#54-retries-and-idempotency)). An update or a delete has no key; send it
+with `if_match` and a repeat that already went through is refused with `412`
+instead of being applied twice. A `POST` sent without a key can only be checked by
+reading the records back.
 
 ---
 
@@ -746,14 +1531,25 @@ always requiring `{resource}:write`:
 | `tax` | `tax-return-payments` | `post`, `void` |
 | `settings` | `payment-terms` | — |
 | `settings` | `payment-methods` | — |
+| `settings` | `webhook-endpoints` | `ping`, `rotate` |
 
 **`receipts` and `sales-receipts` are different things.** A receipt is a customer's
 payment against invoices; a sales receipt is a paid sale with no invoice at all
 ([Sales receipts](#sales-receipts)).
 
-One endpoint sits outside that shape: **`GET /api/v1/deletions`**, the feed of
-deleted records for sync clients ([§2.5](#25-keeping-in-sync)). Any key may call it;
-it shows only the resources the key can read.
+Four endpoints sit outside that shape. **`GET /api/v1/me`** tests the key a request
+carries: the organization it is for and what it can do ([§1.3](#13-check-a-key)).
+**`GET /api/v1/deletions`** is the feed of deleted records for sync clients
+([§2.5](#25-keeping-in-sync)); it shows only the resources the key can read.
+**`POST /api/v1/batch`** runs up to 50 of the requests above in one call
+([§2.7](#27-batch-many-operations-in-one-request)); each operation needs the scope
+of its own route. Any key may call those three.
+**`GET /api/v1/webhook-endpoints/{id}/deliveries`** is a webhook endpoint's delivery
+log ([§2.6](#26-webhooks)), read with `webhook-endpoints:read`.
+
+`webhook-endpoints` differs from the other resources in two ways: `PATCH` is a true
+partial update (send only what changes), and it is never locked for editing, so it
+never answers `423`.
 
 ### 3.1 Reports
 
@@ -1309,6 +2105,9 @@ In the web UI: **Settings → Security → API keys → Create API key**. Choose
 abilities the integration needs — an invoicing integration wants `sales:write` and
 nothing else. Copy the plaintext value (`ll_live_…`); you won't see it again.
 
+An app can skip the copying: see the
+[connect link](#14-connect-link-a-key-without-copy-and-paste).
+
 ### 5.2 Create a customer
 
 ```bash
@@ -1317,11 +2116,32 @@ curl -X POST https://your-host/api/v1/customers \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "Acme Corp",
+    "account_no": "WC-1042",
     "email": "billing@acme.com",
     "invoice_emails_enabled": true,
     "reminder_emails_enabled": true
   }'
 ```
+
+**`account_no` is your own reference for the customer** (up to 100 characters): its
+ID in your shop or CRM. LineLedger stores it, returns it, shows it on the customer
+form and in the customer list's optional Account no. column, and finds the customer
+by it: `GET /customers?account_no=WC-1042` for the exact number, `search` for part
+of one.
+
+```bash
+curl -s "https://your-host/api/v1/customers?account_no=WC-1042" -H "Authorization: Bearer $KEY"
+```
+
+- **It isn't unique.** Nothing stops two customers from having the same number, so
+  check that the filter returned exactly one.
+- **A contact who is both a customer and a vendor has one account number.** On the
+  vendor side the same field is your account number with that supplier, and it
+  prefills the memo on a payment to them. Setting it through `/customers` changes
+  what `/vendors` returns for that contact, and the other way round. The number of
+  a customer who isn't a vendor is never put on a payment.
+- **Send it back on every update.** An update replaces the contact, so leaving
+  `account_no` out clears it, like any other field.
 
 > **Customer emails are opt-in.** `invoice_emails_enabled` and
 > `reminder_emails_enabled` both default to **false**, and LineLedger will not email
@@ -1459,6 +2279,9 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 - **Only `POST` takes it.** `PATCH`, `PUT` and `DELETE` ignore the header; send the
   full payload again (an update with the same payload is harmless), and see
   [§4](#4-document-lifecycle) for deletes.
+- **In a batch, the key goes on the operation.** `POST /batch` refuses the header
+  (`422`); each operation carries its own as `idempotency_key`
+  ([§2.7](#27-batch-many-operations-in-one-request)).
 
 **If the server fails after your write was saved** (the process dies between
 saving the document and storing its response), LineLedger knows the write
@@ -1544,6 +2367,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | Status | `type` slug | Meaning |
 |---|---|---|
 | `400` | `bad-request` | The request couldn't be understood (a body that isn't JSON). |
+| `400` | `connect-code-invalid` | `POST /connect/token` only: the code can't be swapped for a key ([§1.4](#14-connect-link-a-key-without-copy-and-paste)). |
 | `401` | `unauthenticated` | Missing, unknown, revoked or expired API key. |
 | `403` | `insufficient-scope` | The key is valid but lacks the required scope. |
 | `403` | `insufficient-permission` | The key's creator may not do this in the organization. |
@@ -1573,7 +2397,8 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `412` | `precondition-failed` | `If-Match` names a version the record no longer has. The response's `ETag` is the current one. |
 | `422` | `idempotency-key-reused` | The `Idempotency-Key` was already used for a different request. |
 | `423` | `record-being-edited` | Someone is editing the record in the web app. Wait `Retry-After` seconds. |
-| `429` | `rate-limited` | Rate limit exceeded. Wait `Retry-After` seconds. |
+| `429` | `rate-limited` | Rate limit exceeded, or a batch with more operations than the key has left for the minute. Wait `Retry-After` seconds. |
+| `503` | `operation-not-run` | Only inside a batch's reply: the batch ran out of time before starting this operation. Nothing was changed; send it again in another batch. |
 | `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
 
 Another status not listed here (a `413` from a proxy-sized body, say) comes as
@@ -1718,9 +2543,15 @@ Intentional omissions — call them out if a coder asks. Changes that would brea
 clients (a `DELETE` that deletes instead of voiding, true partial updates, and
 others) are collected for an API v2 and won't arrive in v1.
 
-- **No bulk endpoints.** One document per request.
-- **No webhooks.** Payment state changes won't push to you; poll with
-  `updated_since` and `GET /deletions` ([§2.5](#25-keeping-in-sync)).
+- **No all-or-nothing batches.** `POST /batch` sends many requests in one call
+  ([§2.7](#27-batch-many-operations-in-one-request)), but each operation succeeds
+  or fails by itself: nothing is rolled back across them, and one operation can't
+  use the result of another.
+- **No record contents in webhooks, and no guarantee.** An event says which record
+  changed, never what it now holds: read the record with your key
+  ([§2.6](#26-webhooks)). Events aren't replayed, and one can be lost outright, so
+  what an endpoint missed you catch up on with `updated_since` and
+  `GET /deletions` ([§2.5](#25-keeping-in-sync)).
 - **No cross-company access.** One key, one company, always. To integrate with
   several organizations, mint a key per organization.
 - **No key rotation over the API.** Keys are created, given an optional expiry,
@@ -1729,8 +2560,8 @@ others) are collected for an API v2 and won't arrive in v1.
 - **No way to override a web edit.** An API key can't take over a record someone is
   editing in the web app, and it can't see who is editing — only an Owner or Admin
   in the web app can take over. Retry after the `423`'s `Retry-After`.
-- **No true partial updates.** `PATCH` and `PUT` are the same operation: send the
-  document's full payload. Required fields stay required on update, and for line
+- **No true partial updates** (webhook endpoints aside). `PATCH` and `PUT` are the
+  same operation: send the document's full payload. Required fields stay required on update, and for line
   documents `lines` is **required and replaces the entire set** — the existing lines
   are deleted and rebuilt from what you send. Read the record first, modify, send it
   back whole.
@@ -1743,7 +2574,7 @@ When validating `*_id` fields you'll see referenced in payloads:
 
 | Field | Table | Where it comes from |
 |---|---|---|
-| `account_id`, `default_income_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
+| `account_id`, `default_income_account_id`, `default_expense_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
 | `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. |
 | `terms_id`, `default_terms_id` | `payment_terms` | **Settings → Lists → Payment terms**, or `/api/v1/payment-terms`. |
 | `item_id` | `items` | **Settings → Lists → Items**, or `/api/v1/items`. The MCP `items-catalog-tool` reports the id as `API id`. |
@@ -1755,3 +2586,10 @@ When validating `*_id` fields you'll see referenced in payloads:
 
 All of these are scoped per company; an ID is only valid for the
 company that owns the API key making the call.
+
+To find an id without paging through a whole list, filter it
+([§2.1](#21-listing-filtering-sorting-pagination)): `GET /accounts?type=income`,
+`GET /accounts?subtype=bank`, `GET /items?sku=WID-1`,
+`GET /customers?email=billing@acme.com`. And once you have a contact's id,
+`contact_id` narrows that contact's invoices, receipts, sales receipts, credit memos,
+sales orders, bills or bill payments.

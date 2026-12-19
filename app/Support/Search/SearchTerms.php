@@ -72,8 +72,20 @@ final readonly class SearchTerms
             $query->where(function (Builder $match) use ($token, $fields): void {
                 $like = '%'.self::escapeLike($token->text).'%';
 
-                foreach ($fields->numbers as $column) {
-                    $match->orWhere($match->qualifyColumn($column), 'like', $like);
+                if ($fields->numberScope === null) {
+                    foreach ($fields->numbers as $column) {
+                        $match->orWhere($match->qualifyColumn($column), 'like', $like);
+                    }
+                } elseif ($fields->numbers !== []) {
+                    $match->orWhere(function (Builder $numbers) use ($fields, $like): void {
+                        ($fields->numberScope)($numbers);
+
+                        $numbers->where(function (Builder $any) use ($fields, $like): void {
+                            foreach ($fields->numbers as $column) {
+                                $any->orWhere($any->qualifyColumn($column), 'like', $like);
+                            }
+                        });
+                    });
                 }
 
                 if (! $this->hasDetail($fields)) {

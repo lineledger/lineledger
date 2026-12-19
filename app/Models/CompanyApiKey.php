@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\Webhooks\PauseWebhookEndpoints;
 use App\Concerns\BelongsToCompany;
 use App\Enums\ApiResource;
 use Carbon\CarbonInterface;
@@ -11,12 +12,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
 /**
+ * @property list<string>|null $abilities
+ * @property string|null $connected_app_host where a key made on the connect screen was sent; null for one created by hand
  * @property CarbonInterface|null $last_used_at
  * @property CarbonInterface|null $revoked_at
  * @property CarbonInterface|null $expires_at
  */
 #[Fillable([
-    'company_id', 'created_by_user_id', 'unattributed', 'label',
+    'company_id', 'created_by_user_id', 'unattributed', 'label', 'connected_app_host',
     'prefix', 'token_hash', 'last_four', 'abilities',
     'last_used_at', 'revoked_at', 'expires_at',
 ])]
@@ -115,6 +118,11 @@ class CompanyApiKey extends Model
         return $this->expires_at !== null && $this->expires_at->isPast();
     }
 
+    /**
+     * Revoke the key. The webhook endpoints it registered are paused with it:
+     * a revoked (or rotated) key must not leave a feed of events running to an
+     * address its holder chose.
+     */
     public function revoke(): void
     {
         if ($this->revoked_at) {
@@ -122,6 +130,8 @@ class CompanyApiKey extends Model
         }
 
         $this->forceFill(['revoked_at' => now()])->save();
+
+        app(PauseWebhookEndpoints::class)->forApiKey($this, __('The API key that registered this endpoint was revoked or replaced.'));
     }
 
     public function touchUsage(): void

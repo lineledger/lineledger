@@ -58,6 +58,34 @@ enum SecurityEvent: string
     case ApiKeyRotated = 'api_key_rotated';
     case ApiKeyRevoked = 'api_key_revoked';
 
+    // A member approved an app on the connect screen (/connect/authorize): a
+    // one-time code went to the app's redirect address, and no key exists
+    // until the app swaps it. The app's name as it gave it, the host the code
+    // went to and the scopes live in the metadata. The key itself is logged as
+    // ApiKeyCreated (`via` => connect) when the code is swapped, and as
+    // ApiKeyRevoked (`reason` => connect_code_replayed) if the whole exchange
+    // is made a second time.
+    case ApiConnectApproved = 'api_connect_approved';
+
+    // Someone presented an organization's live connect code with the wrong
+    // redirect address or the wrong verifier (`reason` says which). The code
+    // is spent and no key was made. Nobody was signed in, so the row has no
+    // user: it carries the caller's address, and the app and approver the
+    // code belonged to in the metadata.
+    case ApiConnectRefused = 'api_connect_refused';
+
+    // Webhook endpoints (Settings → Webhooks, or /api/v1/webhook-endpoints).
+    // The metadata names the endpoint by id and host, and says whether the
+    // change came from the web app or an API key (`via`, `api_key_id`). Never
+    // the secret, and never the full address, which may carry a token.
+    // Disabled is LineLedger switching one off after a run of failed
+    // deliveries: no user.
+    case WebhookEndpointCreated = 'webhook_endpoint_created';
+    case WebhookEndpointUpdated = 'webhook_endpoint_updated';
+    case WebhookEndpointSecretRotated = 'webhook_endpoint_secret_rotated';
+    case WebhookEndpointDeleted = 'webhook_endpoint_deleted';
+    case WebhookEndpointDisabled = 'webhook_endpoint_disabled';
+
     // Company inbound-email integration settings (Settings → Inbox email).
     // Enabling mints an ingest token; rotating invalidates the old forwarding
     // address. Both are admin-only config changes worth an audit trail — the

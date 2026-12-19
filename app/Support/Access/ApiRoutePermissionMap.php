@@ -44,6 +44,7 @@ final class ApiRoutePermissionMap
         'tax-agencies' => Activity::TaxCodes,
         'payment-terms' => Activity::OtherLists,
         'payment-methods' => Activity::OtherLists,
+        'webhook-endpoints' => Activity::ApiKeys,
         'tax-returns' => Activity::TaxReturns,
         'tax-return-payments' => Activity::TaxReturns,
         'assets' => Activity::Assets,
@@ -83,9 +84,27 @@ final class ApiRoutePermissionMap
             return null;
         }
 
+        // Checking a key needs nothing of its own: GET /me only reports what
+        // the key and its creator may do (ApiKeyAccess), so any valid key may ask.
+        if ($routeName === 'api.v1.me') {
+            return [];
+        }
+
         // The deletions feed needs nothing of its own: DeletionController shows
         // each row only if the key's creator may view that resource.
         if ($routeName === 'api.v1.deletions.index') {
+            return [];
+        }
+
+        // Nor does a batch: each of its operations is dispatched to its own
+        // route and checked against that route's entry here.
+        if ($routeName === 'api.v1.batch') {
+            return [];
+        }
+
+        // Swapping a connect code needs no key, so there is no creator to cap
+        // yet: ExchangeConnectCode checks the approver may still create keys.
+        if ($routeName === 'api.v1.connect.token') {
             return [];
         }
 
@@ -110,9 +129,11 @@ final class ApiRoutePermissionMap
         $on = fn (PermissionAction $action, ?Activity $other = null): array => [new Requirement($other ?? $activity, $action)];
 
         return match ($verb) {
-            'index', 'show' => [$on(PermissionAction::View)],
+            // deliveries: a webhook endpoint's delivery log.
+            'index', 'show', 'deliveries' => [$on(PermissionAction::View)],
             'store' => [$on(PermissionAction::Create)],
-            'update', 'post', 'complete', 'file' => [$on(PermissionAction::Modify)],
+            // ping and rotate: a webhook endpoint's test event and new secret.
+            'update', 'post', 'complete', 'file', 'ping', 'rotate' => [$on(PermissionAction::Modify)],
             'destroy', 'void', 'cancel' => [$on(PermissionAction::Delete)],
             // A refund writes a refund cheque or a customer refund receipt.
             'refund' => [$on(PermissionAction::Modify), [

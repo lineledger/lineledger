@@ -50,6 +50,7 @@ enum ApiResource: string
     // Settings / Lists
     case PaymentTerms = 'payment-terms';
     case PaymentMethods = 'payment-methods';
+    case WebhookEndpoints = 'webhook-endpoints';
 
     // Reports (read only)
     case Reports = 'reports';
@@ -67,7 +68,7 @@ enum ApiResource: string
             self::Accounts, self::JournalEntries, self::Assets, self::AssetCategories, self::Reports => 'accounting',
             self::Items, self::StockAdjustments => 'inventory',
             self::TaxCodes, self::TaxAgencies, self::TaxReturns, self::TaxReturnPayments => 'tax',
-            self::PaymentTerms, self::PaymentMethods => 'settings',
+            self::PaymentTerms, self::PaymentMethods, self::WebhookEndpoints => 'settings',
         };
     }
 

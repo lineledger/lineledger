@@ -2,10 +2,12 @@
 
 namespace App\Services\Security;
 
+use App\Actions\Webhooks\PauseWebhookEndpoints;
 use App\Enums\Activity;
 use App\Enums\DeadlineStatus;
 use App\Enums\PermissionAction;
 use App\Enums\Section;
+use App\Models\ApiConnectCode;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\CompanyInvitation;
@@ -38,13 +40,17 @@ class AccessRevoker
      * their sessions (forcing re-authentication, after which the company is
      * simply gone), revoke the company API keys they minted, revoke their
      * OAuth (Passport) tokens so any active MCP connection must re-authorize,
-     * pause the report emails they scheduled here, and stop their "current
-     * company" pointing at a company they no longer belong to.
+     * pause the webhook endpoints and the report emails they set up here, and
+     * stop their "current company" pointing at a company they no longer
+     * belong to.
      */
     public function revokeForRemoval(User $user, Company $company): void
     {
         $this->forgetSessions($user);
+        // Codes before keys, always: see forgetConnectCodes().
+        $this->forgetConnectCodes($user, $company);
         $this->revokeCompanyApiKeys($user, $company);
+        $this->pauseWebhookEndpoints($user, $company, __('The person who set this endpoint up is no longer a member of this organization.'));
         $this->revokePassportTokens($user);
         $this->pauseReportSchedules($user, $company, __('The schedule’s owner is no longer a member of this organization.'));
         $this->leaveCurrentCompany($user, $company);
@@ -66,12 +72,17 @@ class AccessRevoker
      * OAuth tokens are re-authorized against live membership and role on every
      * request, so they are left intact; but we drop their sessions so any
      * cached privilege is rebuilt on next login, and revoke the company API
-     * keys they hold, whose abilities may now exceed their reduced role.
+     * keys they hold, whose abilities may now exceed their reduced role. The
+     * webhook endpoints they set up are paused for the same reason: an owner
+     * (or they, if their role still allows) can turn them back on.
      */
     public function revokeForDowngrade(User $user, Company $company): void
     {
         $this->forgetSessions($user);
+        // Codes before keys, always: see forgetConnectCodes().
+        $this->forgetConnectCodes($user, $company);
         $this->revokeCompanyApiKeys($user, $company);
+        $this->pauseWebhookEndpoints($user, $company, __('The role of the person who set this endpoint up was changed.'));
 
         // A member who can no longer open Reports must stop emailing them. One
         // who keeps Reports but loses a section a scheduled report needs (e.g.
@@ -108,10 +119,16 @@ class AccessRevoker
         $this->forgetSessions($user);
         $this->revokePassportTokens($user);
 
+        // Codes before keys, always: see forgetConnectCodes().
+        $this->forgetConnectCodes($user);
+
         CompanyApiKey::withoutGlobalScopes()
             ->where('created_by_user_id', $user->id)
             ->whereNull('revoked_at')
             ->update(['revoked_at' => now()]);
+
+        // An endpoint keeps being sent events with nobody signed in, like a key.
+        $this->pauseWebhookEndpoints($user, null, __('The account of the person who set this endpoint up was disabled.'));
 
         $this->pauseReportSchedules($user, null, __('The schedule’s owner’s account is disabled.'));
         $this->cancelInvitations($user);
@@ -169,6 +186,19 @@ class AccessRevoker
         $user->unsetRelation('ssoIdentity');
 
         return ['passkeys' => $passkeys, 'oauth_tokens' => $oauthTokens];
+    }
+
+    /**
+     * Pause the webhook endpoints a user set up (in the web app or with one of
+     * their API keys) — in one company, or in every company when $company is
+     * null. An endpoint is a standing feed of what changes in the organization
+     * to an address that person chose; it must stop with their access, as
+     * their API keys do. The reason shows on the endpoint and in the security
+     * log, and whoever turns it back on answers for it from then on.
+     */
+    protected function pauseWebhookEndpoints(User $user, ?Company $company, string $reason): void
+    {
+        app(PauseWebhookEndpoints::class)->forUser($user, $company, $reason);
     }
 
     /**
@@ -276,6 +306,31 @@ class AccessRevoker
             ->where('created_by_user_id', $user->id)
             ->whereNull('revoked_at')
             ->update(['revoked_at' => now()]);
+    }
+
+    /**
+     * Drop the connections the user approved on the connect screen that no app
+     * has collected yet (in one company, or everywhere): each would still turn
+     * into an API key of theirs. The exchange checks the approver again anyway;
+     * this makes the stop immediate. Codes already swapped stay, so a replay
+     * can still be noticed, and their keys are revoked with the user's others.
+     *
+     * This must run BEFORE the user's keys are revoked, never after. An
+     * exchange in flight has claimed its code and read the approver as still
+     * permitted, but hasn't inserted the key yet, all inside one transaction
+     * (ExchangeConnectCode). This delete waits on that claimed row until the
+     * exchange commits, so the key revocation that follows sees the new key
+     * and revokes it. The other way round, the revocation would run first and
+     * find nothing, this delete would then find the code used and leave it,
+     * and the exchange would commit a key that nothing revokes.
+     */
+    protected function forgetConnectCodes(User $user, ?Company $company = null): void
+    {
+        ApiConnectCode::query()->withoutGlobalScopes()
+            ->where('user_id', $user->id)
+            ->whereNull('used_at')
+            ->when($company !== null, fn ($query) => $query->where('company_id', $company?->id))
+            ->delete();
     }
 
     /**

@@ -125,6 +125,8 @@ new class extends Component {
             ->map(fn (CompanyApiKey $key) => [
                 'id' => $key->id,
                 'label' => $key->label,
+                // Set when an app got the key through the connect link.
+                'connected_app_host' => $key->connected_app_host,
                 'prefix' => $key->prefix,
                 'last_four' => $key->last_four,
                 'last_used_at_diff' => $key->last_used_at?->diffForHumans(),
@@ -427,6 +429,9 @@ new class extends Component {
                                             <flux:badge size="sm" color="amber">{{ __('Expires soon') }}</flux:badge>
                                         @endif
                                     @endif
+                                    @if ($key['connected_app_host'])
+                                        <flux:badge size="sm" color="sky" data-test="api-key-connected-app">{{ __('Connected app: :host', ['host' => $key['connected_app_host']]) }}</flux:badge>
+                                    @endif
                                 </div>
                                 <p class="text-muted-foreground text-xs font-mono">
                                     {{ $key['prefix'] }}_…{{ $key['last_four'] }}
@@ -499,6 +504,18 @@ new class extends Component {
                     </div>
                 @endforelse
             </div>
+
+            @if (auth()->user()->permissions($this->company())->canView(\App\Enums\Activity::ApiKeys))
+                <div class="flex items-center justify-between gap-4 rounded-lg border border-border p-4" data-test="api-keys-webhooks">
+                    <div class="space-y-1">
+                        <p class="font-medium tracking-tight">{{ __('Webhooks') }}</p>
+                        <flux:text size="sm">{{ __('Have :company call another system when a record changes, so it doesn\'t have to keep asking the API.', ['company' => $this->company()->name]) }}</flux:text>
+                    </div>
+                    <flux:button size="sm" :href="route('settings.webhooks', ['company' => $this->company()])" wire:navigate data-test="api-keys-webhooks-link">
+                        {{ __('Manage webhooks') }}
+                    </flux:button>
+                </div>
+            @endif
         </div>
     @endif
 

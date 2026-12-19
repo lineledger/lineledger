@@ -1,0 +1,307 @@
+<?php
+
+namespace App\Services\Webhooks;
+
+use App\Enums\CompanyRole;
+use App\Enums\SecurityEvent;
+use App\Enums\WebhookDeliveryStatus;
+use App\Enums\WebhookEndpointStatus;
+use App\Exceptions\Http\OutboundUrlRefused;
+use App\Models\Company;
+use App\Models\User;
+use App\Models\WebhookDelivery;
+use App\Models\WebhookEndpoint;
+use App\Notifications\Webhooks\WebhookEndpointDisabledNotification;
+use App\Support\Http\OutboundUrlGuard;
+use App\Support\Webhooks\WebhookEndpointLog;
+use App\Support\Webhooks\WebhookEvents;
+use App\Support\Webhooks\WebhookSignature;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Psr\Http\Message\ResponseInterface;
+use Throwable;
+
+/**
+ * Makes one attempt at a delivery and records what came of it.
+ *
+ * The request is a POST of the stored JSON body, signed with the endpoint's
+ * secret. A 2xx answer is success; anything else, a redirect included (none is
+ * followed), is a failure. The address is checked again by
+ * {@see OutboundUrlGuard} right before the call, and the call is made to the
+ * address the guard hands back, held to the IP addresses it passed, so what
+ * was safe when the endpoint was saved can't have been pointed at the server's
+ * own network since.
+ *
+ * Nothing of the answer is kept but its status code, and almost nothing of it
+ * is read: the status comes from the headers, the body is not decompressed,
+ * and the transfer is cut off after a few kilobytes. Storing or showing the
+ * body would let a member read whatever an address they typed answers with,
+ * and reading it all would let a receiver make the worker download gigabytes.
+ *
+ * A failed attempt is retried on the schedule in webhooks.retry_delays. An
+ * endpoint is switched to disabled once it has failed
+ * webhooks.disable_after_failures times in a row AND has been failing for
+ * webhooks.disable_after_hours, so a burst of events during a short outage
+ * doesn't switch it off; its creator and the organization's owners are told.
+ */
+final class WebhookSender
+{
+    /** How much of an answer's body is taken in before the transfer is cut off. */
+    public const int MAX_RESPONSE_BYTES = 8192;
+
+    public function __construct(
+        private readonly OutboundUrlGuard $guard,
+        private readonly WebhookDeliveries $deliveries,
+    ) {}
+
+    /**
+     * Make the attempt the job was queued for: the delivery's next one when it
+     * had already been tried `$attemptsMade` times. Any other job for that same
+     * attempt, queued twice or started while this one is on the wire, finds the
+     * count has moved and does nothing, so each attempt is sent once and the
+     * retry schedule is kept.
+     */
+    public function attempt(int $deliveryId, int $attemptsMade): void
+    {
+        $delivery = WebhookDelivery::query()->withoutGlobalScopes()->find($deliveryId);
+
+        if ($delivery === null || $delivery->status !== WebhookDeliveryStatus::Pending || $delivery->attempts !== $attemptsMade) {
+            return;
+        }
+
+        $endpoint = WebhookEndpoint::query()->withoutGlobalScopes()
+            ->where('company_id', $delivery->company_id)
+            ->find($delivery->webhook_endpoint_id);
+
+        if ($endpoint === null || ! $endpoint->isActive()) {
+            $this->finish($delivery, WebhookDeliveryStatus::Failed, error: __('The endpoint was paused or switched off before this could be sent.'));
+
+            return;
+        }
+
+        // Not for an organization that has been deleted (the query leaves those out).
+        if (! Company::query()->whereKey($delivery->company_id)->exists()) {
+            $this->finish($delivery, WebhookDeliveryStatus::Failed, error: __('The organization was deleted before this could be sent.'));
+
+            return;
+        }
+
+        // Claim the attempt: only the job that moves the count from the number
+        // it was queued for sends.
+        $claimed = WebhookDelivery::query()->withoutGlobalScopes()
+            ->whereKey($delivery->id)
+            ->where('status', WebhookDeliveryStatus::Pending->value)
+            ->where('attempts', $attemptsMade)
+            ->update([
+                'attempts' => $attemptsMade + 1,
+                'last_attempt_at' => now(),
+                'next_attempt_at' => now()->addSeconds(WebhookDeliveries::CLAIM_SECONDS),
+            ]);
+
+        if ($claimed !== 1) {
+            return;
+        }
+
+        $delivery->attempts = $attemptsMade + 1;
+
+        [$status, $error, $milliseconds] = $this->send($delivery, $endpoint);
+
+        if ($error === null) {
+            $this->finish($delivery, WebhookDeliveryStatus::Succeeded, $status, null, $milliseconds);
+            $this->recordSuccess($endpoint);
+
+            return;
+        }
+
+        $isPing = $delivery->event_type === WebhookEvents::PING;
+        $delay = $isPing ? null : (config('webhooks.retry_delays')[$delivery->attempts - 1] ?? null);
+
+        $this->finish($delivery, $delay === null ? WebhookDeliveryStatus::Failed : WebhookDeliveryStatus::Pending, $status, $error, $milliseconds, $delay);
+
+        // A test event that fails says the receiver isn't ready; it doesn't
+        // count against an endpoint the way a real event going undelivered does.
+        if (! $isPing) {
+            $this->recordFailure($endpoint, $error);
+        }
+    }
+
+    /**
+     * @return array{0: int|null, 1: string|null, 2: int} response status, error (null on success), milliseconds taken
+     */
+    private function send(WebhookDelivery $delivery, WebhookEndpoint $endpoint): array
+    {
+        $started = microtime(true);
+        $status = null;
+        $failure = null;
+
+        try {
+            // Without curl there is no way to hold the connection to the checked address.
+            if (! extension_loaded('curl')) {
+                throw new OutboundUrlRefused(OutboundUrlGuard::REASON_BLOCKED, __('Webhooks need PHP\'s curl extension, which this server doesn\'t have.'));
+            }
+
+            $target = $this->guard->resolve($endpoint->url);
+            $timestamp = now()->getTimestamp();
+
+            $response = Http::withHeaders([
+                'LineLedger-Event' => $delivery->event_type,
+                'LineLedger-Delivery' => (string) $delivery->id,
+                WebhookSignature::HEADER => WebhookSignature::header($endpoint->secret, $timestamp, $delivery->payload),
+            ])
+                ->withUserAgent('LineLedger/'.config('version.app').' (webhooks)')
+                ->withBody($delivery->payload, 'application/json')
+                ->accept('application/json')
+                ->connectTimeout((int) config('webhooks.connect_timeout', 5))
+                ->timeout((int) config('webhooks.timeout', 10))
+                ->withoutRedirecting()
+                ->withOptions([
+                    ...$target->pinnedOptions(),
+                    // The status is all that is wanted: take it from the headers,
+                    // leave the body as sent (a compressed one is not inflated)
+                    // and stop the transfer once it runs past a few kilobytes.
+                    'decode_content' => false,
+                    'on_headers' => function (ResponseInterface $answer) use (&$status): void {
+                        $status = $answer->getStatusCode();
+                    },
+                    'progress' => fn (int $expected, int $received): bool => $received > self::MAX_RESPONSE_BYTES,
+                ])
+                ->post($target->url);
+
+            $status ??= $response->status();
+        } catch (OutboundUrlRefused $refused) {
+            $failure = $refused->getMessage();
+        } catch (ConnectionException) {
+            $failure = __('Could not connect, or no answer came in time.');
+        } catch (Throwable $e) {
+            // Cutting the transfer off after the headers ends in an exception
+            // too; that one is expected and says nothing.
+            if ($status === null) {
+                report($e);
+            }
+
+            $failure = __('The request could not be sent.');
+        }
+
+        $milliseconds = (int) round((microtime(true) - $started) * 1000);
+
+        // Once the headers have arrived the answer is known, whatever became of
+        // the rest of the transfer (cut off above, or dropped by the receiver).
+        if ($status !== null) {
+            return [$status, match (true) {
+                $status >= 200 && $status < 300 => null,
+                $status >= 300 && $status < 400 => __('The address answered with a redirect (:status). Redirects are not followed; enter the final address.', ['status' => $status]),
+                default => __('The address answered :status.', ['status' => $status]),
+            }, $milliseconds];
+        }
+
+        return [null, $failure ?? __('The request could not be sent.'), $milliseconds];
+    }
+
+    private function finish(WebhookDelivery $delivery, WebhookDeliveryStatus $status, ?int $responseStatus = null, ?string $error = null, ?int $milliseconds = null, ?int $retryInSeconds = null): void
+    {
+        $now = now();
+
+        WebhookDelivery::query()->withoutGlobalScopes()->whereKey($delivery->id)->update([
+            'status' => $status->value,
+            'response_status' => $responseStatus,
+            'error' => $error === null ? null : mb_substr($error, 0, 255),
+            'duration_ms' => $milliseconds,
+            'delivered_at' => $status === WebhookDeliveryStatus::Succeeded ? $now : null,
+            'next_attempt_at' => $status === WebhookDeliveryStatus::Pending ? $now->copy()->addSeconds((int) $retryInSeconds) : null,
+            'updated_at' => $now,
+        ]);
+    }
+
+    /**
+     * The endpoint's row, for bookkeeping: a plain query, so a delivery result
+     * moves neither its row_version nor its updated_at. Neither is a change to
+     * the endpoint, and updated_at is what `updated_since` reads.
+     */
+    private function bookkeeping(WebhookEndpoint $endpoint): Builder
+    {
+        return WebhookEndpoint::query()->withoutGlobalScopes()->whereKey($endpoint->id)->toBase();
+    }
+
+    private function recordSuccess(WebhookEndpoint $endpoint): void
+    {
+        $this->bookkeeping($endpoint)->update([
+            'consecutive_failures' => 0,
+            'failing_since' => null,
+            'last_success_at' => now(),
+        ]);
+    }
+
+    private function recordFailure(WebhookEndpoint $endpoint, string $error): void
+    {
+        $now = now();
+
+        $this->bookkeeping($endpoint)->update([
+            'consecutive_failures' => DB::raw('consecutive_failures + 1'),
+            'last_failure_at' => $now,
+            'last_failure_reason' => mb_substr($error, 0, 255),
+        ]);
+
+        // The run of failures began with the first of them.
+        $this->bookkeeping($endpoint)->whereNull('failing_since')->update(['failing_since' => $now]);
+
+        // Switched off only when it has failed often enough AND for long enough:
+        // twenty events during a one-minute outage are twenty failures, and no
+        // reason to stop. Whichever attempt crosses both lines does it, once:
+        // the compare-and-set on status lets only one through. This one is a
+        // change to the endpoint, so its version and updated_at move.
+        $disabled = $this->bookkeeping($endpoint)
+            ->where('status', WebhookEndpointStatus::Active->value)
+            ->where('consecutive_failures', '>=', max(1, (int) config('webhooks.disable_after_failures', 20)))
+            ->where('failing_since', '<=', $now->copy()->subHours(max(0, (int) config('webhooks.disable_after_hours', 24))))
+            ->update([
+                'status' => WebhookEndpointStatus::Disabled->value,
+                'disabled_at' => $now,
+                'row_version' => DB::raw('row_version + 1'),
+                'updated_at' => $now,
+            ]);
+
+        if ($disabled !== 1) {
+            return;
+        }
+
+        WebhookEventRecorder::forget((int) $endpoint->company_id);
+
+        $endpoint->refresh();
+        $this->deliveries->cancelPending($endpoint, __('The endpoint was switched off after repeated failures.'));
+
+        WebhookEndpointLog::record(SecurityEvent::WebhookEndpointDisabled, $endpoint, extra: [
+            'consecutive_failures' => $endpoint->consecutive_failures,
+            'failing_since' => $endpoint->failing_since?->toIso8601String(),
+        ]);
+
+        $this->notifyDisabled($endpoint);
+    }
+
+    /**
+     * Tell the person who set the endpoint up (while they are still a member)
+     * and the organization's owners.
+     */
+    private function notifyDisabled(WebhookEndpoint $endpoint): void
+    {
+        $company = Company::query()->find($endpoint->company_id);
+
+        if ($company === null) {
+            return;
+        }
+
+        $recipients = $company->members()
+            ->where(fn ($query) => $query
+                ->where('company_members.role', CompanyRole::Owner->value)
+                ->orWhere('users.id', $endpoint->created_by_user_id))
+            ->get()
+            ->reject(fn (User $user): bool => $user->isDisabled())
+            ->unique('id');
+
+        if ($recipients->isNotEmpty()) {
+            Notification::send($recipients, new WebhookEndpointDisabledNotification($endpoint, $company));
+        }
+    }
+}

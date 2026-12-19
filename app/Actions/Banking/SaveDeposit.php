@@ -155,6 +155,7 @@ final class SaveDeposit
             // no longer be) voided or re-amounted: that is a change to it.
             $this->depositedReceipts->markChanged(
                 DepositedReceipts::changedBetween($heldBefore, DepositedReceipts::idsOn($deposit->lines)),
+                (int) $deposit->company_id,
             );
 
             return $deposit;

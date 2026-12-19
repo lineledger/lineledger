@@ -4,6 +4,7 @@ namespace App\Actions\Companies;
 
 use App\Models\Company;
 use App\Models\User;
+use App\Services\Webhooks\WebhookDeliveries;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -63,6 +64,12 @@ class DeleteCompany
             // and would drop any other dirty attribute.
             $company->forceFill(['purge_at' => $purgeAt])->save();
             $company->delete();
+
+            // A deleted organization sends no more webhooks: what was still
+            // waiting is dropped, and nothing new is queued or sent while it
+            // is deleted (WebhookDeliveries, WebhookSender). Its endpoints
+            // are kept as they are for a restore.
+            app(WebhookDeliveries::class)->cancelPendingForCompany($company, __('The organization was deleted before this could be sent.'));
         });
 
         if ($actor !== null && $actorFallback !== null) {

@@ -25,7 +25,8 @@ use Symfony\Component\HttpFoundation\Response;
  * before route-model binding. Keys made with no creator (before creators were
  * recorded, or from the console) keep their scopes as the only limit, except
  * that in a read-only organization every key, like every member, can only
- * read. A key whose creator has since deleted their account can do nothing.
+ * read. A key whose creator has since deleted their account can do nothing
+ * except ask GET /me, which needs nothing and tells it so.
  */
 class EnsureApiPermission
 {

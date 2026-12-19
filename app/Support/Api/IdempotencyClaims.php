@@ -21,6 +21,9 @@ final class IdempotencyClaims
     /** Request attribute: a write transaction of this request reached its end. */
     public const string COMMITTED = 'api.idempotency.committed';
 
+    /** Request attribute: the response carries a secret, so its stored copy is encrypted. */
+    public const string SEALED = 'api.idempotency.sealed';
+
     /**
      * Under test: API POSTs that answered 2xx without any write transaction
      * stamping them (a write path that bypasses ApiController::posting()). The
@@ -35,6 +38,17 @@ final class IdempotencyClaims
         if (app()->runningUnitTests()) {
             self::$unstamped[] = $request->method().' '.$request->getPathInfo();
         }
+    }
+
+    /**
+     * This request's response holds a secret shown once (a new webhook signing
+     * secret). A retry must still get it back, so the copy kept for replays is
+     * stored encrypted rather than in the clear. Set on the request the
+     * middleware holds, not a form request, which is a copy of it.
+     */
+    public static function seal(): void
+    {
+        request()->attributes->set(self::SEALED, true);
     }
 
     public static function markCommitted(?Request $request = null): void

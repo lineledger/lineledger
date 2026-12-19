@@ -500,10 +500,23 @@ final class BackupTableRegistry
             // day, keyed by API keys and record ids that change on restore.
             ['table' => 'api_idempotency_keys', 'reason' => 'ephemeral API retry state; expires after 24 hours'],
 
+            // One-time codes from the connect screen, each good for 10 minutes.
+            // A restored copy must not hand out a key for a connection approved
+            // in the original.
+            ['table' => 'api_connect_codes', 'reason' => 'ephemeral connect codes; each expires after 10 minutes'],
+
             // Deletion tombstones for API sync clients. They name record ids,
             // which change on restore, so a restored organization starts a
             // fresh sync instead (documented in the API guide).
             ['table' => 'api_tombstones', 'reason' => 'API sync tombstones; ids change on restore, so clients resync'],
+
+            // Webhook endpoints, their signing secrets and their delivery log. A
+            // restored copy of an organization must not start calling the
+            // original's receivers, least of all with the original's secrets, so
+            // endpoints are registered afresh after a restore. Deliveries first:
+            // they reference endpoints, and PurgeCompany deletes in this order.
+            ['table' => 'webhook_deliveries', 'reason' => 'webhook delivery log and retry queue; belongs to endpoints that are not restored'],
+            ['table' => 'webhook_endpoints', 'reason' => 'outbound webhook endpoints and secrets; a restored copy must not call the original\'s receivers'],
         ];
     }
 }

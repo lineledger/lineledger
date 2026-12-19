@@ -8,6 +8,7 @@ use App\Http\Controllers\Charity\PrintDonationReceiptController;
 use App\Http\Controllers\ChartOfAccountsTemplateController;
 use App\Http\Controllers\Cheques\PrintChequeController as ChequesPrintChequeController;
 use App\Http\Controllers\CompanyBackupDownloadController;
+use App\Http\Controllers\Connect\AuthorizeController as ConnectAuthorizeController;
 use App\Http\Controllers\Customers\CustomerStatementController;
 use App\Http\Controllers\EditLockController;
 use App\Http\Controllers\Estimates\PrintEstimateController;
@@ -115,6 +116,16 @@ Route::middleware(['auth', 'throttle:120,1'])->prefix('edit-locks')->name('edit-
 // membership itself, and the user's tab-of-origin arrives as `from`.
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('companies/{company}/switch', SwitchCompanyController::class)->name('companies.switch');
+});
+
+// The connect link: another application sends a person here to get an API key
+// without anyone copying one. Outside the {company} prefix because the person
+// hasn't chosen the organization yet; the controller validates what the app
+// sent, then hands over to that organization's consent screen
+// (settings.api-keys.connect, below), which is where anything is approved. A
+// guest is sent to sign in and comes back to the same address.
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('connect/authorize', ConnectAuthorizeController::class)->name('connect.authorize');
 });
 
 // In-app support tickets. Platform-level (not tenant-scoped), so they live here
@@ -539,8 +550,17 @@ Route::prefix('{company}')
             Route::livewire('settings/users-and-roles', 'pages::settings.users-and-roles')->name('settings.users-and-roles');
             Route::livewire('settings/roles/create', 'pages::settings.roles.form')->name('settings.roles.create');
             Route::livewire('settings/roles/{role}/edit', 'pages::settings.roles.form')->name('settings.roles.edit');
+
+            // Webhook endpoints: where the organization is told about changes
+            // (Activity::ApiKeys, like the API keys panel it sits beside).
+            Route::livewire('settings/webhooks', 'pages::settings.webhooks')->name('settings.webhooks');
         });
         Route::livewire('reports/role-permissions', 'pages::reports.role-permissions')->name('reports.role-permissions');
+
+        // The consent screen of the connect link (connect.authorize, above):
+        // approving creates an API key for this organization, so it takes
+        // Create on API keys (RoutePermissionMap), as creating one by hand does.
+        Route::livewire('settings/api-keys/connect', 'pages::settings.api-key-connect')->name('settings.api-keys.connect');
 
         // Per-company settings
         Route::livewire('settings/inventory', 'pages::settings.inventory')->name('settings.inventory');
