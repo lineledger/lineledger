@@ -52,7 +52,9 @@ Route::post('v1/connect/token', ConnectTokenController::class)
 // api.permission caps every key at what the person who created it may do
 // in the organization (EnsureApiPermission), on top of the key's own scopes.
 // api.ratelimit_headers wraps the throttle so even a 429 carries the RateLimit fields.
-Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api.permission', 'api.etag'])
+// api.write_lock takes writes one at a time per organization (OrganizationWriteLock):
+// a route that writes belongs in this group.
+Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api.permission', 'api.etag', 'api.write_lock'])
     ->prefix('v1')
     ->name('api.v1.')
     ->group(function () {
@@ -74,18 +76,24 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
          * $param must equal the controller method's model variable name so
          * implicit route-model binding resolves (and stays tenant-scoped).
          *
+         * $beforeWrite is middleware for work a create or update must have done
+         * before its transaction begins. It runs ahead of api.idempotency on a
+         * create (which opens one around the controller) and last on an update
+         * (whose controller opens its own).
+         *
          * @param  array<int, string>  $actions
+         * @param  array<int, string>  $beforeWrite
          */
-        $resource = function (string $uri, string $param, string $controller, string $domain, array $actions = []): void {
+        $resource = function (string $uri, string $param, string $controller, string $domain, array $actions = [], array $beforeWrite = []): void {
             Route::get($uri, [$controller, 'index'])->name("{$uri}.index")->middleware("api.ability:{$uri}:read");
             Route::get("{$uri}/{{$param}}", [$controller, 'show'])->name("{$uri}.show")->middleware("api.ability:{$uri}:read");
             // Every POST honours Idempotency-Key (HandleIdempotencyKey), ahead
             // of the edit lock so a replay never waits on, or disturbs, an editor.
-            Route::post($uri, [$controller, 'store'])->name("{$uri}.store")->middleware(["api.ability:{$uri}:write", 'api.idempotency']);
+            Route::post($uri, [$controller, 'store'])->name("{$uri}.store")->middleware(["api.ability:{$uri}:write", ...$beforeWrite, 'api.idempotency']);
             // Writes to an existing record also answer 423 while someone is
             // editing it in the web app (RejectEditLockedRecords), and 412 when
             // If-Match names a version it no longer has (CheckIfMatch).
-            Route::match(['put', 'patch'], "{$uri}/{{$param}}", [$controller, 'update'])->name("{$uri}.update")->middleware(["api.ability:{$uri}:write", 'api.precondition', 'api.edit_lock']);
+            Route::match(['put', 'patch'], "{$uri}/{{$param}}", [$controller, 'update'])->name("{$uri}.update")->middleware(["api.ability:{$uri}:write", 'api.precondition', 'api.edit_lock', ...$beforeWrite]);
             Route::delete("{$uri}/{{$param}}", [$controller, 'destroy'])->name("{$uri}.destroy")->middleware(["api.ability:{$uri}:write", 'api.precondition', 'api.edit_lock']);
 
             foreach ($actions as $action) {
@@ -127,11 +135,16 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         // ---- Webhooks ----
         // The addresses LineLedger calls when a record changes. `ping` queues a
         // test event and `rotate` replaces the signing secret; the delivery log
-        // is read-only.
-        $resource('webhook-endpoints', 'webhookEndpoint', WebhookEndpointController::class, 'settings', ['ping', 'rotate']);
-        Route::get('webhook-endpoints/{webhookEndpoint}/deliveries', [WebhookEndpointController::class, 'deliveries'])
-            ->name('webhook-endpoints.deliveries')
-            ->middleware('api.ability:webhook-endpoints:read');
+        // is read-only. No domain scope covers it: a key is given
+        // webhook-endpoints:* by name (ApiResource::domain()). Its address is
+        // looked up before the write's transaction begins (CheckWebhookAddress).
+        // With WEBHOOKS_ENABLED=false every one of these is a 404.
+        Route::middleware('webhooks.enabled')->group(function () use ($resource): void {
+            $resource('webhook-endpoints', 'webhookEndpoint', WebhookEndpointController::class, 'webhook-endpoints', ['ping', 'rotate'], ['api.webhook_address']);
+            Route::get('webhook-endpoints/{webhookEndpoint}/deliveries', [WebhookEndpointController::class, 'deliveries'])
+                ->name('webhook-endpoints.deliveries')
+                ->middleware('api.ability:webhook-endpoints:read');
+        });
 
         // ---- Tax / Assets / Inventory ----
         $resource('tax-returns', 'taxReturn', TaxReturnController::class, 'tax', ['file', 'void']);

@@ -555,7 +555,8 @@ Route::prefix('{company}')
 
             // Webhook endpoints: where the organization is told about changes
             // (Activity::ApiKeys, like the API keys panel it sits beside).
-            Route::livewire('settings/webhooks', 'pages::settings.webhooks')->name('settings.webhooks');
+            // 404 where the operator turned them off (WEBHOOKS_ENABLED=false).
+            Route::livewire('settings/webhooks', 'pages::settings.webhooks')->middleware('webhooks.enabled')->name('settings.webhooks');
         });
         Route::livewire('reports/role-permissions', 'pages::reports.role-permissions')->name('reports.role-permissions');
 

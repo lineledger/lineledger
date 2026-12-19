@@ -66,7 +66,7 @@ class AccountController extends ApiController
             throw ValidationException::withMessages(['subtype' => 'An account with transactions cannot change its type.']);
         }
 
-        $account = app(SaveAccount::class)->handle($data, $account);
+        $account = $this->writing(fn (): Account => app(SaveAccount::class)->handle($data, $account));
 
         return new AccountResource($account);
     }

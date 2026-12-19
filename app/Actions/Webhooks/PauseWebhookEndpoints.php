@@ -67,9 +67,9 @@ final class PauseWebhookEndpoints
             $endpoint->forceFill([
                 'status' => WebhookEndpointStatus::Paused,
                 'paused_reason' => mb_substr($reason, 0, 255),
-                'consecutive_failures' => 0,
-                'failing_since' => null,
-            ])->save();
+            ]);
+            $endpoint->forgetFailures();
+            $endpoint->save();
 
             $this->deliveries->cancelPending($endpoint, $reason);
 

@@ -117,6 +117,25 @@ it('rejects an unknown scope', function () {
     expect(CompanyApiKey::query()->withoutGlobalScopes()->count())->toBe(0);
 });
 
+it('offers webhook endpoints as a scope of its own, not as part of settings', function () {
+    $user = User::factory()->create();
+
+    $page = Livewire::actingAs($user)->test('pages::settings.api-keys')->call('openCreateModal');
+    $html = $page->html();
+
+    expect(substr_count($html, 'value="webhook-endpoints:write"'))->toBe(1)
+        ->and($html)->toContain('data-test="api-key-scope-webhook-endpoints"')
+        ->and(strpos($html, 'value="webhook-endpoints:write"'))->toBeGreaterThan(strpos($html, 'data-test="api-key-scope-webhook-endpoints"'))
+        ->and(collect($page->instance()->resourceGroups)->flatten()->map->value->all())->not->toContain('webhook-endpoints')->toContain('payment-terms');
+
+    $page->set('label', 'Shop')->set('abilities', ['settings:write', 'webhook-endpoints:write'])->call('create')->assertHasNoErrors();
+
+    $key = CompanyApiKey::query()->withoutGlobalScopes()->where('label', 'Shop')->firstOrFail();
+    expect($key->hasAbility('webhook-endpoints:write'))->toBeTrue()
+        ->and($key->hasAbility('webhook-endpoints:read'))->toBeTrue()
+        ->and((clone $key)->forceFill(['abilities' => ['settings:write']])->hasAbility('webhook-endpoints:read'))->toBeFalse();
+});
+
 it('persists no abilities as full access', function () {
     $user = User::factory()->create();
 

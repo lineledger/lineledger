@@ -94,10 +94,27 @@ new class extends Component {
     {
         $groups = [];
         foreach (ApiResource::cases() as $resource) {
-            $groups[$resource->domain()][] = $resource;
+            if ($resource->domain() !== null) {
+                $groups[$resource->domain()][] = $resource;
+            }
         }
 
         return $groups;
+    }
+
+    /**
+     * Resources no domain scope covers (webhook endpoints), each offered on its
+     * own.
+     *
+     * @return array<int, ApiResource>
+     */
+    public function getNamedResourcesProperty(): array
+    {
+        return array_values(array_filter(
+            ApiResource::cases(),
+            fn (ApiResource $resource): bool => $resource->domain() === null
+                && ($resource !== ApiResource::WebhookEndpoints || config('webhooks.enabled')),
+        ));
     }
 
     protected function refreshPermissions(): void
@@ -506,7 +523,7 @@ new class extends Component {
                 @endforelse
             </div>
 
-            @if (auth()->user()->permissions($this->company())->canView(\App\Enums\Activity::ApiKeys))
+            @if (config('webhooks.enabled') && auth()->user()->permissions($this->company())->canView(\App\Enums\Activity::ApiKeys))
                 <div class="flex items-center justify-between gap-4 rounded-lg border border-border p-4" data-test="api-keys-webhooks">
                     <div class="space-y-1">
                         <p class="font-medium tracking-tight">{{ __('Webhooks') }}</p>
@@ -634,6 +651,14 @@ new class extends Component {
                                         </div>
                                     </details>
                                 @endif
+                            </div>
+                        @endforeach
+                        @foreach ($this->namedResources as $resource)
+                            <div class="space-y-1" data-test="api-key-scope-{{ $resource->value }}">
+                                <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">{{ $resource->value }}</p>
+                                <flux:checkbox wire:model="abilities" value="{{ $resource->value }}:read" :label="__('read')" />
+                                <flux:checkbox wire:model="abilities" value="{{ $resource->value }}:write" :label="__('write')" />
+                                <p class="text-xs text-muted-foreground">{{ __('Not part of any other scope, settings included.') }}</p>
                             </div>
                         @endforeach
                     </div>

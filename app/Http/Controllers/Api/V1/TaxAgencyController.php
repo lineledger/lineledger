@@ -41,7 +41,7 @@ class TaxAgencyController extends ApiController
 
     public function update(UpdateTaxAgencyRequest $request, TaxAgency $taxAgency): TaxAgencyResource
     {
-        $agency = app(SaveTaxAgency::class)->handle($request->validated(), $taxAgency);
+        $agency = $this->writing(fn (): TaxAgency => app(SaveTaxAgency::class)->handle($request->validated(), $taxAgency));
 
         return new TaxAgencyResource($agency);
     }
@@ -52,7 +52,7 @@ class TaxAgencyController extends ApiController
             $this->conflict('Agency has tax codes; reassign or remove them first.', ProblemType::DeletionBlocked);
         }
 
-        $taxAgency->delete();
+        $this->writing(fn () => $taxAgency->delete());
 
         return response()->json(null, 204);
     }

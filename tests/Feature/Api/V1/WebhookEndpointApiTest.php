@@ -2,6 +2,7 @@
 
 use App\Enums\AccountSubtype;
 use App\Enums\Activity;
+use App\Enums\ApiAbility;
 use App\Enums\CompanyRole;
 use App\Enums\PermissionAction;
 use App\Enums\SecurityEvent;
@@ -22,8 +23,11 @@ use App\Models\WebhookEndpoint;
 use App\Support\Access\Grant;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
 
 /*
 |--------------------------------------------------------------------------
@@ -59,9 +63,34 @@ afterEach(function () {
  */
 function webhookKeyHeader(array $abilities = [], ?int $userId = null): array
 {
-    ['plaintext' => $plain] = CompanyApiKey::mint(test()->company, 'Scoped', $userId ?? test()->owner->id, $abilities);
+    return webhookKeyWithHeader($abilities, $userId)[1];
+}
 
-    return ['Authorization' => "Bearer {$plain}"];
+/**
+ * The same key and its header, for a test that also needs an endpoint the key
+ * registered.
+ *
+ * @param  list<string>  $abilities
+ * @return array{0: CompanyApiKey, 1: array<string, string>}
+ */
+function webhookKeyWithHeader(array $abilities = [], ?int $userId = null): array
+{
+    ['plaintext' => $plain, 'key' => $key] = CompanyApiKey::mint(test()->company, 'Scoped', $userId ?? test()->owner->id, $abilities);
+
+    return [$key, ['Authorization' => "Bearer {$plain}"]];
+}
+
+/**
+ * An endpoint registered with an API key (test()->key unless told otherwise):
+ * the only kind that key can reach.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function registeredWebhookEndpoint(array $attributes = [], ?CompanyApiKey $key = null): WebhookEndpoint
+{
+    $key ??= test()->key;
+
+    return makeWebhookEndpoint(test()->company, $attributes + ['created_by_user_id' => $key->created_by_user_id, 'created_by_api_key_id' => $key->id]);
 }
 
 // ---- create ---------------------------------------------------------------------
@@ -251,8 +280,8 @@ it('keeps the replay of a create or rotate encrypted, and still returns the secr
 // ---- read, update, delete ---------------------------------------------------------
 
 it('lists, filters and syncs endpoints like any other resource', function () {
-    $active = makeWebhookEndpoint($this->company, ['description' => 'Shop']);
-    $paused = makeWebhookEndpoint($this->company, ['url' => 'https://hooks.example.com/crm', 'description' => 'CRM', 'status' => 'paused']);
+    $active = registeredWebhookEndpoint(['description' => 'Shop']);
+    $paused = registeredWebhookEndpoint(['url' => 'https://hooks.example.com/crm', 'description' => 'CRM', 'status' => 'paused']);
     makeWebhookEndpoint(Company::factory()->create());
 
     $list = $this->getJson('/api/v1/webhook-endpoints', $this->h)->assertOk();
@@ -267,7 +296,7 @@ it('lists, filters and syncs endpoints like any other resource', function () {
 
 it('doesn\'t list an endpoint as changed because something was delivered to it', function () {
     $this->travelTo('2026-12-19 10:00:00');
-    $endpoint = makeWebhookEndpoint($this->company);
+    $endpoint = registeredWebhookEndpoint();
 
     $this->travelTo('2026-12-19 12:00:00');
     $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/ping", [], $this->h)->assertStatus(202)->assertJsonPath('data.status', 'succeeded');
@@ -285,7 +314,7 @@ it('doesn\'t list an endpoint as changed because something was delivered to it',
 });
 
 it('updates only what is sent, and moves the version', function () {
-    $endpoint = makeWebhookEndpoint($this->company, ['description' => 'Shop', 'events' => ['invoices.*']]);
+    $endpoint = registeredWebhookEndpoint(['description' => 'Shop', 'events' => ['invoices.*']]);
 
     $updated = $this->patchJson("/api/v1/webhook-endpoints/{$endpoint->id}", ['events' => ['bills.created', 'bills.created']], $this->h)->assertOk()->json('data');
 
@@ -302,7 +331,7 @@ it('updates only what is sent, and moves the version', function () {
 });
 
 it('pauses and resumes an endpoint, dropping what was waiting', function () {
-    $endpoint = makeWebhookEndpoint($this->company);
+    $endpoint = registeredWebhookEndpoint();
     $waiting = WebhookDelivery::query()->create([
         'company_id' => $this->company->id, 'webhook_endpoint_id' => $endpoint->id, 'event_id' => 'evt_waiting', 'event_type' => 'invoices.updated',
         'payload' => '{}', 'status' => 'pending', 'attempts' => 0, 'next_attempt_at' => now()->addMinutes(5),
@@ -319,7 +348,7 @@ it('pauses and resumes an endpoint, dropping what was waiting', function () {
 });
 
 it('re-enables a disabled endpoint and starts its count again', function () {
-    $endpoint = makeWebhookEndpoint($this->company, [
+    $endpoint = registeredWebhookEndpoint([
         'status' => 'disabled', 'disabled_at' => now(), 'consecutive_failures' => 20, 'failing_since' => now()->subDays(2), 'last_failure_reason' => 'The address answered 500.',
     ]);
 
@@ -333,7 +362,7 @@ it('re-enables a disabled endpoint and starts its count again', function () {
 });
 
 it('honours If-Match on update, delete and the actions', function () {
-    $endpoint = makeWebhookEndpoint($this->company);
+    $endpoint = registeredWebhookEndpoint();
     $this->patchJson("/api/v1/webhook-endpoints/{$endpoint->id}", ['description' => 'Moved on'], $this->h)->assertOk();
 
     $stale = $this->h + ['If-Match' => '"1"'];
@@ -349,7 +378,7 @@ it('honours If-Match on update, delete and the actions', function () {
 });
 
 it('deletes an endpoint with its deliveries and lists it in the deletions feed', function () {
-    $endpoint = makeWebhookEndpoint($this->company);
+    $endpoint = registeredWebhookEndpoint();
     $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/ping", [], $this->h)->assertStatus(202);
 
     $this->deleteJson("/api/v1/webhook-endpoints/{$endpoint->id}", [], $this->h)->assertNoContent();
@@ -370,7 +399,7 @@ it('deletes an endpoint with its deliveries and lists it in the deletions feed',
 // ---- ping, rotate, deliveries -----------------------------------------------------
 
 it('queues a ping and reports it in the delivery log', function () {
-    $endpoint = makeWebhookEndpoint($this->company, ['events' => ['invoices.created']]);
+    $endpoint = registeredWebhookEndpoint(['events' => ['invoices.created']]);
 
     $ping = $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/ping", [], $this->h)->assertStatus(202)->json('data');
 
@@ -388,7 +417,7 @@ it('queues a ping and reports it in the delivery log', function () {
 
 it('sends a ping once: a failure isn\'t retried and doesn\'t count against the endpoint', function () {
     $this->answer = 500;
-    $endpoint = makeWebhookEndpoint($this->company);
+    $endpoint = registeredWebhookEndpoint();
 
     $ping = $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/ping", [], $this->h)->assertStatus(202)->json('data');
 
@@ -397,7 +426,7 @@ it('sends a ping once: a failure isn\'t retried and doesn\'t count against the e
 });
 
 it('refuses to ping an endpoint that isn\'t active', function (string $status) {
-    $endpoint = makeWebhookEndpoint($this->company, ['status' => $status]);
+    $endpoint = registeredWebhookEndpoint(['status' => $status]);
 
     $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/ping", [], $this->h)
         ->assertStatus(409)
@@ -408,7 +437,7 @@ it('refuses to ping an endpoint that isn\'t active', function (string $status) {
 })->with(['paused', 'disabled']);
 
 it('rotates the secret, returning the new one once', function () {
-    $endpoint = makeWebhookEndpoint($this->company, ['secret' => 'whsec_old']);
+    $endpoint = registeredWebhookEndpoint(['secret' => 'whsec_old']);
 
     $rotated = $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/rotate", [], $this->h)->assertOk()->json('data');
 
@@ -429,7 +458,7 @@ it('rotates the secret, returning the new one once', function () {
 });
 
 it('pages the delivery log, newest first', function () {
-    $endpoint = makeWebhookEndpoint($this->company);
+    $endpoint = registeredWebhookEndpoint();
 
     foreach (range(1, 3) as $n) {
         $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/ping", [], $this->h)->assertStatus(202);
@@ -446,16 +475,16 @@ it('pages the delivery log, newest first', function () {
 
 // ---- scopes, roles and tenants ------------------------------------------------------
 
-it('needs the webhook-endpoints scope, or settings, to read and to write', function () {
-    $endpoint = makeWebhookEndpoint($this->company);
+it('needs the webhook-endpoints scope by name, to read and to write', function () {
     $body = ['url' => 'https://hooks.example.com/new'];
 
     $none = webhookKeyHeader(['sales:write', 'reports:read']);
     $this->getJson('/api/v1/webhook-endpoints', $none)->assertForbidden()->assertJsonPath('type', ProblemResponse::typeUri(ProblemType::InsufficientScope));
     $this->postJson('/api/v1/webhook-endpoints', $body, $none)->assertForbidden();
-    $this->getJson("/api/v1/webhook-endpoints/{$endpoint->id}/deliveries", $none)->assertForbidden();
+    $this->getJson('/api/v1/webhook-endpoints/1/deliveries', $none)->assertForbidden();
 
-    $read = webhookKeyHeader(['webhook-endpoints:read']);
+    [$readKey, $read] = webhookKeyWithHeader(['webhook-endpoints:read']);
+    $endpoint = registeredWebhookEndpoint([], $readKey);
     $this->getJson('/api/v1/webhook-endpoints', $read)->assertOk();
     $this->getJson("/api/v1/webhook-endpoints/{$endpoint->id}/deliveries", $read)->assertOk();
     $this->postJson('/api/v1/webhook-endpoints', $body, $read)->assertForbidden();
@@ -465,30 +494,129 @@ it('needs the webhook-endpoints scope, or settings, to read and to write', funct
     $this->deleteJson("/api/v1/webhook-endpoints/{$endpoint->id}", [], $read)->assertForbidden();
 
     $this->postJson('/api/v1/webhook-endpoints', $body, webhookKeyHeader(['webhook-endpoints:write']))->assertCreated();
-    $this->getJson('/api/v1/webhook-endpoints', webhookKeyHeader(['settings:read']))->assertOk();
-    $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/ping", [], webhookKeyHeader(['settings:write']))->assertStatus(202);
 });
 
-it('tells a settings-only key nothing about records it couldn\'t read, in events or in the delivery log', function () {
+it('is not covered by settings, or by every domain scope together, as other settings are', function () {
+    // A settings key from before there were webhooks, made for payment terms.
+    [$settingsKey, $settings] = webhookKeyWithHeader(['settings:write']);
+    $endpoint = registeredWebhookEndpoint([], $settingsKey);
+
+    $this->postJson('/api/v1/payment-terms', ['name' => 'Net 45', 'days' => 45], $settings)->assertCreated();
+
+    foreach ([$settings, webhookKeyHeader(ApiAbility::values())] as $h) {
+        $this->getJson('/api/v1/webhook-endpoints', $h)->assertForbidden()->assertJsonPath('type', ProblemResponse::typeUri(ProblemType::InsufficientScope));
+        $this->postJson('/api/v1/webhook-endpoints', ['url' => 'https://hooks.example.com/new'], $h)->assertForbidden();
+        $this->getJson("/api/v1/webhook-endpoints/{$endpoint->id}", $h)->assertForbidden();
+        $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/rotate", [], $h)->assertForbidden();
+
+        // GET /me says the same.
+        $access = $this->getJson('/api/v1/me', $h)->assertOk()->json('data.access');
+        expect($access['webhook-endpoints'])->toBe(['read' => false, 'create' => false, 'update' => false, 'delete' => false])
+            ->and($access['payment-terms'])->toBe(['read' => true, 'create' => true, 'update' => true, 'delete' => true]);
+    }
+
+    expect(WebhookEndpoint::query()->withoutGlobalScopes()->count())->toBe(1);
+});
+
+it('lets a key reach only the endpoints it registered itself', function () {
+    $mine = $this->postJson('/api/v1/webhook-endpoints', ['url' => 'https://hooks.example.com/mine'], $this->h)->assertCreated()->json('data');
+
+    // Another app's, registered with a key the same person made, and one a
+    // member set up in the web app.
+    [$otherKey, $other] = webhookKeyWithHeader();
+    $others = [
+        registeredWebhookEndpoint(['url' => 'https://hooks.example.com/other-app?token=s3cret', 'secret' => 'whsec_other'], $otherKey),
+        makeWebhookEndpoint($this->company, ['url' => 'https://hooks.example.com/by-hand', 'secret' => 'whsec_hand']),
+    ];
+
+    $list = $this->getJson('/api/v1/webhook-endpoints', $this->h)->assertOk();
+    expect(array_column($list->json('data'), 'id'))->toBe([$mine['id']])
+        ->and($list->json('meta.total'))->toBe(1)
+        ->and($list->getContent())->not->toContain('other-app')->not->toContain('by-hand')
+        ->and($this->getJson('/api/v1/webhook-endpoints?updated_since=1970-01-01', $this->h)->assertOk()->json('data'))->toHaveCount(1)
+        ->and($this->getJson('/api/v1/webhook-endpoints?search=other-app', $this->h)->assertOk()->json('data'))->toBe([]);
+
+    foreach ($others as $endpoint) {
+        $before = $endpoint->refresh()->getAttributes();
+        $path = "/api/v1/webhook-endpoints/{$endpoint->id}";
+
+        $this->getJson($path, $this->h)->assertNotFound();
+        $this->getJson("{$path}/deliveries", $this->h)->assertNotFound();
+        $this->patchJson($path, ['url' => 'https://hooks.example.com/mine-now'], $this->h)->assertNotFound();
+        $this->patchJson($path, ['status' => 'paused'], $this->h + ['If-Match' => '"1"'])->assertNotFound();
+        $this->postJson("{$path}/ping", [], $this->h)->assertNotFound();
+        $this->postJson("{$path}/rotate", [], $this->h)->assertNotFound();
+        $this->deleteJson($path, [], $this->h)->assertNotFound();
+
+        expect($endpoint->refresh()->getAttributes())->toBe($before);
+    }
+
+    // The key that registered one still reaches it, and Settings shows all three.
+    $this->getJson("/api/v1/webhook-endpoints/{$others[0]->id}", $other)->assertOk();
+    app()->forgetInstance('current_api_key');
+    Livewire::actingAs($this->owner)->test('pages::settings.webhooks', ['company' => $this->company])
+        ->assertSee('other-app')->assertSee('by-hand')->assertSee('hooks.example.com/mine');
+    Http::assertNothingSent();
+});
+
+it('no longer reaches an endpoint a person has since taken over in Settings', function () {
+    $endpoint = registeredWebhookEndpoint();
+
+    Livewire::actingAs($this->owner)->test('pages::settings.webhooks', ['company' => $this->company])
+        ->call('openEdit', $endpoint->id)->set('url', 'https://hooks.example.com/mine-now')->call('save')->assertHasNoErrors();
+
+    expect($endpoint->refresh()->created_by_api_key_id)->toBeNull()
+        ->and($endpoint->created_by_user_id)->toBe($this->owner->id);
+    $this->getJson("/api/v1/webhook-endpoints/{$endpoint->id}", $this->h)->assertNotFound();
+});
+
+it('answers 404 when the endpoint is taken over while the request is under way', function (string $method, string $suffix, array $body) {
+    $endpoint = registeredWebhookEndpoint(['secret' => 'whsec_before']);
+
+    // Between finding the endpoint and writing to it, someone takes it over: here
+    // at the moment the write's transaction opens.
+    $taken = false;
+    Event::listen(TransactionBeginning::class, function () use ($endpoint, &$taken): void {
+        if (! $taken) {
+            $taken = true;
+            WebhookEndpoint::query()->withoutGlobalScopes()->whereKey($endpoint->id)->toBase()
+                ->update(['created_by_api_key_id' => null, 'created_by_user_id' => $this->owner->id]);
+        }
+    });
+
+    $this->json($method, "/api/v1/webhook-endpoints/{$endpoint->id}{$suffix}", $body, $this->h)->assertNotFound();
+
+    expect($taken)->toBeTrue()
+        ->and($endpoint->refresh()->secret)->toBe('whsec_before')
+        ->and($endpoint->url)->toBe('https://hooks.example.com/lineledger');
+    Http::assertNothingSent();
+})->with([
+    'change' => ['PATCH', '', ['url' => 'https://hooks.example.com/new']],
+    'delete' => ['DELETE', '', []],
+    'rotate' => ['POST', '/rotate', []],
+    'ping' => ['POST', '/ping', []],
+]);
+
+it('tells a narrow key nothing about records it couldn\'t read, in events or in the delivery log', function () {
     app()->instance('current_company', $this->company);
     $customer = Contact::create(['display_name' => 'Acme', 'is_customer' => true]);
     $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
     app()->forgetInstance('current_company');
 
-    $settingsOnly = webhookKeyHeader(['settings:read', 'settings:write']);
+    [$narrowKey, $narrow] = webhookKeyWithHeader(['settings:write', 'webhook-endpoints:write']);
 
-    $this->getJson('/api/v1/invoices', $settingsOnly)->assertForbidden();
+    $this->getJson('/api/v1/invoices', $narrow)->assertForbidden();
 
     // It may register an endpoint, even for "*" …
-    $endpoint = $this->postJson('/api/v1/webhook-endpoints', ['url' => 'https://hooks.example.com/settings-only'], $settingsOnly)->assertCreated()->json('data');
-    $full = makeWebhookEndpoint($this->company, ['url' => 'https://hooks.example.com/full']);
+    $endpoint = $this->postJson('/api/v1/webhook-endpoints', ['url' => 'https://hooks.example.com/narrow'], $narrow)->assertCreated()->json('data');
+    $full = registeredWebhookEndpoint(['url' => 'https://hooks.example.com/full']);
 
     $invoice = $this->postJson('/api/v1/invoices', [
         'contact_id' => $customer->id, 'invoice_date' => '2026-05-20',
         'lines' => [['description' => 'Consulting', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $income->id]],
     ], $this->h)->assertCreated()->json('data');
     $this->postJson('/api/v1/payment-terms', ['name' => 'Net 45', 'days' => 45], $this->h)->assertCreated();
-    $this->postJson("/api/v1/webhook-endpoints/{$endpoint['id']}/ping", [], $settingsOnly)->assertStatus(202);
+    $this->postJson("/api/v1/webhook-endpoints/{$endpoint['id']}/ping", [], $narrow)->assertStatus(202);
 
     // … but "*" is what it may read: payment terms, not the invoice.
     $types = fn (int $id): array => WebhookDelivery::query()->withoutGlobalScopes()->where('webhook_endpoint_id', $id)->orderBy('id')->pluck('event_type')->all();
@@ -496,26 +624,27 @@ it('tells a settings-only key nothing about records it couldn\'t read, in events
     expect($types($endpoint['id']))->toBe(['payment-terms.created', 'ping'])
         ->and($types($full->id))->toContain('invoices.created', 'journal-entries.created', 'payment-terms.created');
 
-    $log = $this->getJson("/api/v1/webhook-endpoints/{$endpoint['id']}/deliveries", $settingsOnly)->assertOk();
+    $log = $this->getJson("/api/v1/webhook-endpoints/{$endpoint['id']}/deliveries", $narrow)->assertOk();
 
     expect(array_column($log->json('data'), 'event_type'))->toBe(['ping', 'payment-terms.created'])
         ->and($log->getContent())->not->toContain($invoice['invoice_no']);
 
-    // The log of an endpoint that did receive the invoice shows this key only
-    // the rows it could read: the same rule as GET /deletions.
+    // Its own log shows a key only the rows it can read now: the same rule as
+    // GET /deletions. Here, rows from before the key was narrowed.
     $this->postJson("/api/v1/webhook-endpoints/{$full->id}/ping", [], $this->h)->assertStatus(202);
-    $others = $this->getJson("/api/v1/webhook-endpoints/{$full->id}/deliveries", $settingsOnly)->assertOk();
+    $all = array_column($this->getJson("/api/v1/webhook-endpoints/{$full->id}/deliveries", $this->h)->assertOk()->json('data'), 'event_type');
+    $full->forceFill(['created_by_api_key_id' => $narrowKey->id])->saveQuietly();
+    $others = $this->getJson("/api/v1/webhook-endpoints/{$full->id}/deliveries", $narrow)->assertOk();
 
     expect(array_column($others->json('data'), 'event_type'))->toBe(['ping', 'payment-terms.created'])
         ->and($others->json('meta.total'))->toBe(2)
         ->and($others->getContent())->not->toContain($invoice['invoice_no'])
-        ->and(array_column($this->getJson("/api/v1/webhook-endpoints/{$full->id}/deliveries", $this->h)->json('data'), 'event_type'))
-        ->toContain('invoices.created', 'journal-entries.created', 'payment-terms.created', 'ping');
+        ->and($all)->toContain('invoices.created', 'journal-entries.created', 'payment-terms.created', 'ping');
 });
 
 it('allows a handful of test events a minute for the organization, then answers 429', function () {
     config(['webhooks.manual_sends_per_minute' => 3]);
-    $endpoint = makeWebhookEndpoint($this->company);
+    $endpoint = registeredWebhookEndpoint();
 
     foreach (range(1, 3) as $n) {
         $this->postJson("/api/v1/webhook-endpoints/{$endpoint->id}/ping", [], $this->h)->assertStatus(202);
@@ -531,8 +660,8 @@ it('allows a handful of test events a minute for the organization, then answers 
     // Another organization has its own allowance; a minute later so has this one.
     app()->forgetInstance('current_company');
     $other = Company::factory()->create();
-    ['plaintext' => $otherKey] = CompanyApiKey::mint($other, 'Other');
-    $theirs = makeWebhookEndpoint($other);
+    ['plaintext' => $otherKey, 'key' => $othersKey] = CompanyApiKey::mint($other, 'Other');
+    $theirs = makeWebhookEndpoint($other, ['created_by_api_key_id' => $othersKey->id]);
     $this->postJson("/api/v1/webhook-endpoints/{$theirs->id}/ping", [], ['Authorization' => "Bearer {$otherKey}"])->assertStatus(202);
 
     $this->travel(61)->seconds();
@@ -540,8 +669,6 @@ it('allows a handful of test events a minute for the organization, then answers 
 });
 
 it('caps a key at what its creator may do with API keys in the organization', function () {
-    $endpoint = makeWebhookEndpoint($this->company);
-
     app()->instance('current_company', $this->company);
     $member = User::factory()->create();
     $membership = $this->company->memberships()->create(['user_id' => $member->id, 'role' => CompanyRole::Custom, 'sections' => []]);
@@ -554,7 +681,8 @@ it('caps a key at what its creator may do with API keys in the organization', fu
     };
     app()->forgetInstance('current_company');
 
-    $h = webhookKeyHeader([], $member->id);
+    [$key, $h] = webhookKeyWithHeader([], $member->id);
+    $endpoint = registeredWebhookEndpoint([], $key);
 
     // No permission on API keys: nothing, whatever the key's scopes.
     $this->getJson('/api/v1/webhook-endpoints', $h)->assertForbidden()->assertJsonPath('type', ProblemResponse::typeUri(ProblemType::InsufficientPermission));

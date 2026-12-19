@@ -20,6 +20,9 @@ use Illuminate\Foundation\Queue\Queueable;
  * only once the transaction that wrote its delivery has committed, so a worker
  * can't pick it up before the row exists, and the sync queue can't send from
  * inside someone's open transaction.
+ *
+ * It calls an address that may never answer, so it runs on a queue of its own
+ * where the install has one (queue.webhooks), which a worker takes last.
  */
 class DeliverWebhook implements ShouldQueue, ShouldQueueAfterCommit
 {
@@ -29,7 +32,10 @@ class DeliverWebhook implements ShouldQueue, ShouldQueueAfterCommit
 
     public int $timeout = 60;
 
-    public function __construct(public int $deliveryId, public int $attemptsMade) {}
+    public function __construct(public int $deliveryId, public int $attemptsMade)
+    {
+        $this->onQueue(config('queue.webhooks'));
+    }
 
     public function handle(WebhookSender $sender): void
     {

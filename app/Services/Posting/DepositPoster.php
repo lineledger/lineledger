@@ -60,11 +60,12 @@ class DepositPoster
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected DepositedReceipts $depositedReceipts,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     public function post(Deposit $deposit): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($deposit) {
+        return $this->locks->transaction($deposit, fn () => AuditMute::silence(function () use ($deposit) {
             $deposit->loadMissing('lines.customerReceipt', 'lines.salesReceipt', 'bankAccount', 'company');
 
             if ($deposit->journal_entry_id) {
@@ -79,6 +80,7 @@ class DepositPoster
             }
 
             $this->ensureReceiptLinesDepositable((int) $deposit->company_id, $deposit->lines, $deposit);
+            $this->ensureOnNoOtherDeposit($deposit);
 
             $deposit->recalculateAmount();
 
@@ -126,7 +128,7 @@ class DepositPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
@@ -142,7 +144,7 @@ class DepositPoster
      */
     public function repost(Deposit $deposit): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($deposit) {
+        return $this->locks->transaction($deposit, fn () => AuditMute::silence(function () use ($deposit) {
             $deposit->loadMissing('lines.customerReceipt', 'lines.salesReceipt', 'bankAccount', 'company', 'journalEntry.lines');
 
             if (! $deposit->journal_entry_id) {
@@ -220,7 +222,7 @@ class DepositPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
@@ -230,10 +232,12 @@ class DepositPoster
      * isn't on another deposit that hasn't been voided, and is deposited for
      * exactly its own amount — so a receipt can't be banked twice, by a retried
      * request or by two people at the deposit screen, nor for an edited figure.
-     * The receipts are row-locked first, so a second deposit of the same one
-     * waits for this one and then finds it taken. Used by SaveDeposit before
-     * anything is written, and by post() for a draft saved earlier. Returns the
-     * receipts the lines name.
+     * The receipts are read from their locked rows, so their status, account
+     * and amount are what they now are. Whether another deposit has one is a
+     * plain read here, for the sake of refusing before anything is written;
+     * {@see self::ensureOnNoOtherDeposit()} is the one that settles it. Used by
+     * SaveDeposit before it writes, and by post() for a draft saved earlier.
+     * Returns the receipts the lines name.
      *
      * @param  iterable<array<string, mixed>|DepositLine>  $lines
      * @return array{customer: Collection<int, CustomerReceipt>, sales: Collection<int, SalesReceipt>}
@@ -261,21 +265,9 @@ class DepositPoster
             array_filter($sources, fn (array $source): bool => $source[0] === $kind),
         )));
 
-        // Row locks first: a second deposit of the same receipt, from a retried
-        // request or someone else at the deposit screen, waits here for this one
-        // and then finds the receipt taken.
-        $receipts = [
-            'customer' => CustomerReceipt::withoutGlobalScope(CompanyScope::class)
-                ->where('company_id', $companyId)
-                ->whereKey($ids('customer'))
-                ->lockForUpdate()
-                ->get(),
-            'sales' => SalesReceipt::withoutGlobalScope(CompanyScope::class)
-                ->where('company_id', $companyId)
-                ->whereKey($ids('sales'))
-                ->lockForUpdate()
-                ->get(),
-        ];
+        // Row locks: a second deposit of the same receipt, from a retried
+        // request or someone else at the deposit screen, waits for this one.
+        $receipts = $this->locks->receipts($companyId, ['customer' => $ids('customer'), 'sales' => $ids('sales')]);
 
         $company = Company::query()->withoutGlobalScopes()->findOrFail($companyId);
 
@@ -353,13 +345,38 @@ class DepositPoster
     }
 
     /**
+     * Refuse a receipt on this deposit's saved lines that another deposit still
+     * standing has too. With the receipts' rows locked, a locking read finds a
+     * deposit committed since the transaction began, which a plain read need
+     * not. It comes after the lines are written, not before: a locking read that
+     * finds nothing locks the gap, and two deposits that had each locked one gap
+     * would then wait for each other to write their lines in it.
+     *
+     * @throws PostingValidationException
+     */
+    public function ensureOnNoOtherDeposit(Deposit $deposit): void
+    {
+        $ids = DepositedReceipts::idsOn($deposit->lines()->get(['customer_receipt_id', 'sales_receipt_id']));
+
+        foreach (['sales' => 'sales_receipt_id', 'customer' => 'customer_receipt_id'] as $kind => $column) {
+            foreach ($this->depositsHolding($column, (int) $deposit->company_id, $ids[$kind], $deposit, lock: true) as $id => $depositNo) {
+                $no = $kind === 'sales'
+                    ? SalesReceipt::withoutGlobalScopes()->whereKey($id)->value('sales_receipt_no')
+                    : CustomerReceipt::withoutGlobalScopes()->whereKey($id)->value('receipt_no');
+
+                throw new PostingValidationException(__('Receipt :no is already on deposit :deposit.', ['no' => (string) $no, 'deposit' => $depositNo]));
+            }
+        }
+    }
+
+    /**
      * The number of the deposit (other than $deposit, and not voided) each of
      * these receipts is already on, keyed by receipt id.
      *
      * @param  list<int>  $ids
      * @return array<int, string>
      */
-    private function depositsHolding(string $column, int $companyId, array $ids, ?Deposit $deposit): array
+    private function depositsHolding(string $column, int $companyId, array $ids, ?Deposit $deposit, bool $lock = false): array
     {
         if ($ids === []) {
             return [];
@@ -374,6 +391,7 @@ class DepositPoster
             ->whereNull('d.deleted_at')
             ->when($ownId !== null, fn ($query) => $query->where('d.id', '!=', $ownId))
             ->whereIn('dl.'.$column, $ids)
+            ->when($lock, fn ($query) => $query->lockForUpdate())
             ->pluck('d.deposit_no', 'dl.'.$column)
             ->mapWithKeys(fn ($no, $id) => [(int) $id => (string) $no])
             ->all();
@@ -381,7 +399,10 @@ class DepositPoster
 
     public function void(Deposit $deposit, ?CarbonImmutable $voidDate = null): void
     {
-        DB::transaction(fn () => AuditMute::silence(function () use ($deposit, $voidDate) {
+        // Begins by locking the receipts it lets go of, then the deposit. The
+        // other way round, this and the void of one of those receipts could each
+        // hold the row the other needs.
+        $this->locks->transaction($deposit, fn () => AuditMute::silence(function () use ($deposit, $voidDate) {
             $deposit->loadMissing('journalEntry');
 
             if (! $deposit->journal_entry_id) {
@@ -402,10 +423,7 @@ class DepositPoster
 
             // Its receipts are back in Undeposited Funds, free to be deposited
             // again, voided or changed: that is a change to each of them.
-            $this->depositedReceipts->markChanged(
-                DepositedReceipts::idsOn($deposit->lines()->get(['customer_receipt_id', 'sales_receipt_id'])),
-                (int) $deposit->company_id,
-            );
+            $this->depositedReceipts->markChanged(DepositedReceipts::idsOn($deposit->lines), (int) $deposit->company_id);
 
             $this->auditRecorder->record(
                 (int) $deposit->company_id,
@@ -418,7 +436,7 @@ class DepositPoster
                 ],
                 $deposit->journalEntry,
             );
-        }));
+        }), rerun: true);
     }
 
     /**

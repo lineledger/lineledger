@@ -2,6 +2,9 @@
 
 namespace App\Support\Api\Batch;
 
+use App\Support\Api\ProblemResponse;
+use App\Support\Api\ProblemType;
+use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -40,6 +43,57 @@ final readonly class BatchResult
         }
 
         return new self($response->getStatusCode(), $headers, (string) $response->getContent(), $ran);
+    }
+
+    /**
+     * The same result without an answer too large for a batch to hold
+     * (BatchRunner::responseBudgetMegabytes()). The operation has run, so what
+     * it did is still reported:
+     *
+     *  - a write that went through keeps its status and headers, and its body
+     *    is cut down to the id of the record: shaped like the answer it stands
+     *    in for, never like a problem, or a client could take the write for a
+     *    failure and send it again;
+     *  - a read changed nothing and is worth nothing without its answer, so it
+     *    becomes a 422 response-too-large problem;
+     *  - a refusal (a 422 with a very long list of errors) keeps its status
+     *    and headers, with the same problem for a body.
+     *
+     * It depends on the operation's answer alone, never on its place in the
+     * batch or on what the others answered, so an operation replayed by its
+     * idempotency key is cut down the same way, and the stored answer is
+     * there in full for a request of its own.
+     *
+     * @param  bool  $read  whether the operation was a GET
+     * @param  int  $megabytes  the limit it went over
+     */
+    public function withoutItsAnswer(bool $read, int $megabytes, Request $request): self
+    {
+        if (! $read && $this->status < 400) {
+            // No dearer than the operation was: AddEntityTag has already
+            // decoded this body once, with the response still in memory.
+            $answer = json_decode($this->content, true);
+            $id = is_array($answer) && is_array($answer['data'] ?? null) ? ($answer['data']['id'] ?? null) : null;
+
+            return new self($this->status, $this->headers, (string) json_encode([
+                'data' => $id === null ? null : ['id' => $id],
+                'meta' => [
+                    'response_too_large' => true,
+                    'message' => "This operation went through, but its answer is over the {$megabytes} MB a batch can hold, so it is left out. Don't send the operation again as a new one: read the record in a request of its own.",
+                ],
+            ], JSON_UNESCAPED_SLASHES), $this->ran);
+        }
+
+        $problem = ProblemResponse::make(
+            ProblemType::ResponseTooLarge,
+            $this->status < 400
+                ? "The answer to this operation is over the {$megabytes} MB a batch can hold, so it is left out. Send it as a request of its own, or ask for less at a time (per_page)."
+                : "This operation answered {$this->status}. The rest of what it answered is over the {$megabytes} MB a batch can hold, so it is left out. Send the operation as a request of its own to read it.",
+            status: $this->status < 400 ? null : $this->status,
+            request: $request,
+        );
+
+        return new self($problem->getStatusCode(), $this->status < 400 ? [] : $this->headers, (string) $problem->getContent(), $this->ran);
     }
 
     /**
