@@ -170,8 +170,9 @@ it('validates the recipient email', function () {
     Notification::assertNothingSent();
 });
 
-it('sends to multiple comma-separated recipients and CCs the sender when opted in', function () {
+it('sends to multiple comma-separated recipients and CCs the organization when opted in', function () {
     Notification::fake();
+    $this->company->update(['email' => 'office@acme.test']);
     InvoiceSetting::create(['company_id' => $this->company->id, 'email_cc_self' => true]);
 
     Livewire::test('pages::invoices.show', ['company' => $this->company, 'invoice' => $this->invoice])
@@ -185,11 +186,45 @@ it('sends to multiple comma-separated recipients and CCs the sender when opted i
         InvoiceSharedNotification::class,
         function (InvoiceSharedNotification $n, array $channels, AnonymousNotifiable $notifiable) {
             return $notifiable->routeNotificationFor('mail') === ['a@client.test', 'b@client.test']
-                && in_array('cc@client.test', $n->cc, true)
-                && in_array($this->user->email, $n->cc, true);
+                && $n->cc === ['cc@client.test', 'office@acme.test'];
         },
     );
 });
+
+it('copies the organization address, then the reply-to, then the sender', function (?string $email, ?string $replyTo, string $expected) {
+    Notification::fake();
+    $this->user->update(['email' => 'me@login.test']);
+    $this->company->update(['email' => $email]);
+    InvoiceSetting::create(['company_id' => $this->company->id, 'email_from_address' => $replyTo]);
+
+    Livewire::test('pages::invoices.show', ['company' => $this->company->fresh(), 'invoice' => $this->invoice])
+        ->assertSeeHtmlInOrder(['CC my business email', $expected, 'data-test="send-invoice-message"'])
+        ->set('sendCcSelf', true)
+        ->call('sendToClient')
+        ->assertHasNoErrors();
+
+    Notification::assertSentOnDemand(InvoiceSharedNotification::class, fn (InvoiceSharedNotification $n) => $n->cc === [$expected]);
+})->with([
+    'organization address' => ['office@acme.test', 'billing@acme.test', 'office@acme.test'],
+    'no organization address' => [null, 'billing@acme.test', 'billing@acme.test'],
+    'neither' => [null, null, 'me@login.test'],
+]);
+
+it('does not copy an address the invoice already goes to', function (string $field) {
+    Notification::fake();
+    $this->company->update(['email' => 'office@acme.test']);
+
+    Livewire::test('pages::invoices.show', ['company' => $this->company, 'invoice' => $this->invoice])
+        ->set($field, 'Office@Acme.test')
+        ->set('sendCcSelf', true)
+        ->call('sendToClient')
+        ->assertHasNoErrors();
+
+    Notification::assertSentOnDemand(
+        InvoiceSharedNotification::class,
+        fn (InvoiceSharedNotification $n) => $n->cc === ($field === 'sendCc' ? ['Office@Acme.test'] : []),
+    );
+})->with(['sendToEmail', 'sendCc', 'sendBcc']);
 
 it('rejects a malformed CC address without sending', function () {
     Notification::fake();

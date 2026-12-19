@@ -134,6 +134,7 @@ final class SaveMember
                 'quantity' => 1,
                 'unit_price_cents' => $member->effectiveDuesCents(),
                 'tax_code_id' => $level->default_tax_code_id,
+                'secondary_tax_code_id' => $level->default_secondary_tax_code_id,
             ]],
         ], $existing);
 

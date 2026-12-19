@@ -34,11 +34,13 @@ afterEach(fn () => app()->forgetInstance('current_company'));
 
 it('emails the estimate from the dialog and records the send', function () {
     Notification::fake();
+    $this->company->update(['email' => 'office@us.test']);
     InvoiceSetting::create(['company_id' => $this->company->id, 'email_cc_self' => true, 'email_from_address' => 'sales@us.test']);
 
     ($this->page)()
         ->assertSet('sendToEmail', 'buyer@acme.test')
         ->assertSet('sendSubject', 'Estimate EST-SEND-1 from '.$this->company->brandDisplayName())
+        ->assertSee('office@us.test')
         ->assertSeeHtml('data-test="send-estimate-button"')
         ->assertDontSeeHtml('data-test="send-estimate-open"')
         ->assertDontSeeHtml('data-test="estimate-emails"')
@@ -55,7 +57,7 @@ it('emails the estimate from the dialog and records the send', function () {
     Notification::assertSentOnDemand(
         EstimateSharedNotification::class,
         fn (EstimateSharedNotification $n, array $channels, AnonymousNotifiable $notifiable) => $notifiable->routeNotificationFor('mail') === ['a@client.test', 'b@client.test']
-            && $n->cc === ['cc@client.test', $this->owner->email]
+            && $n->cc === ['cc@client.test', 'office@us.test']
             && $n->bcc === ['bcc@client.test']
             && $n->subject === 'Your shed'
             && $n->message === 'As discussed.'
@@ -67,7 +69,7 @@ it('emails the estimate from the dialog and records the send', function () {
     expect($email->estimate_id)->toBe($this->estimate->id)
         ->and($email->user_id)->toBe($this->owner->id)
         ->and($email->sent_to)->toBe('a@client.test, b@client.test')
-        ->and($email->cc)->toBe('cc@client.test, '.$this->owner->email)
+        ->and($email->cc)->toBe('cc@client.test, office@us.test')
         ->and($email->bcc)->toBe('bcc@client.test')
         ->and($email->subject)->toBe('Your shed')
         ->and($this->estimate->fresh()->status)->toBe(EstimateStatus::Pending);

@@ -1,9 +1,9 @@
 <?php
 
 use App\Actions\Accounting\ReverseJournalEntry;
+use App\Contracts\ClientSafeException;
 use App\Enums\AccountSubtype;
 use App\Enums\PermissionAction;
-use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\GuardsEditLock;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\DeletesTransaction;
@@ -138,8 +138,8 @@ new #[Title('Journal entry')] class extends Component {
 
         try {
             $poster->void($this->entry);
-        } catch (PeriodLockedException $e) {
-            Flux::toast(variant: 'danger', text: $e->getMessage());
+        } catch (ClientSafeException $e) {
+            Flux::toast(variant: 'danger', text: $e->clientSafeMessage());
 
             return;
         }

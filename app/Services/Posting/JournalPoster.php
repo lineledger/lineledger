@@ -162,16 +162,30 @@ class JournalPoster
     public function void(JournalEntry $entry, ?CarbonImmutable $voidDate = null, ?string $memo = null): JournalEntry
     {
         return DB::transaction(function () use ($entry, $voidDate, $memo) {
+            // Two people can void the same document at once, each from a page
+            // that still shows it as posted. The entry's row is locked and read
+            // as it is now, so the second waits for the first and is refused
+            // instead of reversing the entry again. Every document's void comes
+            // through here, so this covers them all.
+            $current = JournalEntry::query()->withoutGlobalScopes()
+                ->whereKey($entry->getKey())
+                ->lockForUpdate()
+                ->first();
+
             $entry->loadMissing('lines', 'company');
 
             $this->ensureCompanyWritable($entry);
+
+            if ($current === null) {
+                throw new PostingValidationException(__('This has already been deleted.'));
+            }
 
             if (! $entry->isPosted()) {
                 throw new \RuntimeException('Cannot void a draft entry. Delete it instead.');
             }
 
-            if ($entry->isVoided()) {
-                throw new \RuntimeException('Entry is already voided.');
+            if ($entry->isVoided() || $current->isVoided()) {
+                throw PostingValidationException::alreadyVoided(__('This has already been voided.'));
             }
 
             $voidDate ??= $entry->company->currentDateTime();

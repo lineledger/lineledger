@@ -133,7 +133,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Teach it where a vendor belongs') }}">
-            {{ __('If the same supplier keeps landing in the wrong account, fix it once at the source: open Purchases → Vendors, edit the vendor, and set Default expense account under More details. That default outranks every other suggestion for that vendor on the review screen from then on (it does not pre-fill a bill you start by hand). See') }}
+            {{ __('If the same supplier keeps landing in the wrong account, fix it once at the source: open Purchases → Vendors, edit the vendor, and set Default expense account under More details. That default outranks every other suggestion for that vendor on the review screen from then on (it also fills in the account on a bill you start by hand). See') }}
             <a class="underline" href="{{ route('docs.vendors') }}" wire:navigate>{{ __('Vendors') }}</a>{{ __('.') }}
         </x-docs.callout>
 

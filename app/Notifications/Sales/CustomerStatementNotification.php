@@ -119,6 +119,7 @@ class CustomerStatementNotification extends Notification implements CustomerFaci
         return $mail
             ->markdown('emails.statement-shared', [
                 'companyName' => $companyName,
+                'companyLogo' => $this->company->emailLogo(),
                 'introMessage' => $this->message,
                 'detailLine' => __('Statement as of :date — balance :amount.', [
                     'date' => $end->toDateString(),
