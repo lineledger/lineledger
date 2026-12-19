@@ -229,7 +229,7 @@ class SalesReceiptPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
@@ -276,7 +276,7 @@ class SalesReceiptPoster
                 ],
                 $receipt->journalEntry,
             );
-        }));
+        }), rerun: true);
     }
 
     protected function entryMemo(SalesReceipt $receipt): string

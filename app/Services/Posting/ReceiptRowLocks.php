@@ -41,8 +41,8 @@ use Illuminate\Support\Facades\DB;
  * document locks the newest one of its kind, and MySQL's locking reads also lock
  * the gap an absent row would go in. So a check that a receipt is on no deposit
  * can meet an unrelated new deposit head on, when that one holds the newest
- * deposit's row. MySQL then rolls one of the two back, and transaction() runs it
- * again from the start.
+ * deposit's row. MySQL then rolls one of the two back, and transaction() can run
+ * it again from the start, for a caller that says its write stands that.
  */
 final class ReceiptRowLocks
 {
@@ -53,9 +53,27 @@ final class ReceiptRowLocks
      * any other kind, or a new one, it is a plain transaction after the locks on
      * the receipts $lines name.
      *
-     * $write runs a second time when the database gives the first up to a
-     * deadlock, unless the caller is in a transaction of its own (only that can
-     * be run again then), so it must do nothing a rollback doesn't undo.
+     * $write runs once, and a deadlock is thrown to the caller, unless $rerun is
+     * set: then the write the database gave up is run a second time. A rollback
+     * undoes the rows and nothing else. A model the first run saved still holds
+     * the new values and counts as clean, so saving it again writes nothing: the
+     * edit would be lost and reported as made. So a caller may set $rerun only
+     * when $write
+     *
+     *  - works on $document, which is loaded from its locked row again each time,
+     *    and on models it reads or creates itself, never on another model made
+     *    before it (one passed in, one that isn't saved yet, the route's);
+     *  - takes the rest from plain values it doesn't change, and changes nothing
+     *    outside the database: no by-reference variable, no property, no static
+     *    or request-scoped holder that a rollback leaves as it is (one that
+     *    waits for DB::afterCommit() is fine).
+     *
+     * That rules out a closure somebody else handed in, as
+     * ApiController::posting() gets. Whatever $rerun says, the write is not run
+     * again for a document of a kind that isn't reloaded here, inside a caller's
+     * own transaction (only the outermost one can be run again), or while a
+     * closed period is overridden: {@see PeriodLockOverride} has noted for the
+     * audit trail the dates the first run crossed.
      *
      * @template TReturn
      *
@@ -65,20 +83,21 @@ final class ReceiptRowLocks
      *
      * @throws PostingValidationException {@see self::take()}
      */
-    public function transaction(?Model $document, Closure $write, iterable $lines = []): mixed
+    public function transaction(?Model $document, Closure $write, iterable $lines = [], bool $rerun = false): mixed
     {
         // Read before the transaction begins, so that its first statement is a lock.
         $ahead = $this->ahead($document, $lines);
+        $reloaded = ($document instanceof SalesReceipt || $document instanceof CustomerReceipt || $document instanceof Deposit) && $document->exists ? $document : null;
 
-        return DB::transaction(function () use ($document, $write, $ahead): mixed {
-            if ($document?->exists && ($document instanceof SalesReceipt || $document instanceof CustomerReceipt || $document instanceof Deposit)) {
-                $this->take($document, $ahead);
+        return DB::transaction(function () use ($reloaded, $write, $ahead): mixed {
+            if ($reloaded !== null) {
+                $this->take($reloaded, $ahead);
             } elseif ($ahead['sales'] !== [] || $ahead['customer'] !== []) {
                 $this->receipts((int) app('current_company')->id, $ahead);
             }
 
             return $write();
-        }, attempts: 2);
+        }, attempts: $rerun && $document === $reloaded && ! PeriodLockOverride::isActive() ? 2 : 1);
     }
 
     /**

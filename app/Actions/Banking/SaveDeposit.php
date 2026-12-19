@@ -60,7 +60,7 @@ final class SaveDeposit
         // Begins by locking the receipts this deposit has and those it is to
         // have, then the deposit itself. What $existing holds from there on is
         // what its locked row holds.
-        return $this->locks->transaction($existing, function () use ($data, $deposit, $existing): Deposit {
+        return $this->locks->transaction($existing, function () use ($data, $existing): Deposit {
             if ($existing?->getAttribute('status') === DepositStatus::Void) {
                 throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
             }
@@ -72,7 +72,7 @@ final class SaveDeposit
             // amount — whatever the form or the API sent.
             CompanyReferences::ensure((int) $company->id, $data['lines']);
 
-            $receipts = $this->poster->ensureReceiptLinesDepositable((int) $company->id, $data['lines'], $deposit);
+            $receipts = $this->poster->ensureReceiptLinesDepositable((int) $company->id, $data['lines'], $existing);
 
             $header = [
                 'bank_account_id' => $data['bank_account_id'],
@@ -172,6 +172,6 @@ final class SaveDeposit
             );
 
             return $deposit;
-        }, $data['lines']);
+        }, $data['lines'], rerun: true);
     }
 }

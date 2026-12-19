@@ -128,7 +128,7 @@ class DepositPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
@@ -222,7 +222,7 @@ class DepositPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
@@ -436,7 +436,7 @@ class DepositPoster
                 ],
                 $deposit->journalEntry,
             );
-        }));
+        }), rerun: true);
     }
 
     /**

@@ -141,7 +141,7 @@ final class SaveSalesReceipt
             }
 
             return $receipt;
-        });
+        }, rerun: true);
     }
 
     /**
