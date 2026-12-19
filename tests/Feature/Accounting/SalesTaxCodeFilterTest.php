@@ -73,14 +73,14 @@ it('keeps both codes already on a line', function (string $component) {
 
 it('keeps the saved default on a customer', function () {
     $page = Livewire::test('pages::customers.index', ['company' => $this->company])
-        ->set('f_default_tax_code_id', $this->purchaseOnly->id);
+        ->set('f_default_tax_code_ids', [$this->purchaseOnly->id]);
 
     expect($page->instance()->taxCodeOptions()->pluck('code')->all())->toContain('PURCHONLY');
 });
 
 it('keeps the saved default on a vendor', function () {
     $page = Livewire::test('pages::vendors.index', ['company' => $this->company])
-        ->set('f_default_tax_code_id', $this->saleOnly->id);
+        ->set('f_default_tax_code_ids', [$this->saleOnly->id]);
 
     expect($page->instance()->taxCodeOptions()->pluck('code')->all())->toContain('SALEONLY');
 });
@@ -95,7 +95,7 @@ it('offers active sale codes on a membership level, keeping its saved default', 
         ->not->toContain('PURCHONLY')
         ->not->toContain('CLOSED');
 
-    $page->set('f_default_tax_code_id', $this->closed->id);
+    $page->set('f_default_tax_code_ids', [$this->closed->id]);
 
     expect($page->instance()->taxCodes()->pluck('name')->all())->toContain('CLOSED');
 });

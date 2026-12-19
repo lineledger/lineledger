@@ -737,13 +737,16 @@ it('keeps the invoice\'s tax codes on a credit memo, untaxed lines included, wha
     expect($form->get('totals')['total'])->toBe(11351);
 
     // Picking the customer again (or another with a default) still leaves the
-    // invoice's lines alone, while a line added by hand takes the default.
-    $other = Contact::create(['display_name' => 'Head office', 'is_customer' => true, 'default_tax_code_id' => $this->pst->id]);
+    // invoice's lines alone, while a line added by hand takes the defaults, both of them.
+    $other = Contact::create(['display_name' => 'Head office', 'is_customer' => true, 'default_tax_code_id' => $this->pst->id, 'default_secondary_tax_code_id' => $this->gst->id]);
 
     $form->call('addLine')
         ->call('selectContact', $other->id)
+        ->assertSet('lines.0.secondary_tax_code_id', null)
         ->assertSet('lines.1.tax_code_id', null)
+        ->assertSet('lines.1.secondary_tax_code_id', null)
         ->assertSet('lines.2.tax_code_id', $this->pst->id)
+        ->assertSet('lines.2.secondary_tax_code_id', $this->gst->id)
         ->call('removeLine', 2)
         ->call('selectContact', $this->customer->id)
         ->assertSet('lines.1.tax_code_id', null)

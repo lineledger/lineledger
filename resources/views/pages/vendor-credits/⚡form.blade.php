@@ -5,6 +5,7 @@ use App\Enums\AccountType;
 use App\Enums\VendorCreditStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Concerns\EntersExchangeRate;
+use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -34,6 +35,7 @@ use App\Support\Access\RecordRedirect;
 new #[Title('Vendor credit')] class extends Component
 {
     use EntersExchangeRate;
+    use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
 
@@ -300,16 +302,7 @@ new #[Title('Vendor credit')] class extends Component
 
         $contact = Contact::find($this->contact_id);
 
-        $defaultTaxCodeId = TaxCode::defaultForPurchases($contact?->default_tax_code_id);
-
-        if ($defaultTaxCodeId !== null) {
-            foreach ($this->lines as $i => $line) {
-                if (! $line['tax_code_id']) {
-                    $this->lines[$i]['tax_code_id'] = $defaultTaxCodeId;
-                    $this->recalcLine($i);
-                }
-            }
-        }
+        $this->fillVendorLineDefaults($contact);
     }
 
     protected function recalcLine(int $i): void
@@ -685,18 +678,7 @@ new #[Title('Vendor credit')] class extends Component
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Tax') }}</span>
                                 @php($selectedTaxIds = $line['tax_code_ids'] ?? [])
-                                <flux:dropdown>
-                                    <flux:button variant="outline" size="sm" icon:trailing="chevron-down" class="w-full justify-between font-normal" data-test="line-tax">
-                                        <span class="truncate">{{ $this->taxCodeOptions->whereIn('id', $selectedTaxIds)->map->label()->implode(', ') ?: __('Select tax') }}</span>
-                                    </flux:button>
-                                    <flux:menu>
-                                        <flux:menu.checkbox.group wire:model.live="lines.{{ $i }}.tax_code_ids">
-                                            @foreach ($this->taxCodeOptions as $opt)
-                                                <flux:menu.checkbox value="{{ $opt->id }}" :disabled="count($selectedTaxIds) === 2 && ! in_array($opt->id, $selectedTaxIds)" keep-open>{{ $opt->label() }}</flux:menu.checkbox>
-                                            @endforeach
-                                        </flux:menu.checkbox.group>
-                                    </flux:menu>
-                                </flux:dropdown>
+                                <x-tax-picker model="lines.{{ $i }}.tax_code_ids" :options="$this->taxCodeOptions" :selected="$selectedTaxIds" size="sm" test="line-tax" />
                             </td>
                             @if ($this->tracksClasses)
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">

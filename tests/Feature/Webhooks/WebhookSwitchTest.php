@@ -343,3 +343,24 @@ it('never drops a retry that is made on time', function () {
     expect(onlyWebhookDelivery()->attempts)->toBe(count($delays) + 1)
         ->and(onlyWebhookDelivery()->error)->toBe('The address answered 503.');
 });
+
+it('reads each switch as a person would write it', function (string $variable, string $key) {
+    $before = $_SERVER[$variable] ?? null;
+
+    try {
+        foreach (['off' => false, 'no' => false, '0' => false, 'false' => false, 'on' => true, 'yes' => true, '1' => true, 'true' => true] as $value => $on) {
+            $_SERVER[$variable] = (string) $value;
+            expect((require config_path('webhooks.php'))[$key])->toBe($on, "{$variable}={$value}");
+        }
+    } finally {
+        if ($before === null) {
+            unset($_SERVER[$variable]);
+        } else {
+            $_SERVER[$variable] = $before;
+        }
+    }
+})->with([
+    ['WEBHOOKS_ENABLED', 'enabled'],
+    ['WEBHOOKS_ALLOW_HTTP', 'allow_http'],
+    ['WEBHOOKS_ALLOW_PRIVATE_ADDRESSES', 'allow_private_addresses'],
+]);

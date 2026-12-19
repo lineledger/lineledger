@@ -55,6 +55,7 @@ class ContactResource extends JsonResource
             ],
             'default_terms_id' => $this->default_terms_id,
             'default_tax_code_id' => $this->default_tax_code_id,
+            'default_secondary_tax_code_id' => $this->default_secondary_tax_code_id,
             'default_income_account_id' => $this->default_income_account_id,
             'default_expense_account_id' => $this->default_expense_account_id,
             'notes' => $this->notes,

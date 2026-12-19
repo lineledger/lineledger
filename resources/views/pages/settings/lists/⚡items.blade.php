@@ -577,23 +577,7 @@ new #[Title('Items')] class extends Component {
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <flux:field>
                     <flux:label>{{ __('Default tax') }}</flux:label>
-                    <flux:dropdown>
-                        <flux:button
-                            variant="outline"
-                            icon:trailing="chevron-down"
-                            class="w-full justify-between font-normal"
-                            data-test="item-default-tax"
-                        >
-                            <span class="truncate">{{ $this->taxCodes->whereIn('id', $f_default_tax_code_ids)->map->label()->implode(', ') ?: __('— None —') }}</span>
-                        </flux:button>
-                        <flux:menu>
-                            <flux:menu.checkbox.group wire:model.live="f_default_tax_code_ids">
-                                @foreach ($this->taxCodes as $c)
-                                    <flux:menu.checkbox value="{{ $c->id }}" :disabled="count($f_default_tax_code_ids) === 2 && ! in_array($c->id, $f_default_tax_code_ids)" keep-open>{{ $c->code }} — {{ $c->name }}</flux:menu.checkbox>
-                                @endforeach
-                            </flux:menu.checkbox.group>
-                        </flux:menu>
-                    </flux:dropdown>
+                    <x-tax-picker model="f_default_tax_code_ids" :options="$this->taxCodes" :selected="$f_default_tax_code_ids" :empty="__('— None —')" named test="item-default-tax" />
                     <flux:description>{{ __('Pick up to two taxes (e.g. GST and PST) — each is applied separately on the line.') }}</flux:description>
                 </flux:field>
                 @if ($formType === ItemType::Discount)

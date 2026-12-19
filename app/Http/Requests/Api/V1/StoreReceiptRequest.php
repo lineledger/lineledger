@@ -31,7 +31,7 @@ class StoreReceiptRequest extends FormRequest
 
         return [
             'post' => ['sometimes', 'boolean'],
-            'receipt_no' => ['nullable', 'string', 'max:50', Rule::unique('customer_receipts', 'receipt_no')->where('company_id', $company->id)],
+            'receipt_no' => ['nullable', 'string', 'max:40', Rule::unique('customer_receipts', 'receipt_no')->where('company_id', $company->id)],
             'contact_id' => [
                 'required',
                 'integer',
