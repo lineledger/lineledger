@@ -107,6 +107,22 @@ class CompanyApiKey extends Model
         return false;
     }
 
+    /**
+     * Whether these scopes would let the key do something it can't do now. No
+     * scopes at all is full access, so clearing them widens every key that has
+     * any.
+     *
+     * @param  array<int, string>  $abilities
+     */
+    public function isWidenedBy(array $abilities): bool
+    {
+        if (empty($this->abilities)) {
+            return false;
+        }
+
+        return $abilities === [] || array_any($abilities, fn (string $ability): bool => ! $this->hasAbility($ability));
+    }
+
     public function isActive(): bool
     {
         return $this->revoked_at === null

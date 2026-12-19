@@ -136,7 +136,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through the browser and LineLedger never calls an address the app supplied. The
   key is an ordinary one: limited to the approved scopes and to the approver's role,
   listed under API keys with a "Connected app" badge, and revoked there like any
-  other. A link must name its scopes, so it can't ask for a full-access key. A code
+  other. Its scopes can be reduced there but not added to: an app that needs more asks
+  again. A link must name its scopes, so it can't ask for a full-access key. A code
   lasts 10 minutes and works once; if the same complete exchange is made twice
   within those 10 minutes, the key is revoked, and a wrong attempt on a good code is
   written to the security log. A new daily `connect:prune` job deletes expired
@@ -383,6 +384,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that could change its amount. No migration.
 
 ### Security
+
+- **Only a key's creator or an owner can add scopes to it.** A key acts with the
+  permissions of the person who created it, so letting one do more, by adding scopes or
+  by clearing them for full access, is now for that person or an owner of the
+  organization. For a key with no recorded creator, it is for an owner. Anyone whose role
+  can manage API keys can still take scopes away, rename, rotate and revoke any key; a
+  rotated key belongs to whoever rotated it. Nobody can add scopes to a key that an app
+  received through the connect link. Existing keys keep the scopes they have. No migration.
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
   from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):

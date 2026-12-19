@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\ApiKeys\UpdateApiKey;
 use App\Enums\ApiAbility;
 use App\Enums\ApiResource;
 use App\Enums\SecurityEvent;
@@ -259,10 +260,22 @@ new class extends Component {
     }
 
     /**
-     * Re-scope an existing key in place. The token is untouched — callers keep
-     * working with the same secret, only the granted abilities change.
+     * Why the key being edited can only be narrowed by this person, or null.
      */
-    public function update(SecurityLogRecorder $recorder): void
+    public function getNarrowOnlyReasonProperty(): ?string
+    {
+        $company = $this->company();
+        $key = $this->editingKeyId === null ? null : $this->findKey($this->editingKeyId);
+
+        return $company === null || $key === null ? null : UpdateApiKey::narrowOnlyReason($key, $company, auth()->user());
+    }
+
+    /**
+     * Re-scope an existing key in place. The token is untouched — callers keep
+     * working with the same secret, only the granted abilities change. Who may
+     * add scopes, rather than take them away, is the action's to decide.
+     */
+    public function update(UpdateApiKey $update): void
     {
         $this->refreshPermissions();
         $company = $this->company();
@@ -271,30 +284,13 @@ new class extends Component {
             return;
         }
 
-        $key = $this->findKey($this->editingKeyId);
-
-        if (! $key || ! $key->isActive()) {
-            return;
-        }
-
         $validated = $this->validate($this->formRules());
 
-        $previousAbilities = $key->abilities;
+        $key = $update->handle($company, $this->editingKeyId, auth()->user(), $validated['label'], $validated['abilities'] ?? []);
 
-        $key->forceFill([
-            'label' => $validated['label'],
-            'abilities' => ($validated['abilities'] ?? []) === []
-                ? null
-                : array_values(array_unique($validated['abilities'])),
-        ])->save();
-
-        $recorder->record(SecurityEvent::ApiKeyUpdated, auth()->user(), metadata: [
-            'company_id' => $company->id,
-            'api_key_id' => $key->id,
-            'label' => $key->label,
-            'previous_abilities' => $previousAbilities,
-            'abilities' => $key->abilities,
-        ], company: $company);
+        if ($key === null) {
+            return;
+        }
 
         $this->loadKeys();
         $this->closeKeyModal();
@@ -302,6 +298,11 @@ new class extends Component {
         Flux::toast(variant: 'success', text: __('API key updated.'));
     }
 
+    /**
+     * Replace a key with a new one that has the same scopes. The new key is
+     * created by whoever rotates it, so it acts with their permissions and not
+     * with those of the person the old one acted for.
+     */
     public function rotate(int $keyId, SecurityLogRecorder $recorder, SensitiveFeatureGate $gate): void
     {
         $this->refreshPermissions();
@@ -588,6 +589,13 @@ new class extends Component {
                     <flux:text size="sm" variant="subtle">
                         {{ __('Leave all unchecked for full access. A write scope also grants read. A domain scope grants every resource under it; refine per resource for narrower keys.') }}
                     </flux:text>
+                    @error('abilities')
+                        <flux:error name="abilities" data-test="api-key-scopes-refused" />
+                    @else
+                        @if ($this->narrowOnlyReason !== null)
+                            <flux:text size="sm" data-test="api-key-narrow-only">{{ $this->narrowOnlyReason }}</flux:text>
+                        @endif
+                    @enderror
                     <div class="mt-2 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
                         @foreach ($this->abilityGroups as $domain => $abilities)
                             <div class="space-y-1">

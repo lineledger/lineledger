@@ -102,6 +102,8 @@ below). The spec got stricter and more complete:
   A batch stops starting operations after 20 seconds and answers `503`
   `operation-not-run`, a new problem type, for each one it didn't reach.
   See [§2.7](#27-batch-many-operations-in-one-request).
+- **Adding scopes to a key is for its creator or an owner.** Anyone who may manage
+  API keys can still take scopes away. See [§1.1](#11-scopes).
 - **Connect link: a key without copy and paste.** Your app can send a person to
   `/connect/authorize` to approve it, then swap the one-time code it gets back for
   an API key at the new `POST /connect/token` (an authorization-code flow with
@@ -477,6 +479,14 @@ its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
 A key never does more than the person who created it may do in the organization:
 when their role doesn't allow it, the `403` is `insufficient-permission` instead.
 
+**Changing a key's scopes.** Editing a key under **Settings → Security → API keys**
+changes what it may do without changing the token. Anyone who may manage API keys can
+take scopes away from a key. Adding some, or clearing them all for full access, is for
+the person who created it or an owner of the organization. Nobody can add scopes to a
+key that came from the [connect link](#14-connect-link-a-key-without-copy-and-paste).
+Rotating a key makes a new one with the same scopes, created by whoever rotated it and
+so capped at *their* role.
+
 ### 1.2 Rate limits
 
 Two limits apply, whichever is hit first:
@@ -796,6 +806,11 @@ your redirect host. The person can revoke it there at any time, and it is revoke
 with their other keys if they are removed from the organization or their role is
 narrowed. There is no refresh token: when the key starts answering `401`, run the
 connect link again.
+
+Scopes can be taken away from the key there, but nobody can add any, the person who
+approved it included: it never does more than the screen showed them. If your app needs
+another scope, run the connect link again with the full list, start using the new key,
+and ask them to revoke the old one.
 
 - **Check it with `GET /me`** ([§1.3](#13-check-a-key)). It names the organization
   and the key as the answer above does, and adds what the key can do in each
