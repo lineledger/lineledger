@@ -19,6 +19,7 @@ use App\Support\Api\ApiTombstones;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
 use Illuminate\Support\Carbon;
+use Tests\Support\Api\WatchApiWriteLocks;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -216,7 +217,7 @@ it('checks If-Match again inside the write, catching a change that lands after t
     {
         public function handle($request, Closure $next)
         {
-            Invoice::query()->withoutGlobalScopes()->findOrFail($request->route('invoice')->id)->bumpRowVersion();
+            WatchApiWriteLocks::asSomeoneElse(fn () => Invoice::query()->withoutGlobalScopes()->findOrFail($request->route('invoice')->id)->bumpRowVersion());
 
             return $next($request);
         }

@@ -76,7 +76,9 @@ info:
     `desc`, applied only together with `sort`). Dated documents also accept
     `from` / `to` on the date named in the description, and documents with a
     lifecycle accept `status` (each list's own `enum`). Lists also take
-    exact-match filters, each its own parameter: `contact_id` on a customer's or
+    exact-match filters, each its own parameter: a numbered document's own number
+    (`invoice_no`, `sales_receipt_no`, `payment_no`, …), `reference` where the
+    record has one and `vendor_reference` on bills, `contact_id` on a customer's or
     vendor's documents, `type`, `subtype` and `is_active` on accounts, `email`,
     `account_no` and `is_active` on contacts, `sku`, `type` and `is_active` on
     items, and `is_active` on the other list records. `type` and `subtype` take
@@ -165,6 +167,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusSalesOrders' }
+        - { $ref: '#/components/parameters/filterOrderNo' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesOrders' }
@@ -296,6 +299,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusInvoices' }
+        - { $ref: '#/components/parameters/filterInvoiceNo' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortInvoices' }
@@ -447,6 +451,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusReceipts' }
+        - { $ref: '#/components/parameters/filterReceiptNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortReceipts' }
@@ -578,6 +584,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusSalesReceipts' }
+        - { $ref: '#/components/parameters/filterSalesReceiptNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesReceipts' }
@@ -710,6 +718,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusCreditMemos' }
+        - { $ref: '#/components/parameters/filterCreditMemoNo' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCreditMemos' }
@@ -881,6 +890,8 @@ paths:
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBills' }
         - { $ref: '#/components/parameters/billType' }
+        - { $ref: '#/components/parameters/filterBillNo' }
+        - { $ref: '#/components/parameters/filterVendorReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBills' }
@@ -1010,6 +1021,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBillPayments' }
+        - { $ref: '#/components/parameters/filterPaymentNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBillPayments' }
@@ -1141,6 +1154,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusCheques' }
+        - { $ref: '#/components/parameters/filterChequeNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCheques' }
         - { $ref: '#/components/parameters/direction' }
@@ -1274,6 +1288,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusDeposits' }
+        - { $ref: '#/components/parameters/filterDepositNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortDeposits' }
         - { $ref: '#/components/parameters/direction' }
@@ -1402,6 +1417,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTransfers' }
+        - { $ref: '#/components/parameters/filterTransferNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTransfers' }
         - { $ref: '#/components/parameters/direction' }
@@ -1725,6 +1741,7 @@ paths:
         - { $ref: '#/components/parameters/perPage' }
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/filterEntryNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortJournalEntries' }
         - { $ref: '#/components/parameters/direction' }
@@ -1853,6 +1870,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusAssets' }
+        - { $ref: '#/components/parameters/filterAssetNo' }
         - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAssets' }
@@ -2065,6 +2083,7 @@ paths:
         - { $ref: '#/components/parameters/perPage' }
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/filterAdjustmentNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortStockAdjustments' }
         - { $ref: '#/components/parameters/direction' }
@@ -2344,6 +2363,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTaxReturns' }
+        - { $ref: '#/components/parameters/filterTaxReturnNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturns' }
         - { $ref: '#/components/parameters/direction' }
@@ -2474,6 +2494,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTaxReturnPayments' }
+        - { $ref: '#/components/parameters/filterPaymentNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturnPayments' }
         - { $ref: '#/components/parameters/direction' }
@@ -3145,6 +3167,22 @@ components:
     direction: { name: direction, in: query, schema: { type: string, enum: [asc, desc], default: desc }, description: "Sort direction. Only applied together with a valid sort; any value other than asc is treated as desc." }
     billType: { name: bill_type, in: query, schema: { type: string, enum: [vendor, reimbursement] }, description: "Only bills of this type." }
     accountId: { name: account_id, in: query, schema: { type: integer }, description: "Only reconciliations of this bank or credit-card account." }
+    filterInvoiceNo: { name: invoice_no, in: query, schema: { type: string, minLength: 1 }, description: "Only invoices whose invoice_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on invoice_no." }
+    filterOrderNo: { name: order_no, in: query, schema: { type: string, minLength: 1 }, description: "Only sales orders whose order_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on order_no." }
+    filterReceiptNo: { name: receipt_no, in: query, schema: { type: string, minLength: 1 }, description: "Only receipts whose receipt_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on receipt_no." }
+    filterSalesReceiptNo: { name: sales_receipt_no, in: query, schema: { type: string, minLength: 1 }, description: "Only sales receipts whose sales_receipt_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on sales_receipt_no." }
+    filterCreditMemoNo: { name: credit_memo_no, in: query, schema: { type: string, minLength: 1 }, description: "Only credit memos whose credit_memo_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on credit_memo_no." }
+    filterBillNo: { name: bill_no, in: query, schema: { type: string, minLength: 1 }, description: "Only bills whose bill_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on bill_no." }
+    filterPaymentNo: { name: payment_no, in: query, schema: { type: string, minLength: 1 }, description: "Only payments whose payment_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on payment_no." }
+    filterChequeNo: { name: cheque_no, in: query, schema: { type: string, minLength: 1 }, description: "Only cheques whose cheque_no is exactly this value. Several cheques may have the same one (EFT, DD). Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on cheque_no." }
+    filterDepositNo: { name: deposit_no, in: query, schema: { type: string, minLength: 1 }, description: "Only deposits whose deposit_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on deposit_no." }
+    filterTransferNo: { name: transfer_no, in: query, schema: { type: string, minLength: 1 }, description: "Only transfers whose transfer_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on transfer_no." }
+    filterEntryNo: { name: entry_no, in: query, schema: { type: string, minLength: 1 }, description: "Only journal entries whose entry_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on entry_no." }
+    filterAssetNo: { name: asset_no, in: query, schema: { type: string, minLength: 1 }, description: "Only assets whose asset_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on asset_no." }
+    filterAdjustmentNo: { name: adjustment_no, in: query, schema: { type: string, minLength: 1 }, description: "Only stock adjustments whose adjustment_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on adjustment_no." }
+    filterTaxReturnNo: { name: tax_return_no, in: query, schema: { type: string, minLength: 1 }, description: "Only tax returns whose tax_return_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on tax_return_no." }
+    filterReference: { name: reference, in: query, schema: { type: string, minLength: 1 }, description: "Only records whose reference is exactly this value. A reference is not unique, so several may come back. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on reference." }
+    filterVendorReference: { name: vendor_reference, in: query, schema: { type: string, minLength: 1 }, description: "Only bills whose vendor_reference is exactly this value. The vendor's own number is not unique, so several may come back. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on vendor_reference." }
     filterContactId: { name: contact_id, in: query, schema: { type: integer, minimum: 1 }, description: "Only documents of this contact (the customer's or vendor's id). An id that matches nothing returns an empty list; a value that isn't a whole number above zero is a 422 on contact_id." }
     filterIsActive: { name: is_active, in: query, schema: { type: boolean }, description: "Only active records (true) or only inactive ones (false). 1 and 0 are read the same way; anything else is a 422 on is_active." }
     filterEmail: { name: email, in: query, schema: { type: string, minLength: 1 }, description: "Only contacts whose email is exactly this address. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on email." }

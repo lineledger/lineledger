@@ -25,6 +25,7 @@ use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\EnsureWebhooksEnabled;
 use App\Http\Middleware\HandleIdempotencyKey;
 use App\Http\Middleware\IgnoreRememberMe;
+use App\Http\Middleware\LockOrganizationForApiWrite;
 use App\Http\Middleware\RecordRequestStart;
 use App\Http\Middleware\RefuseLocalLogin;
 use App\Http\Middleware\RejectEditLockedRecords;
@@ -135,6 +136,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.idempotency' => HandleIdempotencyKey::class,
             'api.precondition' => CheckIfMatch::class,
             'api.etag' => AddEntityTag::class,
+            'api.write_lock' => LockOrganizationForApiWrite::class,
             'api.webhook_address' => CheckWebhookAddress::class,
             'webhooks.enabled' => EnsureWebhooksEnabled::class,
         ]);

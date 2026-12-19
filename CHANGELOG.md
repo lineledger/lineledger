@@ -168,7 +168,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on customers, vendors and employees; `sku`, `type` and `is_active` on items;
   `contact_id` on invoices, receipts, sales receipts, credit memos, sales orders,
   bills and bill payments; and `is_active` on tax codes, tax agencies, payment
-  terms, payment methods, assets and asset categories. They combine with search,
+  terms, payment methods, assets and asset categories. Every numbered document can be
+  asked for by its own number (`GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042`),
+  payments and sales receipts by `reference` and bills by `vendor_reference`, so an
+  online store can check whether an order is already recorded. These match the whole
+  value, where `search` also matches part of it. They combine with search,
   sort, paging and `updated_since`. A value a filter can't use is a `422` naming the
   parameter. These parameter names were ignored until now, so an integration that
   already sends one gets the filtered list from this release on, or the `422` if its
@@ -199,6 +203,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sees more than its creator: the reports need the same report permissions as in
   the app, and the general ledger hides payroll memos from anyone who can't open
   pay runs. No migration.
+
+- **WooCommerce integration (beta).** The REST API gains what a plug-in needs to send a
+  WooCommerce store's sales to LineLedger; other entries in this release say what each
+  part does. LineLedger doesn't ship a plug-in: these are the parts for someone writing
+  one. The beta is using them together for a store, not the REST API as a whole, and not
+  anything you already use in the web app. The integration has been checked against
+  WooCommerce's documentation and source, but not yet against a live store, and details
+  may still change before it leaves beta. Try it on a test organization first, and check
+  the books for the first days of real sales. Tell us how it goes in
+  [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
 
 - **Sales receipts over the REST API (#411).** An online store or a point of sale can
   now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
@@ -370,6 +384,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the lines that had one; on a deposit, an account line was saved after the receipt
   lines. Where a Subtotal or a percentage Discount line follows the lines it works on,
   that could change its amount. No migration.
+
+- **A deposit and a void at the same moment can't both go through.** On MySQL, a payment
+  or sales receipt voided, or given another amount, in the instant a deposit took it could
+  end up gone or changed while the deposit still held its money, and two deposits made
+  together could bank the same receipt. Each now waits for the other, then works from
+  what it left and is refused if that no longer fits. The same goes for editing, voiding
+  or deleting a deposit while someone works on one of its receipts. No migration.
+
+- **REST API: two requests at the same moment for one organization no longer fail.** On
+  MySQL, two orders sent in the same second could both reach for the next document or
+  journal entry number, and one of them was lost with an error. An organization's API
+  writes now wait for each other and all go through. Other organizations' writes, and
+  people working in the web app, aren't part of that queue. If the record a request is
+  about changes while it waits (two requests posting the same invoice, or someone saving it
+  in the web app), it is stopped before anything is saved and can be sent again, instead of
+  working from what the record was before. Run the migration: a new `api_write_locks`
+  table, with one row for each organization that writes over the API (not included in
+  organization backups).
 
 ### Security
 
