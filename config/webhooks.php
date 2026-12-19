@@ -21,7 +21,7 @@ return [
     |
     */
 
-    'enabled' => (bool) env('WEBHOOKS_ENABLED', true),
+    'enabled' => filter_var(env('WEBHOOKS_ENABLED', true), FILTER_VALIDATE_BOOL),
 
     // Most endpoints one organization may register.
     'max_endpoints' => (int) env('WEBHOOKS_MAX_ENDPOINTS', 10),
@@ -46,9 +46,9 @@ return [
     |
     */
 
-    'allow_http' => (bool) env('WEBHOOKS_ALLOW_HTTP', false),
+    'allow_http' => filter_var(env('WEBHOOKS_ALLOW_HTTP', false), FILTER_VALIDATE_BOOL),
 
-    'allow_private_addresses' => (bool) env('WEBHOOKS_ALLOW_PRIVATE_ADDRESSES', false),
+    'allow_private_addresses' => filter_var(env('WEBHOOKS_ALLOW_PRIVATE_ADDRESSES', false), FILTER_VALIDATE_BOOL),
 
     /*
     |--------------------------------------------------------------------------
