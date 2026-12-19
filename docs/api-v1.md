@@ -650,7 +650,8 @@ id and no client secret.
 3. **They log in, choose the organization and approve.** The screen shows your
    app's name (marked as not verified: it is whatever you sent), your whole
    `redirect_uri` with its host in bold, the scopes in plain words, and where
-   their own role allows less than you asked for.
+   their own role allows less than you asked for. For an address on their own
+   computer it also warns them that this is for developers testing an app.
 4. **Their browser comes back** to your `redirect_uri` with `code` and `state`, or
    with `error=access_denied` and `state` if they cancelled.
 5. **Your server swaps the code** at `POST /api/v1/connect/token` and receives the
@@ -687,7 +688,7 @@ $url = 'https://your-host/connect/authorize?'.http_build_query([
 |---|---|---|
 | `app_name` | yes | Up to 80 characters of plain text, no line breaks or invisible characters. It becomes the key's label. The person is told LineLedger hasn't verified it. |
 | `scopes` | yes | Comma-separated scopes from [§1.1](#11-scopes), at either grain: `sales:write,items:read`. |
-| `redirect_uri` | yes | A complete `https://` address of at most 2,000 characters: a host name, an optional port, a path and a query. The host must be a DNS name (not an IP address, in any notation) and not the LineLedger installation's own. No fragment (`#…`), no user name or password, no `code`, `state` or `error` parameter of its own (after `&` or `;`), and only ASCII (write an international domain in its `xn--` form). Plain `http://` is accepted for `localhost`, `127.0.0.1` and `[::1]` only, for development. The person is shown all of it, so keep it short and recognisable. |
+| `redirect_uri` | yes | A complete `https://` address of at most 2,000 characters: a host name, an optional port, a path and a query. The host must be a DNS name (not an IP address, in any notation) and not the LineLedger installation's own. No fragment (`#…`), no user name or password, no `.` or `..` segment in the path (encoded or not), no `code`, `state` or `error` parameter of its own (after `&` or `;`), and only ASCII (write an international domain in its `xn--` form). Plain `http://` is accepted for `localhost`, `127.0.0.1` and `[::1]` only, for development. The person is shown all of it, so keep it short and recognisable. |
 | `state` | no | Up to 512 printable ASCII characters, returned to you unchanged. |
 | `code_challenge` | yes | Base64url of the SHA-256 of your verifier: exactly 43 characters, no `=` padding. A hexadecimal hash is refused. |
 | `code_challenge_method` | yes | `S256`. There is no `plain`, and leaving it out is refused. |

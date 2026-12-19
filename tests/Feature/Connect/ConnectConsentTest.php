@@ -98,6 +98,50 @@ it('prints the whole redirect address, because on a shared host the name alone s
     'nothing after the host' => ['https://shop.example', 'shop.example'],
 ]);
 
+it('warns that an address on this computer is for developers, and never to hand on the page that opens', function (string $redirectUri) {
+    $id = ConnectLink::pending(['redirect_uri' => $redirectUri]);
+
+    connectConsentScreen($this->owner, $this->company, $id)
+        ->assertSeeHtml('data-test="connect-this-computer"')
+        ->assertSee('This would send the key to a program on this computer')
+        ->assertSee('That is for developers testing an app they are building. If that isn\'t you, select Cancel.')
+        ->assertSee('Never copy the address of the page that opens afterwards, and never send it to anyone, even if the page shows an error.')
+        // A warning, not a refusal: developers need it to work.
+        ->set('password', 'password')
+        ->call('approve')
+        ->assertHasNoErrors()
+        ->assertRedirect();
+})->with([
+    'localhost' => ['http://localhost:8080/cb'],
+    'localhost in capitals' => ['http://LOCALHOST:8080/cb'],
+    '127.0.0.1' => ['http://127.0.0.1:8080/cb'],
+    'the IPv6 loopback' => ['http://[::1]:3000/cb'],
+    'over https' => ['https://localhost:8443/cb'],
+    'a name under localhost, which browsers take there too' => ['https://shop.localhost:8443/cb'],
+]);
+
+it('gives that warning in French to someone who reads French', function () {
+    $this->owner->forceFill(['locale' => 'fr'])->save();
+    $this->actingAs($this->owner);
+    $id = ConnectLink::pending(['redirect_uri' => 'http://localhost:8080/cb']);
+
+    $this->get(connectConsentUrl($this->company, $id))->assertOk()
+        ->assertSee('La clé serait envoyée à un programme sur cet ordinateur')
+        ->assertSee('Ne copiez jamais l’adresse de la page qui s’ouvrira ensuite')
+        ->assertDontSee('Never copy the address');
+});
+
+it('doesn\'t give that warning for an address anywhere else', function (string $redirectUri) {
+    $id = ConnectLink::pending(['redirect_uri' => $redirectUri]);
+
+    connectConsentScreen($this->owner, $this->company, $id)->assertDontSeeHtml('data-test="connect-this-computer"');
+})->with([
+    'a shop' => [ConnectLink::REDIRECT_URI],
+    'a name that only starts like it' => ['https://localhost.shop.example/cb'],
+    'a name that only ends like it' => ['https://notlocalhost/cb'],
+    'a path that names it' => ['https://shop.example/localhost'],
+]);
+
 it('prints the app\'s name as text, never as markup', function () {
     $id = ConnectLink::pending(['app_name' => '<img src=x onerror=alert(1)> Shop']);
 

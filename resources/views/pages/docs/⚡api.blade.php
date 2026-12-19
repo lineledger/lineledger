@@ -57,6 +57,10 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
             {{ __('The name on the approval screen is whatever the app calls itself, and LineLedger cannot verify it. The address the key will be sent to is what counts. Approve only when you started the connection yourself, from the app. The key then appears under Settings → Security → API keys with a Connected app badge, acts with your own permissions like any key you create, and is revoked there the same way.') }}
         </x-docs.callout>
 
+        <x-docs.callout type="warning">
+            {{ __('If the approval screen warns that the key would go to a program on this computer, select Cancel unless you are a developer testing an app you are building. Never copy the address of the page that opens after you approve, and never send it to anyone.') }}
+        </x-docs.callout>
+
         <flux:text>
             {{ __('You can take scopes away from a connected app\'s key, but nobody can add any: it does what you approved, or less. If the app needs more, connect it again from the app, approve what it asks for, and revoke the old key.') }}
         </flux:text>

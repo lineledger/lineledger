@@ -133,6 +133,22 @@ it('refuses a link with a bad parameter with a page, and sends the browser nowhe
     'an encoded code parameter' => [['redirect_uri' => 'https://shop.example/cb?%63ode=planted'], 'redirect_uri must be'],
     'a code parameter written as a list' => [['redirect_uri' => 'https://shop.example/cb?code[]=planted'], 'redirect_uri must be'],
 
+    // A browser works out . and .. before it goes anywhere, so the path shown
+    // would not be the path reached.
+    'a path that climbs out with ..' => [['redirect_uri' => 'https://shared.example/shop/../somebody-else/cb'], 'no . or .. segment in its path'],
+    'the same, encoded' => [['redirect_uri' => 'https://shared.example/shop/%2e%2e/somebody-else/cb'], 'redirect_uri must be'],
+    'encoded in capitals' => [['redirect_uri' => 'https://shared.example/shop/%2E%2E/somebody-else/cb'], 'redirect_uri must be'],
+    'half encoded' => [['redirect_uri' => 'https://shared.example/shop/.%2e/somebody-else/cb'], 'redirect_uri must be'],
+    'half encoded the other way' => [['redirect_uri' => 'https://shared.example/shop/%2E./somebody-else/cb'], 'redirect_uri must be'],
+    'encoded twice' => [['redirect_uri' => 'https://shared.example/shop/%252e%252e/somebody-else/cb'], 'redirect_uri must be'],
+    'with an encoded slash' => [['redirect_uri' => 'https://shared.example/shop/..%2fsomebody-else/cb'], 'redirect_uri must be'],
+    'with an encoded backslash' => [['redirect_uri' => 'https://shared.example/shop%5c%2e%2e%5csomebody-else/cb'], 'redirect_uri must be'],
+    'with something after a semicolon' => [['redirect_uri' => 'https://shared.example/shop/..;a=1/somebody-else/cb'], 'redirect_uri must be'],
+    'a single dot' => [['redirect_uri' => 'https://shared.example/./cb'], 'redirect_uri must be'],
+    'a single encoded dot' => [['redirect_uri' => 'https://shared.example/cb/%2e'], 'redirect_uri must be'],
+    'a path that ends in ..' => [['redirect_uri' => 'https://shared.example/shop/cb/..?tab=1'], 'redirect_uri must be'],
+    'on this computer too' => [['redirect_uri' => 'http://localhost:8080/app/../cb'], 'redirect_uri must be'],
+
     // Not this installation itself (APP_URL is http://localhost under test).
     'this installation, on the loopback name and port it runs on' => [['redirect_uri' => 'http://localhost/callback'], 'redirect_uri must be'],
     'the same, with the port written out' => [['redirect_uri' => 'http://localhost:80/callback'], 'redirect_uri must be'],
@@ -195,6 +211,8 @@ it('accepts these redirect addresses', function (string $redirectUri) {
     'a name in capitals' => ['https://Shop.Example/lineledger/callback'],
     'a single-label name' => ['https://intranet/lineledger/callback'],
     'semicolons that name nothing the answer adds' => ['https://shop.example/cb?a=1;b=2&encoded=x%3Bcode%3D1'],
+    'dots that are part of a name' => ['https://shop.example/.well-known/v1.2/..cb/cb../...?next=/a/../b'],
+    'an encoded character that is no dot' => ['https://shop.example/caf%C3%A9/100%25/cb'],
     'a parameter that only starts like one' => ['https://shop.example/cb?codes=1&stateful=2&errors=3'],
 ]);
 

@@ -163,6 +163,16 @@ new #[Layout('layouts.onboarding'), Title('Connect an app')] class extends Compo
                 <flux:subheading>{{ __('An app is asking for an API key to this organization. Approve only if you started this yourself, from the app.') }}</flux:subheading>
             </div>
 
+            @if ($connect->redirectsToThisComputer())
+                <flux:callout variant="danger" icon="exclamation-triangle" data-test="connect-this-computer">
+                    <flux:callout.text>
+                        <p class="font-medium">{{ __('This would send the key to a program on this computer') }}</p>
+                        <p>{{ __('That is for developers testing an app they are building. If that isn\'t you, select Cancel.') }}</p>
+                        <p class="mt-2">{{ __('Never copy the address of the page that opens afterwards, and never send it to anyone, even if the page shows an error. It can be enough to get the key.') }}</p>
+                    </flux:callout.text>
+                </flux:callout>
+            @endif
+
             <dl class="divide-y divide-border rounded-lg border border-border text-sm">
                 <div class="p-4 space-y-1">
                     <dt class="text-muted-foreground">{{ __('The app calls itself') }}</dt>

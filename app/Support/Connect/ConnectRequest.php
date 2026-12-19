@@ -40,6 +40,20 @@ final readonly class ConnectRequest
     }
 
     /**
+     * Whether the address is on the computer the browser runs on: localhost,
+     * a name under it (browsers take those to the same place) or a loopback
+     * address. A developer testing an app needs that. Nobody else does, and
+     * there is usually nothing there to receive the code, so it would be left
+     * in the browser's address bar for someone to ask for.
+     */
+    public function redirectsToThisComputer(): bool
+    {
+        $host = strtolower((string) parse_url($this->redirectUri, PHP_URL_HOST));
+
+        return in_array($host, ConnectRequestValidator::LOOPBACK_HOSTS, true) || str_ends_with($host, '.localhost');
+    }
+
+    /**
      * The redirect address in three pieces, so the consent screen can print
      * all of it with the host standing out: on a shared service the host says
      * little, and what follows it says whose page receives the code.

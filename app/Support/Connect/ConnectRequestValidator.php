@@ -66,7 +66,7 @@ final class ConnectRequestValidator
 
         $redirectUri = self::redirectUri($query['redirect_uri'] ?? null);
         if ($redirectUri === null) {
-            $problems[] = __('redirect_uri must be a complete https:// address on a host name other than this installation\'s own, with no fragment (#…), no user name or password, and no code, state or error parameter of its own. Plain http:// is accepted only for localhost, 127.0.0.1 and [::1].');
+            $problems[] = __('redirect_uri must be a complete https:// address on a host name other than this installation\'s own, with no fragment (#…), no user name or password, no . or .. segment in its path (encoded or not), and no code, state or error parameter of its own. Plain http:// is accepted only for localhost, 127.0.0.1 and [::1].');
         }
 
         $state = $query['state'] ?? null;
@@ -145,8 +145,8 @@ final class ConnectRequestValidator
      * The address exactly as sent, or null when it isn't one to send a code
      * to. Only RFC 3986 characters, so nothing a browser would rewrite (a
      * backslash, a space, a raw non-ASCII letter); an authority that is just
-     * a host name and an optional port; https, or http for this machine only;
-     * and never this installation itself.
+     * a host name and an optional port; a path with no dot segments; https,
+     * or http for this machine only; and never this installation itself.
      */
     private static function redirectUri(mixed $value): ?string
     {
@@ -182,6 +182,10 @@ final class ConnectRequestValidator
             return null;
         }
 
+        if (self::hasDotSegment(explode('?', $parts[3] ?? '', 2)[0])) {
+            return null;
+        }
+
         // PHP's own reading must agree with the one above.
         $parsed = parse_url($value);
 
@@ -211,6 +215,27 @@ final class ConnectRequestValidator
         return strlen($host) <= self::MAX_HOST
             && preg_match('/^'.self::LABEL.'(?:\.'.self::LABEL.')*\z/', $host) === 1
             && preg_match('/(?:^|\.)[A-Za-z][A-Za-z0-9-]*\z/', $host) === 1;
+    }
+
+    /**
+     * Whether a segment of the path is `.` or `..`. A browser works those out
+     * before it goes anywhere, spelled %2e as well as with a dot, so the
+     * consent screen would print one path and the code would arrive at
+     * another; and on a shared host the path is what says whose it is.
+     *
+     * Decoded until nothing changes, and split on an encoded slash or
+     * backslash too, because the server at the other end may work out what the
+     * browser left alone. Some servers also drop what follows a `;` in a
+     * segment, which makes `..;x` another `..`.
+     */
+    private static function hasDotSegment(string $path): bool
+    {
+        do {
+            $encoded = $path;
+            $path = rawurldecode($encoded);
+        } while ($path !== $encoded);
+
+        return preg_match('/(?:^|[\/\\\\])\.{1,2}(?:[\/\\\\;]|\z)/', $path) === 1;
     }
 
     /**

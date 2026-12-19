@@ -127,10 +127,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   send someone to LineLedger to approve it, instead of asking them to create a key
   and paste it in. They log in, choose the organization and see what the app asks
   for: its name (marked as not verified), the whole address the key will be sent to,
-  and the scopes, with a warning where their own role allows less. Approving takes
-  what creating a key under Settings → Security takes: a role that can create API
-  keys, their password (or their identity provider), a fresh two-factor code if they
-  use two-factor authentication, and two-factor on their account and the owner's
+  and the scopes, with a warning where their own role allows less, and another where
+  the address is on their own computer, which only a developer testing an app needs.
+  Approving takes what creating a key under Settings → Security takes: a role that can
+  create API keys, their password (or their identity provider), a fresh two-factor code
+  if they use two-factor authentication, and two-factor on their account and the owner's
   where `TWO_FACTOR_REQUIRED_FOR` lists `api`. The app then swaps a one-time code
   for the key at the new `POST /api/v1/connect/token`, so the key never passes
   through the browser and LineLedger never calls an address the app supplied. The
