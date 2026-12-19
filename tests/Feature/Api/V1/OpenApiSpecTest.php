@@ -7,6 +7,7 @@ use App\Enums\ReceiptStatus;
 use App\Enums\SalesReceiptStatus;
 use App\Enums\TaxReturnStatus;
 use App\Http\Api\ListConfig;
+use App\Http\Api\ListFilter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Tests\Support\OpenApi\SpecValidator;
@@ -61,6 +62,26 @@ function apiV1RoutesBySpecPath(): array
 function normaliseSpecPath(string $path): string
 {
     return (string) preg_replace('/\{[^}]+\}/', '{param}', $path);
+}
+
+/**
+ * The operations that take no API key, as "METHOD /path". There is exactly
+ * one: swapping a connect code for a key, which is how an app gets a key in
+ * the first place. So it differs from every other operation in three ways,
+ * each checked where the rule is:
+ *
+ *  - it declares `security: []` (nothing else may);
+ *  - it can't answer 401, because there is no key to be missing or wrong;
+ *  - it takes no Idempotency-Key: claims are kept per API key, and a code
+ *    works once anyway.
+ *
+ * Adding to this list is adding an unauthenticated write to the API.
+ *
+ * @return list<string>
+ */
+function specKeylessOperations(): array
+{
+    return ['POST /connect/token'];
 }
 
 it('serves a valid dereferenced OpenAPI spec without auth', function () {
@@ -169,12 +190,13 @@ it('documents the 423 edit-lock response on lockable writes only', function () {
         // …but resources with no web editor never answer 423.
         ->and($spec['paths']['/stock-adjustments/{stockAdjustment}/post']['post']['responses'])->not->toHaveKey('423')
         ->and($spec['paths']['/tax-return-payments/{taxReturnPayment}']['delete']['responses'])->not->toHaveKey('423')
-        ->and($spec['paths']['/bank-reconciliations/{bankReconciliation}']['patch']['responses'])->not->toHaveKey('423');
+        ->and($spec['paths']['/bank-reconciliations/{bankReconciliation}']['patch']['responses'])->not->toHaveKey('423')
+        ->and($spec['paths']['/webhook-endpoints/{webhookEndpoint}/rotate']['post']['responses'])->not->toHaveKey('423');
 
     // Every update / delete / action on a lockable resource documents 423 and
     // every non-lockable one omits it — derived from the same registry the
     // middleware uses, so the spec can't drift from it.
-    $unlockable = ['/bank-reconciliations', '/stock-adjustments', '/tax-return-payments'];
+    $unlockable = ['/bank-reconciliations', '/stock-adjustments', '/tax-return-payments', '/webhook-endpoints'];
 
     foreach ($spec['paths'] as $path => $item) {
         if (! str_contains($path, '{')) {
@@ -410,11 +432,12 @@ function specOperations(array $spec): array
  */
 /**
  * A filterable list of one resource (sort, search, status, updated_since): not
- * a record, the deletions feed, a report or the invoice-line search.
+ * a record, the key check, the deletions feed, a report or the invoice-line search.
  */
 function specIsResourceList(string $path): bool
 {
     return ! str_contains($path, '{')
+        && $path !== '/me'
         && $path !== '/deletions'
         && $path !== '/invoice-lines'
         && ! str_starts_with($path, '/reports/');
@@ -492,7 +515,10 @@ it('documents the standard responses on every operation', function () {
         $label = strtoupper($method)." {$path}";
         $codes = array_map('strval', array_keys($operation['responses']));
 
-        expect($codes)->toContain('401', '403', '429', '500');
+        expect($codes)->toContain('403', '429', '500');
+
+        // No key on the call, so no 401 (specKeylessOperations()).
+        expect(in_array('401', $codes, true))->toBe(! in_array($label, specKeylessOperations(), true), "{$label} 401");
 
         if (str_contains($path, '{')) {
             expect($codes)->toContain('404');
@@ -540,6 +566,87 @@ it('ties each list\'s sort and status enums and searched columns to ListConfig',
     }
 
     expect(array_values(array_unique($covered)))->toEqualCanonicalizing(ListConfig::lists());
+});
+
+it('ties each list\'s exact-match filter parameters and their enums to ListConfig', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+
+    // What every list takes, and the two older per-list filters that stay
+    // lenient (an unknown bill_type matches nothing), so ListConfig doesn't declare them.
+    $standard = ['page', 'per_page', 'from', 'to', 'status', 'search', 'sort', 'direction', 'updated_since', 'cursor'];
+    $lenient = ['/bills' => ['bill_type'], '/bank-reconciliations' => ['account_id']];
+
+    // References a list returns and has no filter for, on purpose: a tax
+    // return's is the agency's confirmation of the filing, not a key a client gave it.
+    $unfiltered = ['/tax-returns' => ['filing_reference']];
+
+    $resolve = function (array $node) use ($spec): array {
+        while (isset($node['$ref'])) {
+            $node = data_get($spec, str_replace('/', '.', substr($node['$ref'], 2)));
+        }
+
+        return $node;
+    };
+
+    $checked = 0;
+
+    foreach ($spec['paths'] as $path => $item) {
+        if (! isset($item['get']) || ! specIsResourceList($path)) {
+            continue;
+        }
+
+        $filters = ListConfig::filters(ListConfig::forPath($path));
+
+        $documented = [];
+        foreach ($item['get']['parameters'] ?? [] as $parameter) {
+            $parameter = $resolve($parameter);
+            $name = $parameter['name'];
+
+            if ($parameter['in'] === 'query' && ! in_array($name, [...$standard, ...($lenient[$path] ?? [])], true)) {
+                $documented[$name] = $parameter;
+            }
+        }
+
+        expect(array_keys($documented))->toEqualCanonicalizing(array_keys($filters), "GET {$path}: the filter parameters differ from ListConfig");
+
+        foreach ($filters as $name => $filter) {
+            $parameter = $documented[$name];
+            $schema = $resolve($parameter['schema']);
+            $label = "GET {$path} ?{$name}";
+
+            if ($filter['kind'] === ListFilter::Enum) {
+                // One value or several separated by commas: a non-exploded form array.
+                expect($schema['type'])->toBe('array', $label)
+                    ->and($parameter['style'] ?? null)->toBe('form', $label)
+                    ->and($parameter['explode'] ?? null)->toBeFalse($label)
+                    ->and($resolve($schema['items'])['enum'] ?? null)->toBe($filter['values'], "{$label}: the enum differs from ListConfig");
+            } else {
+                expect($schema['type'])->toBe(match ($filter['kind']) {
+                    ListFilter::Boolean => 'boolean',
+                    ListFilter::Id => 'integer',
+                    ListFilter::Text => 'string',
+                }, $label);
+            }
+
+            expect(str_contains($parameter['description'], "422 on {$name}"))->toBeTrue("{$label}: the description should say a bad value is a 422 on {$name}");
+            $checked++;
+        }
+
+        // A list whose records say whether they are active, whose they are,
+        // their own number or a reference can be narrowed by it.
+        $record = $resolve($resolve($resolve($item['get']['responses']['200'])['content']['application/json']['schema']['properties']['data']['items']));
+
+        $narrowing = array_filter(
+            array_keys($record['properties']),
+            fn (string $field): bool => preg_match('/^(is_active|contact_id|.+_no|(.+_)?reference)$/', $field) === 1,
+        );
+
+        foreach (array_diff($narrowing, $unfiltered[$path] ?? []) as $field) {
+            expect($filters)->toHaveKey($field, message: "GET {$path} returns {$field} but ListConfig declares no {$field} filter");
+        }
+    }
+
+    expect($checked)->toBeGreaterThanOrEqual(48);
 });
 
 it('names each status enum after the model\'s own status enum', function (string $list, string $enum) {
@@ -623,8 +730,22 @@ it('documents Idempotency-Key, its 409 and Idempotent-Replayed on every POST, an
         $label = strtoupper($method)." {$path}";
         $refs = array_column($operation['parameters'] ?? [], '$ref');
 
-        if ($method !== 'post') {
+        // A keyless POST has no API key to keep a claim under (specKeylessOperations()).
+        if ($method !== 'post' || in_array($label, specKeylessOperations(), true)) {
             expect(in_array($parameter, $refs, true))->toBeFalse("{$label} isn't idempotency-keyed");
+
+            continue;
+        }
+
+        // The one POST that refuses the header. A batch is never stored or
+        // replayed as a whole, so it has no 409 and no Idempotent-Replayed of
+        // its own: each operation carries its key in `idempotency_key`, and
+        // runs through the idempotent route it names.
+        if ($path === '/batch') {
+            expect(in_array($parameter, $refs, true))->toBeFalse("{$label} refuses Idempotency-Key")
+                ->and(array_key_exists('409', $operation['responses']))->toBeFalse("{$label} has no 409 of its own")
+                ->and($spec['components']['schemas']['BatchOperation']['properties'])->toHaveKey('idempotency_key')
+                ->and($spec['components']['schemas']['BatchResult']['properties']['headers']['properties'])->toHaveKey('Idempotent-Replayed');
 
             continue;
         }
@@ -645,6 +766,35 @@ it('documents Idempotency-Key, its 409 and Idempotent-Replayed on every POST, an
         ->and($spec['components']['responses']['ValidationError']['x-problem-types'])->toContain('idempotency-key-reused');
 });
 
+it('requires an API key on every operation but the connect code exchange', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+
+    expect($spec['security'])->toBe([['bearerAuth' => []], ['apiKeyHeader' => []]]);
+
+    $keyless = [];
+    foreach (specOperations($spec) as [$path, $method, $operation]) {
+        // An operation with no `security` of its own inherits the document's.
+        if (array_key_exists('security', $operation)) {
+            expect($operation['security'])->toBe([], strtoupper($method)." {$path} may only drop the requirement, not change it");
+            $keyless[] = strtoupper($method)." {$path}";
+        }
+    }
+
+    expect($keyless)->toBe(specKeylessOperations());
+
+    // And the route really has no key middleware, where every other one does.
+    foreach (Route::getRoutes() as $route) {
+        if (! str_starts_with($route->uri(), 'api/v1/') || $route->uri() === 'api/v1/openapi.json') {
+            continue;
+        }
+
+        $label = implode('|', array_diff($route->methods(), ['HEAD'])).' '.substr($route->uri(), strlen('api/v1'));
+        $authenticated = in_array('auth.api_key', $route->gatherMiddleware(), true);
+
+        expect($authenticated)->toBe(! in_array($label, specKeylessOperations(), true), "{$label} auth.api_key");
+    }
+});
+
 it('documents If-Match and 412 on every update, delete and action, ETag on records, and the sync parameters on every list', function () {
     $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
 
@@ -661,7 +811,8 @@ it('documents If-Match and 412 on every update, delete and action, ETag on recor
                 ->and(in_array('#/components/parameters/cursor', $refs, true))->toBeTrue("{$label} cursor");
         }
 
-        if ($method === 'get' && str_contains($path, '{')) {
+        // One record (the path ends in its id), not a list nested under one.
+        if ($method === 'get' && str_ends_with($path, '}')) {
             $name = basename((string) $operation['responses']['200']['$ref']);
             expect($spec['components']['responses'][$name]['headers'] ?? [])->toHaveKey('ETag', message: "{$label} ETag");
         }

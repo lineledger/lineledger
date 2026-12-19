@@ -59,7 +59,9 @@ trait RemembersGridColumns
 
     public function updatedVisibleColumns(): void
     {
-        $this->visibleColumns = array_values(array_intersect($this->gridColumns(), $this->visibleColumns));
+        // The browser can send anything here: keep the columns the menu
+        // offers and drop the rest, entries that aren't text included.
+        $this->visibleColumns = array_values(array_intersect($this->gridColumns(), array_filter($this->visibleColumns, is_string(...))));
 
         if (auth()->id() === null) {
             return;

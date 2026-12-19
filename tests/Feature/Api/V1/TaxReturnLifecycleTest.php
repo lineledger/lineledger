@@ -296,3 +296,25 @@ it('rejects an adjustment with a zero amount or another company’s account', fu
         ->assertStatus(422)
         ->assertJsonValidationErrors(['adjustments.0.account_id', 'adjustments.0.amount_cents']);
 });
+
+it('returns the journal lines left off a return, so a client can send them back', function () {
+    $created = $this->postJson('/api/v1/tax-returns', taxReturnPayload(['excluded_journal_line_ids' => [812, 815, 812]]), taxAuthHeader())
+        ->assertStatus(201)
+        ->assertJsonPath('data.excluded_journal_line_ids', [812, 815])
+        ->json('data');
+
+    $this->getJson("/api/v1/tax-returns/{$created['id']}", taxAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.excluded_journal_line_ids', [812, 815]);
+
+    // Left out, the saved list stays; an empty array clears it.
+    $this->patchJson("/api/v1/tax-returns/{$created['id']}", taxReturnPayload(['notes' => 'Checked']), taxAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.excluded_journal_line_ids', [812, 815]);
+
+    $this->patchJson("/api/v1/tax-returns/{$created['id']}", taxReturnPayload(['excluded_journal_line_ids' => []]), taxAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.excluded_journal_line_ids', []);
+
+    $this->getJson('/api/v1/tax-returns', taxAuthHeader())->assertOk()->assertJsonPath('data.0.excluded_journal_line_ids', []);
+});

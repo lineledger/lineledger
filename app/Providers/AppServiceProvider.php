@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Contracts\CompanyAccess;
+use App\Contracts\HostResolver;
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
 use App\Enums\SensitiveFeature;
@@ -11,12 +12,14 @@ use App\Exceptions\Security\TwoFactorRequiredException;
 use App\Http\Middleware\AddRateLimitHeaders;
 use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\EnsureCompanyMembership;
+use App\Http\Middleware\EnsureConnectLinkEnabled;
 use App\Http\Middleware\EnsureEmailIsVerified;
 use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureSectionAccess;
 use App\Http\Middleware\EnsureSectionEnabled;
 use App\Http\Middleware\EnsureSiteAdmin;
 use App\Http\Middleware\EnsureSsoEnabled;
+use App\Http\Middleware\EnsureWebhooksEnabled;
 use App\Http\Middleware\RequireTwoFactorForFeature;
 use App\Http\Middleware\ResolvePortalCompany;
 use App\Listeners\Security\SecurityLogListener;
@@ -36,12 +39,16 @@ use App\Services\Access\PermissionResolver;
 use App\Services\Currency\ExchangeRateProvider;
 use App\Services\Currency\Providers\FrankfurterProvider;
 use App\Services\Currency\Providers\NullExchangeRateProvider;
+use App\Services\Webhooks\WebhookEventRecorder;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\DefaultCompanyAccess;
+use App\Support\Api\Batch\BatchOperationRequest;
 use App\Support\Api\OrganizationWriteLock;
 use App\Support\CurrentCompany;
 use App\Support\Http\CanonicalUrl;
+use App\Support\Http\DnsHostResolver;
 use App\Support\MailSettings;
+use App\Support\Validation\CappedListValidator;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
@@ -49,6 +56,7 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
+use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
@@ -63,6 +71,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Factory as ValidationFactory;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Mcp\Facades\Mcp;
 use Laravel\Passport\Passport;
@@ -77,6 +86,9 @@ use function Livewire\on;
 
 class AppServiceProvider extends ServiceProvider
 {
+    /** Connect-code exchanges allowed per minute from one address. */
+    public const int CONNECT_TOKEN_PER_MINUTE = 10;
+
     /**
      * Register any application services.
      */
@@ -114,6 +126,13 @@ class AppServiceProvider extends ServiceProvider
 
         // Who may do what, resolved once per request (and per queued job).
         $this->app->scoped(PermissionResolver::class);
+
+        // Webhook events noticed during one request or job, held until it ends.
+        $this->app->scoped(WebhookEventRecorder::class);
+
+        // How the outbound address guard looks a host name up. singletonIf so a
+        // test's table of names, bound first, is the one used.
+        $this->app->singletonIf(HostResolver::class, DnsHostResolver::class);
 
         // Every Livewire method call is checked against what the method
         // declares it needs (#[Requires] / #[RequiresSave]) before any other
@@ -174,6 +193,8 @@ class AppServiceProvider extends ServiceProvider
             EnsureSiteAdmin::class,
             EnsureEmailIsVerified::class,
             EnsureSsoEnabled::class,
+            EnsureConnectLinkEnabled::class,
+            EnsureWebhooksEnabled::class,
         ]);
 
         // Mail views escape what they print for HTML only; this escapes it for
@@ -191,6 +212,14 @@ class AppServiceProvider extends ServiceProvider
         Queue::looping(function (): void {
             CurrentCompany::forget();
         });
+
+        // Webhook events wait in memory until the unit of work that caused them
+        // is over, then become deliveries: when a request or a console command
+        // terminates (after the response has gone out), and after each queued job,
+        // finished or failed, since a worker never terminates.
+        $this->app->terminating(static fn () => WebhookEventRecorder::flushPending());
+        Queue::after(static fn () => WebhookEventRecorder::flushPending());
+        Queue::exceptionOccurred(static fn () => WebhookEventRecorder::flushPending());
 
         // A changed membership, role or role permission changes what members
         // may do: drop anything resolved earlier in this request.
@@ -226,6 +255,12 @@ class AppServiceProvider extends ServiceProvider
         // Mail settings saved in /admin/mail win over MAIL_*; with neither, mail
         // goes to the log instead of failing. Applied when something first sends.
         $this->callAfterResolving('mail.manager', fn () => MailSettings::apply());
+
+        // Every validator refuses a list over its own max before it writes out
+        // the rules for each item in it. See CappedListValidator.
+        $this->callAfterResolving('validator', fn (ValidationFactory $factory) => $factory->resolver(
+            fn (Translator $translator, array $data, array $rules, array $messages, array $attributes): CappedListValidator => new CappedListValidator($translator, $data, $rules, $messages, $attributes),
+        ));
     }
 
     /**
@@ -357,6 +392,14 @@ class AppServiceProvider extends ServiceProvider
     protected function configureRateLimiting(): void
     {
         RateLimiter::for('api', function (Request $request) {
+            // An operation of POST /api/v1/batch: the batch counted as one
+            // request here, and its operations were drawn from the key's
+            // operations allowance before any ran (BatchAllowance). Only
+            // BatchRunner can make a request an operation; a client can't.
+            if (BatchOperationRequest::isOperation($request)) {
+                return Limit::none();
+            }
+
             $token = $request->bearerToken() ?: $request->header('X-Api-Key');
 
             return [
@@ -364,6 +407,11 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(AddRateLimitHeaders::PER_KEY_PER_MINUTE)->by('api-key:'.($token ?: $request->ip())),
             ];
         });
+
+        // POST /api/v1/connect/token takes no API key, only a one-time code:
+        // a handful a minute is plenty for an app finishing a connection, and
+        // little for anyone trying codes.
+        RateLimiter::for('connect-token', fn (Request $request) => Limit::perMinute(self::CONNECT_TOKEN_PER_MINUTE)->by('connect-token:'.$request->ip()));
 
         // MCP tools run whole reports, so a connection is limited like an API
         // key, and an organization's connections together. The address limit is

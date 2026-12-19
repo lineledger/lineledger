@@ -22,7 +22,7 @@ class FulfillSalesOrderRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'lines' => ['required', 'array', 'min:1'],
+            'lines' => ['required', 'array', 'min:1', 'max:1000'],
             'lines.*' => ['required', 'numeric', 'gt:0', 'max:1000000'],
         ];
     }

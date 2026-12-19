@@ -44,7 +44,7 @@ class CreditMemo extends Model
     protected static function booted(): void
     {
         static::created(function (CreditMemo $memo): void {
-            app(SalesReceiptRefunds::class)->markChanged($memo->sales_receipt_id);
+            app(SalesReceiptRefunds::class)->markChanged($memo->sales_receipt_id, (int) $memo->company_id);
         });
 
         static::updated(function (CreditMemo $memo): void {
@@ -53,15 +53,15 @@ class CreditMemo extends Model
             }
 
             $refunds = app(SalesReceiptRefunds::class);
-            $refunds->markChanged($memo->sales_receipt_id);
+            $refunds->markChanged($memo->sales_receipt_id, (int) $memo->company_id);
 
             if ($memo->wasChanged('sales_receipt_id')) {
-                $refunds->markChanged($memo->getPrevious()['sales_receipt_id'] ?? null);
+                $refunds->markChanged($memo->getPrevious()['sales_receipt_id'] ?? null, (int) $memo->company_id);
             }
         });
 
         static::deleted(function (CreditMemo $memo): void {
-            app(SalesReceiptRefunds::class)->markChanged($memo->sales_receipt_id);
+            app(SalesReceiptRefunds::class)->markChanged($memo->sales_receipt_id, (int) $memo->company_id);
         });
     }
 

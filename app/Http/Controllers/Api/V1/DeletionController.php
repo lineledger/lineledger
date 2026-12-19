@@ -2,12 +2,11 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Enums\PermissionAction;
 use App\Models\ApiTombstone;
 use App\Models\CompanyApiKey;
-use App\Services\Access\PermissionResolver;
-use App\Support\Access\ApiRoutePermissionMap;
+use App\Support\Access\ApiReadableResources;
 use App\Support\Api\IsoTimestamp;
+use App\Support\Api\SingleValueParameters;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -26,6 +25,9 @@ class DeletionController extends ApiController
             ->whereIn('resource', $this->readableResources())
             ->orderBy('deleted_at')
             ->orderBy('id');
+
+        // `?since[]=…` can't be read as a timestamp: a 422 on since.
+        SingleValueParameters::refuseArrays($request, 'since');
 
         if ($request->has('since')) {
             $query->where('deleted_at', '>=', IsoTimestamp::toDatabase((string) $request->query('since', ''), 'since'));
@@ -63,15 +65,7 @@ class DeletionController extends ApiController
     {
         /** @var CompanyApiKey $key */
         $key = app('current_api_key');
-        $permissions = app(PermissionResolver::class)->forApiKey($key, app('current_company'));
 
-        $readable = [];
-        foreach (ApiRoutePermissionMap::RESOURCES as $resource => $activity) {
-            if ($key->hasAbility("{$resource}:read") && ($permissions === null || $permissions->allows($activity, PermissionAction::View))) {
-                $readable[] = $resource;
-            }
-        }
-
-        return $readable;
+        return ApiReadableResources::forKey($key, $this->company());
     }
 }

@@ -30,6 +30,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Register the two new addresses shown there with your provider. Run the migrations: a new
   `sso_sessions` table, pruned daily by `sso:prune-sessions`.
 
+- **Webhooks: LineLedger tells another system when a record changes.** Add an address under
+  **Settings → Webhooks** (linked from the API keys panel under Settings → Security), or let
+  an integration register its own with `POST /api/v1/webhook-endpoints`, and it is sent
+  `<resource>.created`, `.updated` and `.deleted` for every resource the REST API serves
+  (`invoices.updated`, `customers.created`, `bills.deleted`, …), whoever made the change: the
+  web app, the API, an import or a scheduled job. Each endpoint takes every event or the ones
+  you pick. The message is small and signed: it names the record and its `row_version`, and
+  the receiver reads the record with its own API key. `LineLedger-Signature` is an
+  HMAC-SHA256 of the time and the body with the endpoint's secret, which is shown once when
+  the endpoint is created or its secret rotated.
+  - **Who is told what.** An endpoint is sent only events about records that whoever set it
+    up may view (and, when an API key registered it, that the key's scopes cover), and the
+    delivery log shows each person and key only the rows they could read. This is asked when
+    the event happens and again at every attempt, so a retry is not sent once its reader may
+    no longer see the record or its key has expired. When that person is removed from the
+    organization, has their role changed or their account disabled, or the key is revoked or
+    rotated, the endpoint is paused and says why. Whoever turns it back on, points it at
+    another address or adds events to it takes it over: what was still waiting is dropped, and
+    from then on it is sent what they may view. If someone else changed the endpoint
+    meanwhile, the page says so instead of saving over it.
+  - **What an API key may do with them.** A key lists, reads, changes, rotates, tests and
+    deletes only the endpoints it registered itself; any other is a 404. Settings → Webhooks
+    shows them all. Registering them takes the `webhook-endpoints:write` scope by name:
+    `settings:write` doesn't include it, so a settings key you already have can't start
+    sending events anywhere. A key with full access can.
+  - **Retries and switching off.** A failed delivery is retried for about a day. After three
+    attempts in a row with no answer at all, an endpoint is left alone for 1, 5, then 15
+    minutes at a time and tried with one delivery after each, while the rest wait. An endpoint
+    that has failed 20 times in a row *and* has been failing for 24 hours is switched off and
+    whoever set it up and the organization's owners are emailed. Delivery is not guaranteed:
+    receivers should keep a periodic `updated_since` sync.
+  - **The page** shows each endpoint's status, last result and recent deliveries, with pause,
+    resume, turn back on, rotate secret, send test event, send again and delete. Managing
+    endpoints needs the **API keys** permission; creating one, changing its address, adding
+    events to it, turning it on and rotating its secret follow `TWO_FACTOR_REQUIRED_FOR=api`.
+  - **Where it may call.** Because these are addresses people type, LineLedger calls only
+    `https://` addresses on the public internet: private, loopback, link-local, cloud-metadata
+    and reserved addresses are refused when saved and again when called, the connection is
+    held to the address that was checked, and redirects are never followed. They are called
+    directly, never through `HTTPS_PROXY` or `ALL_PROXY`, so the server must be able to reach
+    them without a proxy. On a private network, `WEBHOOKS_ALLOW_PRIVATE_ADDRESSES=true` allows
+    private addresses.
+  - **Other work goes first.** Only three of an organization's deliveries are on the queue at
+    once (`WEBHOOKS_MAX_QUEUED`) and the rest follow as those finish, so no organization's
+    backlog holds up another's webhooks, or mail and backups. `WEBHOOKS_QUEUE` names a queue
+    of their own for a worker to take last (`queue:work --queue=default,webhooks`). The Docker
+    and App Platform setups do that; with the setting empty, webhooks go on the default queue
+    and an upgraded server needs no change. On Forge, change the worker's command first and
+    set `WEBHOOKS_QUEUE=webhooks` second.
+  - **An off switch.** `WEBHOOKS_ENABLED=false` turns webhooks off for the whole
+    installation: nothing is sent any more, retries, test events and deliveries already on
+    the queue included; no event is recorded; Settings → Webhooks, its menu entry and
+    `/api/v1/webhook-endpoints` answer 404. Restart the queue worker after changing it.
+    Endpoints are kept and work again once it is back on. What happened in between is not
+    sent, and a delivery that was waiting goes only if its retry schedule (about a day) isn't
+    over; a receiver's `updated_since` sync covers the gap. In the same way, a delivery that
+    waited more than a day because no queue worker was running is dropped, not sent late.
+  - **To run it.** Run the migration: two new tables, `webhook_endpoints` and
+    `webhook_deliveries`, neither included in organization backups (a restored copy must not
+    call the original's receivers). Two new scheduled commands: `webhooks:dispatch` every
+    minute (retries) and `webhooks:prune` daily (delivery log older than 30 days). Deliveries
+    are queued jobs, so the queue worker and the scheduler must be running. Don't change
+    `APP_KEY` afterwards: stored signing secrets would have to be rotated.
+
 - **The REST API's OpenAPI spec is now an enforced contract.** Every request and
   response in the API test suite is checked against the served spec
   (`GET /api/v1/openapi.json`), so the document can no longer drift from what the
@@ -69,6 +133,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daily `idempotency:prune` job deletes expired keys. Run the migration (new
   `api_idempotency_keys` table, not included in organization backups).
 
+- **REST API: batch requests.** An integration can send up to 50 API operations in
+  one call with `POST /api/v1/batch`, so importing a shop's order history no longer
+  crawls along at 60 requests a minute. Each operation is a method, a path and a
+  body, and runs exactly as it would on its own: the same scopes, the same
+  permissions of whoever created the key, the same validation, idempotency,
+  `If-Match` and edit lock, the same audit trail, and the same answer. Each
+  succeeds or fails by itself and nothing is rolled back across operations; the
+  reply lists a status, headers and body for every one. A batch counts as one
+  request against the key's limit, and its operations count against a separate
+  allowance of 600 operations a minute per key; a batch that needs more than is
+  left is refused whole, before anything runs. A batch stops starting operations
+  once it has run for 20 seconds and answers `503 operation-not-run` for the ones
+  it didn't reach, so it always replies in full rather than being cut off by a
+  timeout. It stops the same way once its answers add up to 16 MB, so a batch of
+  large lists can't run the server out of memory after its writes were saved. An
+  operation whose own answer is over 16 MB is reported without it: a read gets
+  `422 response-too-large` (send it on its own), and a write keeps its status and
+  shows the record's id. A batch sent as more than 512 KB of JSON is refused whole,
+  before anything runs. A batch only reaches endpoints that take the API key. To
+  change the limits set `API_BATCH_MAX_OPERATIONS` (50), `API_BATCH_MAX_REQUEST_KB`
+  (512), `API_BATCH_OPERATIONS_PER_MINUTE` (600), `API_BATCH_TIME_BUDGET_SECONDS`
+  (20, which must stay well below PHP's `max_execution_time` and your proxy's
+  timeout) and `API_BATCH_RESPONSE_BUDGET_MB` (16, which must stay below a sixth of
+  PHP's `memory_limit`). The two sizes fit a `memory_limit` of 256M. No migration.
+
+- **Connect an app without copying an API key.** An app that supports it can now
+  send someone to LineLedger to approve it, instead of asking them to create a key
+  and paste it in. They log in, choose the organization and see what the app asks
+  for: its name (marked as not verified), the whole address the key will be sent to,
+  and the scopes, with a warning where their own role allows less, and another where
+  the address is on their own computer, which only a developer testing an app needs.
+  Approving takes what creating a key under Settings → Security takes: a role that can
+  create API keys, their password (or their identity provider), a fresh two-factor code
+  if they use two-factor authentication, and two-factor on their account and the owner's
+  where `TWO_FACTOR_REQUIRED_FOR` lists `api`. The app then swaps a one-time code
+  for the key at the new `POST /api/v1/connect/token`, so the key never passes
+  through the browser and LineLedger never calls an address the app supplied. The
+  key is an ordinary one: limited to the approved scopes and to the approver's role,
+  listed under API keys with a "Connected app" badge, and revoked there like any
+  other. Its scopes can be reduced there but not added to: an app that needs more asks
+  again. A link must name its scopes, so it can't ask for a full-access key. A code
+  lasts 10 minutes and works once; if the same complete exchange is made twice
+  within those 10 minutes, the key is revoked, and a wrong attempt on a good code is
+  written to the security log. If you run the installation, `CONNECT_LINK_ENABLED=false`
+  turns the link off for everyone, at whatever step they are; keys that apps already
+  received keep working until they are revoked. A new daily `connect:prune` job deletes
+  expired codes. Developers: see "Connect link" in `docs/api-v1.md`. Run the migration (a
+  new `api_connect_codes` table, not included in organization backups, and a
+  `connected_app_host` column on `company_api_keys`).
+
 - **REST API: conditional writes and incremental sync.** Every record the API
   serves now carries `row_version`, `created_at` and `updated_at`, and
   single-record responses send `ETag: "<row_version>"`. The version moves on any
@@ -85,6 +199,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   migrations: `row_version` and a sync index on the 23 tables the API serves, and a
   new `api_tombstones` table (not included in organization backups, so a restored
   organization starts a fresh sync).
+
+- **REST API: test a key with `GET /api/v1/me` (discussion #287).** An integration
+  can check its connection in one call: whether the key works, which organization it
+  belongs to (name, country, home currency, time zone and fiscal-year start), the
+  key's label, scopes and expiry, and what it can read, create, update and delete in
+  each resource. That last part applies both limits a request meets, the key's scopes
+  and the role of the person who created it, so a plug-in can say what is missing
+  before a sync fails; each report is listed on its own. A key that can write is also
+  told the closing date, so it can warn before posting into a closed period; a key
+  that can only read is not. Any valid key may call it, a missing, revoked or expired
+  key gets the usual `401`, and nothing in the answer identifies who created the key.
+  No migration.
+
+- **REST API: filter a list instead of downloading it (#287).** Lists take exact-match
+  filters: `type`, `subtype` and `is_active` on accounts
+  (`GET /api/v1/accounts?type=income,expense`); `email`, `account_no` and `is_active`
+  on customers, vendors and employees; `sku`, `type` and `is_active` on items;
+  `contact_id` on invoices, receipts, sales receipts, credit memos, sales orders,
+  bills and bill payments; and `is_active` on tax codes, tax agencies, payment
+  terms, payment methods, assets and asset categories. Every numbered document can be
+  asked for by its own number (`GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042`),
+  payments and sales receipts by `reference` and bills by `vendor_reference`, so an
+  online store can check whether an order is already recorded. These match the whole
+  value, where `search` also matches part of it. They combine with search,
+  sort, paging and `updated_since`. A value a filter can't use is a `422` naming the
+  parameter. These parameter names were ignored until now, so an integration that
+  already sends one gets the filtered list from this release on, or the `422` if its
+  value isn't valid. No migration.
+
+- **A customer number of your own (#346).** A customer's **Account no.** holds your
+  reference for them, such as their ID in an online store. It is on the customer
+  form's Profile tab, in a new optional column of the customer list (the list's new
+  Columns menu also switches Email and Phone on and off), and both the list's search
+  and global search find a customer by it. Over the API it is `account_no`:
+  `GET /api/v1/customers?account_no=…` finds the customer, and `search` matches it.
+  It reuses the field vendors already have, so a contact who is both a customer and
+  a vendor has one account number, and that number still prefills the memo on
+  payments to them. The memo of a cheque, expense or bill payment is prefilled only
+  from a vendor's number, never from the number of someone who is only a customer.
+  No migration.
 
 - **Reports over the REST API.** `GET /api/v1/reports/trial-balance`,
   `profit-and-loss`, `balance-sheet`, `cash-flow`, `general-ledger` (one account,
@@ -144,10 +298,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the rate again. The document's page marks it "as charged".
   - A line's discount can be an amount as well as a percentage (`line_discount_cents`
     with no percentage), which is how a shop's coupon arrives. The forms show it under
-    Disc % and keep it; typing a percentage replaces it. The API refused it before.
+    Disc % and keep it; typing a percentage replaces it. The API used to ignore it.
 
   A credit memo started from an invoice keeps the invoice's setting, stated tax and
-  amount discounts on the lines you leave as they are. Reports, tax returns and posting
+  amount discounts on the lines you leave as they are; credit part of a line's quantity
+  and that share of its amount discount is credited. Reports, tax returns and posting
   read the same stored figures as before, and existing documents are unchanged. Run the
   migration: `invoice_lines`, `sales_receipt_lines` and `credit_memo_lines` gain
   `tax_override_cents` and `secondary_tax_override_cents`, and `invoices`,
@@ -255,6 +410,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A credit memo started from an invoice keeps the invoice's tax codes.** **Actions →
+  Credit Memo** on an invoice put the customer's default tax code on every line the
+  invoice had left untaxed, so the credit came to more than the invoice: an invoice of
+  113.51 with untaxed shipping became a credit of 113.94. Lines brought in from an
+  invoice now keep their tax codes, none included; a line you add yourself still takes
+  the customer's default. No migration.
+
 - **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
   each Yukon employee had $98.56 a year too much territorial tax withheld. Pay dates before
   2027 calculate as before.
@@ -272,6 +434,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   maximum pensionable earnings, and CPP2 has no exemption. Such a pay also counts as
   pensionable earnings now, for the year to date and for T4 box 26. Pay runs already
   calculated keep their figures.
+
+- **REST API: contacts return `account_no` and `default_expense_account_id`.** Customers,
+  vendors and employees accepted both fields but never sent them back, so an
+  integration that read a contact, changed it and returned the whole record, as the
+  guide says to, cleared them. Both are in every contact response now, and a new test
+  compares what each API request accepts with what its resource returns so it can't
+  recur. The same check found that tax returns never returned
+  `excluded_journal_line_ids`; they do now. No migration.
+
+- **REST API: a malformed list parameter is a `422`, not a server error.** A list
+  called with an array where one value belongs (`?status[]=posted`, and the same for
+  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`, for
+  `bill_type` on bills and for `since` on the deletions feed), or with a `from` or
+  `to` that isn't a date, answered `500`. It now answers `422 validation-failed`
+  naming the parameter. A single value behaves as before. No migration.
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
   Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the
@@ -336,7 +513,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   table, with one row for each organization that writes over the API (not included in
   organization backups).
 
+- **A list over its limit is refused at once.** A document takes at most 1,000 lines,
+  but every line sent was checked before they were counted: 50,000 empty lines, a
+  150 KB request to the REST API, took up to 15 seconds and 600 MB of memory to be
+  refused, or ended in a server error where PHP may not use that much. The lines are
+  now counted first, for every list with a limit, in the REST API and the web app. The
+  message is the same, without an error for each line after it. Through the REST API,
+  a tax return's `adjustments`, a Flat Rate Scheme's `rates` and the `lines` of a sales
+  order fulfillment had no limit, and now take at most 1,000 as well. No migration.
+
 ### Security
+
+- **Only a key's creator or an owner can add scopes to it.** A key acts with the
+  permissions of the person who created it, so letting one do more, by adding scopes or
+  by clearing them for full access, is now for that person or an owner of the
+  organization. For a key with no recorded creator, it is for an owner. Anyone whose role
+  can manage API keys can still take scopes away, rename, rotate and revoke any key; a
+  rotated key belongs to whoever rotated it. Nobody can add scopes to a key that an app
+  received through the connect link. Existing keys keep the scopes they have. No migration.
+
+- **Password prompts allow six tries a minute.** Closing the books, changing a closed
+  period, signing out other sessions, deleting your account and approving an app now limit
+  tries the way the Confirm password page does: six a minute for each person, all of these
+  prompts together, then a message that says how long to wait. The right password, or a
+  confirmation from your identity provider, gives the tries back. No migration.
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
   from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):

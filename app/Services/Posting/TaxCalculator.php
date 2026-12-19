@@ -118,10 +118,11 @@ class TaxCalculator
      * The net is the gross divided by (1 + the two rates together), rounded
      * half away from zero as {@see TaxCode::taxFor()} rounds; the tax is the
      * gross less that. Two tax codes share the tax in proportion to their
-     * rates, with whatever rounding leaves over going to the first. So net +
-     * tax + secondary tax equals the gross exactly, and each has the gross's
-     * sign or is zero (a Discount line or a credit memo's re-charge is
-     * negative throughout).
+     * rates: the second code's share is rounded to the cent, half up, and the
+     * first takes the rest (so when equal rates split an odd number of cents,
+     * the extra cent is the second's). So net + tax + secondary tax equals the
+     * gross exactly, and each has the gross's sign or is zero (a Discount line
+     * or a credit memo's re-charge is negative throughout).
      *
      * Integer arithmetic only: the rates are scaled to whole numbers and each
      * division is done on a remainder, so no intermediate value can lose

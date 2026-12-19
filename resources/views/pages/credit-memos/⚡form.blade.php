@@ -3,6 +3,7 @@
 use App\Actions\Sales\SaveCreditMemo;
 use App\Enums\CreditMemoStatus;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Http\Requests\Api\V1\SalesLineRules;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Enums\DocumentLineType;
 use App\Enums\SalesDocumentKind;
@@ -156,6 +157,7 @@ new #[Title('Credit memo')] class extends Component
                 'total' => (int) $l->line_total_cents,
                 ...$this->specialLineState($l),
                 ...$this->statedLineState($l),
+                ...$this->invoiceLineState(),
             ])->all();
             $this->fillSalesLineAmounts();
             $this->stampStatedTaxBasis();
@@ -187,10 +189,11 @@ new #[Title('Credit memo')] class extends Component
         $this->contact_id = $invoice->contact_id;
         $this->memo = __('Credit for invoice :number', ['number' => $invoice->invoice_no]);
         // The credit is in the invoice's own terms: prices that include tax
-        // stay that way, and each line keeps the amount discount and the tax
-        // the invoice stated for it, so a line credited unchanged comes to
-        // exactly what was invoiced. A line this form can't reproduce (one
-        // with a markup) no longer matches its tax_basis and is worked out.
+        // stay that way, and each line keeps the tax codes (or none), the
+        // amount discount and the tax the invoice stated for it, so a line
+        // credited unchanged comes to exactly what was invoiced. A line this
+        // form can't reproduce (one with a markup) no longer matches its
+        // tax_basis and is worked out.
         $this->prices_include_tax = (bool) $invoice->prices_include_tax;
 
         // A Payment line belongs to the invoice alone; a credit memo can't carry one.
@@ -213,15 +216,91 @@ new #[Title('Credit memo')] class extends Component
             'total' => (int) $l->line_total_cents,
             ...$this->specialLineState($l),
             ...$this->statedLineState($l),
+            ...$this->invoiceLineState($l),
         ])->all();
 
         if ($lines !== []) {
             $this->lines = $lines;
             $this->fillSalesLineAmounts();
             $this->stampStatedTaxBasis();
+
+            return;
         }
 
+        // Nothing came from the invoice: the blank line takes the customer's
+        // defaults, as on any new credit memo.
         $this->applyContactDefaults();
+    }
+
+    /**
+     * What a line remembers of the invoice line it was prefilled from: that it
+     * was (so the customer's default tax code is never put on a line the
+     * invoice left untaxed), the quantity invoiced, and the amount discount
+     * that quantity carried (so crediting part of the line credits that part
+     * of the discount; see scaleInvoiceDiscount()). Blank on every other line.
+     *
+     * @return array{invoice_qty: string, invoice_discount_cents: int}
+     */
+    protected function invoiceLineState(?object $line = null): array
+    {
+        if ($line === null) {
+            return ['invoice_qty' => '', 'invoice_discount_cents' => 0];
+        }
+
+        return [
+            'invoice_qty' => (string) $line->quantity,
+            'invoice_discount_cents' => $line->line_discount_pct === null && $line->line_type === DocumentLineType::Standard
+                ? (int) $line->line_discount_cents
+                : 0,
+        ];
+    }
+
+    /**
+     * The quantity changed on a line prefilled from an invoice whose discount
+     * was an amount: that amount was off the whole quantity invoiced, so the
+     * part being credited takes the same share of it. Three at 10.00 with 9.00
+     * off cost 7.00 each, and crediting one of them credits 7.00, not 1.00.
+     * Rounded half away from zero and never more than the line comes to. A
+     * line the person entered themselves keeps its amount as it is.
+     */
+    protected function scaleInvoiceDiscount(int $i): void
+    {
+        $line = $this->lines[$i];
+        $invoiced = (int) round(((float) ($line['invoice_qty'] ?? 0)) * 10000);
+        $discount = (int) ($line['invoice_discount_cents'] ?? 0);
+
+        if ($invoiced <= 0 || $discount <= 0 || ($line['discount_pct'] ?? '') !== '' || ($line['line_type'] ?? 'standard') !== DocumentLineType::Standard->value) {
+            return;
+        }
+
+        $quantity = is_numeric($line['quantity'] ?? null) ? (int) round(((float) $line['quantity']) * 10000) : 0;
+
+        // Nothing credited, or a re-charge (a negative quantity): no discount.
+        if ($quantity <= 0) {
+            $this->lines[$i]['discount_cents'] = 0;
+
+            return;
+        }
+
+        // discount × quantity ÷ invoiced, half up, in whole cents. bcmath, as
+        // the product can pass what an integer holds.
+        $share = bcdiv(bcadd(bcmul((string) (2 * $discount), (string) $quantity), (string) $invoiced), (string) (2 * $invoiced), 0);
+
+        // Never more than the line comes to at the price now on it. (With no
+        // price typed yet there is nothing to hold it to; the line is worked
+        // out with the same limit either way.)
+        $price = Money::tryFromString(trim((string) ($line['unit_price'] ?? '')))?->cents;
+
+        if ($price !== null) {
+            $comesTo = bcdiv(bcmul((string) $quantity, (string) $price), '10000', 0);
+            $limit = bccomp($comesTo, '0') === 1 ? $comesTo : '0';
+
+            if (bccomp($share, $limit) === 1) {
+                $share = $limit;
+            }
+        }
+
+        $this->lines[$i]['discount_cents'] = (int) min((float) $share, (float) SalesLineRules::MAX_ADJUSTMENT_CENTS);
     }
 
     /**
@@ -248,6 +327,7 @@ new #[Title('Credit memo')] class extends Component
             'total' => 0,
             ...$this->specialLineDefaults(),
             ...$this->statedLineDefaults(),
+            ...$this->invoiceLineState(),
         ];
     }
 
@@ -294,6 +374,17 @@ new #[Title('Credit memo')] class extends Component
             // existing precedence.
             if (str_ends_with($key, '.account_id') && $value && empty($this->lines[$i]['tax_code_id'])) {
                 [$this->lines[$i]['tax_code_id'], $this->lines[$i]['secondary_tax_code_id']] = TaxCode::accountDefaultsForSales($value);
+            }
+
+            // Part of an invoice line credited: that part of its amount discount.
+            if (str_ends_with($key, '.quantity')) {
+                $this->scaleInvoiceDiscount($i);
+            }
+
+            // The discount itself was changed (a percentage typed, or the
+            // amount taken off): it no longer follows the invoice's.
+            if (str_ends_with($key, '.discount_pct') || str_ends_with($key, '.discount_cents')) {
+                $this->lines[$i]['invoice_discount_cents'] = 0;
             }
 
             $this->recalcLine($i);
@@ -356,8 +447,8 @@ new #[Title('Credit memo')] class extends Component
 
     /**
      * Ticking or clearing "Amounts include tax" changes what every price
-     * means, so every line is worked out again (and any tax stated for the
-     * old meaning goes).
+     * means, so every line is worked out again. A tax stated for a line stays:
+     * it is what the shop charged whichever way the prices are meant.
      */
     public function updatedPricesIncludeTax(): void
     {
@@ -390,6 +481,13 @@ new #[Title('Credit memo')] class extends Component
 
         if ($defaultTaxCodeId !== null) {
             foreach ($this->lines as $i => $line) {
+                // A line prefilled from an invoice keeps the invoice's tax
+                // codes, "none" included: taxing it here would credit more
+                // than was invoiced.
+                if (($line['invoice_qty'] ?? '') !== '') {
+                    continue;
+                }
+
                 if (! $line['tax_code_id']) {
                     $this->lines[$i]['tax_code_id'] = $defaultTaxCodeId;
                     $this->recalcLine($i);
@@ -1053,6 +1151,7 @@ new #[Title('Credit memo')] class extends Component
         @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
+        <x-sales-line.stated-tax-errors />
 
         <div class="flex items-center justify-between">
             <flux:button variant="filled" type="button" icon="plus" wire:click="addLine">{{ __('Add line') }}</flux:button>

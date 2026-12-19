@@ -167,7 +167,7 @@ it('refuses a stated tax that has no tax code, the wrong sign, or is out of rang
         ->assertJsonValidationErrors(['lines.0.tax_override_cents' => 'This line\'s amount is positive, so its tax can\'t be negative.']);
 
     // A Subtotal line has no tax code of its own, whatever is sent with it.
-    $this->postJson($path, [...$header, 'lines' => [[...$line, 'tax_code_id' => $this->gst->id], ['item_id' => $this->subtotalItem->id, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 0]]], $this->h)
+    $this->postJson($path, [...$header, 'lines' => [[...$line, 'tax_code_id' => $this->gst->id], ['item_id' => $this->subtotalItem->id, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 25]]], $this->h)
         ->assertStatus(422)
         ->assertJsonValidationErrors(['lines.1.tax_override_cents']);
 
@@ -176,6 +176,67 @@ it('refuses a stated tax that has no tax code, the wrong sign, or is out of rang
         ->assertJsonValidationErrors(['lines.0.tax_override_cents', 'lines.0.secondary_tax_override_cents']);
 
     expect($model::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
+})->with('documents that post tax');
+
+it('takes a stated tax of zero on a line with no tax code as nothing stated', function (string $kind) {
+    [$path, $header] = $this->documents[$kind];
+
+    // A connector that always sends the shop's per-line tax: 0 for an untaxed
+    // line, and 0 for the second tax of a line that has only one.
+    $created = $this->postJson($path, [...$header, 'lines' => [
+        ['description' => 'Gift card', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->sales->id, 'tax_override_cents' => 0, 'secondary_tax_override_cents' => 0],
+        ['description' => 'Kettle', 'quantity' => '1', 'unit_price_cents' => 10000, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 501, 'secondary_tax_override_cents' => 0],
+        ['item_id' => $this->subtotalItem->id, 'tax_override_cents' => 0, 'secondary_tax_override_cents' => 0],
+    ]], $this->h)->assertCreated()
+        ->assertJsonPath('data.lines.0.tax_override_cents', null)
+        ->assertJsonPath('data.lines.0.secondary_tax_override_cents', null)
+        ->assertJsonPath('data.lines.0.line_total_cents', 5000)
+        ->assertJsonPath('data.lines.1.tax_override_cents', 501)
+        ->assertJsonPath('data.lines.1.secondary_tax_override_cents', null)
+        ->assertJsonPath('data.lines.2.tax_override_cents', null)
+        ->assertJsonPath('data.total_cents', 15501)
+        ->json('data');
+
+    // Against a tax code, zero is a stated tax: the shop charged none on this line.
+    $this->postJson($path, [...$header, 'lines' => [
+        ['description' => 'Book', 'quantity' => '1', 'unit_price_cents' => 2000, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 0],
+    ]], $this->h)->assertCreated()
+        ->assertJsonPath('data.lines.0.tax_override_cents', 0)
+        ->assertJsonPath('data.lines.0.line_tax_cents', 0)
+        ->assertJsonPath('data.total_cents', 2000);
+
+    // And the first document goes back as it was read.
+    $read = $this->getJson("{$path}/{$created['id']}", $this->h)->assertOk()->json('data');
+    $sentBack = $this->patchJson("{$path}/{$read['id']}", $read, $this->h)->assertOk()->json('data');
+
+    expect(($this->comparable)($sentBack))->toBe(($this->comparable)($read));
+})->with('documents that post tax');
+
+it('refuses a stated tax on a tax code that has no tax agency', function (string $kind) {
+    [$path, $header, $model] = $this->documents[$kind];
+
+    app()->instance('current_company', $this->company);
+    $noAgency = TaxCode::create(['code' => 'WOO', 'name' => 'Shop tax', 'rate_basis_points' => 0, 'agency_id' => null, 'applies_to' => TaxAppliesTo::Both, 'is_recoverable' => true, 'is_active' => true]);
+    app()->forgetInstance('current_company');
+
+    $line = ['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 10000, 'account_id' => $this->sales->id];
+
+    // With no agency there is no payable account: the 5.00 would have posted to income.
+    $this->postJson($path, [...$header, 'lines' => [[...$line, 'tax_code_id' => $noAgency->id, 'tax_override_cents' => 500]]], $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['lines.0.tax_override_cents' => 'Tax code WOO has no tax agency, so a tax amount on it has nowhere to post. Give the tax code a tax agency first.']);
+
+    $this->postJson($path, [...$header, 'lines' => [[...$line, 'tax_code_id' => $this->gst->id, 'secondary_tax_code_id' => $noAgency->id, 'secondary_tax_override_cents' => 700]]], $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['lines.0.secondary_tax_override_cents']);
+
+    expect($model::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
+
+    // A stated zero posts nothing, so it is fine.
+    $this->postJson($path, [...$header, 'lines' => [[...$line, 'tax_code_id' => $noAgency->id, 'tax_override_cents' => 0]]], $this->h)
+        ->assertCreated()
+        ->assertJsonPath('data.tax_cents', 0)
+        ->assertJsonPath('data.total_cents', 10000);
 })->with('documents that post tax');
 
 // ---- prices that include tax ---------------------------------------------------
@@ -357,6 +418,59 @@ it('records an online order to the cent: a coupon, two taxes as charged and tax-
         ->assertJsonPath('data.lines.0.line_subtotal_cents', 2409)
         ->assertJsonPath('data.lines.1.line_total_cents', 850)
         ->assertJsonPath('data.lines.1.line_subtotal_cents', 759);
+});
+
+it('records a sales receipt at the same amounts through POST /batch as sent alone', function () {
+    $order = [
+        'receipt_date' => '2026-03-11',
+        'deposit_to_account_id' => $this->undeposited->id,
+        'reference' => 'ch_batched',
+        'prices_include_tax' => true,
+        'lines' => [
+            ['description' => 'Ceramic mug', 'quantity' => '2', 'unit_price_cents' => 1499, 'line_discount_cents' => 300, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id, 'secondary_tax_code_id' => $this->pst->id, 'tax_override_cents' => 121, 'secondary_tax_override_cents' => 168],
+            ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'account_id' => $this->sales->id, 'tax_code_id' => $this->vat->id],
+        ],
+    ];
+
+    // The same lines with neither the setting nor a stated tax, on both sides
+    // of it in the batch: an operation may not pick either up from another.
+    $plain = ['prices_include_tax' => false, 'lines' => array_map(fn (array $line): array => collect($line)->except(['tax_override_cents', 'secondary_tax_override_cents'])->all(), $order['lines'])] + $order;
+
+    $alone = $this->postJson('/api/v1/sales-receipts', $order, $this->h)->assertCreated()->json('data');
+    $plainAlone = $this->postJson('/api/v1/sales-receipts', $plain, $this->h)->assertCreated()->json('data');
+
+    $operation = fn (array $body): array => ['method' => 'POST', 'path' => '/sales-receipts', 'body' => $body];
+    $batch = $this->postJson('/api/v1/batch', ['operations' => [$operation($plain), $operation($order), $operation($plain)]], $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.*.status', [201, 201, 201])
+        ->json('data.*.body.data');
+
+    // Everything but what belongs to one document: its id, number, entry and times.
+    $amounts = fn (array $document): array => collect(($this->comparable)($document))->except(['id', 'sales_receipt_no', 'journal_entry_id', 'created_at', 'posted_at'])->all();
+
+    expect($amounts($batch[1]))->toBe($amounts($alone))
+        ->and($amounts($batch[0]))->toBe($amounts($plainAlone))
+        ->and($amounts($batch[2]))->toBe($amounts($plainAlone))
+        // The prices added up, 26.98 + 29.97, with the mugs' tax as stated and
+        // the tea's taken out of its price.
+        ->and($batch[1]['total_cents'])->toBe(5695)
+        ->and(array_column($batch[1]['lines'], 'line_tax_cents'))->toBe([121, 499])
+        ->and(array_column($batch[1]['lines'], 'secondary_tax_cents'))->toBe([168, 0])
+        // Plain prices, tax on top: more than the shop charged.
+        ->and($batch[0]['total_cents'])->toBeGreaterThan(5695);
+
+    // And it posts the same entry, leg for leg.
+    $journal = fn (array $document): array => ($this->journal)(SalesReceipt::class, $document['id']);
+
+    expect($journal($batch[1]))->toBe($journal($alone))
+        ->and($journal($alone))->toBe([
+            ['1200', 5695, 0],
+            ['4000', 0, 4907],
+            ['2200', 0, 121],
+            ['2210', 0, 667],
+        ])
+        ->and($journal($batch[0]))->toBe($journal($plainAlone))
+        ->and($journal($batch[2]))->toBe($journal($plainAlone));
 });
 
 it('says in the invoice-lines search when a line\'s price includes tax', function () {
@@ -541,6 +655,51 @@ it('holds an invoice\'s own discount to its limit on the gross amounts it is tak
         ->assertJsonPath('data.document_discount_cents', 2_000_000_000)
         ->assertJsonPath('data.total_cents', 500_000_000);
 });
+
+it('reads a credit memo with Discount item lines and sends it back unchanged, whichever way its prices are meant', function (bool $pricesIncludeTax) {
+    app()->instance('current_company', $this->company);
+    $percentOff = Item::factory()->create(['name' => 'Promo', 'type' => ItemType::Discount, 'income_account_id' => $this->sales->id, 'default_rate_pct' => '10', 'default_price_cents' => 0]);
+    $amountOff = Item::factory()->create(['name' => 'Voucher', 'type' => ItemType::Discount, 'income_account_id' => $this->sales->id, 'default_rate_pct' => null, 'default_price_cents' => 150]);
+    app()->forgetInstance('current_company');
+
+    $created = $this->postJson('/api/v1/credit-memos', [
+        'contact_id' => $this->customer->id,
+        'credit_memo_date' => '2026-03-12',
+        'prices_include_tax' => $pricesIncludeTax,
+        'lines' => [
+            ['description' => 'Mug', 'quantity' => '2', 'unit_price_cents' => 1499, 'line_discount_cents' => 300, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id, 'secondary_tax_code_id' => $this->pst->id, 'tax_override_cents' => 121, 'secondary_tax_override_cents' => 168],
+            ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'account_id' => $this->sales->id, 'tax_code_id' => $this->vat->id],
+            ['item_id' => $this->subtotalItem->id],
+            // 10% of the subtotal above, with the tax the shop took back on it.
+            ['item_id' => $percentOff->id, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => -26],
+            // A fixed 1.50 off, from the item's default amount.
+            ['item_id' => $amountOff->id, 'tax_code_id' => $this->gst->id],
+        ],
+    ], $this->h)->assertCreated()
+        ->assertJsonPath('data.prices_include_tax', $pricesIncludeTax)
+        ->assertJsonPath('data.lines.3.line_type', 'discount')
+        ->assertJsonPath('data.lines.3.rate_pct', '10.0000')
+        ->assertJsonPath('data.lines.3.tax_override_cents', -26)
+        ->assertJsonPath('data.lines.4.unit_price_cents', -150)
+        ->json('data');
+
+    // A Discount line comes back with a negative price and a Subtotal with a
+    // null account; both go back exactly as read.
+    $read = $this->getJson("/api/v1/credit-memos/{$created['id']}", $this->h)->assertOk()->json('data');
+
+    expect($read['lines'][3]['unit_price_cents'])->toBeLessThan(0)
+        ->and($read['lines'][2]['account_id'])->toBeNull();
+
+    $sentBack = $this->putJson("/api/v1/credit-memos/{$read['id']}", $read, $this->h)->assertOk()->json('data');
+
+    expect(($this->comparable)($sentBack))->toBe(($this->comparable)($read))
+        ->and($sentBack['total_cents'])->toBe($created['total_cents']);
+
+    // And a second time, from what the first update returned.
+    $again = $this->putJson("/api/v1/credit-memos/{$read['id']}", $sentBack, $this->h)->assertOk()->json('data');
+
+    expect(($this->comparable)($again))->toBe(($this->comparable)($read));
+})->with(['prices that include tax' => [true], 'tax on top' => [false]]);
 
 // ---- a copy over the API ----------------------------------------------------------
 

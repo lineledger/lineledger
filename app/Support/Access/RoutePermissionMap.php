@@ -167,8 +167,10 @@ final class RoutePermissionMap
         'settings.backup-and-export' => Activity::Backup,
         'settings.backup' => Activity::Backup,
         'settings.stripe' => Activity::CompanySettings,
+        'settings.api-keys' => Activity::ApiKeys,
         'migration' => Activity::DataImport,
         'settings.users-and-roles' => [Activity::Users, Activity::Invitations, Activity::Roles],
+        'settings.webhooks' => Activity::ApiKeys,
         'settings.roles' => Activity::Roles,
         'reports.role-permissions' => Activity::Roles,
     ];
@@ -192,6 +194,8 @@ final class RoutePermissionMap
         'deadlines.suggestions' => PermissionAction::Create,
         'settings.stripe.connect' => PermissionAction::Modify,
         'settings.stripe.disconnect' => PermissionAction::Modify,
+        // Approving a connection creates an API key.
+        'settings.api-keys.connect' => PermissionAction::Create,
         'settings.backup.download' => PermissionAction::View,
     ];
 

@@ -186,14 +186,16 @@ final class SalesReceiptRefunds
      * changed, but what it reports (refunded_cents, its refunds) and what a
      * client may do with it did: an If-Match read before the refund must not
      * let a void through after it, and a sync has to see the receipt again.
+     *
+     * @param  int  $companyId  the refund's organization, which is the receipt's too
      */
-    public function markChanged(int|string|null $salesReceiptId): void
+    public function markChanged(int|string|null $salesReceiptId, int $companyId): void
     {
         if ($salesReceiptId === null) {
             return;
         }
 
-        $this->depositedReceipts->markChanged(['customer' => [], 'sales' => [(int) $salesReceiptId]]);
+        $this->depositedReceipts->markChanged(['customer' => [], 'sales' => [(int) $salesReceiptId]], $companyId);
     }
 
     private function day(mixed $date): string

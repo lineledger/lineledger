@@ -33,6 +33,10 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
             {{ __('Each key in the list shows its prefix and last four characters, a status badge (Active, Expired, or Revoked — an Active key within seven days of its expiry also carries an Expires soon badge), a Full access badge or one badge per scope, when it was created, when it was last used, and when it expires. Every key that has not been revoked has an Edit button, a Rotate button, and a red trash button. Edit changes the label or scopes without changing the key value, so the integration keeps working; it cannot change the expiry. Rotate asks you to confirm, then mints a replacement with the same label and scopes and stops the current value working immediately, so paste the new key in straight away. The replacement never expires, even if the old key had an expiry — to keep an expiry, create a new key with the window you want and revoke the old one instead. The trash button revokes the key for good once you confirm "Revoke this API key?". An expired key still shows those buttons, but none of them does anything: it cannot be edited, rotated, or revoked, so create a new one.') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('A key acts with the permissions of the person who created it, so letting one do more is up to them or the Owner. Anyone who can manage API keys can take scopes away from a key, rename it, or revoke it; only its creator or the Owner can add scopes to it, or clear them for full access. The replacement you get from Rotate is yours: it keeps the scopes and acts with your permissions. Nobody can add scopes to a key that a connected app received.') }}
+        </flux:text>
+
         <x-docs.figure
             src="{{ asset('docs/screenshots/api/api-key.png') }}"
             alt="{{ __('The API keys section on Settings → Security listing an Active key with scope badges, a key marked Expires soon, and a Revoked key, with Edit, Rotate, and a red trash button on each live row') }}"
@@ -43,6 +47,32 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
             {{ __('The full key is shown once, at creation or rotation. If you lose it you cannot recover it — you rotate or create a new key and revoke the old one. Treat keys like passwords and never commit them to source control.') }}
         </x-docs.callout>
 
+        {{-- ─────────────── Connect an app without copying a key ─────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Connect an app without copying a key') }}</flux:heading>
+        <flux:text>
+            {{ __('An app that supports the connect link gets its key by itself. It sends you to LineLedger, where you log in, choose the organization and see what the app is asking for: its name, the address the key will be sent to, and the scopes. Approve, and the app receives a key limited to those scopes. Nobody copies or pastes anything. Approving takes what creating a key by hand takes: a role that can create API keys, your password, and a fresh two-factor code if you use two-factor authentication.') }}
+        </flux:text>
+
+        <x-docs.callout type="warning">
+            {{ __('The name on the approval screen is whatever the app calls itself, and LineLedger cannot verify it. The address the key will be sent to is what counts. Approve only when you started the connection yourself, from the app. The key then appears under Settings → Security → API keys with a Connected app badge, acts with your own permissions like any key you create, and is revoked there the same way.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="warning">
+            {{ __('If the approval screen warns that the key would go to a program on this computer, select Cancel unless you are a developer testing an app you are building. Never copy the address of the page that opens after you approve, and never send it to anyone.') }}
+        </x-docs.callout>
+
+        <flux:text>
+            {{ __('You can take scopes away from a connected app\'s key, but nobody can add any: it does what you approved, or less. If the app needs more, connect it again from the app, approve what it asks for, and revoke the old key.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('The people who run your LineLedger installation can turn the connect link off. The app’s link then shows a page that says so: create an API key as described above and paste it into the app instead. Apps you connected before that keep working.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('If you are building the app: send the browser to /connect/authorize with app_name, scopes, redirect_uri, state, code_challenge and code_challenge_method=S256, then swap the code your redirect address receives at POST /api/v1/connect/token, with your code_verifier. A code lasts 10 minutes and works once. Scopes are required, so a key with full access cannot be requested this way. The integration guide (docs/api-v1.md in the source, section 1.4) walks through it.') }}
+        </flux:text>
+
         {{-- ───────────────────────── Authentication ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Authentication') }}</flux:heading>
         <flux:text>
@@ -51,11 +81,14 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
         <pre class="bg-muted rounded p-4 overflow-x-auto text-sm"><code>Authorization: Bearer YOUR_API_KEY
 # or
 X-Api-Key: YOUR_API_KEY</code></pre>
+        <flux:text>
+            {{ __('To check a key, send it with GET /me. Any valid key may call it, whatever its scopes, and it only reads, so an integration can put it behind a Test connection button. The answer names the organization the key belongs to, with its country, home currency and time zone; the key\'s label, scopes and expiry; and what the key can read, create, update and delete in each resource once its scopes and the role of the person who created it are both applied. A key that can create, update or delete something is also given the organization\'s closing date (lock_date); it is null for a key that can only read, and when no period is closed. A key that is missing, invalid, revoked or expired gets a 401 instead.') }}
+        </flux:text>
 
         {{-- ───────────────────────────── Scopes ───────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Scopes') }}</flux:heading>
         <flux:text>
-            {{ __('Scopes come in two tiers. A domain scope is written domain:action — sales, purchases, banking, accounting, inventory, tax, or settings, each with read or write — and grants every resource under that domain. Open Refine by resource under a domain in the Create API key dialog to grant narrower resource scopes instead, such as invoices:read or invoices:write, and the badge on the key shows exactly that. Each endpoint checks its own resource scope (invoices:write for POST /invoices), and a key holding the parent domain scope satisfies it as a superset. A write scope also grants read. A key with no scopes selected has full access. A request whose key lacks the scope returns 403.') }}
+            {{ __('Scopes come in two tiers. A domain scope is written domain:action — sales, purchases, banking, accounting, inventory, tax, or settings, each with read or write — and grants every resource under that domain. Open Refine by resource under a domain in the Create API key dialog to grant narrower resource scopes instead, such as invoices:read or invoices:write, and the badge on the key shows exactly that. Each endpoint checks its own resource scope (invoices:write for POST /invoices), and a key holding the parent domain scope satisfies it as a superset. A write scope also grants read. A key with no scopes selected has full access. Webhook endpoints are the one resource no domain scope covers: a key has webhook-endpoints:read or webhook-endpoints:write only when it is given them by name. A request whose key lacks the scope returns 403.') }}
         </flux:text>
 
         <x-docs.figure
@@ -123,6 +156,24 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             {{ __('Every write made through the API is recorded in the organization\'s audit log and attributed to the key that made it, not to a user — so automated activity is easy to tell apart from manual work. Creating, editing, rotating, and revoking keys are logged as security events. Removing a member or lowering their role also revokes, on the spot, every API key that person created for the organization — so hand a departing admin\'s integrations a fresh key minted by someone who stays. The API keys panel is pinned to the organization it opened for, so opening another organization in a new tab from the switcher never re-targets a key you are creating or revoking — the panel\'s heading tells you which organization it manages.') }}
         </flux:text>
 
+        {{-- ──────────────────────────── Webhooks ──────────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Webhooks') }}</flux:heading>
+        <flux:text>
+            {{ __('Instead of asking over and over what changed, have LineLedger tell you. Add an address under Settings → Webhooks, or let an integration register its own with POST /webhook-endpoints, and each time a record is created, updated or deleted LineLedger sends that address a small signed message, whoever made the change: someone in the web app, the API, an import or a recurring document.') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('Events') }} — {{ __('one each for created, updated and deleted on every resource, named like invoices.updated or customers.created. An endpoint takes all of them or the ones you pick.') }}</li>
+            <li>{{ __('The message') }} — {{ __('names the record, its row_version and where to read it, and nothing more. The receiving system reads the record with its own API key, so the key\'s scopes and its creator\'s role still decide what it sees.') }}</li>
+            <li><code>LineLedger-Signature</code> — {{ __('each message is signed with the endpoint\'s secret (an HMAC-SHA256 of the time and the body). The secret is shown once, when the endpoint is created or its secret rotated.') }}</li>
+            <li>{{ __('Who is told what') }} — {{ __('an endpoint is sent only messages about records that whoever set it up may view (and, when an API key registered it, that the key\'s scopes cover). If that person is removed, has their role changed or their account disabled, or the key is revoked, the endpoint is paused and says why. Whoever turns it back on, points it at another address or adds events to it takes it over: what was still waiting is dropped, and from then on it is sent what they may view.') }}</li>
+            <li>{{ __('Retries') }} — {{ __('any 2xx answer within 10 seconds counts as delivered. A failed delivery is tried again for about a day, and while an address doesn\'t answer at all, one delivery at a time tries it, at most every 15 minutes, and the rest wait. An endpoint that has failed 20 times in a row and has been failing for 24 hours is switched off, whoever set it up and the organization\'s owners are emailed, and nothing is sent until someone turns it back on.') }}</li>
+            <li>{{ __('No guarantee') }} — {{ __('a message can arrive twice or out of order, and one can be lost: it waits in memory until the request that caused it ends. Compare row_version with the copy you hold, and keep a regular updated_since sync; it is required, not optional.') }}</li>
+            <li>{{ __('Addresses') }} — {{ __('must start with https:// and be on the public internet. Private, local, cloud-metadata and reserved network addresses are refused, and redirects are not followed.') }}</li>
+        </ul>
+        <flux:text>
+            {{ __('Managing webhook endpoints needs the API keys permission, and the webhook-endpoints scope over the API, where a key sees and changes only the endpoints it registered itself. Settings → Webhooks shows them all. Endpoints are not included in organization backups, so a restored copy never calls the original\'s addresses.') }}
+        </flux:text>
+
         {{-- ───────────────────────── Best practices ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Best practices') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
@@ -130,6 +181,8 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Generate a separate, narrowly-scoped key per integration, with an expiry, so you can revoke one without breaking the others.') }}</li>
             <li>{{ __('Handle 422 by surfacing the message to the operator; do not auto-retry.') }}</li>
             <li>{{ __('Handle 423 by waiting for Retry-After and retrying a few times — not in a tight loop. If the record is still being edited, queue the change and try again later.') }}</li>
+            <li>{{ __('Importing a backlog? Send it through POST /batch, up to 50 operations and 512 KB of JSON at a time, and give each operation an idempotency_key so a batch that was cut off can simply be sent again.') }}</li>
+            <li>{{ __('Read the status of every entry in a batch\'s reply. 503 operation-not-run means the batch had run for 20 seconds, or its answers had reached 16 MB, before it got to that operation: send it in another batch, without the ones that ran. 422 response-too-large means a list is too large for any batch: send it on its own, or ask for fewer records with per_page.') }}</li>
             <li>{{ __('Idempotency: posting the same invoice twice creates two invoices. Supply your own document number on create — a retried request that would duplicate it gets a 422 instead of a second document.') }}</li>
             <li>{{ __('Read balance_cents off an invoice and unapplied_cents off a receipt instead of doing the arithmetic yourself; the server\'s figures already account for credits and reconciled balances.') }}</li>
         </ul>
@@ -157,15 +210,21 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         {{-- ─────────────── What's new in 1.6.0 for integrators ─────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What\'s new in 1.6.0 for integrators') }}</flux:heading>
         <flux:text>
-            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields that used to be ignored (see Line discounts below) or changes a receipt that a deposit holds (see deposit_id below). Everything else new is opt-in:') }}
+            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields, headers or list parameters that used to be ignored and are now read (see Line discounts, Tax as it was charged and Exact-match filters below), if it changes a payment that a deposit holds or puts a foreign-currency payment on a deposit (see deposit_id below), if it moves a refunded credit memo to another customer, if its lines used to be saved in another order than it sent them (see Line order below), if it sends more than 1,000 tax return adjustments, flat rates or fulfillment lines, which had no limit, or if the record it is about changes while it waits its turn (see One write at a time below). Everything else new is opt-in:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>
             <li>{{ __('Problem details') }} — {{ __('every error carries type, title, status and detail (RFC 9457) next to message. The type ends in a stable name, such as period-locked, that opens a page explaining it.') }}</li>
+            <li>{{ __('Connect link') }} — {{ __('an app can send someone to /connect/authorize to approve it, then swap the code it gets back for an API key at POST /connect/token, so nobody copies a key. See Connect an app without copying a key, above.') }}</li>
             <li><code>Idempotency-Key</code> — {{ __('send one on any POST and a retry returns the stored response instead of creating or posting twice.') }}</li>
+            <li><code>GET /me</code> — {{ __('tests a key: the organization it is for, its scopes and expiry, and what it can do with each resource once its scopes and its creator\'s role are both applied.') }}</li>
+            <li><code>POST /batch</code> — {{ __('up to 50 operations in one request, each checked and run as if it had been sent on its own, with a status and a body per operation. A batch counts as one request; its operations count against the key\'s own allowance of 600 a minute.') }}</li>
             <li><code>ETag</code> / <code>If-Match</code> — {{ __('every record carries row_version; send it back as If-Match and a write that would overwrite someone else\'s change is refused with 412.') }}</li>
+            <li>{{ __('One write at a time') }} — {{ __('an organization\'s writes wait for each other, so you can send several at once and none is lost to another that arrived in the same second. If the record a request is about changes while it waits, nothing is saved: the answer is 412 if the request carried If-Match, otherwise a 5xx. Read the record again, or send the same request again. Before, whichever came last won.') }}</li>
             <li><code>updated_since</code> — {{ __('every list can return only what changed since your last sync, paged by cursor, and GET /deletions lists what was deleted.') }}</li>
             <li><code>is_active</code> — {{ __('customers, vendors and employees now return it, so a sync can tell when someone was made inactive. An invoice or payment posted to a customer doesn\'t count as a change to them.') }}</li>
+            <li>{{ __('Exact-match filters') }} — {{ __('lists can be narrowed instead of downloaded whole: type, subtype and is_active on accounts, email, account_no and is_active on customers, vendors and employees, sku, type and is_active on items, contact_id on a customer\'s or vendor\'s documents, a document\'s own number (invoice_no, sales_receipt_no and so on), reference on payments and sales receipts, vendor_reference on bills, and is_active on tax codes, tax agencies, payment terms, payment methods, assets and asset categories. A number or reference matches only in full, so a store can check whether an order is already recorded. A value a filter can\'t use is a 422 naming the parameter. These names were ignored before 1.6.0, so check that you don\'t already send one.') }}</li>
+            <li><code>account_no</code> — {{ __('your own number for a customer, such as their ID in an online store. Contacts now return it, and default_expense_account_id, which they accepted but never sent back, so an update that returned the whole record cleared both. The customer form and list show the number, and search finds a customer by it.') }}</li>
             <li>{{ __('Reports') }} — {{ __('GET /reports/trial-balance, profit-and-loss, balance-sheet, cash-flow, general-ledger, ar-aging, ap-aging and sales-tax, with the same figures as the app and the AI assistant, and GET /invoice-lines. A new read-only reports:read scope covers them.') }}</li>
             <li>{{ __('Sales receipts') }} — {{ __('/sales-receipts records a sale that was paid on the spot, with no invoice, such as an online order paid at checkout. The customer is optional, reference takes the payment processor\'s transaction ID, and it has post and void like any document. It is not /receipts, which are payments against invoices. Its scopes are sales-receipts:read and sales-receipts:write.') }}</li>
             <li>{{ __('Card payouts') }} — {{ __('a deposit line accepts sales_receipt_id, so one deposit records a card payout: the sales receipts it covers, plus a negative line for the processor\'s fee.') }}</li>
@@ -174,6 +233,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Tax as it was charged') }} — {{ __('for a sale another system has already taxed, such as an online order. Lines on invoices, sales receipts and credit memos take tax_override_cents and secondary_tax_override_cents, the tax for each of the line\'s tax codes to use in place of the computed amount. prices_include_tax on the document makes its prices gross, with the tax taken out of each line\'s amount. And a line\'s discount can be an amount: line_discount_cents with no percentage. All three are returned on every read, and an update that leaves prices_include_tax out keeps the setting the document has.') }}</li>
             <li><code>deposit_id</code> — {{ __('payments and sales receipts report which deposit holds them. While one does, voiding the receipt, or changing its amount or the account it was received into, is refused with a 422 that names the deposit: take it off the deposit first. A foreign-currency payment or sales receipt can no longer be put on a deposit; receive it straight into the bank account.') }}</li>
             <li>{{ __('Line order') }} — {{ __('lines are saved in the order you send them. A line sent without a description used to be saved after the lines that had one.') }}</li>
+            <li>{{ __('Webhooks') }} — {{ __('register an address and LineLedger sends it a small signed message whenever a record is created, updated or deleted. See Webhooks above.') }}</li>
         </ul>
         <flux:text>
             {{ __('The integration guide (docs/api-v1.md in the source) has the details, and what changed for integrators in every release from 1.3.0 to 1.5.6.') }}

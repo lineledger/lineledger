@@ -1,17 +1,15 @@
 <?php
 
-use App\Concerns\PasswordValidationRules;
 use App\Livewire\Actions\Logout;
 use App\Models\Company;
 use App\Models\User;
 use App\Support\Security\IdentityConfirmation;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 new class extends Component {
-    use PasswordValidationRules;
-
     public string $password = '';
 
     /**
@@ -34,16 +32,12 @@ new class extends Component {
             ]);
         }
 
-        if (IdentityConfirmation::usesProvider($user)) {
-            if (! IdentityConfirmation::passes($user, '')) {
-                throw ValidationException::withMessages(['password' => IdentityConfirmation::refusal($user)]);
-            }
+        $this->validate([
+            'password' => [Rule::requiredIf(! IdentityConfirmation::usesProvider($user)), 'string'],
+        ]);
 
-            $this->resetErrorBag();
-        } else {
-            $this->validate([
-                'password' => $this->currentPasswordRules(),
-            ]);
+        if (! IdentityConfirmation::passes($user, $this->password)) {
+            throw ValidationException::withMessages(['password' => IdentityConfirmation::refusal($user)]);
         }
 
         tap(Auth::user(), $logout(...))->delete();

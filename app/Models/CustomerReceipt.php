@@ -73,6 +73,7 @@ class CustomerReceipt extends Model
                     ->where('company_id', $receipt->company_id)
                     ->whereKey($receipt->credit_memo_id)
                     ->value('sales_receipt_id'),
+                (int) $receipt->company_id,
             );
         };
 

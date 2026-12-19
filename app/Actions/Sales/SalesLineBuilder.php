@@ -37,9 +37,12 @@ use Illuminate\Validation\ValidationException;
  *  - tax_override_cents / secondary_tax_override_cents is the tax for the line's
  *    first / second tax code, used and stored in place of the computed amount, so
  *    a repost or an edit of another line keeps it. One with no tax code beside it
- *    is refused: with no code there is no agency to post the tax to, so the
- *    poster would skip it and its rounding plug would push it into income. Its
- *    sign must agree with the line's amount.
+ *    is refused, and so is one whose tax code has no tax agency: either way there
+ *    is no payable account to post the tax to, so the poster would skip it and
+ *    its rounding plug would push it into income. A stated 0 with no tax code
+ *    states nothing and is dropped (a connector that always sends the shop's
+ *    per-line tax sends 0 for an untaxed line). Its sign must agree with the
+ *    line's amount.
  *  - $pricesIncludeTax makes every price a gross one. The amounts stored are the
  *    same as ever: line_subtotal_cents is the net, the two tax columns the tax and
  *    line_total_cents the gross, so nothing that reads a saved line has to know.
@@ -142,9 +145,27 @@ final class SalesLineBuilder
             // After the switch, which takes the tax codes off a Subtotal or
             // Payment line: a tax amount on either has no code to belong to.
             foreach (['tax_override_cents' => 'tax_code', 'secondary_tax_override_cents' => 'secondary_tax_code'] as $key => $code) {
-                if ($input[$key] !== null && $input[$code] === null) {
+                // No tax, on a line with no tax code: nothing was stated.
+                if ($input[$key] === 0 && $input[$code] === null) {
+                    $input[$key] = null;
+                }
+
+                if ($input[$key] === null) {
+                    continue;
+                }
+
+                if ($input[$code] === null) {
                     throw ValidationException::withMessages([
                         "lines.{$index}.{$key}" => __('A tax amount needs its tax code on the same line: without one there is no tax agency to post it to.'),
+                    ]);
+                }
+
+                // The posters credit a line's tax to its tax code's agency. A
+                // code with no agency has no payable account, so the tax would
+                // be left out of the entry and plugged into income instead.
+                if ($input[$key] !== 0 && $input[$code]->agency_id === null) {
+                    throw ValidationException::withMessages([
+                        "lines.{$index}.{$key}" => __('Tax code :code has no tax agency, so a tax amount on it has nowhere to post. Give the tax code a tax agency first.', ['code' => $input[$code]->code]),
                     ]);
                 }
             }

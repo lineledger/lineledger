@@ -245,7 +245,7 @@ it('opens a tax-inclusive document with the box ticked, and saves it back unchan
         ->and($document->fresh()->total_cents)->toBe(14200);
 })->with('the three forms');
 
-it('re-works every line when the box is ticked or cleared', function (string $kind) {
+it('re-works every line when the box is ticked or cleared, and keeps the tax a line states', function (string $kind) {
     $document = shopDocument($kind, [
         ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 1000, 'tax_code_id' => $this->vat->id],
         ['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 10000, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 501],
@@ -260,16 +260,17 @@ it('re-works every line when the box is ticked or cleared', function (string $ki
         ->assertSet('lines.0.total', 3000)
         ->assertSet('lines.0.subtotal', 2500)
         ->assertSet('lines.0.tax', 500)
-        // A tax stated for a net price says nothing about a gross one.
-        ->assertSet('lines.1.tax_override', null)
+        // What the shop charged is still what it charged: 5.01, now inside the 100.00.
+        ->assertSet('lines.1.tax_override', 501)
         ->assertSet('lines.1.total', 10000)
-        ->assertSet('lines.1.tax', 476)
-        ->assertSet('lines.1.subtotal', 9524)
+        ->assertSet('lines.1.tax', 501)
+        ->assertSet('lines.1.subtotal', 9499)
         ->call($save)
         ->assertHasNoErrors();
 
-    expect(shopLines($document))->toBe([[2500, 500, 0, 3000], [9524, 476, 0, 10000]])
+    expect(shopLines($document))->toBe([[2500, 500, 0, 3000], [9499, 501, 0, 10000]])
         ->and($document->fresh()->prices_include_tax)->toBeTrue()
+        ->and($document->fresh()->lines[1]->tax_override_cents)->toBe(501)
         ->and($document->fresh()->total_cents)->toBe(13000);
 
     // And back again.
@@ -278,11 +279,90 @@ it('re-works every line when the box is ticked or cleared', function (string $ki
     $form->assertSet('prices_include_tax', true)
         ->set('prices_include_tax', false)
         ->assertSet('lines.0.total', 3600)
+        ->assertSet('lines.1.tax', 501)
         ->call($save)
         ->assertHasNoErrors();
 
-    expect(shopLines($document))->toBe([[3000, 600, 0, 3600], [10000, 500, 0, 10500]])
+    expect(shopLines($document))->toBe([[3000, 600, 0, 3600], [10000, 501, 0, 10501]])
+        ->and($document->fresh()->lines[1]->tax_override_cents)->toBe(501)
         ->and($document->fresh()->prices_include_tax)->toBeFalse();
+})->with('the three forms');
+
+it('leaves a document as it was when the box is ticked and cleared again', function (string $kind) {
+    $document = shopDocument($kind, [
+        ['description' => 'Kettle', 'quantity' => '1', 'unit_price_cents' => 10000, 'tax_code_id' => $this->gst->id, 'secondary_tax_code_id' => $this->pst->id, 'tax_override_cents' => 501, 'secondary_tax_override_cents' => 699],
+        ['description' => 'Mug', 'quantity' => '2', 'unit_price_cents' => 1499, 'line_discount_cents' => 300, 'tax_code_id' => $this->gst->id],
+    ]);
+
+    $before = shopLines($document);
+
+    [$form, $save] = shopForm($kind, $document);
+
+    $form->set('prices_include_tax', true)
+        ->set('prices_include_tax', false)
+        ->assertSet('lines.0.tax_override', 501)
+        ->assertSet('lines.0.secondary_tax_override', 699)
+        ->call($save)
+        ->assertHasNoErrors();
+
+    $saved = $document->fresh();
+
+    expect(shopLines($document))->toBe($before)
+        ->and($before[0])->toBe([10000, 501, 699, 11200])
+        ->and([$saved->lines[0]->tax_override_cents, $saved->lines[0]->secondary_tax_override_cents])->toBe([501, 699])
+        ->and((int) $saved->lines[1]->line_discount_cents)->toBe(300);
+})->with('the three forms');
+
+it('says by the lines why a stated tax larger than a line whose price now includes it can\'t be saved', function (string $kind) {
+    // 1.00 with 1.50 of tax on top, as some shop charged it. Inside a 1.00
+    // price there is no room for 1.50 of tax.
+    $document = shopDocument($kind, [
+        ['description' => 'Kettle', 'quantity' => '1', 'unit_price_cents' => 10000, 'tax_code_id' => $this->gst->id],
+        ['description' => 'Deposit return', 'quantity' => '1', 'unit_price_cents' => 100, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 150],
+    ]);
+
+    $before = shopLines($document);
+
+    [$form, $save] = shopForm($kind, $document);
+
+    $form->set('prices_include_tax', true)
+        ->call($save)
+        ->assertHasErrors(['lines.1.tax_override_cents'])
+        ->assertSeeHtml('data-test="line-stated-tax-error"')
+        ->assertSee('Line 2: The tax on this line is more than the line\'s amount, which already includes it.')
+        ->assertNoRedirect();
+
+    // Nothing was written, and clearing the box again saves.
+    expect(shopLines($document))->toBe($before)
+        ->and($document->fresh()->prices_include_tax)->toBeFalse();
+
+    $form->set('prices_include_tax', false)
+        ->call($save)
+        ->assertHasNoErrors();
+
+    expect(shopLines($document))->toBe($before);
+})->with('the three forms');
+
+it('refuses a stated tax outside the range the API allows', function (string $kind) {
+    $document = shopDocument($kind, [
+        ['description' => 'Kettle', 'quantity' => '1', 'unit_price_cents' => 10000, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 501],
+    ]);
+
+    [$form, $save] = shopForm($kind, $document);
+
+    // The form has no input for this; it takes a request written by hand.
+    $form->set('lines.0.tax_override', 5_000_000_000_000)
+        ->call($save)
+        ->assertHasErrors(['lines.0.tax_override'])
+        ->assertSeeHtml('data-test="line-stated-tax-error"');
+
+    [$form, $save] = shopForm($kind, $document->fresh());
+
+    $form->set('lines.0.tax_override', -1_000_000_000_000)
+        ->call($save)
+        ->assertHasErrors(['lines.0.tax_override']);
+
+    expect(shopLines($document))->toBe([[10000, 501, 0, 10501]]);
 })->with('the three forms');
 
 it('takes an invoice\'s own discount off the gross amounts on the form, as it is saved', function () {
@@ -358,6 +438,46 @@ it('shows a line\'s amount discount and keeps it, and the total, when something 
         ->and($saved->lines[0]->line_discount_pct)->toBeNull()
         ->and($saved->total_cents)->toBe(6801);
 })->with('the three forms');
+
+it('shows an invoice line\'s amount discount, and lets it be removed, with the Disc % column switched off', function () {
+    // The column is off until someone turns it on.
+    InvoiceSetting::updateOrCreate(['company_id' => $this->company->id], ['show_discount_column' => false]);
+
+    $invoice = shopDocument('invoice', [
+        ['description' => 'Mug', 'quantity' => '2', 'unit_price_cents' => 1499, 'line_discount_cents' => 300, 'tax_code_id' => $this->gst->id],
+        ['description' => 'Tea', 'quantity' => '1', 'unit_price_cents' => 1000, 'line_discount_pct' => '10'],
+    ]);
+
+    [$form, $save] = shopForm('invoice', $invoice);
+
+    // 2 × 14.99 shows as 26.98 before tax for a reason the page gives.
+    $form->assertDontSeeHtml('data-test="line-discount-pct"')
+        ->assertSee('3.00 off')
+        ->assertSeeHtml('data-test="line-discount-amount-remove"')
+        ->assertSet('lines.0.subtotal', 2698);
+
+    // Once only, and never for a percentage.
+    expect(substr_count($form->html(), 'data-test="line-discount-amount"'))->toBe(1);
+
+    // What its button does.
+    $form->set('lines.0.discount_cents', 0)
+        ->assertSet('lines.0.subtotal', 2998)
+        ->assertDontSeeHtml('data-test="line-discount-amount"')
+        ->call($save)
+        ->assertHasNoErrors();
+
+    expect((int) $invoice->fresh()->lines[0]->line_discount_cents)->toBe(0)
+        // The percentage on the other line, which the page never showed, is kept.
+        ->and($invoice->fresh()->lines[1]->line_discount_pct)->toBe('10.0000');
+
+    // With the column on, the amount shows in its cell, still only once.
+    InvoiceSetting::updateOrCreate(['company_id' => $this->company->id], ['show_discount_column' => true]);
+    $again = shopDocument('invoice', [['description' => 'Mug', 'quantity' => '2', 'unit_price_cents' => 1499, 'line_discount_cents' => 300]]);
+
+    [$form] = shopForm('invoice', $again);
+
+    expect(substr_count($form->html(), 'data-test="line-discount-amount"'))->toBe(1);
+});
 
 it('keeps an amount discount when the quantity or price changes, never taking a line below zero', function () {
     $receipt = shopDocument('sales receipt', [
@@ -439,11 +559,11 @@ it('keeps a held sales receipt\'s stated tax through an edit, and refuses the ch
 
     $reason = "This sales receipt is on deposit {$deposit->fresh()->deposit_no}, so its total and the account it was received into can't change. Remove it from the deposit, or delete the deposit, first.";
 
-    // Clearing the box puts 6.00 of tax on top of the 30.00 the deposit banked.
+    // Clearing the box puts the 4.99 of tax on top of the 30.00 the deposit banked.
     [$form, $save] = shopForm('sales receipt', $receipt->fresh());
 
     $form->set('prices_include_tax', false)
-        ->assertSet('lines.0.total', 3600)
+        ->assertSet('lines.0.total', 3499)
         ->call($save)
         ->assertHasErrors(['lines' => $reason])
         ->assertNoRedirect();
@@ -512,6 +632,138 @@ it('credits only part of a line at the rate, not at the tax stated for the whole
         ->assertHasNoErrors();
 
     expect(shopLines(CreditMemo::query()->firstOrFail()))->toBe([[1000, 50, 0, 1050], [10000, 501, 0, 10501]]);
+});
+
+it('credits part of an invoice line with that part of its amount discount', function () {
+    // 3 × 10.00 with 9.00 off: 7.00 each, plus 5%.
+    $invoice = shopDocument('invoice', [
+        ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 1000, 'line_discount_cents' => 900, 'tax_code_id' => $this->gst->id],
+        // 10.00 off three does not divide: 3.33 for one, 6.67 for two.
+        ['description' => 'Mug', 'quantity' => '3', 'unit_price_cents' => 2000, 'line_discount_cents' => 1000],
+        ['description' => 'Kettle', 'quantity' => '2', 'unit_price_cents' => 5000, 'line_discount_cents' => 500],
+        ['description' => 'Tray', 'quantity' => '2', 'unit_price_cents' => 5000, 'line_discount_cents' => 500],
+    ]);
+
+    $form = Livewire::withQueryParams(['invoice' => $invoice->id])
+        ->test('pages::credit-memos.form', ['company' => $this->company]);
+
+    // One of the three teas came back: 7.00 + 0.35, not 10.00 − 9.00.
+    $form->assertSet('lines.0.discount_cents', 900)
+        ->set('lines.0.quantity', '1')
+        ->assertSet('lines.0.discount_cents', 300)
+        ->assertSet('lines.0.subtotal', 700)
+        ->assertSet('lines.0.tax', 35)
+        ->assertSee('3.00 off')
+        // Two of the mugs, then one, then all three again: always a share of
+        // the invoice's 10.00, never of the last share.
+        ->set('lines.1.quantity', '2')
+        ->assertSet('lines.1.discount_cents', 667)
+        ->set('lines.1.quantity', '1')
+        ->assertSet('lines.1.discount_cents', 333)
+        ->set('lines.1.quantity', '3')
+        ->assertSet('lines.1.discount_cents', 1000)
+        ->set('lines.1.quantity', '2')
+        // A percentage typed instead is the person's own discount: it is not scaled.
+        ->set('lines.2.discount_pct', '10')
+        ->set('lines.2.quantity', '1')
+        ->assertSet('lines.2.discount_cents', 0)
+        ->assertSet('lines.2.subtotal', 4500)
+        // Nor is a discount they took off brought back by a new quantity.
+        ->set('lines.3.discount_cents', 0)
+        ->set('lines.3.quantity', '1')
+        ->assertSet('lines.3.discount_cents', 0)
+        ->assertSet('lines.3.subtotal', 5000)
+        ->call('postCreditMemo')
+        ->assertHasNoErrors();
+
+    $memo = CreditMemo::query()->firstOrFail();
+
+    expect(shopLines($memo))->toBe([[700, 35, 0, 735], [3333, 0, 0, 3333], [4500, 0, 0, 4500], [5000, 0, 0, 5000]])
+        ->and($memo->lines->map(fn ($l) => [(int) $l->line_discount_cents, $l->line_discount_pct])->all())
+        ->toBe([[300, null], [667, null], [500, '10.0000'], [0, null]]);
+});
+
+it('gives a re-charge no share of an invoice line\'s discount, and keeps a fixed amount on a credit memo\'s own line', function () {
+    $invoice = shopDocument('invoice', [
+        ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 1000, 'line_discount_cents' => 900],
+        ['description' => 'Mug', 'quantity' => '4', 'unit_price_cents' => 2000],
+    ]);
+
+    // A negative quantity re-charges the customer: there is nothing to discount.
+    Livewire::withQueryParams(['invoice' => $invoice->id])
+        ->test('pages::credit-memos.form', ['company' => $this->company])
+        ->set('lines.0.quantity', '-1')
+        ->assertSet('lines.0.discount_cents', 0)
+        ->assertSet('lines.0.subtotal', -1000)
+        // More than was invoiced takes the same rate per unit: 3.00 each.
+        ->set('lines.0.quantity', '4')
+        ->assertSet('lines.0.discount_cents', 1200)
+        ->assertSet('lines.0.subtotal', 2800);
+
+    // A credit memo saved with an amount discount of its own, opened again:
+    // the amount is that line's, whatever its quantity becomes.
+    $memo = shopDocument('credit memo', [['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 1000, 'line_discount_cents' => 900]]);
+
+    [$form, $save] = shopForm('credit memo', $memo);
+
+    $form->set('lines.0.quantity', '2')
+        ->assertSet('lines.0.discount_cents', 900)
+        ->assertSet('lines.0.subtotal', 1100)
+        ->call($save)
+        ->assertHasNoErrors();
+
+    expect(shopLines($memo))->toBe([[1100, 0, 0, 1100]]);
+});
+
+it('keeps the invoice\'s tax codes on a credit memo, untaxed lines included, whatever the customer\'s default tax code', function () {
+    // The customer is normally charged GST; shipping on this invoice was not taxed.
+    $this->customer->update(['default_tax_code_id' => $this->gst->id]);
+
+    $invoice = shopDocument('invoice', [
+        ['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 10000, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 501],
+        ['description' => 'Shipping, untaxed', 'quantity' => '1', 'unit_price_cents' => 850],
+    ]);
+
+    expect($invoice->total_cents)->toBe(11351);
+
+    $form = Livewire::withQueryParams(['invoice' => $invoice->id])
+        ->test('pages::credit-memos.form', ['company' => $this->company]);
+
+    $form->assertSet('lines.0.tax_code_id', $this->gst->id)
+        ->assertSet('lines.1.tax_code_id', null)
+        ->assertSet('lines.1.tax', 0)
+        ->assertSet('lines.1.total', 850);
+
+    expect($form->get('totals')['total'])->toBe(11351);
+
+    // Picking the customer again (or another with a default) still leaves the
+    // invoice's lines alone, while a line added by hand takes the default.
+    $other = Contact::create(['display_name' => 'Head office', 'is_customer' => true, 'default_tax_code_id' => $this->pst->id]);
+
+    $form->call('addLine')
+        ->call('selectContact', $other->id)
+        ->assertSet('lines.1.tax_code_id', null)
+        ->assertSet('lines.2.tax_code_id', $this->pst->id)
+        ->call('removeLine', 2)
+        ->call('selectContact', $this->customer->id)
+        ->assertSet('lines.1.tax_code_id', null)
+        ->call('postCreditMemo')
+        ->assertHasNoErrors();
+
+    $memo = CreditMemo::query()->firstOrFail();
+
+    // To the cent what was invoiced: 100.00 + 5.01, and 8.50 with no tax.
+    expect(shopLines($memo))->toBe(shopLines($invoice))
+        ->and($memo->total_cents)->toBe(11351)
+        ->and($memo->lines->pluck('tax_code_id')->all())->toBe([$this->gst->id, null]);
+});
+
+it('still gives a new credit memo\'s blank line the customer\'s default tax code', function () {
+    $this->customer->update(['default_tax_code_id' => $this->gst->id]);
+
+    Livewire::test('pages::credit-memos.form', ['company' => $this->company])
+        ->call('selectContact', $this->customer->id)
+        ->assertSet('lines.0.tax_code_id', $this->gst->id);
 });
 
 it('works out the tax on a credit for a marked-up invoice line, which a credit memo cannot reproduce', function () {
@@ -619,15 +871,16 @@ it('tells the customer on the portal that prices include tax', function () {
     $invoice = shopDocument('invoice', [
         ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'tax_code_id' => $this->vat->id],
     ], ['prices_include_tax' => true]);
+    $ordinary = shopDocument('invoice', [['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'tax_code_id' => $this->vat->id]]);
 
+    // Both are posted by the owner first: the customer guard's id is a contact's,
+    // which posted_by_user_id can't hold (MySQL refuses it, SQLite doesn't).
     $this->actingAs($this->customer, 'customer');
 
     Livewire::test('pages::portal.invoice', ['company' => $this->company, 'invoice' => $invoice])
         ->assertSee('Prices include tax.')
         ->assertSee('29.97')
         ->assertSee('24.98');
-
-    $ordinary = shopDocument('invoice', [['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'tax_code_id' => $this->vat->id]]);
 
     Livewire::test('pages::portal.invoice', ['company' => $this->company, 'invoice' => $ordinary])
         ->assertDontSee('Prices include tax.');

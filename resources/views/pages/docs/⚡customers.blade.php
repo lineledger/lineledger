@@ -24,6 +24,10 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             caption="{{ __('The Customers list. Select an Open balance to generate a statement; the row menu holds Edit, Statement…, Merge…, and Deactivate. Toggle “Show inactive” to include customers you no longer do business with.') }}"
         />
 
+        <flux:text>
+            {{ __('Each customer can carry an Account no.: your own reference for them, such as their ID in your online store. Enter it on the Profile tab of the customer form. The Columns menu above the list switches the Account no., Email, and Phone columns on and off and remembers your choice (Account no. starts switched off). The list’s search box and global search both find a customer by their account number. A contact who is both a customer and a vendor has a single account number — the one the vendor form shows, which prefills the memo on payments to them. The number of a customer who is not a vendor never goes on a payment.') }}
+        </flux:text>
+
         {{-- ───────────────────────── Add a customer ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Add a customer') }}</flux:heading>
         <flux:text>
