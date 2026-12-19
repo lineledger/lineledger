@@ -394,6 +394,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rotated key belongs to whoever rotated it. Nobody can add scopes to a key that an app
   received through the connect link. Existing keys keep the scopes they have. No migration.
 
+- **Password prompts allow six tries a minute.** Closing the books, changing a closed
+  period, signing out other sessions, deleting your account and approving an app now limit
+  tries the way the Confirm password page does: six a minute for each person, all of these
+  prompts together, then a message that says how long to wait. The right password, or a
+  confirmation from your identity provider, gives the tries back. No migration.
+
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
   from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
   on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a
