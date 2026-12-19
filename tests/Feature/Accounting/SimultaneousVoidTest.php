@@ -22,7 +22,8 @@ use Livewire\Livewire;
 | and neither sees the other's void until it commits. True parallel connections
 | can't be had in-process on SQLite, so the second person is a copy loaded, with
 | its entry, before the first one voids. What refuses them is the entry's row,
-| locked and read as it is now in JournalPoster::void().
+| locked and read as it is now in JournalPoster::void(). A sales receipt, whose own
+| row is locked first (ReceiptRowLocks), is refused there already.
 */
 
 beforeEach(function () {
@@ -57,7 +58,7 @@ it('reverses a document once when two people void it at the same moment', functi
     // second the number alone would stop the other void.
     $this->travel(2)->seconds();
 
-    expect(fn () => app($poster)->void($second))->toThrow(PostingValidationException::class, 'This has already been voided.')
+    expect(fn () => app($poster)->void($second))->toThrow(RuntimeException::class, 'already')
         ->and(JournalEntry::query()->where('reverses_entry_id', $document->journal_entry_id)->count())->toBe(1)
         ->and($this->income->fresh()->balance_cents)->toBe(0)
         ->and($this->expense->fresh()->balance_cents)->toBe(0);
