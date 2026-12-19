@@ -387,3 +387,28 @@ it('refuses a receipt that has been deleted since it was read', function () {
         ->toThrow(PostingValidationException::class, 'This sales receipt has already been deleted.')
         ->and(app(ReceiptRowLocks::class)->ahead(null))->toBe(['customer' => [], 'sales' => []]);
 });
+
+it('runs the write again when the database gives it up to a deadlock', function () {
+    // Every test runs in a transaction, and only the outermost can be run
+    // again, so this one goes to a connection of its own.
+    config(['database.connections.row_locks' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']]);
+    $default = DB::getDefaultConnection();
+    DB::setDefaultConnection('row_locks');
+    $runs = 0;
+
+    try {
+        $result = app(ReceiptRowLocks::class)->transaction(null, function () use (&$runs): string {
+            if (++$runs === 1) {
+                throw new PDOException('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
+            }
+
+            return 'written';
+        });
+    } finally {
+        DB::setDefaultConnection($default);
+        DB::purge('row_locks');
+    }
+
+    expect($result)->toBe('written')
+        ->and($runs)->toBe(2);
+});
