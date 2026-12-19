@@ -211,6 +211,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
 
+- **The REST API names a document number that is too long.** Invoice, credit memo and receipt
+  numbers, and the receipt number of a refund, were accepted up to 50 characters, but only 40
+  fit. On MySQL a longer one was refused with "This document could not be posted." and no reason.
+  It is now a `422` that names the field, and the OpenAPI spec gives the limit as 40. No migration.
+
 - **Voiding the same document twice at once reverses it once.** When two people voided the
   same invoice, payment or other posted document at the same moment, both could go through
   and reverse it twice. The second is now told it has already been voided.

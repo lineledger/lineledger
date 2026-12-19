@@ -26,7 +26,7 @@ class StoreInvoiceRequest extends FormRequest
 
         return [
             'post' => ['sometimes', 'boolean'],
-            'invoice_no' => ['nullable', 'string', 'max:50', Rule::unique('invoices', 'invoice_no')->where('company_id', $company->id)],
+            'invoice_no' => ['nullable', 'string', 'max:40', Rule::unique('invoices', 'invoice_no')->where('company_id', $company->id)],
             'contact_id' => [
                 'required',
                 'integer',
