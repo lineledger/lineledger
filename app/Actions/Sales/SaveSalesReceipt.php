@@ -109,6 +109,7 @@ final class SaveSalesReceipt
             // the account it was received into.
             $totalBefore = (int) $existing?->total_cents;
             $accountBefore = (int) $existing?->deposit_to_account_id;
+            $customerBefore = (int) $existing?->contact_id;
 
             $header += DocumentExchangeRate::columns(
                 ! $company->isHomeCurrency($currencyCode),
@@ -154,9 +155,13 @@ final class SaveSalesReceipt
 
                 // Nor may it shrink below what has been refunded from it: the
                 // refunds would pay back more than the sale took in. Nor move
-                // past the day it was refunded.
+                // past the day it was refunded, nor to another customer.
                 $this->salesReceiptRefunds->ensureTotalCoversRefunds($receipt);
                 $this->salesReceiptRefunds->ensureNotDatedAfterRefunds($receipt);
+
+                if ((int) $receipt->contact_id !== $customerBefore) {
+                    $this->salesReceiptRefunds->ensureCustomerKeepsRefunds($receipt);
+                }
             }
 
             return $receipt;

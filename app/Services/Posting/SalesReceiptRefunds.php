@@ -7,6 +7,7 @@ use App\Enums\CreditMemoStatus;
 use App\Enums\ReceiptStatus;
 use App\Exceptions\Posting\SalesReceiptRefundedException;
 use App\Models\CreditMemo;
+use App\Models\CreditMemoLine;
 use App\Models\SalesReceipt;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
@@ -23,10 +24,12 @@ use Illuminate\Validation\ValidationException;
  *
  *  - the receipt can't be voided: the void would reverse the whole sale and
  *    leave the refund paying back money the books no longer say came in;
- *  - its total can't be edited below what the refunds come to, nor its date
- *    past the date of one;
+ *  - its total can't be edited below what the refunds come to, nor its tax
+ *    below the tax they gave back, nor its date past the date of one, nor can
+ *    it move to a customer other than theirs;
  *  - and the credit memo itself can't be edited up past the part of the sale
- *    its sibling refunds have left, nor dated before the sale.
+ *    its sibling refunds have left, nor to more tax than the sale charged, nor
+ *    dated before the sale.
  *
  * Voiding the refund's receipt and then its credit memo frees the sales
  * receipt again. (Deleting the sales receipt is refused by its deletion
@@ -81,16 +84,29 @@ final class SalesReceiptRefunds
 
     /**
      * During an edit of the receipt, with its row locked: refuse a total below
-     * what its refunds come to. The receipt carries its new total.
+     * what its refunds come to, or less tax than they gave back. The receipt
+     * carries its new total.
      *
      * @throws SalesReceiptRefundedException
+     * @throws ValidationException
      */
     public function ensureTotalCoversRefunds(SalesReceipt $receipt): void
     {
         $refunds = $this->standing($receipt);
         $refunded = (int) $refunds->sum('total_cents');
 
-        if ($refunded === 0 || (int) $receipt->total_cents >= $refunded) {
+        if ($refunded === 0) {
+            return;
+        }
+
+        if ((int) $receipt->total_cents >= $refunded) {
+            if (($tax = $this->excessTax($receipt, $refunds)) !== null) {
+                throw ValidationException::withMessages(['lines' => __(
+                    'This sale would charge :charged in tax, but :refunded of tax has been refunded on it. Void its refund first if the sale needs less tax.',
+                    ['charged' => Money::fromCents((int) $receipt->tax_cents)->toDecimalString(), 'refunded' => Money::fromCents($tax)->toDecimalString()],
+                )]);
+            }
+
             return;
         }
 
@@ -136,10 +152,51 @@ final class SalesReceiptRefunds
     }
 
     /**
+     * During an edit of the receipt that changed its customer, with its row
+     * locked: refuse a customer other than the one its refunds were made out to.
+     * The receipt carries its new customer.
+     *
+     * @throws ValidationException
+     */
+    public function ensureCustomerKeepsRefunds(SalesReceipt $receipt): void
+    {
+        foreach ($this->standing($receipt) as $memo) {
+            if ((int) $memo->contact_id !== (int) $receipt->contact_id) {
+                throw ValidationException::withMessages(['contact_id' => __(
+                    'Credit memo :no refunds this sales receipt to another customer, so the sale can\'t move. Void that credit memo and its refund first.',
+                    ['no' => $memo->credit_memo_no],
+                )]);
+            }
+        }
+    }
+
+    /**
+     * The tax $refunds give back when it is more than the sale charged, else
+     * null. Tax that was never charged would come off the next return. Tax is
+     * rounded on each line, so a sale refunded in parts can come to a cent more
+     * for each tax on a line: that much is let through.
+     *
+     * @param  Collection<int, CreditMemo>  $refunds
+     */
+    private function excessTax(SalesReceipt $receipt, Collection $refunds): ?int
+    {
+        $refunded = (int) $refunds->sum('tax_cents');
+
+        if ($refunded <= (int) $receipt->tax_cents) {
+            return null;
+        }
+
+        $roundings = $refunds->loadMissing('lines')->flatMap(fn (CreditMemo $memo) => $memo->lines)
+            ->sum(fn (CreditMemoLine $line): int => ($line->tax_code_id === null ? 0 : 1) + ($line->secondary_tax_code_id === null ? 0 : 1));
+
+        return $refunded > (int) $receipt->tax_cents + $roundings ? $refunded : null;
+    }
+
+    /**
      * For a new refund's credit memo, once it is tied to the sale, and during an
      * edit of one, with the sale's row locked and then its own: refuse a date
-     * before the sale, and a total above the part of the sale its sibling
-     * refunds have left. A no-op for a credit memo that refunds no sales
+     * before the sale, a total above the part of the sale its sibling refunds
+     * have left, and more tax than the sale charged. A no-op for a credit memo that refunds no sales
      * receipt, and for a void one. The credit memo carries its new date and
      * total.
      *
@@ -167,10 +224,17 @@ final class SalesReceiptRefunds
             )]);
         }
 
-        $others = (int) $this->standing($receipt)->reject(fn (CreditMemo $other): bool => $other->is($memo))->sum('total_cents');
-        $left = (int) $receipt->total_cents - $others;
+        $others = $this->standing($receipt)->reject(fn (CreditMemo $other): bool => $other->is($memo));
+        $left = (int) $receipt->total_cents - (int) $others->sum('total_cents');
 
         if ((int) $memo->total_cents <= $left) {
+            if (($tax = $this->excessTax($receipt, $others->push($memo))) !== null) {
+                throw ValidationException::withMessages(['lines' => __(
+                    'This sale charged :charged in tax, and its refunds would give back :refunded of tax. Refund no more tax than the sale charged.',
+                    ['charged' => Money::fromCents((int) $receipt->tax_cents)->toDecimalString(), 'refunded' => Money::fromCents($tax)->toDecimalString()],
+                )]);
+            }
+
             return;
         }
 
