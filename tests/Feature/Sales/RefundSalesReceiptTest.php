@@ -680,6 +680,69 @@ it('keeps the credit memo of a refund within the sale it gives back', function (
         ->and((int) $plain->total_cents)->toBe(1_000_000);
 });
 
+it('gives back no more tax than the sale charged', function () {
+    $untaxed = ($this->sale)([['description' => 'Gift card', 'quantity' => '1', 'unit_price_cents' => 10000, 'account_id' => $this->sales->id]]);
+    $taxOnly = [['description' => 'Oops', 'quantity' => '1', 'unit_price_cents' => 1, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 9999]];
+    $before = ($this->ledger)();
+
+    expect(fn () => ($this->refund)($untaxed, ['lines' => $taxOnly]))
+        ->toThrow(ValidationException::class, 'This sale charged 0.00 in tax, and its refunds would give back 99.99 of tax.')
+        ->and(CreditMemo::query()->count())->toBe(0)
+        ->and(($this->ledger)())->toBe($before);
+
+    // 48.00 + 2.40: one mug with its 1.20, then the rest may not carry 1.30.
+    $mugs = ($this->mugs)();
+    $mug = fn (int $tax, int $price = 2400): array => ['lines' => [['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => $price, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => $tax]]];
+    ($this->refund)($mugs, $mug(120));
+
+    expect(fn () => ($this->refund)($mugs->fresh(), $mug(130, 2300)))->toThrow(ValidationException::class, 'would give back 2.50 of tax')
+        ->and(($this->refund)($mugs->fresh(), $mug(120))['credit_memo']->tax_cents)->toBe(120)
+        ->and($mugs->fresh()->refundedCents())->toBe(5040);
+
+    // Nor can a refund's credit memo be edited up to it.
+    $memo = CreditMemo::query()->where('sales_receipt_id', $mugs->id)->orderByDesc('id')->firstOrFail();
+    expect(fn () => app(SaveCreditMemo::class)->handle(['contact_id' => $this->customer->id, 'credit_memo_date' => '2026-05-25', ...$mug(1200, 1320)], $memo))
+        ->toThrow(ValidationException::class, 'would give back 13.20 of tax');
+});
+
+it('lets a sale refunded a unit at a time round its tax on each', function () {
+    // 10 at 0.10 plus GST: 1.00 + 0.05. One alone carries a cent of tax (0.005 rounded up).
+    $sale = ($this->sale)([['description' => 'Sticker', 'quantity' => '10', 'unit_price_cents' => 10, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id]]);
+    expect($sale->tax_cents)->toBe(5);
+
+    foreach (range(1, 9) as $n) {
+        ($this->refund)($sale->fresh(), ['lines' => [['description' => "Sticker {$n}", 'quantity' => '1', 'unit_price_cents' => 10, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id]]]);
+    }
+
+    expect($sale->fresh()->refundedCents())->toBe(99);
+});
+
+it('keeps a refunded sale with its customer, and with the tax its refund gave back', function () {
+    $sale = ($this->mugs)();
+    ($this->refund)($sale);
+    $other = Contact::create(['display_name' => 'Somebody Else', 'is_customer' => true]);
+    $edit = fn (array $changes, ?SalesReceipt $edited = null): SalesReceipt => app(SaveSalesReceipt::class)->handle([
+        'contact_id' => $this->customer->id,
+        'receipt_date' => '2026-05-20',
+        'deposit_to_account_id' => $this->uf->id,
+        'lines' => [['description' => 'Ceramic mug', 'quantity' => '2', 'unit_price_cents' => 2400, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id]],
+        ...$changes,
+    ], ($edited ?? $sale)->fresh());
+
+    expect(fn () => $edit(['contact_id' => $other->id]))->toThrow(ValidationException::class, 'refunds this sales receipt to another customer')
+        ->and(fn () => $edit(['contact_id' => null]))->toThrow(ValidationException::class, 'refunds this sales receipt to another customer')
+        ->and(fn () => $edit(['lines' => [['description' => 'Untaxed', 'quantity' => '1', 'unit_price_cents' => 5040, 'account_id' => $this->sales->id]]]))
+        ->toThrow(ValidationException::class, 'This sale would charge 0.00 in tax, but 2.40 of tax has been refunded on it.')
+        ->and($sale->fresh())->contact_id->toBe($this->customer->id)->tax_cents->toBe(240)
+        ->and($edit(['memo' => 'Order 1042'])->memo)->toBe('Order 1042');
+
+    // A guest's sale takes the customer its refund was made out to, and no other.
+    $guest = ($this->mugs)(['contact_id' => null]);
+    ($this->refund)($guest, ['contact_id' => $other->id]);
+    expect(fn () => $edit([], $guest))->toThrow(ValidationException::class, 'refunds this sales receipt to another customer')
+        ->and($edit(['contact_id' => $other->id], $guest)->contact_id)->toBe($other->id);
+});
+
 it('keeps a refund dated on or after its sale, whichever of them is redated', function () {
     $receipt = ($this->mugs)();
     ['credit_memo' => $creditMemo, 'receipt' => $refund] = ($this->refund)($receipt);

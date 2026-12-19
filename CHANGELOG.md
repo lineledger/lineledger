@@ -346,25 +346,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tax_override_cents` and `secondary_tax_override_cents`, and `invoices`,
   `sales_receipts` and `credit_memos` gain `prices_include_tax`.
 
-- **Refund a sales receipt.** A posted sales receipt has a **Refund** button, and the
-  REST API a matching `POST /api/v1/sales-receipts/{id}/refund`. One step posts a credit
-  memo for what is given back and pays it back with a card refund (a negative customer
-  receipt) out of the account you choose, which starts on the account the sale was
-  received into. Income and sales tax come back out, the money leaves the account, and
-  the customer owes nothing. The button refunds the whole sale; the API also refunds
-  part of one, by the lines it is sent, up to what the sale has left. A sale with no
-  customer asks for one, because a credit memo is recorded against a customer. The
-  sales receipt then shows what was refunded, with a link to each credit memo (`refunded_cents`
-  and `refunds` in the API), and can't be voided, deleted, or edited below what was
-  refunded until the refund and its credit memo are voided; nor can the sale be dated
-  after its refund, or the credit memo before the sale. Only refunds made this way are
-  counted: a credit memo recorded by hand isn't, so refund a sale one way or the other,
-  not both. Refunding needs Modify on sales receipts and Create on credit memos and on
-  receipts. An API key needs only the `sales-receipts:write` scope, so every key that has
-  it can refund, which posts a credit memo and pays money out of a bank account. Stock is
-  not changed, as for any credit memo: record a stock adjustment for goods that come back.
-  A sales receipt in a foreign currency can't be refunded this way yet. Run the migration:
-  `credit_memos` gains a `sales_receipt_id` column and an index.
+- **Refund a sales receipt.** A posted sales receipt has a **Refund** button, and the REST
+  API a matching `POST /api/v1/sales-receipts/{id}/refund`. One step posts a credit memo
+  for what is given back and pays it back with a card refund (a negative customer receipt)
+  out of the account you choose, which starts on the account the sale was received into.
+  Income and sales tax come back out, the money leaves the account, and the customer owes
+  nothing. The button refunds the whole sale; the API also refunds part of one, by the
+  lines it is sent, up to what the sale has left. A sale with no customer asks for one,
+  because a credit memo is recorded against a customer. The sales receipt then shows what
+  was refunded, with a link to each credit memo (`refunded_cents` and `refunds` in the
+  API), and can't be voided, deleted, or edited below what was refunded until the refund
+  and its credit memo are voided; nor can the sale move to another customer or be
+  dated after its refund, or the credit memo be dated before the sale. A refund can't give back
+  more tax than the sale charged. Only refunds made this way are counted: a credit memo
+  recorded by hand isn't, so refund a sale one way or the other, not both. Refunding needs
+  Modify on sales receipts and Create on credit memos and on receipts. An API key needs
+  only the `sales-receipts:write` scope, so every key that has it can refund, which posts
+  a credit memo and pays money out of a bank account. Stock is not changed, as for any
+  credit memo: record a stock adjustment for goods that come back. A sales receipt in a
+  foreign currency can't be refunded this way yet. Run the migration: `credit_memos` gains
+  a `sales_receipt_id` column and an index.
 
 - **The API guide catches up.** `docs/api-v1.md` now lists what changed for
   integrators in every release from 1.3.0 to 1.5.4 (saying so where nothing did), and

@@ -2163,7 +2163,8 @@ The sales receipt then shows what has gone back and which documents did it:
   here includes tax too.
 - **No more than the sale has left.** The lines may come to at most the receipt's
   `total_cents` less its `refunded_cents`; more is a `422` on `lines`, and nothing is
-  written. Once part of a receipt has been refunded, a call with no `lines` is a
+  written. They can't give back more tax than the receipt charged either (the same
+  `422`), though a cent of rounding on each line is let through. Once part of a receipt has been refunded, a call with no `lines` is a
   `422` too: name what is left.
 - **Refund a sale one way only.** What counts as refunded is what this call refunded. A
   credit memo created with `POST /credit-memos` is never tied to a sales receipt, even
@@ -2202,8 +2203,10 @@ The sales receipt then shows what has gone back and which documents did it:
   whenever one of its refunds is made, changed, voided or deleted.
 - **Afterwards.** While a refund stands (`refunds` is not empty), voiding the sales
   receipt, or editing its total below `refunded_cents`, is a `422` that names the
-  credit memo, and `DELETE …?permanent=true` is a `409`. To undo a refund, void its
-  receipt (`POST /receipts/{id}/void`) and then its credit memo
+  credit memo. So is moving the receipt to another customer (on `contact_id`), and its
+  tax can't go below what was refunded (on `lines`). `DELETE …?permanent=true` is a
+  `409`. To undo a refund, void its receipt (`POST /receipts/{id}/void`) and then its
+  credit memo
   (`POST /credit-memos/{id}/void`); the sales receipt is free again. Voiding the
   receipt alone leaves the credit memo standing, as credit on the customer's
   account: it still counts in `refunded_cents`, with `receipt_id` null, until you void
