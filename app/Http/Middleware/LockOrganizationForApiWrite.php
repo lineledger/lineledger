@@ -10,8 +10,8 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Every API request that writes does so one at a time per organization: the
- * transactions it opens begin by locking the organization ({@see
- * OrganizationWriteLock}). Takes no lock itself and opens no transaction, so
+ * transactions it opens begin with the organization's lock for them ({@see
+ * OrganizationWriteLock}). Holds no lock itself and opens no transaction, so
  * what must stay outside one (the edit lock, claiming an Idempotency-Key) does.
  * Reads pass straight through.
  */

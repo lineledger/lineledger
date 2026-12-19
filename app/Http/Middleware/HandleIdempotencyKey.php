@@ -96,7 +96,7 @@ class HandleIdempotencyKey
     /**
      * Run the request. A create runs inside one transaction here, so whatever
      * path the controller takes, its write and the claim's stamp commit
-     * together. It begins, like every API write's, by locking the organization
+     * together. It begins, like every API write's, with the organization's lock
      * (OrganizationWriteLock); the claim was made before it, in no transaction.
      * Actions are not wrapped: they pass api.edit_lock, which must not run
      * inside a transaction, and stamp from ApiController::posting().

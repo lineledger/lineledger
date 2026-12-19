@@ -18,7 +18,7 @@ use Throwable;
 /**
  * One API write at a time per organization. While a request that writes is
  * running ({@see LockOrganizationForApiWrite}), every outermost transaction it
- * opens begins by locking the organization's own row in `companies`. A second
+ * opens begins by locking the organization's row in `api_write_locks`. A second
  * write for that organization waits there for the first to commit; one for
  * another organization locks another row and waits for nobody.
  *
@@ -27,13 +27,20 @@ use Throwable;
  * (DocumentNumberGenerator, EntryNumberGenerator). Both can lock that gap, then
  * each waits for the other to let it insert.
  *
- * It has to be the FIRST statement. Inserting any row with a company_id foreign
- * key takes a shared lock on the same `companies` row: two transactions that
- * had each inserted something and then asked for this exclusive lock would wait
- * for each other. It must also come before any plain read, which on MySQL
- * (REPEATABLE READ) would fix what the transaction sees as of before the wait.
- * In the order locks are taken in it comes before everything else, the receipt
- * rows ({@see ReceiptRowLocks}) included.
+ * Those rows are for this and nothing else. The organization's row in
+ * `companies` would not do: every insert with a company_id foreign key takes a
+ * shared lock on it, so a long import in the web app would hold up the API, and
+ * an API write everyone in the web app. No foreign key may point to
+ * `api_write_locks`, or the same happens here. The row is made the first time an
+ * organization writes over the API, before any transaction of the request and in
+ * a statement of its own, so that nothing the insert locked is still locked
+ * while the request runs ({@see self::makeRow()}).
+ *
+ * It has to be the FIRST statement. In the order locks are taken in, it comes
+ * before everything else, the receipt rows ({@see ReceiptRowLocks}) included: a
+ * write that waited here while it already held another lock could be holding one
+ * that the write ahead of it needs. And on MySQL (REPEATABLE READ) a plain read
+ * before it would fix what the transaction sees as of before the wait.
  *
  * It is taken as the transaction begins, whoever opens it (posting(), the
  * transaction around a create, TransactionDeleter, DeleteListRecord), rather
@@ -46,6 +53,11 @@ use Throwable;
  * already, and posters trust it: an invoice posted twice at the same moment
  * would be in the ledger twice. So when it isn't the version that was read,
  * the write stops and nothing is saved ({@see self::ensureUnchanged()}).
+ *
+ * The web app takes no part in this, so someone there may be in the middle of
+ * saving that record. The check therefore locks its row, as the writes that
+ * follow do, and waits for them: a plain read would see the old version, and go
+ * on to show everything else as it was before that save.
  */
 final class OrganizationWriteLock
 {
@@ -53,6 +65,9 @@ final class OrganizationWriteLock
     private static ?self $current = null;
 
     private bool $recordsChecked = false;
+
+    /** @var array{Model, int}|null the record in the URL and the version read of it, when its row is locked after others */
+    private ?array $checkedLater = null;
 
     private function __construct(
         private readonly int $companyId,
@@ -74,6 +89,7 @@ final class OrganizationWriteLock
     {
         $outer = self::$current;
         $connection = DB::connection();
+        self::makeRow($connection, $companyId);
         self::$current = new self($companyId, $request, $connection, $connection->transactionLevel());
 
         try {
@@ -89,6 +105,43 @@ final class OrganizationWriteLock
         self::$current?->lock($event->connection);
     }
 
+    /**
+     * A document's row has been locked, after those that come before it. If it is
+     * the record in the URL, it must be the version the request read.
+     *
+     * @param  Model  $document  as its locked row is
+     *
+     * @throws ProblemException
+     * @throws DeadlockException
+     */
+    public static function documentLocked(Model $document): void
+    {
+        $write = self::$current;
+
+        if ($write?->checkedLater !== null && $write->checkedLater[0]->is($document)) {
+            $read = $write->checkedLater[1];
+            $write->checkedLater = null;
+            $write->ensureVersion($document, $read, (int) $document->getAttribute('row_version'));
+        }
+    }
+
+    /**
+     * The row to lock has to be there and committed first. A locking read that
+     * finds none locks the gap it would go in, which two requests can do at once,
+     * and each would then wait for the other to let it insert.
+     *
+     * Two first writes at the same moment both insert it, and the second insert
+     * does nothing.
+     */
+    private static function makeRow(Connection $connection, int $companyId): void
+    {
+        $rows = $connection->table('api_write_locks');
+
+        if ($rows->clone()->where('company_id', $companyId)->doesntExist()) {
+            $rows->insertOrIgnore(['company_id' => $companyId]);
+        }
+    }
+
     private function lock(Connection $connection): void
     {
         if ($connection !== $this->connection || $connection->transactionLevel() !== $this->level + 1) {
@@ -96,7 +149,12 @@ final class OrganizationWriteLock
         }
 
         try {
-            $connection->table('companies')->where('id', $this->companyId)->lockForUpdate()->value('id');
+            $row = $connection->table('api_write_locks')->where('company_id', $this->companyId)->lockForUpdate()->value('company_id');
+
+            // Purged since the request began. Nothing is locked, so nothing may be written.
+            if ($row === null) {
+                throw self::changed('api_write_locks');
+            }
 
             $this->ensureUnchanged();
         } catch (Throwable $e) {
@@ -116,7 +174,9 @@ final class OrganizationWriteLock
      * request sent again starts from the record as it is now.
      *
      * Once per request, before its first write: after that the request itself
-     * may have changed the record.
+     * may have changed the record. For a document whose row is locked after
+     * others, such as a deposit after the receipts on it, that is once those are
+     * locked ({@see self::documentLocked()}).
      *
      * @throws ProblemException
      * @throws DeadlockException
@@ -134,17 +194,41 @@ final class OrganizationWriteLock
                 continue;
             }
 
-            $current = $record->newQuery()->whereKey($record->getKey())->toBase()->value('row_version');
+            $read = (int) $record->getAttribute('row_version');
 
-            if ($current !== null && (int) $current === (int) $record->getAttribute('row_version')) {
+            if (ReceiptRowLocks::locksOthersFirst($record)) {
+                $this->checkedLater = [$record, $read];
+
                 continue;
             }
 
-            if ($current !== null) {
-                Preconditions::ensureMet($this->request, $record, (int) $current);
-            }
+            $current = $record->newQuery()->whereKey($record->getKey())->lockForUpdate()->toBase()->value('row_version');
 
-            throw new DeadlockException("Record has changed since last read in table '{$record->getTable()}'");
+            $this->ensureVersion($record, $read, $current === null ? null : (int) $current);
         }
+    }
+
+    /**
+     * @param  int|null  $current  null when the record is gone
+     *
+     * @throws ProblemException
+     * @throws DeadlockException
+     */
+    private function ensureVersion(Model $record, int $read, ?int $current): void
+    {
+        if ($current === $read) {
+            return;
+        }
+
+        if ($current !== null) {
+            Preconditions::ensureMet($this->request, $record, $current);
+        }
+
+        throw self::changed($record->getTable());
+    }
+
+    private static function changed(string $table): DeadlockException
+    {
+        return new DeadlockException("Record has changed since last read in table '{$table}'");
     }
 }

@@ -101,10 +101,11 @@ beforeEach(function () {
         $base = DB::transactionLevel();
         $log = null;
 
-        Event::listen(TransactionBeginning::class, function () use ($base, &$log): void {
+        // From the first statement, which for an API write is one the app makes
+        // as the transaction begins (OrganizationWriteLock).
+        DB::listen(function ($query) use ($base, &$log): void {
             $log ??= DB::transactionLevel() > $base ? [] : null;
-        });
-        DB::listen(function ($query) use (&$log): void {
+
             if ($log === null || ! preg_match('/^(select|insert|update|delete)\b.*?(?:from|into|update)?\s*[`"](\w+)[`"]/is', $query->sql, $verb)) {
                 return;
             }
@@ -213,14 +214,16 @@ it('keeps that order over the API, where If-Match locks the record itself', func
     $body = $verb === 'patch' ? ($this->depositData)($sale) : [];
 
     $statements = ($this->statements)(function () use ($verb, $path, $deposit, $body, $headers) {
-        $this->json(strtoupper($verb), "/api/v1/deposits/{$deposit->id}{$path}", $body, $headers)->assertOk();
+        $this->json(strtoupper($verb), "/api/v1/deposits/{$deposit->id}{$path}", $body, $headers)->assertSuccessful();
     });
 
-    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+    expect($statements[0])->toBe(['select', 'api_write_locks', true])
+        ->and($statements[1])->toBe(['select', 'sales_receipts', true])
         ->and(($this->lockOrder)($statements))->toBe(['sales_receipts', 'customer_receipts', 'deposits']);
 })->with([
     'update' => ['patch', ''],
     'void' => ['post', '/void'],
+    'delete' => ['delete', '?permanent=true'],
 ]);
 
 it('keeps that order on the deposit form', function () {
