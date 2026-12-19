@@ -86,6 +86,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new `api_tombstones` table (not included in organization backups, so a restored
   organization starts a fresh sync).
 
+- **REST API: test a key with `GET /api/v1/me` (discussion #287).** An integration
+  can check its connection in one call: whether the key works, which organization it
+  belongs to (name, country, home currency, time zone and fiscal-year start), the
+  key's label, scopes and expiry, and what it can read, create, update and delete in
+  each resource. That last part applies both limits a request meets, the key's scopes
+  and the role of the person who created it, so a plug-in can say what is missing
+  before a sync fails; each report is listed on its own. A key that can write is also
+  told the closing date, so it can warn before posting into a closed period; a key
+  that can only read is not. Any valid key may call it, a missing, revoked or expired
+  key gets the usual `401`, and nothing in the answer identifies who created the key.
+  No migration.
+
 - **Reports over the REST API.** `GET /api/v1/reports/trial-balance`,
   `profit-and-loss`, `balance-sheet`, `cash-flow`, `general-ledger` (one account,
   paged, with a running balance), `ar-aging`, `ap-aging` and `sales-tax` return
