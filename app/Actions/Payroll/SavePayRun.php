@@ -4,6 +4,7 @@ namespace App\Actions\Payroll;
 
 use App\Enums\PayRunStatus;
 use App\Models\EmployeePayrollProfile;
+use App\Models\PayrollSchedule;
 use App\Models\PayRun;
 use App\Models\TimeEntry;
 use App\Services\Payroll\CalculatePayRun;
@@ -26,6 +27,8 @@ use RuntimeException;
  *   period_start_date:   string (Y-m-d)
  *   period_end_date:     string (Y-m-d)
  *   pay_date:            string (Y-m-d)
+ *   pay_periods_override: ?int (52/53 or 26/27; null = counted by PayPeriodCounter;
+ *                        left as it is when the key is absent)
  *   bank_account_id:     ?int
  *   lines: array<int, array{
  *     contact_id: int,
@@ -60,6 +63,10 @@ final class SavePayRun
                 'pay_date' => $data['pay_date'],
                 'bank_account_id' => $data['bank_account_id'] ?? null,
             ];
+
+            if (array_key_exists('pay_periods_override', $data)) {
+                $header['pay_periods_override'] = $this->payPeriodsOverride($data);
+            }
 
             if ($payRun && $payRun->exists) {
                 $payRun->update($header);
@@ -147,5 +154,26 @@ final class SavePayRun
 
             return $payRun->refresh();
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function payPeriodsOverride(array $data): ?int
+    {
+        if ($data['pay_periods_override'] === null) {
+            return null;
+        }
+
+        $count = (int) $data['pay_periods_override'];
+        $options = PayrollSchedule::query()->find($data['payroll_schedule_id'] ?? null)?->frequency->payPeriodOptions() ?? [];
+
+        if (! in_array($count, $options, true)) {
+            throw ValidationException::withMessages([
+                'pay_periods_override' => __('Choose a number of pay periods that fits the pay schedule.'),
+            ]);
+        }
+
+        return $count;
     }
 }

@@ -33,6 +33,8 @@ class TaxReturnResource extends JsonResource
             'net_cents' => (int) $this->net_cents,
             'adjustment_journal_entry_id' => $this->adjustment_journal_entry_id,
             'reconciliation' => $this->reconciliation,
+            // The journal lines left off the return.
+            'excluded_journal_line_ids' => array_values(array_map('intval', $this->excluded_journal_line_ids ?? [])),
             // The journal lines ticked as outside HMRC's Flat Rate Scheme.
             'outside_scheme_journal_line_ids' => array_values(array_map('intval', $this->outside_scheme_journal_line_ids ?? [])),
             // Both frozen at filing, so null on a draft: the nine boxes of a

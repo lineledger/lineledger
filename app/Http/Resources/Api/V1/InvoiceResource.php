@@ -37,6 +37,11 @@ class InvoiceResource extends JsonResource
             'subtotal_cents' => (int) $this->subtotal_cents,
             'tax_cents' => (int) $this->tax_cents,
             'total_cents' => (int) $this->total_cents,
+            // A discount on the whole invoice, taken off total_cents (not off
+            // subtotal_cents): the amount, and the percentage of the subtotal
+            // it came from when one was given.
+            'document_discount_cents' => (int) $this->document_discount_cents,
+            'document_discount_pct' => $this->document_discount_pct !== null ? (string) $this->document_discount_pct : null,
             'amount_paid_cents' => (int) $this->amount_paid_cents,
             // What is still owed, by the server's own arithmetic: total less
             // receipts applied less any balance reconciled away by a journal
@@ -54,14 +59,23 @@ class InvoiceResource extends JsonResource
                 'id' => $line->id,
                 'line_type' => $line->line_type->value,
                 'description' => $line->description,
+                'service_date' => optional($line->service_date)->toDateString(),
                 'quantity' => (string) $line->quantity,
                 'unit_price_cents' => (int) $line->unit_price_cents,
                 'rate_pct' => $line->rate_pct !== null ? (string) $line->rate_pct : null,
+                // The line's own discount, already taken off line_subtotal_cents:
+                // the amount, and the percentage it came from when one was given.
+                'line_discount_cents' => (int) $line->line_discount_cents,
+                'line_discount_pct' => $line->line_discount_pct !== null ? (string) $line->line_discount_pct : null,
+                'line_markup_cents' => (int) $line->line_markup_cents,
+                'line_markup_pct' => $line->line_markup_pct !== null ? (string) $line->line_markup_pct : null,
                 'amount_cents' => $lineAmounts[$index],
                 'account_id' => $line->account_id,
                 'item_id' => $line->item_id,
                 'tax_code_id' => $line->tax_code_id,
                 'secondary_tax_code_id' => $line->secondary_tax_code_id,
+                'class_id' => $line->class_id,
+                'location_id' => $line->location_id,
                 'line_subtotal_cents' => (int) $line->line_subtotal_cents,
                 'line_tax_cents' => (int) $line->line_tax_cents,
                 'secondary_tax_cents' => (int) $line->secondary_tax_cents,

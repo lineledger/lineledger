@@ -7,6 +7,7 @@ use App\Enums\ItemType;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
+use App\Exceptions\Posting\ReceiptOnDepositException;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Enums\SalesDocumentKind;
 use App\Livewire\Concerns\ComputesSalesLines;
@@ -120,6 +121,7 @@ new #[Title('Sales receipt')] class extends Component {
                 'secondary_tax' => (int) $l->secondary_tax_cents,
                 'total' => (int) $l->line_total_cents,
                 ...$this->specialLineState($l),
+                ...$this->unshownLineFields($l),
             ])->all();
             $this->fillSalesLineAmounts();
 
@@ -159,6 +161,24 @@ new #[Title('Sales receipt')] class extends Component {
             'secondary_tax' => 0,
             'total' => 0,
             ...$this->specialLineDefaults(),
+            ...$this->unshownLineFields(),
+        ];
+    }
+
+    /**
+     * What a line can hold that this form has no input for: its service date,
+     * class, location and fund. The API sets them, so the form carries them
+     * through an edit, or saving here would clear them.
+     *
+     * @return array{service_date: string, class_id: ?int, location_id: ?int, fund_id: ?int}
+     */
+    protected function unshownLineFields(?object $line = null): array
+    {
+        return [
+            'service_date' => $line?->service_date?->toDateString() ?? '',
+            'class_id' => $line?->class_id,
+            'location_id' => $line?->location_id,
+            'fund_id' => $line?->fund_id,
         ];
     }
 
@@ -353,6 +373,11 @@ new #[Title('Sales receipt')] class extends Component {
             if (! $this->persist()) {
                 return;
             }
+        } catch (ReceiptOnDepositException $e) {
+            // A new total, or another account, for a receipt a deposit holds.
+            $this->addError('lines', $e->getMessage());
+
+            return;
         } catch (PostingValidationException $e) {
             $this->addError('fx_rate', $e->getMessage());
 
@@ -423,6 +448,11 @@ new #[Title('Sales receipt')] class extends Component {
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
+            // Carried through from the saved line (see unshownLineFields()).
+            'lines.*.service_date' => ['nullable', 'date'],
+            'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
+            'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
+            'lines.*.fund_id' => ['nullable', 'integer', Rule::exists('funds', 'id')->where('company_id', $companyId)],
             ...$this->exchangeRateRules(),
         ], $this->exchangeRateMessages());
 
@@ -444,6 +474,10 @@ new #[Title('Sales receipt')] class extends Component {
                 'line_discount_pct' => ($line['discount_pct'] ?? '') !== '' ? $line['discount_pct'] : null,
                 'tax_code_id' => $line['tax_code_id'] ?? null,
                 'secondary_tax_code_id' => $line['secondary_tax_code_id'] ?? null,
+                'service_date' => ($line['service_date'] ?? '') ?: null,
+                'class_id' => $line['class_id'] ?? null,
+                'location_id' => $line['location_id'] ?? null,
+                'fund_id' => $line['fund_id'] ?? null,
             ], $validated['lines']),
         ], $this->receipt);
 

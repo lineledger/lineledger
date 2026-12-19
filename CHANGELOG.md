@@ -30,6 +30,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Register the two new addresses shown there with your provider. Run the migrations: a new
   `sso_sessions` table, pruned daily by `sso:prune-sessions`.
 
+- **Webhooks: LineLedger tells another system when a record changes.** Add an address under
+  **Settings → Webhooks** (linked from the API keys panel under Settings → Security), or let
+  an integration register its own with `POST /api/v1/webhook-endpoints`, and it is sent
+  `<resource>.created`, `.updated` and `.deleted` for every resource the REST API serves
+  (`invoices.updated`, `customers.created`, `bills.deleted`, …), whoever made the change: the
+  web app, the API, an import or a scheduled job. Each endpoint takes every event or the ones
+  you pick. The message is small and signed: it names the record and its `row_version`, and
+  the receiver reads the record with its own API key. `LineLedger-Signature` is an
+  HMAC-SHA256 of the time and the body with the endpoint's secret, which is shown once when
+  the endpoint is created or its secret rotated.
+  - **Who is told what.** An endpoint is sent only events about records that whoever set it
+    up may view (and, when an API key registered it, that the key's scopes cover), and the
+    delivery log shows each person and key only the rows they could read. When that person is
+    removed from the organization, has their role changed or their account disabled, or the
+    key is revoked or rotated, the endpoint is paused and says why; whoever turns it back on
+    takes it over.
+  - **Retries and switching off.** A failed delivery is retried for about a day. An endpoint
+    that has failed 20 times in a row *and* has been failing for 24 hours is switched off and
+    whoever set it up and the organization's owners are emailed. Delivery is not guaranteed:
+    receivers should keep a periodic `updated_since` sync.
+  - **The page** shows each endpoint's status, last result and recent deliveries, with pause,
+    resume, turn back on, rotate secret, send test event, send again and delete. Managing
+    endpoints needs the **API keys** permission; creating one, changing its address, turning
+    it on and rotating its secret follow `TWO_FACTOR_REQUIRED_FOR=api`.
+  - **Where it may call.** Because these are addresses people type, LineLedger calls only
+    `https://` addresses on the public internet: private, loopback, link-local, cloud-metadata
+    and reserved addresses are refused when saved and again when called, the connection is
+    held to the address that was checked, and redirects are never followed. On a private
+    network, `WEBHOOKS_ALLOW_PRIVATE_ADDRESSES=true` allows private addresses.
+  - **To run it.** Run the migration: two new tables, `webhook_endpoints` and
+    `webhook_deliveries`, neither included in organization backups (a restored copy must not
+    call the original's receivers). Two new scheduled commands: `webhooks:dispatch` every
+    minute (retries) and `webhooks:prune` daily (delivery log older than 30 days). Deliveries
+    are queued jobs, so the queue worker and the scheduler must be running. Don't change
+    `APP_KEY` afterwards: stored signing secrets would have to be rotated.
+
 - **The REST API's OpenAPI spec is now an enforced contract.** Every request and
   response in the API test suite is checked against the served spec
   (`GET /api/v1/openapi.json`), so the document can no longer drift from what the
@@ -104,6 +140,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new `api_tombstones` table (not included in organization backups, so a restored
   organization starts a fresh sync).
 
+- **REST API: test a key with `GET /api/v1/me` (discussion #287).** An integration
+  can check its connection in one call: whether the key works, which organization it
+  belongs to (name, country, home currency, time zone and fiscal-year start), the
+  key's label, scopes and expiry, and what it can read, create, update and delete in
+  each resource. That last part applies both limits a request meets, the key's scopes
+  and the role of the person who created it, so a plug-in can say what is missing
+  before a sync fails; each report is listed on its own. A key that can write is also
+  told the closing date, so it can warn before posting into a closed period; a key
+  that can only read is not. Any valid key may call it, a missing, revoked or expired
+  key gets the usual `401`, and nothing in the answer identifies who created the key.
+  No migration.
+
+- **REST API: filter a list instead of downloading it (#287).** Lists take exact-match
+  filters: `type`, `subtype` and `is_active` on accounts
+  (`GET /api/v1/accounts?type=income,expense`); `email`, `account_no` and `is_active`
+  on customers, vendors and employees; `sku`, `type` and `is_active` on items;
+  `contact_id` on invoices, receipts, sales receipts, credit memos, sales orders,
+  bills and bill payments; and `is_active` on tax codes, tax agencies, payment
+  terms, payment methods, assets and asset categories. They combine with search,
+  sort, paging and `updated_since`. A value a filter can't use is a `422` naming the
+  parameter. These parameter names were ignored until now, so an integration that
+  already sends one gets the filtered list from this release on, or the `422` if its
+  value isn't valid. No migration.
+
+- **A customer number of your own (#346).** A customer's **Account no.** holds your
+  reference for them, such as their ID in an online store. It is on the customer
+  form's Profile tab, in a new optional column of the customer list (the list's new
+  Columns menu also switches Email and Phone on and off), and both the list's search
+  and global search find a customer by it. Over the API it is `account_no`:
+  `GET /api/v1/customers?account_no=…` finds the customer, and `search` matches it.
+  It reuses the field vendors already have, so a contact who is both a customer and
+  a vendor has one account number, and that number still prefills the memo on
+  payments to them. The memo of a cheque, expense or bill payment is prefilled only
+  from a vendor's number, never from the number of someone who is only a customer.
+  No migration.
+
 - **Reports over the REST API.** `GET /api/v1/reports/trial-balance`,
   `profit-and-loss`, `balance-sheet`, `cash-flow`, `general-ledger` (one account,
   paged, with a running balance), `ar-aging`, `ap-aging` and `sales-tax` return
@@ -117,6 +189,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sees more than its creator: the reports need the same report permissions as in
   the app, and the general ledger hides payroll memos from anyone who can't open
   pay runs. No migration.
+
+- **Sales receipts over the REST API (#411).** An online store or a point of sale can
+  now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
+  Sales → Sales receipts: the money, the income and the sales tax in one entry, with no
+  invoice and nothing owed. The customer is optional, for a guest checkout; `reference`
+  holds the payment processor's transaction ID; `currency_code` records a sale in a
+  foreign currency. It can be left as a draft, posted, edited (a posted one is reposted
+  in place), voided and deleted like the other documents. API keys get
+  `sales-receipts:read` and `sales-receipts:write` scopes (Settings → Security → API
+  keys, under Sales), and a key still does no more than its creator's role allows for
+  sales receipts. `/api/v1/receipts` is unchanged: those are payments against invoices.
+  A line's service date, class, location and fund can be set through the API, and the
+  web form keeps them when the receipt is edited there. Run the migration:
+  `sales_receipts` gains a `row_version` column and an index.
+
+- **Card payouts over the REST API.** A deposit line now accepts `sales_receipt_id`, as
+  the Deposits screen already let you tick a sales receipt. A payout from a card
+  processor is then one deposit: the sales receipts it covers, plus a negative line for
+  the processor's fee, which leaves the amount on the bank statement. Deposit lines on an
+  account also accept and return their class and location. No migration.
 
 - **The API guide catches up.** `docs/api-v1.md` now lists what changed for
   integrators in every release from 1.3.0 to 1.5.4 (saying so where nothing did), and
@@ -174,11 +266,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tax withheld, recovered only on their tax return. The extra amount for dependants on Form
   TD1ON is not included yet. Pay dates before 2027 calculate as before.
 
+### Changed
+
+- **A payment or sales receipt on a deposit can't be voided or re-amounted until it is
+  taken off the deposit.** A deposit moves a receipt's money from Undeposited Funds to
+  the bank. Until now you could then void that payment or sales receipt, change its
+  amount, or point it at another account, and the bank account kept the money for a
+  sale that was gone or another size, with Undeposited Funds out by the same amount
+  and nothing flagging it. Those three changes are now refused, in the web app and the
+  REST API, with a message naming the deposit: remove the receipt from the deposit, or
+  delete the deposit, first. Everything else about the receipt (date, memo, customer,
+  what it pays, its lines while the total stays the same) can still be edited. A sales
+  receipt's page shows "On deposit" with a link and no longer offers Void while it is
+  held. If you have voided or changed a deposited receipt in the past, compare your
+  Undeposited Funds balance with the receipts still waiting to be deposited. No
+  migration.
+
+- **A foreign-currency payment or sales receipt can't be put on a deposit.** Undeposited
+  Funds holds such a receipt at its home value, and a deposit could only clear the
+  foreign figure, so the difference stayed in Undeposited Funds for good (USD 100.00
+  received at 1.40 left CAD 40.00 behind). The Deposits screen no longer lists them
+  and a deposit naming one is refused: receive foreign money straight into the bank
+  account. A sales receipt received into a bank account in a foreign currency must
+  now be in that currency. No migration.
+
 ### Fixed
 
 - **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
   each Yukon employee had $98.56 a year too much territorial tax withheld. Pay dates before
   2027 calculate as before.
+
+- **Payroll uses the year's real number of pay periods from 2027.** 2027 has 53 Fridays, so
+  a Friday payroll has 53 weekly pays, or 27 biweekly ones starting January 1. Withholding
+  always assumed 52 or 26, which left $50 to $170 too little tax over the year in typical
+  cases. The app now counts the paydays, uses the same count for the rest of the year, and
+  leaves out a January 1 payday already paid on December 31. **Pay periods in the year** on
+  the pay run form sets the number by hand. Salaries are still divided by 52 or 26, and pay
+  dates before 2027 calculate as before. Run the migrations: two new columns on `pay_runs`.
 
 - **CPP2 and QPP2 are charged on a small pay late in the year.** A pay at or under the basic
   exemption ($134.61 biweekly) skipped CPP2 even after the employee had passed the year's
@@ -186,11 +310,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pensionable earnings now, for the year to date and for T4 box 26. Pay runs already
   calculated keep their figures.
 
+- **REST API: contacts return `account_no` and `default_expense_account_id`.** Customers,
+  vendors and employees accepted both fields but never sent them back, so an
+  integration that read a contact, changed it and returned the whole record, as the
+  guide says to, cleared them. Both are in every contact response now, and a new test
+  compares what each API request accepts with what its resource returns so it can't
+  recur. The same check found that tax returns never returned
+  `excluded_journal_line_ids`; they do now. No migration.
+
+- **REST API: a malformed list parameter is a `422`, not a server error.** A list
+  called with an array where one value belongs (`?status[]=posted`, and the same for
+  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`, for
+  `bill_type` on bills and for `since` on the deletions feed), or with a `from` or
+  `to` that isn't a date, answered `500`. It now answers `422 validation-failed`
+  naming the parameter. A single value behaves as before. No migration.
+
 - **The interactive API reference on Documentation → API renders again.** It loaded
   Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the
   page's plain script tag ran nothing and the reference stayed blank. The page now loads
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
+
+- **Discounts survive a round trip through the REST API.** Lines on invoices, credit
+  memos and sales orders now accept and return their own discount (`line_discount_pct`,
+  with `line_discount_cents` the amount it works out to), service date, class and
+  location; invoice lines their markup; and an invoice the discount on the whole
+  document (`document_discount_pct`, `document_discount_cents`). The API used to leave
+  all of these out, so an invoice discounted in the web app lost its discount, and its
+  total changed, when an integration read it and sent it back. A discount or markup is
+  a percentage, as on the web forms; an amount sent without one is refused. An
+  integration that already sent these fields had them ignored: they take effect now.
+  No migration.
+
+- **A sales order read from the REST API can be sent back as it came.** A line's
+  quantity is returned as `qty_ordered` and was only accepted as `quantity`, so an item
+  line sent back as read fell to a quantity of 1 (an order for 4 at 25.00 became 25.00).
+  `qty_ordered` is now accepted. On sales orders and credit memos a Discount item line
+  is also accepted with the negative price it is returned with. No migration.
+
+- **The REST API refuses figures it can't work out or store, instead of failing.** A
+  quantity times a unit price above 9,999,999,999.99, a line discount, markup or invoice
+  discount that comes to more than 21,474,836.47, and an exchange rate that gives a
+  document no home value are each a validation error naming the field. A saved exchange
+  rate under 0.0001 is also read correctly on SQLite, where it used to stop the
+  document posting. No migration.
+
+- **The REST API keeps a document's lines in the order they were sent.** On an invoice,
+  bill, credit memo or sales order, a line sent without a description was saved after
+  the lines that had one; on a deposit, an account line was saved after the receipt
+  lines. Where a Subtotal or a percentage Discount line follows the lines it works on,
+  that could change its amount. No migration.
 
 ### Security
 

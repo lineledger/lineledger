@@ -2,6 +2,8 @@
 
 namespace App\Concerns;
 
+use App\Services\Webhooks\WebhookEventRecorder;
+use App\Support\Webhooks\WebhookEvents;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +18,10 @@ use Illuminate\Support\Facades\DB;
  * The increment is done by the database (`row_version + 1`), so two writers
  * never hand out the same version. Columns in rowVersionIgnores() — cached
  * balances recomputed from the ledger — don't move it on their own.
+ *
+ * A new record, and every move of the version, is also what webhooks report as
+ * `<resource>.created` and `<resource>.updated` (WebhookEventRecorder), so
+ * those events fire whoever made the change.
  *
  * @property int $row_version
  */
@@ -38,9 +44,15 @@ trait HasRowVersion
             }
         });
 
+        static::created(function (self $model): void {
+            WebhookEventRecorder::capture($model, WebhookEvents::CREATED);
+        });
+
         static::updated(function (self $model): void {
             if (($model->getAttributes()['row_version'] ?? null) instanceof Expression) {
                 $model->refreshRowVersion();
+
+                WebhookEventRecorder::capture($model, WebhookEvents::UPDATED);
             }
         });
     }
@@ -71,6 +83,8 @@ trait HasRowVersion
         ]);
 
         $this->refreshRowVersion(withUpdatedAt: true);
+
+        WebhookEventRecorder::capture($this, WebhookEvents::UPDATED);
     }
 
     /**

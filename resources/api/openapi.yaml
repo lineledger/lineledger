@@ -8,7 +8,8 @@ info:
     **Authentication** — every request carries a company API key, either as
     `Authorization: Bearer <key>` or `X-Api-Key: <key>`. The key resolves the
     company server-side; there is no company id in the URL. Manage keys under
-    Settings → API keys.
+    Settings → API keys. `GET /me` tests a key: it names the organization and
+    reports what the key can do with each resource.
 
     **Scopes** — keys may be restricted to `{domain}:{read|write}` abilities
     (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`,
@@ -54,6 +55,17 @@ info:
     `updated_since` (changed records, oldest first, paged by `cursor`), and
     `GET /deletions` lists deleted records.
 
+    **Webhooks** — instead of polling, register an address under
+    `/webhook-endpoints` and LineLedger POSTs a small signed event to it whenever
+    a record of any resource is created, updated or deleted, whoever changed it
+    (`invoices.updated`, `customers.created`, `bills.deleted`, …). The event names
+    the record and its `row_version`, not its contents: read it with your key.
+    An endpoint is only sent events about resources the key that registered it
+    could read. Delivery is retried but not guaranteed, so keep a periodic
+    `updated_since` and `GET /deletions` sync as well. The `recordChanged`
+    webhook below documents the request your address receives, its
+    `LineLedger-Signature` header and the retries.
+
     **Rate limits** — 120 requests/minute per IP and 60 requests/minute per key,
     whichever is hit first. Exceeding either returns **429** with the standard
     `Retry-After` and `X-RateLimit-*` headers. Every response also carries the
@@ -71,18 +83,30 @@ info:
     `enum` of sortable columns) and `direction` (`asc` or `desc`, default
     `desc`, applied only together with `sort`). Dated documents also accept
     `from` / `to` on the date named in the description, and documents with a
-    lifecycle accept `status` (each list's own `enum`).
+    lifecycle accept `status` (each list's own `enum`). Lists also take
+    exact-match filters, each its own parameter: `contact_id` on a customer's or
+    vendor's documents, `type`, `subtype` and `is_active` on accounts, `email`,
+    `account_no` and `is_active` on contacts, `sku`, `type` and `is_active` on
+    items, and `is_active` on the other list records. `type` and `subtype` take
+    one value or several separated by commas. Filters combine with everything
+    else, `updated_since` included, and, unlike `status` and `sort`, a value a
+    filter can't use is a **422** naming the parameter. Don't filter a sync feed
+    on a field that can change (`is_active`, `status`): a record that stops
+    matching drops out of the feed unseen. No list parameter takes an array
+    (`status[]=posted`), and `from` / `to` must read as dates: either is a
+    **422** naming the parameter.
 
     **Document lifecycle** — `POST` creates and **posts** a document by default;
     send `"post": false` to leave it as a draft. `PATCH` (or `PUT`, an alias)
     edits a draft, or reposts a posted document in place where the document
-    type supports it (invoices, credit memos, receipts, bills, bill payments,
-    journal entries, deposits, cheques). Document types without an in-place
-    repost (stock adjustments, transfers, tax-return payments) return **409** if
+    type supports it (invoices, sales receipts, credit memos, receipts, bills,
+    bill payments, journal entries, deposits, cheques). Document types without
+    an in-place repost (stock adjustments, transfers, tax-return payments) return **409** if
     edited after posting — void and recreate instead. `DELETE` hard-deletes a
     draft or **voids** a posted document with a reversing journal entry.
-    Document numbers (`invoice_no`, `receipt_no`, `credit_memo_no`, `bill_no`,
-    `payment_no`, `deposit_no`, `transfer_no`, `entry_no`, …) are optional on
+    Document numbers (`invoice_no`, `receipt_no`, `sales_receipt_no`,
+    `credit_memo_no`, `bill_no`, `payment_no`, `deposit_no`, `transfer_no`,
+    `entry_no`, …) are optional on
     create — omit one and the next number in the company's sequence is
     assigned — and, except where a schema says otherwise, ignored on update.
 
@@ -92,7 +116,8 @@ info:
     and retry. Reads and creates are never refused. Bank reconciliations, stock
     adjustments and tax-return payments are not covered by edit locks and never
     return 423 — a member can be working on a reconciliation in the web app at
-    the same time, and the last write wins.
+    the same time, and the last write wins. Webhook endpoints aren't covered
+    either; use `If-Match`.
 
 servers:
   - url: /api/v1
@@ -103,7 +128,7 @@ security:
 
 tags:
   - name: Sales
-    description: Customers, sales orders, invoices, receipts, credit memos.
+    description: "Customers, sales orders, invoices, receipts (payments against invoices), sales receipts (paid sales with no invoice), credit memos."
   - name: Purchasing
     description: Vendors, employees, bills, bill payments.
   - name: Banking
@@ -116,7 +141,11 @@ tags:
     description: Tax codes, agencies, returns and return payments.
   - name: Settings
     description: Payment terms and payment methods.
+  - name: Webhooks
+    description: 'Being told when a record changes: the endpoints LineLedger calls, their signing secrets and their delivery log.'
 
+  - name: Connection
+    description: 'Testing a key: the organization it is for, its scopes, and what it can do with each resource.'
   - name: Sync
     description: 'Keeping a copy in step: `updated_since` on every list, and the deletions feed.'
   - name: Batch
@@ -146,6 +175,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusSalesOrders' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesOrders' }
         - { $ref: '#/components/parameters/direction' }
@@ -276,6 +306,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusInvoices' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortInvoices' }
         - { $ref: '#/components/parameters/direction' }
@@ -426,6 +457,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusReceipts' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortReceipts' }
         - { $ref: '#/components/parameters/direction' }
@@ -528,11 +560,144 @@ paths:
       operationId: voidReceipt
       tags: [Sales]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      description: "While a deposit holds the payment (deposit_id is set) the void is refused with a 422 naming the deposit: its entry has already moved the money to the bank. Remove the payment from the deposit, or delete the deposit, first. The same applies to voiding it with DELETE."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/Receipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
+  /sales-receipts:
+    get:
+      operationId: listSalesReceipts
+      tags: [Sales]
+      summary: List sales receipts
+      description: "A sales receipt is a sale paid on the spot, with no invoice (an online order, a counter sale); a payment against invoices is a receipt (/receipts). Searches: sales_receipt_no, reference, memo. from/to filter receipt_date. Default order: id descending."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/from' }
+        - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/statusSalesReceipts' }
+        - { $ref: '#/components/parameters/filterContactId' }
+        - { $ref: '#/components/parameters/search' }
+        - { $ref: '#/components/parameters/sortSalesReceipts' }
+        - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceiptCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createSalesReceipt
+      tags: [Sales]
+      summary: Create (and post) a sales receipt
+      description: "Records a paid sale in one document: income and sales tax are credited and the money is debited to deposit_to_account_id, with no receivable. contact_id is optional (a guest checkout has no customer). Put the payment processor's transaction id in reference. Receive into Undeposited Funds and the receipt can later go on a deposit (POST /deposits with sales_receipt_id), which is how a card payout less its fee is recorded."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody: { $ref: '#/components/requestBodies/SalesReceipt' }
+      responses:
+        '201': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /sales-receipts/{salesReceipt}:
+    parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
+    get:
+      operationId: getSalesReceipt
+      tags: [Sales]
+      summary: Get a sales receipt
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateSalesReceipt
+      tags: [Sales]
+      summary: Update a draft / repost a posted sales receipt
+      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored, and contact_id, payment_method_id, reference or memo left out is cleared. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another. While a deposit holds the receipt (deposit_id), a new total or another deposit_to_account_id is a 422 naming the deposit; anything else can still change."
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody: { $ref: '#/components/requestBodies/SalesReceipt' }
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: deleteSalesReceipt
+      tags: [Sales]
+      summary: "Delete (?permanent=true) or void a posted sales receipt, or delete a draft"
+      parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
+        '204': { description: "Deleted (a draft, or any document with ?permanent=true)." }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /sales-receipts/{salesReceipt}/post:
+    parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
+    post:
+      operationId: postSalesReceipt
+      tags: [Sales]
+      summary: Post a draft / repost a sales receipt
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /sales-receipts/{salesReceipt}/void:
+    parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
+    post:
+      operationId: voidSalesReceipt
+      tags: [Sales]
+      summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
+      description: "While a deposit holds the receipt (deposit_id is set) the void is refused with a 422 naming the deposit: its entry has already moved the money to the bank. Remove the receipt from the deposit, or delete the deposit, first. The same applies to voiding it with DELETE."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '200': { $ref: '#/components/responses/SalesReceipt' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -555,6 +720,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusCreditMemos' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCreditMemos' }
         - { $ref: '#/components/parameters/direction' }
@@ -725,6 +891,7 @@ paths:
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBills' }
         - { $ref: '#/components/parameters/billType' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBills' }
         - { $ref: '#/components/parameters/direction' }
@@ -853,6 +1020,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBillPayments' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBillPayments' }
         - { $ref: '#/components/parameters/direction' }
@@ -1478,6 +1646,9 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterAccountType' }
+        - { $ref: '#/components/parameters/filterAccountSubtype' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAccounts' }
         - { $ref: '#/components/parameters/direction' }
@@ -1692,6 +1863,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusAssets' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAssets' }
         - { $ref: '#/components/parameters/direction' }
@@ -1760,6 +1932,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAssetCategories' }
         - { $ref: '#/components/parameters/direction' }
@@ -1829,6 +2002,9 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterSku' }
+        - { $ref: '#/components/parameters/filterItemType' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortItems' }
         - { $ref: '#/components/parameters/direction' }
@@ -2021,6 +2197,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxCodes' }
         - { $ref: '#/components/parameters/direction' }
@@ -2089,6 +2266,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxAgencies' }
         - { $ref: '#/components/parameters/direction' }
@@ -2428,6 +2606,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortPaymentTerms' }
         - { $ref: '#/components/parameters/direction' }
@@ -2496,6 +2675,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortPaymentMethods' }
         - { $ref: '#/components/parameters/direction' }
@@ -2554,6 +2734,160 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deletePaymentMethod, tags: [Settings], summary: "Delete an unused payment method (409 while a payment or contact names it — deactivate instead)" }
+
+  /webhook-endpoints:
+    get:
+      operationId: listWebhookEndpoints
+      tags: [Webhooks]
+      summary: List webhook endpoints
+      description: "Searches: url, description. Default order: id descending. A signing secret is never listed."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/search' }
+        - { $ref: '#/components/parameters/sortWebhookEndpoints' }
+        - { $ref: '#/components/parameters/direction' }
+        - { $ref: '#/components/parameters/statusWebhookEndpoints' }
+        - { $ref: '#/components/parameters/updatedSince' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookEndpointCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createWebhookEndpoint
+      tags: [Webhooks]
+      summary: Register a webhook endpoint
+      description: "Registers an address to be sent events, and returns its signing `secret`: this response is the only place it appears, so store it. The address must be `https://` and on the public internet: `422` otherwise (a host that doesn't resolve or that is on a private, loopback, link-local or cloud-metadata address, which get the same message; credentials in the URL; a host ending in a dot; or this site's own host), and again when the organization already has its limit of endpoints (10 by default). The address is stored and returned in the form it is called: scheme and host in lower case, nothing after a `#`. The endpoint is sent only events about resources this key can read (its scopes, and its creator's role), whatever `events` says, and it is paused if this key is revoked or its creator loses their access. Send `status: paused` to register it without starting deliveries."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody: { $ref: '#/components/requestBodies/WebhookEndpoint' }
+      responses:
+        '201': { $ref: '#/components/responses/WebhookEndpointWithSecret' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /webhook-endpoints/{webhookEndpoint}:
+    parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
+    get:
+      operationId: getWebhookEndpoint
+      tags: [Webhooks]
+      summary: Get a webhook endpoint
+      responses:
+        '200': { $ref: '#/components/responses/WebhookEndpoint' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateWebhookEndpoint
+      tags: [Webhooks]
+      summary: Update, pause, resume or re-enable a webhook endpoint
+      description: "Unlike the documents, this is a true partial update: a field left out stays as it is. `status: paused` stops deliveries (what is still waiting to be sent is dropped) and `status: active` resumes them. `status: active` on a `disabled` endpoint turns it back on and starts its count of failures again. A new `url` is checked like a new endpoint's. Changing `url`, or setting `status: active` on an endpoint that isn't, counts as setting the endpoint up afresh: it needs what creating one needs (`422 two-factor-required` where the installation asks for it), and from then on the endpoint is sent what this key can read and is paused if this key is revoked. Never returns 423: webhook endpoints aren't covered by edit locks."
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody: { $ref: '#/components/requestBodies/WebhookEndpointUpdate' }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookEndpoint' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: deleteWebhookEndpoint
+      tags: [Webhooks]
+      summary: Delete a webhook endpoint and its delivery log
+      description: "Nothing more is sent to it; deliveries still waiting are dropped."
+      parameters:
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '204': { description: "Deleted." }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /webhook-endpoints/{webhookEndpoint}/ping:
+    parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
+    post:
+      operationId: pingWebhookEndpoint
+      tags: [Webhooks]
+      summary: Send a test event to a webhook endpoint
+      description: "Queues a `ping` event for this endpoint, whatever it subscribes to, and returns the delivery. It is sent once (a failed ping is not retried and doesn't count towards switching the endpoint off); read how it went from the delivery log. `409` when the endpoint is paused or disabled. `429` once the organization has sent 6 test events in a minute (pings and the web app's Send again, together)."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '202': { $ref: '#/components/responses/WebhookDelivery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /webhook-endpoints/{webhookEndpoint}/rotate:
+    parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
+    post:
+      operationId: rotateWebhookEndpointSecret
+      tags: [Webhooks]
+      summary: Replace a webhook endpoint's signing secret
+      description: "Makes a new signing `secret` and returns it: this response is the only place it appears. The old secret stops signing at once, and deliveries still waiting are signed with the new one, so switch your receiver over as soon as you have it."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookEndpointWithSecret' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /webhook-endpoints/{webhookEndpoint}/deliveries:
+    parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
+    get:
+      operationId: listWebhookDeliveries
+      tags: [Webhooks]
+      summary: List a webhook endpoint's deliveries
+      description: "The endpoint's delivery log, newest first: each event sent or waiting to be sent, how many attempts it took, the status code your address answered and when the next attempt is due. Read-only. Like `GET /deletions`, it shows only the rows about resources this key can read (its scopes, and its creator's View permission); `ping` rows are always shown. Deliveries are kept 30 days by default."
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/perPage' }
+      responses:
+        '200': { $ref: '#/components/responses/WebhookDeliveryCollection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /me:
+    get:
+      operationId: getMe
+      tags: [Connection]
+      summary: Check a key
+      description: "Tests the key the request carries: the organization it belongs to, the key's own label, scopes and expiry, and what it can do with each resource. Any valid key may call it, whatever its scopes, and it only reads, so it is the call behind a \"Test connection\" button. `access` applies both limits a request meets: the key's scopes and the permissions of the person who created it, as they stand now. A missing, unknown, revoked or expired key gets the usual 401. Nothing here identifies the person who created the key."
+      responses:
+        '200': { $ref: '#/components/responses/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /deletions:
     get:
       operationId: listDeletions
@@ -2787,6 +3121,69 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
 
+# ---- What LineLedger sends to a registered webhook endpoint ----------------
+webhooks:
+  recordChanged:
+    post:
+      operationId: receiveWebhookEvent
+      tags: [Webhooks]
+      summary: An event, sent to each webhook endpoint subscribed to it
+      description: >
+        LineLedger POSTs this to every active endpoint whose `events` cover it,
+        after the change has been saved. It is sent once per record and unit of
+        work: several changes to one record in one request arrive as one event
+        (`created` rather than `updated` for a record made in that request,
+        `deleted` whatever else happened to it). An endpoint is sent an event
+        only if whoever set it up may read that resource: the person, and the
+        API key's scopes when a key registered it.
+
+
+        **Verify it.** `LineLedger-Signature` is `t=<unix time>,v1=<signature>`,
+        where the signature is the hex HMAC-SHA256 of `<t>.<raw request body>`
+        keyed with the endpoint's secret. Compute it over the bytes you received,
+        compare in constant time, and refuse a `t` more than a few minutes old.
+
+
+        **Answer quickly.** Any 2xx within 10 seconds is success; do the work
+        afterwards. Anything else (a redirect included: none is followed) is a
+        failure and is retried after 1, 5 and 15 minutes, 1, 2 and 4 hours, then 8
+        hours twice: nine attempts over about 23 hours. Only the status code of
+        your answer is read; its body is ignored. An endpoint that has failed 20
+        times in a row AND has been failing for 24 hours is switched to
+        `disabled`, and whoever set it up and the organization's owners are
+        emailed; nothing is sent, or kept for later, until it is set back to
+        `active`.
+
+
+        **Expect repeats, reordering and gaps.** Delivery is not guaranteed. An
+        event is held in memory from the moment the change is saved until the end
+        of the request that made it, so a process killed in between loses it, and
+        an endpoint that is down, paused or disabled misses events. An event that
+        was queued can also arrive twice, or after a newer one for the same
+        record. `LineLedger-Delivery` and the body's `id` stay the same across
+        retries, so skip what you have already handled, and compare
+        `data.row_version` with the version you hold before acting on an event.
+        A webhook is a prompt, not a ledger: a periodic `updated_since` and
+        `GET /deletions` sync is required, not optional.
+      security: []
+      parameters:
+        - { name: LineLedger-Event, in: header, required: true, schema: { type: string }, description: 'The event type, the same as `type` in the body.', example: invoices.updated }
+        - { name: LineLedger-Delivery, in: header, required: true, schema: { type: string }, description: 'The delivery id. The same on every retry of this delivery.', example: '5127' }
+        - { name: LineLedger-Signature, in: header, required: true, schema: { type: string, pattern: '^t=\d+,v1=[0-9a-f]{64}$' }, description: '`t=<unix time>,v1=<hex HMAC-SHA256 of "<t>.<raw body>" with the endpoint secret>`.', example: 't=1797699791,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd' }
+        - { name: User-Agent, in: header, required: true, schema: { type: string }, description: '`LineLedger/<version> (webhooks)`.', example: 'LineLedger/1.6.0 (webhooks)' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent' }
+            examples:
+              updated: { $ref: '#/components/examples/WebhookEventBody' }
+              deleted: { $ref: '#/components/examples/WebhookEventDeletedBody' }
+              ping: { $ref: '#/components/examples/WebhookEventPingBody' }
+      responses:
+        '2XX':
+          description: Received. The body is ignored; only the status code is kept.
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2802,16 +3199,25 @@ components:
     permanent: { name: permanent, in: query, schema: { type: boolean, default: false }, description: "true deletes the document as if it was never entered, whether draft, posted or voided: it leaves the books and every report, and the audit log keeps the record (204). 409 lists what still depends on it; 422 for a closed period or a filed tax return. Optional `reason` (body or query) is kept with the record. Without it, DELETE voids a posted document (deprecated; use POST …/void)." }
     page: { name: page, in: query, schema: { type: integer, minimum: 1 }, description: "Page number." }
     perPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 }, description: "Items per page (capped at 100)." }
-    from: { name: from, in: query, schema: { type: string, format: date }, description: "Only rows whose document date (named in the list's description) is on or after this date." }
-    to: { name: to, in: query, schema: { type: string, format: date }, description: "Only rows whose document date (named in the list's description) is on or before this date." }
+    from: { name: from, in: query, schema: { type: string, format: date }, description: "Only rows whose document date (named in the list's description) is on or after this date. Text that isn't a date is a 422 on from." }
+    to: { name: to, in: query, schema: { type: string, format: date }, description: "Only rows whose document date (named in the list's description) is on or before this date. Text that isn't a date is a 422 on to." }
     search: { name: search, in: query, schema: { type: string }, description: "Case-insensitive substring match over the columns the list's description names after \"Searches:\"." }
     direction: { name: direction, in: query, schema: { type: string, enum: [asc, desc], default: desc }, description: "Sort direction. Only applied together with a valid sort; any value other than asc is treated as desc." }
     billType: { name: bill_type, in: query, schema: { type: string, enum: [vendor, reimbursement] }, description: "Only bills of this type." }
     accountId: { name: account_id, in: query, schema: { type: integer }, description: "Only reconciliations of this bank or credit-card account." }
+    filterContactId: { name: contact_id, in: query, schema: { type: integer, minimum: 1 }, description: "Only documents of this contact (the customer's or vendor's id). An id that matches nothing returns an empty list; a value that isn't a whole number above zero is a 422 on contact_id." }
+    filterIsActive: { name: is_active, in: query, schema: { type: boolean }, description: "Only active records (true) or only inactive ones (false). 1 and 0 are read the same way; anything else is a 422 on is_active." }
+    filterEmail: { name: email, in: query, schema: { type: string, minLength: 1 }, description: "Only contacts whose email is exactly this address. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on email." }
+    filterAccountNo: { name: account_no, in: query, schema: { type: string, minLength: 1 }, description: "Only contacts whose account_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on account_no." }
+    filterSku: { name: sku, in: query, schema: { type: string, minLength: 1 }, description: "Only items whose SKU is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on sku." }
+    filterAccountType: { name: type, in: query, style: form, explode: false, schema: { type: array, minItems: 1, items: { type: string, enum: [asset, liability, equity, income, expense] } }, description: "Only accounts of this type, or of any of several separated by commas (type=income,expense). A value outside the list is a 422 on type." }
+    filterAccountSubtype: { name: subtype, in: query, style: form, explode: false, schema: { type: array, minItems: 1, items: { $ref: '#/components/schemas/AccountSubtype' } }, description: "Only accounts of this subtype, or of any of several separated by commas (subtype=bank,credit_card). A value outside the list is a 422 on subtype." }
+    filterItemType: { name: type, in: query, style: form, explode: false, schema: { type: array, minItems: 1, items: { type: string, enum: [service, non_inventory, other_charge, inventory, bundle, subtotal, discount, payment] } }, description: "Only items of this type, or of any of several separated by commas (type=inventory,non_inventory). A value outside the list is a 422 on type." }
     contact: { name: contact, in: path, required: true, schema: { type: integer } }
     invoice: { name: invoice, in: path, required: true, schema: { type: integer } }
     salesOrder: { name: salesOrder, in: path, required: true, schema: { type: integer } }
     receipt: { name: receipt, in: path, required: true, schema: { type: integer } }
+    salesReceipt: { name: salesReceipt, in: path, required: true, schema: { type: integer } }
     creditMemo: { name: creditMemo, in: path, required: true, schema: { type: integer } }
     bill: { name: bill, in: path, required: true, schema: { type: integer } }
     billPayment: { name: billPayment, in: path, required: true, schema: { type: integer } }
@@ -2831,6 +3237,7 @@ components:
     assetCategory: { name: assetCategory, in: path, required: true, schema: { type: integer } }
     paymentTerm: { name: paymentTerm, in: path, required: true, schema: { type: integer } }
     paymentMethod: { name: paymentMethod, in: path, required: true, schema: { type: integer } }
+    webhookEndpoint: { name: webhookEndpoint, in: path, required: true, schema: { type: integer } }
     sortContacts: { name: sort, in: query, schema: { type: string, enum: [display_name, created_at, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortSalesOrders: { name: sort, in: query, schema: { type: string, enum: [order_date, expected_date, order_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     statusSalesOrders: { name: status, in: query, schema: { type: string, enum: [open, cancelled] }, description: Only rows with this status. A value outside the list matches nothing. }
@@ -2838,6 +3245,8 @@ components:
     statusInvoices: { name: status, in: query, schema: { type: string, enum: [draft, posted, partial, paid, void] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortReceipts: { name: sort, in: query, schema: { type: string, enum: [receipt_date, receipt_no, amount_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     statusReceipts: { name: status, in: query, schema: { type: string, enum: [draft, posted, void] }, description: Only rows with this status. A value outside the list matches nothing. }
+    sortSalesReceipts: { name: sort, in: query, schema: { type: string, enum: [receipt_date, sales_receipt_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    statusSalesReceipts: { name: status, in: query, schema: { type: string, enum: [draft, posted, void] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortCreditMemos: { name: sort, in: query, schema: { type: string, enum: [credit_memo_date, credit_memo_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     statusCreditMemos: { name: status, in: query, schema: { type: string, enum: [draft, posted, void] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortBills: { name: sort, in: query, schema: { type: string, enum: [bill_date, due_date, bill_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
@@ -2859,6 +3268,8 @@ components:
     sortTaxAgencies: { name: sort, in: query, schema: { type: string, enum: [name, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortPaymentTerms: { name: sort, in: query, schema: { type: string, enum: [name, days, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     sortPaymentMethods: { name: sort, in: query, schema: { type: string, enum: [name, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    sortWebhookEndpoints: { name: sort, in: query, schema: { type: string, enum: [created_at, id] }, description: Sort column. Any other value is ignored and the default order applies. }
+    statusWebhookEndpoints: { name: status, in: query, schema: { type: string, enum: [active, paused, disabled] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortTaxReturns: { name: sort, in: query, schema: { type: string, enum: [period_end, period_start, tax_return_no, net_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
     statusTaxReturns: { name: status, in: query, schema: { type: string, enum: [draft, filed, void] }, description: Only rows with this status. A value outside the list matches nothing. }
     sortTaxReturnPayments: { name: sort, in: query, schema: { type: string, enum: [payment_date, payment_no, total_cents, id] }, description: Sort column. Any other value is ignored and the default order applies. }
@@ -3002,21 +3413,37 @@ components:
     DocumentLine:
       type: object
       description: >
-        A priced line on an invoice, credit memo or bill. An invoice or credit memo
-        line can also be a QuickBooks-style Subtotal, Discount or Payment line
-        (line_type); a bill line is always standard and carries no line_type.
+        A priced line on an invoice, sales receipt or credit memo. It can also be
+        a QuickBooks-style Subtotal, Discount or (on an invoice) Payment line
+        (line_type). Every field here that the matching input schema accepts can
+        be sent back as it was read: a full update with the lines unchanged keeps
+        each line as it is. ONE EXCEPTION: an invoice made by fulfilling a sales
+        order (sales_order_id is set). Each of its lines is tied to the order line
+        it invoices, the API neither returns nor accepts that tie, and any update
+        of the invoice rewrites its lines without it, so the order shows those
+        quantities as not yet invoiced and can be fulfilled again. Do not update
+        the lines of an invoice that came from a sales order; delete it (void it,
+        once posted) and fulfil the order again instead.
       properties:
         id: { type: integer }
         line_type: { type: string, enum: [standard, subtotal, discount, payment], description: "Taken from the line's item: a Subtotal, Discount or Payment item makes that kind of line, anything else (or no item) a standard one." }
         rate_pct: { type: [string, "null"], description: "A percentage Discount line's rate, as a decimal string; null for every other line." }
         amount_cents: { type: integer, description: "The line's amount as printed: a Subtotal's sum of the lines above it back to the previous subtotal, a Payment's amount received (negative), otherwise line_subtotal_cents." }
         description: { type: [string, "null"] }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided, if the line records it." }
         quantity: { type: string, description: "Decimal quantity as a string." }
         unit_price_cents: { type: integer, description: "A Discount line's is negative (or 0 for a percentage); a Payment line's is the amount received." }
+        line_discount_cents: { type: integer, description: "The discount taken off this line before tax, already out of line_subtotal_cents: what line_discount_pct works out to (on an invoice line with a markup, of the marked-up amount). 0 when there is none, and always 0 on a line with a negative unit price, whatever its percentage." }
+        line_discount_pct: { type: [string, "null"], description: "The line's discount as a percentage, a decimal string such as \"10.0000\"; null when the line has none." }
+        line_markup_cents: { type: integer, description: "Invoices only: the markup added to this line before its discount and tax, already in line_subtotal_cents: what line_markup_pct works out to. 0 when there is none." }
+        line_markup_pct: { type: [string, "null"], description: "Invoices only: the line's markup as a percentage, a decimal string; null when the line has none." }
         account_id: { type: [integer, "null"], description: "Null only on a Subtotal line." }
         item_id: { type: [integer, "null"] }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"] }
+        class_id: { type: [integer, "null"], description: "The class the line is tracked under, when the organization uses classes." }
+        location_id: { type: [integer, "null"], description: "The location the line is tracked under, when the organization uses locations." }
+        fund_id: { type: [integer, "null"], description: "Sales receipts only: the fund recorded on the line. It is kept with the line; the receipt's ledger entry is not split by fund." }
         line_subtotal_cents: { type: integer }
         line_tax_cents: { type: integer }
         secondary_tax_cents: { type: integer }
@@ -3044,20 +3471,27 @@ components:
         without an account or unit price takes the item's.
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
-        quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000." }
-        unit_price_cents: { type: integer, minimum: 0, maximum: 999999999999 }
-        account_id: { type: integer }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
+        quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
+        qty_ordered: { type: [string, number], description: "What a read returns the quantity as. Taken as quantity when quantity is left out, so an order can be sent back as it was read." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "0 or more. A Discount item line is the exception: its amount off is returned as a negative price and may be sent back that way (either sign is taken as an amount off)." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        account_id: { type: [integer, "null"], description: "Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     CreditMemoLineInput:
       type: object
       description: >
         A priced line on a credit memo. Between 1 and 1000 lines per credit memo.
         quantity MAY BE NEGATIVE — a line that re-charges the customer inside the
         credit, such as a substituted service, so Sales by Item counts it as sold
-        — but not zero; unit_price_cents stays at 0 or above. The lines as a whole
+        — but not zero; unit_price_cents stays at 0 or above (except on a Discount
+        item line, returned with a negative price). The lines as a whole
         must still net to a total greater than zero; a payload whose lines net to
         zero or less is refused with 422. A leg that nets negative is posted as a
         credit to its account.
@@ -3068,13 +3502,18 @@ components:
         without an account or unit price takes the item's.
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
-        quantity: { type: [string, number], description: "Decimal quantity, not zero, between -1,000,000 and 1,000,000." }
-        unit_price_cents: { type: integer, minimum: 0, maximum: 999999999999 }
-        account_id: { type: integer }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
+        quantity: { type: [string, number], description: "Decimal quantity, not zero, between -1,000,000 and 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 either way (a 422 on quantity)." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "0 or more. A Discount item line is the exception: its amount off is returned as a negative price and may be sent back that way (either sign is taken as an amount off)." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        account_id: { type: [integer, "null"], description: "Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     InvoiceLineInput:
       type: object
       description: >
@@ -3094,13 +3533,49 @@ components:
         without an account or unit price takes the item's.
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
-        quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000." }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
+        quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
         unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be greater than zero. Required unless item_id is sent." }
-        account_id: { type: integer, description: "Required unless item_id is sent." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price plus the line's markup, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        line_markup_pct: { type: [string, number, "null"], description: "A markup on this line: a percentage (0-999.9999, at most 4 decimal places) of quantity × unit price, added before the line's discount and tax. Standard lines only." }
+        line_markup_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_markup_pct works out to, as a read returns it. Accepted beside line_markup_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_markup_pct it is a 422." }
+        account_id: { type: [integer, "null"], description: "Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
+    SalesReceiptLineInput:
+      type: object
+      description: >
+        A priced line on a sales receipt, shaped like an invoice line. Between 1
+        and 1000 lines per receipt. unit_price_cents MAY BE NEGATIVE (a coupon or
+        a fee taken off the sale as its own line) while quantity stays positive.
+        The lines as a whole must still net to a total greater than zero; a
+        payload whose lines net to zero or less is refused with 422. A leg that
+        nets negative is posted as a debit to its account.
+        A line with a Subtotal or Discount item (see Item.type) needs no
+        quantity, unit price or account: a Subtotal adds up the lines above it, a
+        Discount takes rate_pct percent of the line above it (or unit_price_cents
+        off, either sign) and posts to the item's account with its own tax code. A Payment item is refused. Any other item line sent
+        without an account or unit price takes the item's.
+      properties:
+        description: { type: [string, "null"], maxLength: 1000 }
+        service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
+        quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (a coupon or fee line); the receipt total must still be greater than zero. Required unless item_id is sent." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        account_id: { type: [integer, "null"], description: "The income account the line is credited to. Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
+        item_id: { type: [integer, "null"] }
+        rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
+        tax_code_id: { type: [integer, "null"] }
+        secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
+        fund_id: { type: [integer, "null"], description: "One of the organization's funds. Kept with the line and returned; the receipt's ledger entry is not split by fund." }
 
     # ---- Contacts -------------------------------------------------------
     Contact:
@@ -3109,6 +3584,7 @@ components:
         id: { type: integer }
         display_name: { type: string }
         company_name: { type: [string, "null"] }
+        account_no: { type: [string, "null"], description: "Your own reference for the contact, such as its id in an online store; for a vendor, your account number with them. A contact who is both a customer and a vendor has one. The list filters on it exactly (account_no) and searches it." }
         first_name: { type: [string, "null"] }
         last_name: { type: [string, "null"] }
         email: { type: [string, "null"] }
@@ -3127,6 +3603,7 @@ components:
         default_terms_id: { type: [integer, "null"] }
         default_tax_code_id: { type: [integer, "null"] }
         default_income_account_id: { type: [integer, "null"] }
+        default_expense_account_id: { type: [integer, "null"], description: "A vendor's default expense account: the one the app proposes when an imported bank statement line is matched to them." }
         notes: { type: [string, "null"] }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
@@ -3135,14 +3612,16 @@ components:
       type: object
       description: >
         The role (customer, vendor, employee) comes from the endpoint the contact
-        is created through, not from the body. account_no and
-        default_expense_account_id are accepted and stored but not echoed in the
-        response.
+        is created through, not from the body. An update replaces the whole
+        contact: a field left out is cleared (only is_active, the two email
+        switches and the two email messages are kept), so read the contact and
+        send it back whole. account_no and default_expense_account_id are
+        returned since 1.6.0; before that, a read-then-update cleared them.
       required: [display_name]
       properties:
         display_name: { type: string, maxLength: 255 }
         company_name: { type: [string, "null"], maxLength: 255 }
-        account_no: { type: [string, "null"], maxLength: 100, description: "Your reference number for this contact." }
+        account_no: { type: [string, "null"], maxLength: 100, description: "Your own reference for the contact, such as its id in an online store; for a vendor, your account number with them, which prefills payment memos. A contact who is both a customer and a vendor has one. Not required to be unique." }
         first_name: { type: [string, "null"], maxLength: 255 }
         last_name: { type: [string, "null"], maxLength: 255 }
         email: { type: [string, "null"], format: email, maxLength: 255 }
@@ -3187,14 +3666,19 @@ components:
               rate_pct: { type: [string, "null"] }
               amount_cents: { type: integer, description: "As DocumentLine.amount_cents." }
               description: { type: [string, "null"] }
+              service_date: { type: [string, "null"], format: date }
               qty_ordered: { type: string }
               qty_invoiced: { type: string }
               qty_backordered: { type: string, description: "Always 0 on a Subtotal or Discount line: those follow the lines around them onto each fulfilment invoice." }
               unit_price_cents: { type: integer }
+              line_discount_cents: { type: integer, description: "As DocumentLine.line_discount_cents." }
+              line_discount_pct: { type: [string, "null"], description: "As DocumentLine.line_discount_pct." }
               account_id: { type: [integer, "null"] }
               item_id: { type: [integer, "null"] }
               tax_code_id: { type: [integer, "null"] }
               secondary_tax_code_id: { type: [integer, "null"] }
+              class_id: { type: [integer, "null"] }
+              location_id: { type: [integer, "null"] }
               line_subtotal_cents: { type: integer }
               line_tax_cents: { type: integer }
               secondary_tax_cents: { type: integer }
@@ -3239,7 +3723,9 @@ components:
         status: { type: string, enum: [draft, posted, partial, paid, void] }
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
-        total_cents: { type: integer }
+        total_cents: { type: integer, description: "subtotal_cents plus tax_cents, less document_discount_cents." }
+        document_discount_cents: { type: integer, description: "A discount on the whole invoice, taken off total_cents and posted to Sales Discounts: what document_discount_pct works out to, never more than subtotal_cents. 0 when there is none." }
+        document_discount_pct: { type: [string, "null"], description: "The invoice's discount as a percentage of subtotal_cents, a decimal string such as \"5.0000\"; null when it has none." }
         amount_paid_cents: { type: integer }
         balance_cents: { type: integer, description: "What is still owed: total less receipts applied less any balance reconciled away by a journal entry. Prefer this over computing total_cents minus amount_paid_cents." }
         currency_code: { type: [string, "null"], description: "The invoice's currency when it is a foreign one (the customer's, fixed when the invoice is created); null for the home currency." }
@@ -3269,6 +3755,8 @@ components:
         memo: { type: [string, "null"] }
         customer_po: { type: [string, "null"], maxLength: 100, description: "The customer's purchase-order number, shown as Customer PO # on the invoice. On update, leaving it out clears it." }
         contract_contact: { type: [string, "null"], maxLength: 100, description: "Who at the customer the contract was signed with, printed beside the P.O. number. On update, leaving it out clears it." }
+        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, leaving it out removes the discount." }
+        document_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount document_discount_pct works out to, as a read returns it. Accepted beside document_discount_pct so an invoice can be sent back as it was read; the percentage is what is used. Above zero with no document_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the invoice's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this invoice alone and never changes the organization's exchange rates. Left out or null on create, the invoice takes the rate on file for invoice_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when invoice_date changes; sent on update, it replaces the saved rate and a posted invoice is reposted at it. 422 on a home-currency invoice, and 422 for a different rate while posted receipts are applied to the invoice (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/InvoiceLineInput' } }
 
@@ -3281,6 +3769,7 @@ components:
         contact_id: { type: integer }
         receipt_date: { type: string, format: date }
         deposit_to_account_id: { type: integer }
+        deposit_id: { type: [integer, "null"], description: "Read-only. The deposit (a draft or posted one, not a voided or deleted one) that has taken this payment out of Undeposited Funds; null when none has. While it is set the payment can't be voided, and its amount_cents and deposit_to_account_id can't change (422): remove it from the deposit, or delete the deposit, first. row_version moves when a deposit takes or releases the payment." }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"] }
         amount_cents: { type: integer, description: "In the receipt's currency. Negative on a refund receipt created through /credit-memos/{creditMemo}/refund or /invoices/{invoice}/refund." }
@@ -3331,6 +3820,52 @@ components:
             properties:
               invoice_id: { type: integer }
               amount_cents: { type: integer, minimum: 1 }
+
+    # ---- Sales receipts -------------------------------------------------
+    SalesReceipt:
+      type: object
+      description: >
+        A sale paid on the spot, with no invoice and no receivable: one posted
+        entry credits income and sales tax and debits deposit_to_account_id. (A
+        Receipt, by contrast, is a customer's payment against invoices.)
+      properties:
+        id: { type: integer }
+        sales_receipt_no: { type: string }
+        contact_id: { type: [integer, "null"], description: "The customer; null for a sale with no customer on file, such as a guest checkout." }
+        receipt_date: { type: string, format: date }
+        deposit_to_account_id: { type: integer, description: "Where the money was received: Undeposited Funds (to be put on a deposit later) or a bank account." }
+        deposit_id: { type: [integer, "null"], description: "Read-only. The deposit (a draft or posted one, not a voided or deleted one) that has taken this receipt out of Undeposited Funds; null when none has. While it is set the receipt can't be voided, and its total and deposit_to_account_id can't change (422): remove it from the deposit, or delete the deposit, first. Its other fields can still be edited. row_version moves when a deposit takes or releases the receipt." }
+        payment_method_id: { type: [integer, "null"] }
+        reference: { type: [string, "null"], description: "The payment's own reference, such as a card processor's transaction id." }
+        status: { type: string, enum: [draft, posted, void] }
+        subtotal_cents: { type: integer }
+        tax_cents: { type: integer }
+        total_cents: { type: integer, description: "What the customer paid, in the receipt's currency." }
+        currency_code: { type: [string, "null"], description: "The receipt's currency when it is a foreign one, fixed when the receipt is created; null for the home currency." }
+        fx_rate: { type: [string, "null"], description: "On a foreign-currency receipt: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for receipt_date, locked the first time the receipt posts. Null on a home-currency receipt and on a draft with no rate yet." }
+        home_total_cents: { type: [integer, "null"], description: "total_cents at fx_rate, in home-currency cents: what the deposit account receives. Set when a foreign receipt posts; null in the home currency." }
+        memo: { type: [string, "null"] }
+        posted_at: { type: [string, "null"], format: date-time }
+        journal_entry_id: { type: [integer, "null"] }
+        lines: { type: array, items: { $ref: '#/components/schemas/DocumentLine' } }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
+    SalesReceiptInput:
+      type: object
+      required: [receipt_date, deposit_to_account_id, lines]
+      properties:
+        post: { type: boolean, default: true, description: "Set false to create a draft. Create only." }
+        sales_receipt_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence. A good place for the order number of the system the sale came from." }
+        contact_id: { type: [integer, "null"], description: "A customer contact. Optional: leave it out (or null) for a sale with no customer on file. On update, leaving it out clears it." }
+        receipt_date: { type: string, format: date }
+        deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account. An update may also keep the account the receipt is already saved on. A bank account in a foreign currency only takes a receipt in that same currency (422 otherwise); a foreign-currency receipt may also go into a home-currency account, at its home value. A foreign-currency receipt can't later be put on a deposit, so receive it straight into the bank account, not Undeposited Funds." }
+        payment_method_id: { type: [integer, "null"] }
+        reference: { type: [string, "null"], maxLength: 100, description: "The payment's own reference, such as a card processor's transaction id." }
+        memo: { type: [string, "null"] }
+        currency_code: { type: [string, "null"], minLength: 3, maxLength: 3, description: "The receipt's currency: the home currency or a foreign currency the organization has turned on (422 otherwise). Left out, it is the customer's currency, or the home currency when there is no customer. Fixed once the receipt exists: an update may send the same code back, and another is a 422." }
+        fx_rate: { type: [string, number, "null"], description: "Only for a receipt in a foreign currency: its own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this receipt alone and never changes the organization's exchange rates. Left out or null on create, the receipt takes the rate on file for receipt_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when receipt_date changes; sent on update, it replaces the saved rate and a posted receipt is reposted at it. 422 on a home-currency receipt, and 422 for a different rate while a deposit holds the receipt." }
+        lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesReceiptLineInput' } }
 
     # ---- Credit memos ---------------------------------------------------
     CreditMemo:
@@ -3621,9 +4156,12 @@ components:
             type: object
             properties:
               id: { type: integer }
-              customer_receipt_id: { type: [integer, "null"] }
-              account_id: { type: [integer, "null"] }
+              customer_receipt_id: { type: [integer, "null"], description: "The customer payment (a Receipt) this line deposits out of Undeposited Funds." }
+              sales_receipt_id: { type: [integer, "null"], description: "The sales receipt this line deposits out of Undeposited Funds." }
+              account_id: { type: [integer, "null"], description: "On a line that deposits neither: the account it credits." }
               contact_id: { type: [integer, "null"] }
+              class_id: { type: [integer, "null"], description: "Account lines only." }
+              location_id: { type: [integer, "null"], description: "Account lines only." }
               description: { type: [string, "null"] }
               amount_cents: { type: integer }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
@@ -3643,15 +4181,18 @@ components:
           type: array
           minItems: 1
           maxItems: 1000
-          description: "Each line is either a receipt being deposited from Undeposited Funds (customer_receipt_id; amount_cents defaults to the receipt's amount when omitted) or an 'other' line credited to account_id, which then requires amount_cents."
+          description: "Each line is either a receipt being deposited from Undeposited Funds (a customer payment by customer_receipt_id, or a sales receipt by sales_receipt_id; amount_cents defaults to the receipt's amount when omitted) or an 'other' line credited to account_id, which then requires amount_cents. A card payout is a deposit of the sales receipts it covers plus one negative account line for the processor's fee. A line naming a receipt is a receipt line whatever else it carries: account_id, class_id and location_id on it are ignored. Only home-currency receipts can be deposited: a foreign-currency payment or sales receipt is a 422, and belongs straight in the bank account."
           items:
             type: object
             properties:
-              customer_receipt_id: { type: [integer, "null"] }
-              account_id: { type: [integer, "null"], description: "Required when customer_receipt_id is absent." }
+              customer_receipt_id: { type: [integer, "null"], description: "A posted customer payment received into Undeposited Funds and on no other deposit." }
+              sales_receipt_id: { type: [integer, "null"], description: "A posted sales receipt received into Undeposited Funds and on no other deposit. Not together with customer_receipt_id." }
+              account_id: { type: [integer, "null"], description: "Required when the line names neither receipt." }
               contact_id: { type: [integer, "null"] }
+              class_id: { type: [integer, "null"], description: "Account lines only: one of the organization's classes." }
+              location_id: { type: [integer, "null"], description: "Account lines only: one of the organization's locations." }
               description: { type: [string, "null"], maxLength: 1000 }
-              amount_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "Required on an account line; never 0. On a receipt line it defaults to the receipt's amount when omitted (negative for a card refund); a supplied value is used as sent. A negative account line nets a fee out of the deposit. The deposit total may be negative — a batch where refunds outweigh receipts — and then posts as money out of the bank." }
+              amount_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "Required on an account line; never 0. On a receipt line it defaults to the receipt's amount (a sales receipt's total_cents) when omitted, negative for a card refund; a supplied value must equal it. A negative account line nets a fee out of the deposit. The deposit total may be negative — a batch where refunds outweigh receipts — and then posts as money out of the bank." }
 
     # ---- Transfers ------------------------------------------------------
     Transfer:
@@ -4174,6 +4715,10 @@ components:
             return_net_cents: { type: integer }
             difference_cents: { type: integer, description: "projected_cents less return_net_cents." }
             accepted_difference_cents: { type: integer }
+        excluded_journal_line_ids:
+          type: array
+          description: "The journal lines left off the return. Empty unless set."
+          items: { type: integer }
         outside_scheme_journal_line_ids:
           type: array
           description: "The journal lines accounted for outside the VAT Flat Rate Scheme. Empty unless set; ignored when the agency is not on the scheme. The void of a transaction that an earlier filed return accounted for outside the scheme is outside it without being listed."
@@ -4398,16 +4943,161 @@ components:
         is_cheque: { type: boolean, description: "Marks the method as a cheque so receipts using it feed the deposit workflow." }
         is_card: { type: boolean, description: "Marks the method as a card (credit, debit or prepaid) or a payment app such as PayPal. The card company or app reports these payments on Form 1099-K, so the US 1099 Summary leaves them out." }
         is_active: { type: boolean }
+    WebhookEndpoint:
+      type: object
+      description: "An address LineLedger calls when a record changes. Delivery results (`consecutive_failures`, `failing_since`, `last_success_at`, `last_failure_at`, `last_failure_reason`) are bookkeeping and move neither `row_version` nor `updated_at`; a change of `status` moves both, including LineLedger switching the endpoint to `disabled` or pausing it."
+      properties:
+        id: { type: integer }
+        url: { type: string, format: uri, description: 'Where events are POSTed, in the form it is called: scheme and host in lower case, nothing after a `#`.' }
+        description: { type: [string, 'null'] }
+        events:
+          type: array
+          description: 'What the endpoint subscribes to: `*` for everything, a resource with `.*` for all of its events (`invoices.*`), or single events (`invoices.updated`). Of those it is sent only the events about resources that whoever set it up may read.'
+          items: { $ref: '#/components/schemas/WebhookEventPattern' }
+        status: { type: string, enum: [active, paused, disabled], description: '`active`: events are being sent. `paused`: someone stopped them, or LineLedger did (see `paused_reason`). `disabled`: LineLedger stopped them because the endpoint had failed 20 times in a row and had been failing for 24 hours (the defaults). Set `active` to turn it back on.' }
+        paused_reason: { type: [string, 'null'], description: 'Why LineLedger paused the endpoint: whoever set it up was removed from the organization, had their role changed or their account disabled, or the API key that registered it was revoked. Null when a person paused it, or it is not paused.' }
+        secret: { type: string, description: 'The signing secret (`whsec_…`). Present only in the response to creating the endpoint or rotating its secret; never returned again.' }
+        consecutive_failures: { type: integer, minimum: 0, description: Failed attempts in a row; a success puts it back to zero. }
+        failing_since: { type: [string, 'null'], format: date-time, description: When the current run of failures began; null while the last attempt succeeded. }
+        last_success_at: { type: [string, 'null'], format: date-time }
+        last_failure_at: { type: [string, 'null'], format: date-time }
+        last_failure_reason: { type: [string, 'null'], description: 'Why the last failed attempt failed: the status your address answered, or that it could not be reached.' }
+        disabled_at: { type: [string, 'null'], format: date-time, description: When LineLedger switched it off; null unless status is disabled. }
+        row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
+        created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
+        updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
+    WebhookEventPattern:
+      type: string
+      maxLength: 80
+      pattern: '^(\*|[a-z][a-z-]*\.(\*|created|updated|deleted))$'
+      description: '`*`, `{resource}.*` or `{resource}.{created|updated|deleted}`, where the resource is any this API serves except `webhook-endpoints` and `reports` (`invoices`, `sales-orders`, `customers`, …). An unknown resource is a 422.'
+    WebhookEndpointInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri, maxLength: 2048, description: 'An `https://` address on the public internet, without a user name or password in it. Redirects are never followed, so give the final address.' }
+        description: { type: [string, 'null'], maxLength: 255 }
+        events:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: 'Defaults to `["*"]`: every event.'
+          items: { $ref: '#/components/schemas/WebhookEventPattern' }
+        status: { type: string, enum: [active, paused], description: 'Defaults to active.' }
+    WebhookEndpointUpdateInput:
+      type: object
+      description: Every field is optional; what is left out stays as it is.
+      properties:
+        url: { type: string, format: uri, maxLength: 2048 }
+        description: { type: [string, 'null'], maxLength: 255 }
+        events:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: '#/components/schemas/WebhookEventPattern' }
+        status: { type: string, enum: [active, paused], description: '`paused` stops deliveries; `active` resumes them, or turns a disabled endpoint back on.' }
+    WebhookDelivery:
+      type: object
+      description: One event sent, or waiting to be sent, to one endpoint.
+      properties:
+        id: { type: integer, description: 'The delivery, sent as the `LineLedger-Delivery` header. The same across retries.' }
+        webhook_endpoint_id: { type: integer }
+        event_id: { type: string, description: 'The event (`evt_…`), also `id` in the body. The same for every endpoint the event went to, and when a delivery is sent again from the web app.' }
+        event_type: { type: string, description: '`invoices.updated`, `customers.created`, …, or `ping`.' }
+        status: { type: string, enum: [pending, succeeded, failed], description: '`pending`: not sent yet, or failed and waiting for its next attempt. `succeeded`: your address answered 2xx. `failed`: given up on, after the last retry or because the endpoint was paused, disabled or deleted.' }
+        attempts: { type: integer, minimum: 0 }
+        response_status: { type: [integer, 'null'], description: The status code of the last answer; null when the address could not be reached. Nothing else of the answer is kept. }
+        error: { type: [string, 'null'], description: Why the last attempt failed. }
+        duration_ms: { type: [integer, 'null'], description: How long the last attempt took. }
+        next_attempt_at: { type: [string, 'null'], format: date-time, description: When a pending delivery is next due. }
+        last_attempt_at: { type: [string, 'null'], format: date-time }
+        delivered_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: [string, 'null'], format: date-time }
+        payload: { $ref: '#/components/schemas/WebhookEvent' }
+    WebhookEvent:
+      type: object
+      description: "The JSON body LineLedger POSTs to a webhook endpoint. Small on purpose: it says which record changed, not what it now holds. Read the record at `data.url` with your API key, so the key's scopes and its creator's role apply as for any other read."
+      required: [id, type, created_at, data]
+      properties:
+        id: { type: string, description: 'The event (`evt_…`). An event can be delivered more than once, so use it to skip one you have already handled.' }
+        type: { type: string, description: '`{resource}.created`, `{resource}.updated` or `{resource}.deleted`, or `ping` for a test event.' }
+        created_at: { type: string, format: date-time, description: When the event was recorded (UTC). }
+        data:
+          type: object
+          description: 'For a record event: `resource`, `id`, `row_version`, `document_number` and (unless deleted) `url`. For a `ping`: only `webhook_endpoint_id`.'
+          additionalProperties: false
+          properties:
+            resource: { type: string, description: 'The API resource (`invoices`, `customers`, …). A contact that is both a customer and a vendor sends one event for each.' }
+            id: { type: integer, description: The record's id. }
+            row_version: { type: [integer, 'null'], description: "The record's version when the event was recorded. Events can arrive out of order: ignore one whose row_version is not above what you already hold." }
+            document_number: { type: [string, 'null'], description: 'Its document number (invoice_no, entry_no, …); null for list records.' }
+            url: { type: string, format: uri, description: 'Where to read the record. Absent when it was deleted.' }
+            webhook_endpoint_id: { type: integer, description: 'ping only: the endpoint the test event was sent to.' }
     ConflictError:
       description: Alias of Problem, kept so generated clients keep the type name.
       allOf:
         - { $ref: '#/components/schemas/Problem' }
 
+    Me:
+      type: object
+      description: 'What GET /me answers about the key a request carries.'
+      properties:
+        organization: { $ref: '#/components/schemas/MeOrganization' }
+        key: { $ref: '#/components/schemas/MeKey' }
+        access:
+          type: object
+          description: 'One entry for every API resource, keyed by its name (the names scopes use: `invoices`, `customers`, `reports`, …): what this key can do with it once its scopes and its creator''s permissions in the organization are both applied. A resource added in a later release appears here by itself.'
+          additionalProperties: { $ref: '#/components/schemas/ResourceAccess' }
+        report_access:
+          type: object
+          description: 'One entry for every report, keyed by the last segment of its path (`trial-balance` for GET /reports/trial-balance): whether this key can read it. Each report has its own scope and permission, so `access.reports.read` only says that at least one of these is true.'
+          additionalProperties: { type: boolean }
+        application:
+          type: object
+          description: The LineLedger install that answered.
+          properties:
+            version: { type: string, description: 'The LineLedger release it runs, which is also the version of its OpenAPI document.' }
+            openapi_url: { type: string, format: uri, description: 'Where this install serves its OpenAPI document (no key needed).' }
+          required: [version, openapi_url]
+      required: [organization, key, access, report_access, application]
+    MeOrganization:
+      type: object
+      description: The organization the key belongs to. Every request made with the key reads and writes this organization's books. Any valid key is told all of it except `lock_date`, which is shown only to a key that can write.
+      properties:
+        name: { type: string }
+        slug: { type: string, description: "The organization's short name in web app addresses (/{slug}/invoices)." }
+        country: { type: string, enum: [CA, US, GB], description: 'The country it was set up for (ISO 3166-1 alpha-2). It decides the tax codes, the chart of accounts and the terms the organization started with, and never changes.' }
+        region: { type: [string, 'null'], description: 'The province, state or nation from its address (`BC`, `ON`, …), or null when none is set.' }
+        currency_code: { type: string, description: 'The home currency (ISO 4217). Reports, and every amount with no currency of its own, are in it.' }
+        timezone: { type: string, description: "An IANA time zone name. A report's dates default to today in this zone." }
+        fiscal_year_start_month: { type: integer, minimum: 1, maximum: 12, description: 'The month its fiscal year starts in (1 is January).' }
+        lock_date: { type: [string, 'null'], format: date, description: 'The closing date: the books are closed through it. For a document dated on or before it, three things are refused with 422 `period-locked`: posting it (as it is created, or with POST …/post) and, once it is posted, editing it or deleting it for good with `?permanent=true`. A draft can be created, edited and deleted whatever its date, and is checked when it is posted. A void (POST …/void, or DELETE on a posted document) is checked against today''s date, the date of its reversing entry, not the document''s. Null when no period is closed, and also when the key can''t create, update or delete anything: only a key that can write is shown the date.' }
+      required: [name, slug, country, region, currency_code, timezone, fiscal_year_start_month, lock_date]
+    MeKey:
+      type: object
+      description: The key itself, as Settings → Security → API keys shows it. Nothing identifies the person who created it.
+      properties:
+        label: { type: string, description: The label it was given when it was created. }
+        last_four: { type: string, description: The last four characters of the key. }
+        scopes: { type: array, items: { type: string }, description: 'The scopes it was given (`invoices:write`, `sales:read`, …), exactly as stored. Empty for a full-access key.' }
+        full_access: { type: boolean, description: 'True when the key has no scopes, so its scopes limit nothing. The permissions of the person who created it still apply: read `access` for what it can do.' }
+        expires_at: { type: [string, 'null'], format: date-time, description: 'When it stops working (UTC), or null when it never expires.' }
+        created_at: { type: [string, 'null'], format: date-time, description: When it was created (UTC). }
+      required: [label, last_four, scopes, full_access, expires_at, created_at]
+    ResourceAccess:
+      type: object
+      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read).'
+      properties:
+        read: { type: boolean, description: 'List the resource and read one record (GET). For `reports`: read at least one report; `report_access` says which.' }
+        create: { type: boolean, description: 'Create a record (POST). A document is posted as it is created unless the request says `"post": false`.' }
+        update: { type: boolean, description: 'Update a record (PATCH). The actions that move a document forward (post, file, complete) need the same.' }
+        delete: { type: boolean, description: 'Delete a record (DELETE). Voiding a document, or cancelling a sales order, needs the same.' }
+      required: [read, create, update, delete]
     Tombstone:
       type: object
       description: A record the API exposed that has been deleted.
       properties:
-        resource: { type: string, description: 'The API resource it was served as (`invoices`, `customers`, …). A contact that was both a customer and a vendor appears once for each.', enum: [accounts, asset-categories, assets, bank-reconciliations, bill-payments, bills, cheques, credit-memos, customers, deposits, employees, invoices, items, journal-entries, payment-methods, payment-terms, receipts, sales-orders, stock-adjustments, tax-agencies, tax-codes, tax-return-payments, tax-returns, transfers, vendors] }
+        resource: { type: string, description: 'The API resource it was served as (`invoices`, `customers`, …). A contact that was both a customer and a vendor appears once for each.', enum: [accounts, asset-categories, assets, bank-reconciliations, bill-payments, bills, cheques, credit-memos, customers, deposits, employees, invoices, items, journal-entries, payment-methods, payment-terms, receipts, sales-orders, sales-receipts, stock-adjustments, tax-agencies, tax-codes, tax-return-payments, tax-returns, transfers, vendors, webhook-endpoints] }
         id: { type: integer, description: The id it had. }
         document_number: { type: [string, 'null'], description: 'Its document number (invoice_no, entry_no, …); null for list records.' }
         deleted_at: { type: string, format: date-time, description: When it was deleted (UTC). }
@@ -4646,6 +5336,7 @@ components:
     SalesOrderFulfillment: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesOrderFulfillmentInput' }, examples: { default: { $ref: '#/components/examples/SalesOrderFulfillmentRequest' } } } } }
     Invoice: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceInput' }, examples: { default: { $ref: '#/components/examples/InvoiceRequest' } } } } }
     Receipt: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReceiptInput' }, examples: { default: { $ref: '#/components/examples/ReceiptRequest' } } } } }
+    SalesReceipt: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesReceiptInput' }, examples: { default: { $ref: '#/components/examples/SalesReceiptRequest' } } } } }
     CreditMemo: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreditMemoInput' }, examples: { default: { $ref: '#/components/examples/CreditMemoRequest' } } } } }
     CreditMemoRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreditMemoRefundInput' }, examples: { default: { $ref: '#/components/examples/CreditMemoRefundRequest' } } } } }
     InvoiceRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceRefundInput' }, examples: { default: { $ref: '#/components/examples/InvoiceRefundRequest' } } } } }
@@ -4670,6 +5361,8 @@ components:
     TaxReturnPayment: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TaxReturnPaymentInput' }, examples: { default: { $ref: '#/components/examples/TaxReturnPaymentRequest' } } } } }
     PaymentTerm: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentTermInput' }, examples: { default: { $ref: '#/components/examples/PaymentTermRequest' } } } } }
     PaymentMethod: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentMethodInput' }, examples: { default: { $ref: '#/components/examples/PaymentMethodRequest' } } } } }
+    WebhookEndpoint: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WebhookEndpointInput' }, examples: { default: { $ref: '#/components/examples/WebhookEndpointRequest' } } } } }
+    WebhookEndpointUpdate: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/WebhookEndpointUpdateInput' }, examples: { default: { $ref: '#/components/examples/WebhookEndpointUpdateRequest' }, pause: { $ref: '#/components/examples/WebhookEndpointPauseRequest' } } } } }
   examples:
     UnauthorizedError:
       summary: Missing or invalid API key
@@ -4739,6 +5432,7 @@ components:
           id: 2
           display_name: Acme Studios
           company_name: Acme Studios Inc.
+          account_no: WC-1042
           first_name: null
           last_name: null
           email: billing@acme.example
@@ -4767,6 +5461,7 @@ components:
           default_terms_id: null
           default_tax_code_id: null
           default_income_account_id: null
+          default_expense_account_id: null
           notes: null
           row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
@@ -4778,6 +5473,7 @@ components:
           - id: 2
             display_name: Acme Studios
             company_name: Acme Studios Inc.
+            account_no: WC-1042
             first_name: null
             last_name: null
             email: billing@acme.example
@@ -4806,6 +5502,7 @@ components:
             default_terms_id: null
             default_tax_code_id: null
             default_income_account_id: null
+            default_expense_account_id: null
             notes: null
             row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
@@ -5125,6 +5822,168 @@ components:
               page: null
               active: false
           path: https://ledger.example.com/api/v1/receipts
+          per_page: 25
+          to: 1
+          total: 1
+    SalesReceiptResponse:
+      summary: A sales receipt for a paid online order with no customer on file
+      value:
+        data:
+          id: 1
+          sales_receipt_no: WEB-1042
+          contact_id: null
+          receipt_date: '2026-12-12'
+          deposit_to_account_id: 4
+          deposit_id: null
+          payment_method_id: 6
+          reference: ch_3QXk2eLkdIwHu7ix0tJ9aB1c
+          status: posted
+          subtotal_cents: 5520
+          tax_cents: 276
+          total_cents: 5796
+          currency_code: null
+          fx_rate: null
+          home_total_cents: null
+          memo: 'Online order #1042'
+          posted_at: '2026-12-18T20:50:42+00:00'
+          journal_entry_id: 18
+          lines:
+            - id: 3
+              line_type: standard
+              description: Ceramic mug
+              service_date: null
+              quantity: '2.0000'
+              unit_price_cents: 2400
+              rate_pct: null
+              line_discount_cents: 480
+              line_discount_pct: '10.0000'
+              amount_cents: 4320
+              account_id: 34
+              item_id: null
+              tax_code_id: 1
+              secondary_tax_code_id: null
+              class_id: null
+              location_id: null
+              fund_id: null
+              line_subtotal_cents: 4320
+              line_tax_cents: 216
+              secondary_tax_cents: 0
+              line_total_cents: 4536
+            - id: 4
+              line_type: standard
+              description: Shipping
+              service_date: null
+              quantity: '1.0000'
+              unit_price_cents: 1200
+              rate_pct: null
+              line_discount_cents: 0
+              line_discount_pct: null
+              amount_cents: 1200
+              account_id: 34
+              item_id: null
+              tax_code_id: 1
+              secondary_tax_code_id: null
+              class_id: null
+              location_id: null
+              fund_id: null
+              line_subtotal_cents: 1200
+              line_tax_cents: 60
+              secondary_tax_cents: 0
+              line_total_cents: 1260
+          row_version: 4
+          created_at: '2026-12-18T20:50:42+00:00'
+          updated_at: '2026-12-18T20:50:58+00:00'
+    SalesReceiptCollectionResponse:
+      summary: One page of sales receipts
+      value:
+        data:
+          - id: 1
+            sales_receipt_no: WEB-1042
+            contact_id: null
+            receipt_date: '2026-12-12'
+            deposit_to_account_id: 4
+            deposit_id: null
+            payment_method_id: 6
+            reference: ch_3QXk2eLkdIwHu7ix0tJ9aB1c
+            status: posted
+            subtotal_cents: 5520
+            tax_cents: 276
+            total_cents: 5796
+            currency_code: null
+            fx_rate: null
+            home_total_cents: null
+            memo: 'Online order #1042'
+            posted_at: '2026-12-18T20:50:42+00:00'
+            journal_entry_id: 18
+            lines:
+              - id: 3
+                line_type: standard
+                description: Ceramic mug
+                service_date: null
+                quantity: '2.0000'
+                unit_price_cents: 2400
+                rate_pct: null
+                line_discount_cents: 480
+                line_discount_pct: '10.0000'
+                amount_cents: 4320
+                account_id: 34
+                item_id: null
+                tax_code_id: 1
+                secondary_tax_code_id: null
+                class_id: null
+                location_id: null
+                fund_id: null
+                line_subtotal_cents: 4320
+                line_tax_cents: 216
+                secondary_tax_cents: 0
+                line_total_cents: 4536
+              - id: 4
+                line_type: standard
+                description: Shipping
+                service_date: null
+                quantity: '1.0000'
+                unit_price_cents: 1200
+                rate_pct: null
+                line_discount_cents: 0
+                line_discount_pct: null
+                amount_cents: 1200
+                account_id: 34
+                item_id: null
+                tax_code_id: 1
+                secondary_tax_code_id: null
+                class_id: null
+                location_id: null
+                fund_id: null
+                line_subtotal_cents: 1200
+                line_tax_cents: 60
+                secondary_tax_cents: 0
+                line_total_cents: 1260
+            row_version: 4
+            created_at: '2026-12-18T20:50:42+00:00'
+            updated_at: '2026-12-18T20:50:58+00:00'
+        links:
+          first: https://ledger.example.com/api/v1/sales-receipts?page=1
+          last: https://ledger.example.com/api/v1/sales-receipts?page=1
+          prev: null
+          next: null
+        meta:
+          current_page: 1
+          from: 1
+          last_page: 1
+          links:
+            - url: null
+              label: '&laquo; Previous'
+              page: null
+              active: false
+            - url: https://ledger.example.com/api/v1/sales-receipts?page=1
+              label: '1'
+              page: 1
+              active: true
+            - url: null
+              label: Next &raquo;
+              page: null
+              active: false
+          path: https://ledger.example.com/api/v1/sales-receipts
           per_page: 25
           to: 1
           total: 1
@@ -6348,6 +7207,7 @@ components:
           net_cents: 143040
           adjustment_journal_entry_id: 31
           reconciliation: null
+          excluded_journal_line_ids: []
           outside_scheme_journal_line_ids: []
           vat_boxes: null
           flat_rate: null
@@ -6377,6 +7237,7 @@ components:
             net_cents: 143040
             adjustment_journal_entry_id: 31
             reconciliation: null
+            excluded_journal_line_ids: []
             outside_scheme_journal_line_ids: []
             vat_boxes: null
             flat_rate: null
@@ -6596,6 +7457,176 @@ components:
           per_page: 25
           to: 1
           total: 1
+    WebhookEndpointResponse:
+      summary: A webhook endpoint
+      value:
+        data:
+          id: 3
+          url: https://shop.example.com/wc-api/lineledger
+          description: Online store
+          events:
+            - invoices.*
+            - customers.updated
+          status: active
+          paused_reason: null
+          consecutive_failures: 0
+          failing_since: null
+          last_success_at: '2026-12-19T17:03:12+00:00'
+          last_failure_at: null
+          last_failure_reason: null
+          disabled_at: null
+          row_version: 1
+          created_at: '2026-12-18T15:20:00+00:00'
+          updated_at: '2026-12-18T15:20:00+00:00'
+    WebhookEndpointWithSecretResponse:
+      summary: A webhook endpoint just created, with the signing secret shown this once
+      value:
+        data:
+          id: 3
+          url: https://shop.example.com/wc-api/lineledger
+          description: Online store
+          events:
+            - invoices.*
+            - customers.updated
+          status: active
+          paused_reason: null
+          secret: whsec_Zx81mKq4Tn6Vb0Yp2Rf7Lc5Hd3Wj9Sg1Ua4Ei8Oo
+          consecutive_failures: 0
+          failing_since: null
+          last_success_at: null
+          last_failure_at: null
+          last_failure_reason: null
+          disabled_at: null
+          row_version: 1
+          created_at: '2026-12-18T15:20:00+00:00'
+          updated_at: '2026-12-18T15:20:00+00:00'
+    WebhookEndpointCollectionResponse:
+      summary: One page of webhook endpoints
+      value:
+        data:
+          - id: 3
+            url: https://shop.example.com/wc-api/lineledger
+            description: Online store
+            events:
+              - invoices.*
+              - customers.updated
+            status: active
+            paused_reason: null
+            consecutive_failures: 0
+            failing_since: null
+            last_success_at: '2026-12-19T17:03:12+00:00'
+            last_failure_at: null
+            last_failure_reason: null
+            disabled_at: null
+            row_version: 1
+            created_at: '2026-12-18T15:20:00+00:00'
+            updated_at: '2026-12-18T15:20:00+00:00'
+        links:
+          first: https://ledger.example.com/api/v1/webhook-endpoints?page=1
+          last: https://ledger.example.com/api/v1/webhook-endpoints?page=1
+          prev: null
+          next: null
+        meta:
+          current_page: 1
+          from: 1
+          last_page: 1
+          links:
+            - url: null
+              label: '&laquo; Previous'
+              page: null
+              active: false
+            - url: https://ledger.example.com/api/v1/webhook-endpoints?page=1
+              label: '1'
+              page: 1
+              active: true
+            - url: null
+              label: Next &raquo;
+              page: null
+              active: false
+          path: https://ledger.example.com/api/v1/webhook-endpoints
+          per_page: 25
+          to: 1
+          total: 1
+    WebhookDeliveryResponse:
+      summary: A delivery that was answered 200
+      value:
+        data:
+          id: 5127
+          webhook_endpoint_id: 3
+          event_id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+          event_type: invoices.updated
+          status: succeeded
+          attempts: 1
+          response_status: 200
+          error: null
+          duration_ms: 184
+          next_attempt_at: null
+          last_attempt_at: '2026-12-19T17:03:12+00:00'
+          delivered_at: '2026-12-19T17:03:12+00:00'
+          created_at: '2026-12-19T17:03:11+00:00'
+          payload:
+            id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+            type: invoices.updated
+            created_at: '2026-12-19T17:03:11Z'
+            data:
+              resource: invoices
+              id: 901
+              row_version: 7
+              document_number: INV-000123
+              url: https://ledger.example.com/api/v1/invoices/901
+    WebhookDeliveryCollectionResponse:
+      summary: One page of an endpoint's deliveries
+      value:
+        data:
+          - id: 5127
+            webhook_endpoint_id: 3
+            event_id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+            event_type: invoices.updated
+            status: succeeded
+            attempts: 1
+            response_status: 200
+            error: null
+            duration_ms: 184
+            next_attempt_at: null
+            last_attempt_at: '2026-12-19T17:03:12+00:00'
+            delivered_at: '2026-12-19T17:03:12+00:00'
+            created_at: '2026-12-19T17:03:11+00:00'
+            payload:
+              id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+              type: invoices.updated
+              created_at: '2026-12-19T17:03:11Z'
+              data:
+                resource: invoices
+                id: 901
+                row_version: 7
+                document_number: INV-000123
+                url: https://ledger.example.com/api/v1/invoices/901
+        links:
+          first: https://ledger.example.com/api/v1/webhook-endpoints/3/deliveries?page=1
+          last: https://ledger.example.com/api/v1/webhook-endpoints/3/deliveries?page=1
+          prev: null
+          next: null
+        meta:
+          current_page: 1
+          from: 1
+          last_page: 1
+          links:
+            - url: null
+              label: '&laquo; Previous'
+              page: null
+              active: false
+            - url: https://ledger.example.com/api/v1/webhook-endpoints/3/deliveries?page=1
+              label: '1'
+              page: 1
+              active: true
+            - url: null
+              label: Next &raquo;
+              page: null
+              active: false
+          path: https://ledger.example.com/api/v1/webhook-endpoints/3/deliveries
+          per_page: 25
+          to: 1
+          total: 1
     TooManyRequestsError:
       summary: 'Rate limited: more than 60 requests a minute for this key, or 120 from this address'
       value:
@@ -6609,6 +7640,7 @@ components:
       value:
         display_name: Acme Studios
         company_name: Acme Studios Inc.
+        account_no: WC-1042
         email: billing@acme.example
         phone: 604-555-0142
         invoice_emails_enabled: true
@@ -6656,6 +7688,27 @@ components:
         applications:
           - invoice_id: 3
             amount_cents: 60000
+    SalesReceiptRequest:
+      summary: 'Request body: sales receipt for a paid online order'
+      value:
+        sales_receipt_no: WEB-1042
+        receipt_date: '2026-12-12'
+        deposit_to_account_id: 4
+        payment_method_id: 6
+        reference: ch_3QXk2eLkdIwHu7ix0tJ9aB1c
+        memo: 'Online order #1042'
+        lines:
+          - description: Ceramic mug
+            quantity: '2'
+            unit_price_cents: 2400
+            line_discount_pct: '10'
+            account_id: 34
+            tax_code_id: 1
+          - description: Shipping
+            quantity: '1'
+            unit_price_cents: 1200
+            account_id: 34
+            tax_code_id: 1
     CreditMemoRequest:
       summary: 'Request body: credit memo'
       value:
@@ -6889,6 +7942,54 @@ components:
         is_cheque: false
         is_card: false
         is_active: true
+    WebhookEndpointRequest:
+      summary: 'Request body: a webhook endpoint for invoices and customer changes'
+      value:
+        url: https://shop.example.com/wc-api/lineledger
+        description: Online store
+        events:
+          - invoices.*
+          - customers.updated
+    WebhookEndpointUpdateRequest:
+      summary: 'Request body: subscribe the endpoint to everything'
+      value:
+        events:
+          - '*'
+    WebhookEndpointPauseRequest:
+      summary: 'Request body: pause the endpoint'
+      value:
+        status: paused
+    WebhookEventBody:
+      summary: An invoice changed
+      value:
+        id: evt_01jfc3x9q8t2m4n6p8r0s2v4w6
+        type: invoices.updated
+        created_at: '2026-12-19T17:03:11Z'
+        data:
+          resource: invoices
+          id: 901
+          row_version: 7
+          document_number: INV-000123
+          url: https://ledger.example.com/api/v1/invoices/901
+    WebhookEventDeletedBody:
+      summary: A customer was deleted (no url)
+      value:
+        id: evt_01jfc3y2b7k9d1f3h5j7m9p1r3
+        type: customers.deleted
+        created_at: '2026-12-19T17:10:42Z'
+        data:
+          resource: customers
+          id: 58
+          row_version: 4
+          document_number: null
+    WebhookEventPingBody:
+      summary: A test event
+      value:
+        id: evt_01jfc3z5w4x6y8z0a2c4e6g8j0
+        type: ping
+        created_at: '2026-12-19T17:12:00Z'
+        data:
+          webhook_endpoint_id: 3
 
     ConflictDeletionBlockedError:
       summary: A delete refused because a payment is applied
@@ -6908,6 +8009,67 @@ components:
         status: 412
         detail: "The record has changed since you read it: If-Match doesn't match its current version. Read it again and reapply your change."
         message: "The record has changed since you read it: If-Match doesn't match its current version. Read it again and reapply your change."
+    MeResponse:
+      summary: "A storefront's key, made by someone in the Sales role, who can't delete"
+      value:
+        data:
+          organization:
+            name: Maple Leaf Consulting Inc.
+            slug: maple-leaf-consulting
+            country: CA
+            region: BC
+            currency_code: CAD
+            timezone: America/Vancouver
+            fiscal_year_start_month: 1
+            lock_date: '2025-12-31'
+          key:
+            label: Storefront sync
+            last_four: R823
+            scopes: ['customers:write', 'invoices:write', 'items:read', 'reports:read']
+            full_access: false
+            expires_at: '2027-05-01T00:00:00+00:00'
+            created_at: '2026-05-01T16:20:00+00:00'
+          access:
+            customers: { read: true, create: true, update: true, delete: false }
+            sales-orders: { read: false, create: false, update: false, delete: false }
+            invoices: { read: true, create: true, update: true, delete: false }
+            receipts: { read: false, create: false, update: false, delete: false }
+            sales-receipts: { read: false, create: false, update: false, delete: false }
+            credit-memos: { read: false, create: false, update: false, delete: false }
+            vendors: { read: false, create: false, update: false, delete: false }
+            employees: { read: false, create: false, update: false, delete: false }
+            bills: { read: false, create: false, update: false, delete: false }
+            bill-payments: { read: false, create: false, update: false, delete: false }
+            cheques: { read: false, create: false, update: false, delete: false }
+            deposits: { read: false, create: false, update: false, delete: false }
+            transfers: { read: false, create: false, update: false, delete: false }
+            bank-reconciliations: { read: false, create: false, update: false, delete: false }
+            accounts: { read: false, create: false, update: false, delete: false }
+            journal-entries: { read: false, create: false, update: false, delete: false }
+            assets: { read: false, create: false, update: false, delete: false }
+            asset-categories: { read: false, create: false, update: false, delete: false }
+            items: { read: true, create: false, update: false, delete: false }
+            stock-adjustments: { read: false, create: false, update: false, delete: false }
+            tax-codes: { read: false, create: false, update: false, delete: false }
+            tax-agencies: { read: false, create: false, update: false, delete: false }
+            tax-returns: { read: false, create: false, update: false, delete: false }
+            tax-return-payments: { read: false, create: false, update: false, delete: false }
+            payment-terms: { read: false, create: false, update: false, delete: false }
+            payment-methods: { read: false, create: false, update: false, delete: false }
+            webhook-endpoints: { read: false, create: false, update: false, delete: false }
+            reports: { read: true, create: false, update: false, delete: false }
+          report_access:
+            trial-balance: false
+            profit-and-loss: false
+            balance-sheet: false
+            cash-flow: false
+            general-ledger: false
+            ar-aging: true
+            ap-aging: false
+            sales-tax: false
+          application:
+            version: 1.6.0
+            openapi_url: https://ledger.example.com/api/v1/openapi.json
     DeletionCollectionResponse:
       summary: An invoice deleted with its journal entry
       value:
@@ -7234,6 +8396,8 @@ components:
     InvoiceCollection: { description: "A paginated list of invoices.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Invoice' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/InvoiceCollectionResponse' } } } } }
     Receipt: { description: "A customer receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } }, examples: { default: { $ref: '#/components/examples/ReceiptResponse' } } } } }
     ReceiptCollection: { description: "A paginated list of receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Receipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ReceiptCollectionResponse' } } } } }
+    SalesReceipt: { description: "A sales receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesReceipt' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptResponse' } } } } }
+    SalesReceiptCollection: { description: "A paginated list of sales receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/SalesReceipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptCollectionResponse' } } } } }
     CreditMemo: { description: "A credit memo.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/CreditMemo' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoResponse' } } } } }
     CreditMemoCollection: { description: "A paginated list of credit memos.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/CreditMemo' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoCollectionResponse' } } } } }
     Bill: { description: "A bill.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Bill' } } }, examples: { default: { $ref: '#/components/examples/BillResponse' } } } } }
@@ -7272,6 +8436,11 @@ components:
     PaymentTermCollection: { description: "A paginated list of payment terms.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentTerm' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentTermCollectionResponse' } } } } }
     PaymentMethod: { description: "A payment method.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/PaymentMethod' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodResponse' } } } } }
     PaymentMethodCollection: { description: "A paginated list of payment methods.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/PaymentMethod' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/PaymentMethodCollectionResponse' } } } } }
+    WebhookEndpoint: { description: "A webhook endpoint, without its signing secret.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WebhookEndpoint' } } }, examples: { default: { $ref: '#/components/examples/WebhookEndpointResponse' } } } } }
+    WebhookEndpointWithSecret: { description: "A webhook endpoint with its signing secret: shown here and never again.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WebhookEndpoint' } } }, examples: { default: { $ref: '#/components/examples/WebhookEndpointWithSecretResponse' } } } } }
+    WebhookEndpointCollection: { description: "A paginated list of webhook endpoints.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/WebhookEndpoint' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/WebhookEndpointCollectionResponse' } } } } }
+    WebhookDelivery: { description: "A delivery queued for the endpoint.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/WebhookDelivery' } } }, examples: { default: { $ref: '#/components/examples/WebhookDeliveryResponse' } } } } }
+    WebhookDeliveryCollection: { description: "A paginated list of an endpoint's deliveries, newest first.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }, meta: { $ref: '#/components/schemas/PageMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/WebhookDeliveryCollectionResponse' } } } } }
     TooManyRequests:
       description: 'Rate limited: more than 60 requests a minute for this key, or 120 from this address. Wait Retry-After seconds.'
       headers:
@@ -7284,6 +8453,16 @@ components:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/TooManyRequestsError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/TooManyRequestsError' } } }
       x-problem-types: [rate-limited]
+    Me:
+      description: 'The organization, the key and what it can do.'
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: { $ref: '#/components/schemas/Me' }
+            required: [data]
+          examples: { default: { $ref: '#/components/examples/MeResponse' } }
     DeletionCollection:
       description: Deleted records, oldest first.
       content:
@@ -7442,10 +8621,13 @@ components:
   x-ops:
     contactIndex:
       summary: List contacts
-      description: "Searches: display_name, company_name, email. Default order: display_name ascending. No status or date filters."
+      description: "Searches: display_name, company_name, email, account_no. Default order: display_name ascending. No status or date filters."
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterEmail' }
+        - { $ref: '#/components/parameters/filterAccountNo' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortContacts' }
         - { $ref: '#/components/parameters/direction' }

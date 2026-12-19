@@ -4,6 +4,7 @@ namespace App\Actions\Banking;
 
 use App\Enums\DepositStatus;
 use App\Models\Deposit;
+use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Accounting\AccountForeignCurrency;
@@ -44,6 +45,7 @@ final class SaveDeposit
     public function __construct(
         protected DocumentNumberGenerator $numbers,
         protected DepositPoster $poster,
+        protected DepositedReceipts $depositedReceipts,
     ) {}
 
     /**
@@ -99,6 +101,8 @@ final class SaveDeposit
                 ]);
             }
 
+            $heldBefore = DepositedReceipts::idsOn($deposit->lines()->get(['customer_receipt_id', 'sales_receipt_id']));
+
             $deposit->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $deposit->wasRecentlyCreated) {
@@ -146,6 +150,13 @@ final class SaveDeposit
 
             $deposit->refresh();
             $deposit->recalculateAmount();
+
+            // A receipt this deposit has just taken, or let go, can now be (or
+            // no longer be) voided or re-amounted: that is a change to it.
+            $this->depositedReceipts->markChanged(
+                DepositedReceipts::changedBetween($heldBefore, DepositedReceipts::idsOn($deposit->lines)),
+                (int) $deposit->company_id,
+            );
 
             return $deposit;
         });

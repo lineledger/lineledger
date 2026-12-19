@@ -261,7 +261,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
             <li>{{ __('In Paid from, choose the bank or credit-card account the money came out of, and pick a Payment method. If an owner paid personally, choose their Shareholder Loan instead — the expense is then owed to them rather than taken from the bank, in one entry with no clearing account. A liability appears here only once Use to pay expenses is switched on for it in the Chart of Accounts.') }}</li>
             <li>{{ __('Set the Date and add a Reference no. (a confirmation or cheque number) if you have one.') }}</li>
             <li>{{ __('In Paid to, start typing and pick who received the money — a vendor, customer, employee, or other name. For a one-off payee, choose Add “…” as Other name and it is created on the spot.') }}</li>
-            <li>{{ __('The Memo prefills with the payee’s Account no. when they have one.') }}</li>
+            <li>{{ __('The Memo prefills with the payee’s Account no. when the payee is a vendor who has one.') }}</li>
             <li>{{ __('On each line, pick an Account, type a Description and Amount, and choose a Tax code. Add a Class or Location if you track them.') }}</li>
             <li>{{ __('Select Post expense to finalize it, or Save draft to finish later.') }}</li>
         </ol>

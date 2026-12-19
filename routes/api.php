@@ -17,12 +17,14 @@ use App\Http\Controllers\Api\V1\InvoiceController;
 use App\Http\Controllers\Api\V1\InvoiceLineController;
 use App\Http\Controllers\Api\V1\ItemController;
 use App\Http\Controllers\Api\V1\JournalEntryController;
+use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\OpenApiController;
 use App\Http\Controllers\Api\V1\PaymentMethodController;
 use App\Http\Controllers\Api\V1\PaymentTermController;
 use App\Http\Controllers\Api\V1\ReceiptController;
 use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\SalesOrderController;
+use App\Http\Controllers\Api\V1\SalesReceiptController;
 use App\Http\Controllers\Api\V1\StockAdjustmentController;
 use App\Http\Controllers\Api\V1\TaxAgencyController;
 use App\Http\Controllers\Api\V1\TaxCodeController;
@@ -30,6 +32,7 @@ use App\Http\Controllers\Api\V1\TaxReturnController;
 use App\Http\Controllers\Api\V1\TaxReturnPaymentController;
 use App\Http\Controllers\Api\V1\TransferController;
 use App\Http\Controllers\Api\V1\VendorController;
+use App\Http\Controllers\Api\V1\WebhookEndpointController;
 use Illuminate\Support\Facades\Route;
 
 // Public machine-readable spec (no auth — documents the surface, no secrets).
@@ -42,6 +45,11 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
     ->prefix('v1')
     ->name('api.v1.')
     ->group(function () {
+        // ---- Connection ----
+        // Test a key: the organization it is for and what it may do. Open to any
+        // key, with no ability of its own, so a narrowly scoped key can ask too.
+        Route::get('me', [MeController::class, 'show'])->name('me');
+
         /**
          * Register a full-lifecycle document resource: index/show (read scope),
          * store/update/destroy (write scope), plus any extra write actions
@@ -80,6 +88,8 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('sales-orders', 'salesOrder', SalesOrderController::class, 'sales', ['fulfill', 'cancel']);
         $resource('invoices', 'invoice', InvoiceController::class, 'sales', ['post', 'refund', 'void']);
         $resource('receipts', 'receipt', ReceiptController::class, 'sales', ['post', 'void']);
+        // A paid sale with no invoice (receipts, above, are payments against invoices).
+        $resource('sales-receipts', 'salesReceipt', SalesReceiptController::class, 'sales', ['post', 'void']);
         $resource('credit-memos', 'creditMemo', CreditMemoController::class, 'sales', ['post', 'refund', 'void']);
 
         // ---- AP / Purchasing ----
@@ -102,6 +112,15 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('tax-agencies', 'taxAgency', TaxAgencyController::class, 'tax');
         $resource('payment-terms', 'paymentTerm', PaymentTermController::class, 'settings');
         $resource('payment-methods', 'paymentMethod', PaymentMethodController::class, 'settings');
+
+        // ---- Webhooks ----
+        // The addresses LineLedger calls when a record changes. `ping` queues a
+        // test event and `rotate` replaces the signing secret; the delivery log
+        // is read-only.
+        $resource('webhook-endpoints', 'webhookEndpoint', WebhookEndpointController::class, 'settings', ['ping', 'rotate']);
+        Route::get('webhook-endpoints/{webhookEndpoint}/deliveries', [WebhookEndpointController::class, 'deliveries'])
+            ->name('webhook-endpoints.deliveries')
+            ->middleware('api.ability:webhook-endpoints:read');
 
         // ---- Tax / Assets / Inventory ----
         $resource('tax-returns', 'taxReturn', TaxReturnController::class, 'tax', ['file', 'void']);

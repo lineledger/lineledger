@@ -35,6 +35,7 @@ class CalculatePayRun
         private PayrollDeductionEngine $engine,
         private PayrollYtdService $ytd,
         private WorkersCompCalculator $workersComp,
+        private PayPeriodCounter $payPeriods,
     ) {}
 
     public function calculate(PayRun $payRun): PayRun
@@ -54,6 +55,10 @@ class CalculatePayRun
 
             $payDate = CarbonImmutable::parse($payRun->pay_date);
 
+            // Tax and CPP/QPP follow the year's real payday count (53 or 27 in some
+            // years); $periods still divides salaries, so nobody's pay changes.
+            $taxPeriods = $this->payPeriods->for($payRun, $payRun->schedule);
+
             // ALL active company policies, keyed by code — not just the ones
             // assigned to each employee — so a leave-coded earning can never
             // silently fall through to full-wage catalogue pricing (full pay on
@@ -61,12 +66,12 @@ class CalculatePayRun
             $timeOffByCode = TimeOffPolicy::query()->where('is_active', true)->get()->keyBy('code')->all();
 
             foreach ($payRun->lines as $line) {
-                $this->calculateLine($line, $periods, $payDate, $payRun->company, $timeOffByCode);
+                $this->calculateLine($line, $periods, $taxPeriods, $payDate, $payRun->company, $timeOffByCode);
             }
 
             $payRun->refresh();
             $payRun->recalculateTotals();
-            $payRun->forceFill(['status' => PayRunStatus::Calculated])->save();
+            $payRun->forceFill(['status' => PayRunStatus::Calculated, 'pay_periods_per_year' => $taxPeriods])->save();
 
             return $payRun->refresh();
         });
@@ -75,7 +80,7 @@ class CalculatePayRun
     /**
      * @param  array<string, TimeOffPolicy>  $timeOffByCode
      */
-    private function calculateLine(PayRunLine $line, int $periods, CarbonImmutable $payDate, Company $company, array $timeOffByCode): void
+    private function calculateLine(PayRunLine $line, int $periods, int $taxPeriods, CarbonImmutable $payDate, Company $company, array $timeOffByCode): void
     {
         $profile = $line->profile;
 
@@ -429,7 +434,7 @@ class CalculatePayRun
         // stored below so posting can refuse a calculation that went stale.
         $ytd = $this->ytd->priorYtd((int) $line->contact_id, $payDate, $profile, (int) $line->pay_run_id);
 
-        $context = $this->buildContext($profile, $line, $periods, $payDate);
+        $context = $this->buildContext($profile, $line, $taxPeriods, $payDate);
 
         $voluntary = (int) array_sum(array_column($deductions, 'amount_cents'));
 

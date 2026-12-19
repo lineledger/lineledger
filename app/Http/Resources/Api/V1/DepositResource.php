@@ -38,9 +38,15 @@ class DepositResource extends JsonResource
             'journal_entry_id' => $this->journal_entry_id,
             'lines' => $this->lines->map(fn ($line) => [
                 'id' => $line->id,
+                // A line deposits a payment (customer_receipt_id) or a sales
+                // receipt (sales_receipt_id) out of Undeposited Funds, or else
+                // credits account_id.
                 'customer_receipt_id' => $line->customer_receipt_id,
+                'sales_receipt_id' => $line->sales_receipt_id,
                 'account_id' => $line->account_id,
                 'contact_id' => $line->contact_id,
+                'class_id' => $line->class_id,
+                'location_id' => $line->location_id,
                 'description' => $line->description,
                 'amount_cents' => (int) $line->amount_cents,
             ])->all(),
