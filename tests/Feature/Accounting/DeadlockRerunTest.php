@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Banking\SaveDeposit;
+use App\Actions\Sales\RefundSalesReceipt;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SaveReceipt;
 use App\Actions\Sales\SaveSalesReceipt;
@@ -106,6 +107,8 @@ beforeEach(function () {
 
         return $deposit;
     };
+
+    $this->refund = fn (int $saleId): array => app(RefundSalesReceipt::class)->handle(SalesReceipt::findOrFail($saleId), ['refund_date' => '2026-04-03']);
 
     $this->audited = fn (AuditAction $action): int => AccountingAuditLog::query()->where('action', $action->value)->count();
 
@@ -266,6 +269,14 @@ dataset('writes that are run again', [
             ->and((int) Invoice::findOrFail($ids['invoice'])->amount_paid_cents)->toBe(0),
         AuditAction::CustomerReceiptVoided,
     ],
+    "a sale's refund is voided" => [
+        fn () => ['sale' => $sale = ($this->sale)()->id, 'refund' => ($this->refund)($sale)['receipt']->id],
+        fn (array $ids) => app(ReceiptPoster::class)->void(CustomerReceipt::findOrFail($ids['refund'])),
+        '/^update "customer_receipts" set "status"/',
+        fn (array $ids) => expect(CustomerReceipt::findOrFail($ids['refund'])->status)->toBe(ReceiptStatus::Void)
+            ->and(SalesReceipt::findOrFail($ids['sale'])->status)->toBe(SalesReceiptStatus::Posted),
+        AuditAction::CustomerReceiptVoided,
+    ],
     'a draft deposit is posted' => [
         fn () => ['deposit' => app(SaveDeposit::class)->handle(($this->depositData)('First', ($this->sale)()->id))->id],
         fn (array $ids) => app(DepositPoster::class)->post(Deposit::findOrFail($ids['deposit'])),
@@ -338,6 +349,24 @@ it('runs a write once unless it may be run again', function (Closure $run, int $
     'inside a transaction of the caller' => [fn (ReceiptRowLocks $locks, Closure $write) => DB::transaction(fn () => $locks->transaction(($this->sale)(), $write, rerun: true)), 1],
     'while a closed period is overridden' => [fn (ReceiptRowLocks $locks, Closure $write) => PeriodLockOverride::run($this->company, fn () => $locks->transaction(($this->sale)(), $write, rerun: true)), 1],
 ]);
+
+it('refunds a sale once, and keeps nothing of a refund lost to a deadlock', function () {
+    $sale = ($this->sale)();
+    $before = OwnDatabase::rows();
+    $runs = 0;
+    Event::listen(TransactionBeginning::class, function () use (&$runs): void {
+        $runs += DB::transactionLevel() === 1 ? 1 : 0;
+    });
+
+    // It writes a credit memo and a receipt through other Actions and posters,
+    // so it doesn't ask to be run again: the person or the client sends it again.
+    expect(fn () => ($this->givenUp)('/^insert into "customer_receipts"/', fn () => ($this->refund)($sale->id)))->toThrow(PDOException::class, 'Deadlock found')
+        ->and($runs)->toBe(1)
+        ->and(OwnDatabase::rows())->toEqual($before);
+
+    ($this->refund)($sale->id);
+    expect($sale->fresh()->refundedCents())->toBe(5000);
+});
 
 it('never answers an API update with success when its header was lost to a deadlock', function (string $kind) {
     $headers = ['Authorization' => 'Bearer '.CompanyApiKey::mint($this->company, 'Test', $this->owner->id)['plaintext']];
