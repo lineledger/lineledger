@@ -158,6 +158,12 @@ final class BatchRunner
             Facade::clearResolvedInstance('request');
 
             $this->restoreRouter($route, $routedRequest);
+
+            // A validator given an after() check holds itself, and through it
+            // the body it checked, parsed, until PHP looks for such cycles.
+            // Every create and update has one (AcceptsMetadata), and the reply
+            // is about to need that memory.
+            gc_collect_cycles();
         }
     }
 

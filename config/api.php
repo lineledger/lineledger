@@ -35,7 +35,7 @@ return [
         // refused whole (422) before anything runs. Fifty invoices of five
         // lines are about 40 KB. What was sent is held in memory, parsed,
         // while the operations run, and JSON made of tiny arrays takes up to
-        // 250 times its length: at the default, that and the largest reply
+        // 350 times its length: at the default, that and the largest reply
         // fit a memory_limit of 256M. Raise the two together.
         'max_request_kb' => (int) env('API_BATCH_MAX_REQUEST_KB', 512),
 
