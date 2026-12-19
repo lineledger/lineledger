@@ -186,7 +186,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         </x-docs.callout>
 
         <flux:text>
-            {{ __('Writing a plug-in for WooCommerce, Shopify or a store of your own? The integration guide takes one order from checkout to the bank statement, with requests you can copy and a PHP function that turns a WooCommerce order into a sale. It covers connecting, matching the store\'s taxes and payment methods to the books, customers, paid and unpaid orders, card payouts, past orders, and what to do when a request is refused. It is written for people who have never kept books.') }}
+            {{ __('Writing a plug-in for WooCommerce, Shopify or a store of your own? The integration guide takes one order from checkout to the bank statement, with requests you can copy and a PHP function that turns a WooCommerce order into a sale. It covers connecting, matching the store\'s taxes and payment methods to the books, customers, paid and unpaid orders, refunds, card payouts, past orders, and what to do when a request is refused. It is written for people who have never kept books.') }}
         </flux:text>
         <flux:text>
             {{ __('Read it here:') }}

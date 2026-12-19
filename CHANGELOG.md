@@ -285,11 +285,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Connecting a store:** a link that gives the plug-in its key without anyone copying
     one, and a call that tests a key.
   - **Matching the store to the books:** lists filtered by account type, a customer's
-    number or email, an item's SKU, or a document's number or reference.
+    number or email, an item's SKU, or a document's number or reference; and `metadata`,
+    where a plug-in keeps the store's own ids on a record.
   - **Paid orders:** sales receipts, with the tax the store charged, prices that already
     include tax, and coupons as an amount off a line. An unpaid order is an invoice, as
     before.
-  - **Card payouts:** one deposit for the sales in a payout, less the processor's fee.
+  - **Refunds:** a whole order or a part of one, in one call. A key that may record sales may
+    also refund them, which pays money out of an account.
+  - **Card payouts:** one deposit for the sales in a payout, less its refunds and the
+    processor's fee.
   - **Past orders:** up to 50 at a time in a batch.
   - **Sending safely:** a repeated request doesn't record an order twice, and a plug-in can
     have its update refused if somebody changed the record in between.
@@ -297,7 +301,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     changed or was deleted since the last sync.
   - **A walkthrough** that puts them together: "Syncing an online store (beta)" in the API
     guide (`docs/api-v1.md` §5.6).
-  <!-- PR10-LATER: add refunds (after Card payouts) and metadata (under Matching). -->
 
 - **Sales receipts over the REST API (#411).** An online store or a point of sale can
   now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
@@ -374,9 +377,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Syncing an online store (beta)" (`docs/api-v1.md` §5.6, linked from Documentation → API), for
   people who write a shop plug-in and have never kept books. It follows a WooCommerce order
   to the bank statement: connecting, matching the shop's taxes and payment methods to the
-  books, customers, paid and unpaid orders, card payouts, past orders, staying in step
-  afterwards and what to do when a request is refused. It includes a PHP function that turns
-  a WooCommerce order into a sales receipt, which the test suite runs. No migration.
+  books, customers, paid and unpaid orders, refunds, card payouts, past orders, staying in
+  step afterwards and what to do when a request is refused. It includes two PHP functions,
+  one for a WooCommerce order and one for a refund, which the test suite runs. No migration.
 
 - **Connecting an AI assistant is easier to find.** The MCP documentation moves off
   the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
