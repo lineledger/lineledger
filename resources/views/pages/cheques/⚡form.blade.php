@@ -8,6 +8,7 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Livewire\Concerns\AppliesBusinessUse;
 use App\Livewire\Concerns\EntersExchangeRate;
+use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Livewire\Concerns\ManagesLineContacts;
@@ -48,6 +49,7 @@ new #[Title('Cheque')] class extends Component
 {
     use AppliesBusinessUse;
     use EntersExchangeRate;
+    use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
     use ManagesLineContacts;
@@ -332,6 +334,8 @@ new #[Title('Cheque')] class extends Component
         if ($this->memo === '' && ($memo = $contact->paymentMemoDefault()) !== null) {
             $this->memo = $memo;
         }
+
+        $this->fillVendorLineDefaults($contact);
 
         foreach (array_keys($this->lines) as $i) {
             $this->prefillLineContactFromPayee($i);

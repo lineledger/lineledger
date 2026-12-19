@@ -33,6 +33,9 @@ class CappedListValidator extends Validator
     /** Whether a list in the data is over its cap. */
     private bool $overCap = false;
 
+    /** @var array<array-key, mixed> The rules for what is inside a list over its cap, not applied so far. */
+    private array $leftOut = [];
+
     /**
      * The most items $rules let a list have, or null when they set no limit.
      *
@@ -69,6 +72,7 @@ class CappedListValidator extends Validator
     public function setRules(array $rules)
     {
         $this->overCap = false;
+        $this->leftOut = [];
 
         return parent::setRules($rules);
     }
@@ -88,7 +92,9 @@ class CappedListValidator extends Validator
             }
 
             $this->overCap = true;
-            $rules = array_filter($rules, fn (int|string $attribute): bool => ! str_starts_with((string) $attribute, $list.'.'), ARRAY_FILTER_USE_KEY);
+            $inside = array_filter($rules, fn (int|string $attribute): bool => str_starts_with((string) $attribute, $list.'.'), ARRAY_FILTER_USE_KEY);
+            $rules = array_diff_key($rules, $inside);
+            $this->leftOut += $inside;
         }
 
         parent::addRules($rules);
@@ -111,7 +117,13 @@ class CappedListValidator extends Validator
             $this->after = $after;
         }
 
-        // Over its cap and still no error: another rule excluded the list.
+        // Over its cap and still no error: another rule excluded the list, which
+        // is out of the data now. Where it was one of several (`orders.*.lines`)
+        // the others stay, so the rules left out for all of them apply again.
+        parent::addRules($this->leftOut);
+        $this->overCap = false;
+        $this->leftOut = [];
+
         return parent::passes();
     }
 
