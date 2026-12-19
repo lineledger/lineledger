@@ -84,7 +84,7 @@ final class BatchAllowance
 
     /**
      * Return to the key's minute the operations a batch drew but never
-     * started (BatchRunner's time budget): an operation that did not run does
+     * started (BatchRunner's time and response budgets): an operation that did not run does
      * not count.
      *
      * @param  Request  $request  the batch request, as for draw()

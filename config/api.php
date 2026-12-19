@@ -34,6 +34,18 @@ return [
         // this well below both.
         'time_budget_seconds' => (int) env('API_BATCH_TIME_BUDGET_SECONDS', 20),
 
+        // Megabytes of answers after which a batch starts no further
+        // operation; the ones left are answered 503 operation-not-run, as
+        // above. An operation whose own answer is larger than this is
+        // reported without it. The answers are held in memory until the last
+        // operation ends, then joined and sent, which takes about four times
+        // this much: the largest replies measured at the default peaked at
+        // 89 MB with the app itself, under a memory_limit of 128M, 256M and
+        // 512M alike. Running out would lose the reply after operations had
+        // been saved, so keep this below a sixth of memory_limit. (What an
+        // operation needs while it runs, it needs in a batch as well.)
+        'response_budget_mb' => (int) env('API_BATCH_RESPONSE_BUDGET_MB', 16),
+
     ],
 
 ];

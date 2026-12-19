@@ -152,6 +152,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Handle 422 by surfacing the message to the operator; do not auto-retry.') }}</li>
             <li>{{ __('Handle 423 by waiting for Retry-After and retrying a few times — not in a tight loop. If the record is still being edited, queue the change and try again later.') }}</li>
             <li>{{ __('Importing a backlog? Send it through POST /batch, up to 50 operations at a time, and give each operation an idempotency_key so a batch that was cut off can simply be sent again.') }}</li>
+            <li>{{ __('Read the status of every entry in a batch\'s reply. 503 operation-not-run means the batch had run for 20 seconds, or its answers had reached 16 MB, before it got to that operation: send it in another batch, without the ones that ran. 422 response-too-large means a list is too large for any batch: send it on its own, or ask for fewer records with per_page.') }}</li>
             <li>{{ __('Idempotency: posting the same invoice twice creates two invoices. Supply your own document number on create — a retried request that would duplicate it gets a 422 instead of a second document.') }}</li>
             <li>{{ __('Read balance_cents off an invoice and unapplied_cents off a receipt instead of doing the arithmetic yourself; the server\'s figures already account for credits and reconciled balances.') }}</li>
         </ul>

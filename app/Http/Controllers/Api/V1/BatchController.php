@@ -62,7 +62,7 @@ class BatchController extends ApiController
         // The operations' paths are relative to where the batch itself lives: /api/v1.
         $results = $runner->run($operations, '/'.dirname($route->uri()));
 
-        // Operations the batch ran out of time to start don't count against the key.
+        // Operations the batch had no time or room left to start don't count against the key.
         $allowance->giveBack($key, count(array_filter($results, fn (BatchResult $result): bool => ! $result->ran)), request());
 
         // Each body goes in as the text its operation sent, and is let go as

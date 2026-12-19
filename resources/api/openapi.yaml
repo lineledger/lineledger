@@ -45,8 +45,10 @@ info:
     validation, idempotency, `If-Match` and edit lock, and the same errors. Each
     succeeds or fails by itself, and the response lists a status, the headers
     that matter and the body for every operation. A batch stops starting
-    operations after 20 seconds; the ones it didn't reach are answered `503`
-    `operation-not-run` in their places, to be sent again.
+    operations after 20 seconds, or once its answers add up to 16 MB; the ones it
+    didn't reach are answered `503` `operation-not-run` in their places, to be sent
+    again. A read whose own answer is over 16 MB is answered `422`
+    `response-too-large`: send it on its own.
 
     **Versions & sync** — every record carries `row_version`, `created_at` and
     `updated_at`. Single-record responses send `ETag: "<row_version>"`; send it
@@ -2944,6 +2946,24 @@ paths:
         batch.
 
 
+        A batch stops the same way once the answers it has collected add up to
+        16 MB. Send the operations not reached in another batch without the ones
+        that ran: sent again whole, the batch would fill up at the same place.
+
+
+        An operation whose own answer is over 16 MB has run, but is reported
+        without it, and the operations after it run as usual. A GET is answered
+        **422** `response-too-large`: send it as a request of its own, or ask for
+        less with `per_page`. A write that went through keeps its status and
+        headers, and its body is `{"data": {"id": 901}, "meta":
+        {"response_too_large": true, "message": "…"}}`: the change is saved, so
+        read the record rather than sending the write again. An operation that was
+        refused keeps its status, with a `response-too-large` problem for a body.
+        A replay by `idempotency_key` gives the same entry, and the same operation
+        sent on its own with that key gets the complete stored answer. The
+        server's operator can change the 20 seconds and the 16 MB.
+
+
         The batch itself takes no `Idempotency-Key` header (422). To retry a
         batch after a network error, a timeout or a **5xx** from the batch
         itself (when some of its operations may have been saved), send it again
@@ -5140,7 +5160,7 @@ components:
       type: object
       description: What one operation answered.
       properties:
-        status: { type: integer, description: "The operation's HTTP status: what the same request would have returned on its own. Or 503 with an `operation-not-run` problem when the batch ran out of time before starting it.", example: 201 }
+        status: { type: integer, description: "The operation's HTTP status: what the same request would have returned on its own. Or 503 with an `operation-not-run` problem when the batch ran out of time, or its answers had reached 16 MB, before starting it; or 422 with a `response-too-large` problem for a GET whose own answer is over 16 MB.", example: 201 }
         headers:
           type: object
           description: "The operation's response headers a client acts on, each present only when the operation sent it. `{}` when it sent none of them."
@@ -5152,7 +5172,7 @@ components:
             Deprecation: { type: string, description: 'On a DELETE that voided a posted document: use POST …/void.' }
             Link: { type: string, description: The successor of a deprecated call. }
         body:
-          description: "The operation's response body: the same JSON its endpoint returns on its own, byte for byte, a problem object when it failed, or null when it has none (a 204)."
+          description: "The operation's response body: the same JSON its endpoint returns on its own, byte for byte, a problem object when it failed, or null when it has none (a 204). When that is over 16 MB: a `response-too-large` problem, or, for a write that went through, `data` with the record's `id` alone (null when the answer named none) and `meta` with `response_too_large: true` and a `message`."
       required: [status, headers, body]
     ReportMeta:
       type: object
@@ -8197,6 +8217,27 @@ components:
               status: 503
               detail: 'This operation was not run: the batch had been running for 20 seconds, and starts no more after that. Nothing was changed by it. Send it again in another batch.'
               message: 'This operation was not run: the batch had been running for 20 seconds, and starts no more after that. Nothing was changed by it. Send it again in another batch.'
+    BatchTooLargeResponse:
+      summary: 'Two operations whose own answers are over 16 MB: a create, which went through, and a read'
+      value:
+        data:
+          - status: 201
+            headers:
+              ETag: '"1"'
+            body:
+              data:
+                id: 901
+              meta:
+                response_too_large: true
+                message: "This operation went through, but its answer is over the 16 MB a batch can hold, so it is left out. Don't send the operation again as a new one: read the record in a request of its own."
+          - status: 422
+            headers: {}
+            body:
+              type: https://ledger.example.com/docs/api/problems/response-too-large
+              title: Response too large
+              status: 422
+              detail: 'The answer to this operation is over the 16 MB a batch can hold, so it is left out. Send it as a request of its own, or ask for less at a time (per_page).'
+              message: 'The answer to this operation is over the 16 MB a batch can hold, so it is left out. Send it as a request of its own, or ask for less at a time (per_page).'
     BatchValidationError:
       summary: 'A malformed envelope: nothing ran'
       value:
@@ -8475,8 +8516,8 @@ components:
               links: { $ref: '#/components/schemas/PaginationLinks' }
           examples: { default: { $ref: '#/components/examples/DeletionCollectionResponse' } }
     Batch:
-      description: "The batch ran: one entry per operation, in the order sent. 200 says nothing about the operations themselves; read each entry's `status`. An entry's body is whatever its operation answers, any problem included. One problem appears only here: `operation-not-run` (503), for an operation the batch ran out of time to start."
-      x-problem-types: [operation-not-run]
+      description: "The batch ran: one entry per operation, in the order sent. 200 says nothing about the operations themselves; read each entry's `status`. An entry's body is whatever its operation answers, any problem included. Two problems appear only here: `operation-not-run` (503), for an operation the batch had no time or room left to start, and `response-too-large` (422, or the operation's own status when it was refused), for one whose answer is over the 16 MB a batch can hold."
+      x-problem-types: [operation-not-run, response-too-large]
       headers:
         RateLimit-Policy: { description: 'The limits that apply, with the operations allowance: `"key";q=60;w=60, "ip";q=120;w=60, "operations";q=600;w=60`.', schema: { type: string } }
         RateLimit: { description: "Requests left for this key and operations left of its allowance: `\"key\";r=57, \"operations\";r=550`.", schema: { type: string } }
@@ -8487,7 +8528,7 @@ components:
             properties:
               data: { type: array, items: { $ref: '#/components/schemas/BatchResult' } }
             required: [data]
-          examples: { default: { $ref: '#/components/examples/BatchResponse' }, outOfTime: { $ref: '#/components/examples/BatchOutOfTimeResponse' } }
+          examples: { default: { $ref: '#/components/examples/BatchResponse' }, outOfTime: { $ref: '#/components/examples/BatchOutOfTimeResponse' }, tooLarge: { $ref: '#/components/examples/BatchTooLargeResponse' } }
     BatchValidationError:
       description: "The envelope is malformed, so nothing ran: `errors` names each problem by its place, `operations.N.field`. Also when the batch itself carries an `Idempotency-Key` header."
       content:

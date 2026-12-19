@@ -3,26 +3,32 @@
 use App\Actions\Sales\SaveInvoice;
 use App\Enums\AccountSubtype;
 use App\Enums\CompanyRole;
+use App\Enums\InvoiceStatus;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
+use App\Models\Invoice;
 use App\Models\User;
 use App\Support\Api\Batch\BatchAllowance;
+use App\Support\Api\Batch\BatchRunner;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| What a batch may cost: memory, time, and the key's operations allowance
+| What a batch may cost: memory, time, the size of its answer, and the key's
+| operations allowance
 |--------------------------------------------------------------------------
 | A batch is fifty requests in one process. It must not hold fifty responses
-| at once, run past the point where PHP or a proxy cuts it off and leaves the
-| client guessing, or let the allowance drift when a minute ends under it.
+| at once, collect more text than PHP has memory to send, run past the point
+| where PHP or a proxy cuts it off and leaves the client guessing, or let the
+| allowance drift when a minute ends under it.
 */
 
 beforeEach(function () {
@@ -173,6 +179,275 @@ it('takes the time budget from configuration, and always runs the first operatio
 
     expect($shortest->json('data.*.status'))->toBe([200, 503, 503])
         ->and($shortest->json('data.1.body.detail'))->toStartWith('This operation was not run: the batch had been running for 1 second, and');
+});
+
+// ---- The size of the answer -----------------------------------------------------
+
+/**
+ * Draft invoices with a memo of 64,000 bytes, the most MySQL's column holds:
+ * 'é' is two bytes there and six as JSON, so each is about 190 KB in a list.
+ */
+function batchInvoicesWithLongMemos(int $count, int $characters = 32000): void
+{
+    for ($i = 0; $i < $count; $i++) {
+        DB::table('invoices')->insert([
+            'company_id' => test()->company->id,
+            'contact_id' => test()->customer->id,
+            'invoice_no' => "LONG-{$i}",
+            'invoice_date' => '2026-05-20',
+            'due_date' => '2026-05-20',
+            'status' => InvoiceStatus::Draft->value,
+            'memo' => str_repeat('é', $characters),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function batchCreateCustomer(string $name): array
+{
+    return ['method' => 'POST', 'path' => '/customers', 'body' => ['display_name' => $name], 'idempotency_key' => "create-{$name}"];
+}
+
+/**
+ * An invoice whose answer is over a megabyte: 200 lines of 1,000 characters.
+ *
+ * @return array<string, mixed>
+ */
+function batchLargeInvoice(): array
+{
+    return ['method' => 'POST', 'path' => '/invoices', 'idempotency_key' => 'large-invoice', 'body' => [
+        'contact_id' => test()->customer->id,
+        'invoice_date' => '2026-05-20',
+        'lines' => array_fill(0, 200, ['quantity' => '1', 'unit_price_cents' => 100, 'account_id' => test()->income->id, 'description' => str_repeat('é', 1000)]),
+    ]];
+}
+
+function batchCustomerExists(string $name): bool
+{
+    return Contact::query()->withoutGlobalScopes()->where('company_id', test()->company->id)->where('display_name', $name)->exists();
+}
+
+it('starts no operation once the answers reach the response budget, and reports every one that ran in full', function () {
+    skipOpenApiValidation('the validator decodes megabytes of answers; the entries are asserted here');
+    $this->freezeSecond();
+    config(['api.batch.response_budget_mb' => 1]);
+    batchInvoicesWithLongMemos(4);
+
+    // About three quarters of a megabyte: the second one passes the budget.
+    $page = ['method' => 'GET', 'path' => '/invoices?per_page=4'];
+    $alone = $this->getJson('/api/v1/invoices?per_page=4', $this->h)->assertOk()->getContent();
+    expect(strlen($alone))->toBeGreaterThan(700 * 1024)->toBeLessThan(1024 * 1024);
+
+    $operations = [batchCreateCustomer('Before'), $page, $page, batchCreateCustomer('After'), $page];
+    $response = $this->postJson('/api/v1/batch', ['operations' => $operations], $this->h)->assertOk();
+
+    $notRun = 'This operation was not run: the answers to the operations before it had reached 1 MB, and the batch starts no more after that. Nothing was changed by it. Send it again in another batch, without the operations that ran.';
+
+    expect($response->json('data.*.status'))->toBe([201, 200, 200, 503, 503])
+        ->and(substr_count($response->getContent(), '"body":'.$alone))->toBe(2)
+        ->and($response->json('data.3'))->toBe([
+            'status' => 503,
+            'headers' => ['Retry-After' => '1'],
+            'body' => [
+                'type' => ProblemResponse::typeUri(ProblemType::OperationNotRun),
+                'title' => 'Operation not run',
+                'status' => 503,
+                'detail' => $notRun,
+                'message' => $notRun,
+            ],
+        ])
+        ->and($response->json('data.4'))->toBe($response->json('data.3'))
+        ->and(batchCustomerExists('Before'))->toBeTrue()
+        ->and(batchCustomerExists('After'))->toBeFalse();
+
+    // The two that did not run are given back to the key's allowance.
+    $response->assertHeader('RateLimit', '"key";r=58, "operations";r=597');
+
+    // Sent again whole, the batch fills up at the same place: nothing runs
+    // twice, and nothing more runs. Sent without the ones that ran, the rest do.
+    $whole = $this->postJson('/api/v1/batch', ['operations' => $operations], $this->h)->assertOk();
+
+    expect($whole->json('data.*.status'))->toBe([201, 200, 200, 503, 503])
+        ->and($whole->json('data.0.headers.Idempotent-Replayed'))->toBe('true')
+        ->and(batchCustomerExists('After'))->toBeFalse();
+
+    $rest = $this->postJson('/api/v1/batch', ['operations' => array_slice($operations, 3)], $this->h)->assertOk();
+
+    expect($rest->json('data.*.status'))->toBe([201, 200])
+        ->and(batchCustomerExists('After'))->toBeTrue();
+});
+
+it('answers a read larger than the whole budget with a problem, wherever it comes, and runs the rest', function () {
+    skipOpenApiValidation('the validator decodes megabytes of answers; the entries are asserted here');
+    $this->freezeSecond();
+    config(['api.batch.response_budget_mb' => 1]);
+    batchInvoicesWithLongMemos(6);
+
+    $tooLarge = ['method' => 'GET', 'path' => '/invoices?per_page=6'];
+    $fits = ['method' => 'GET', 'path' => '/invoices?per_page=4'];
+
+    $response = $this->postJson('/api/v1/batch', ['operations' => [
+        $tooLarge, batchCreateCustomer('Between'), $fits, $tooLarge, ['method' => 'GET', 'path' => '/payment-terms?per_page=1'],
+    ]], $this->h)->assertOk();
+
+    $detail = 'The answer to this operation is over the 1 MB a batch can hold, so it is left out. Send it as a request of its own, or ask for less at a time (per_page).';
+
+    // First, or with three quarters of the room taken: the same entry, and
+    // the operations after it are run, since it took no room from them.
+    expect($response->json('data.*.status'))->toBe([422, 201, 200, 422, 200])
+        ->and($response->json('data.0'))->toBe([
+            'status' => 422,
+            'headers' => [],
+            'body' => [
+                'type' => ProblemResponse::typeUri(ProblemType::ResponseTooLarge),
+                'title' => 'Response too large',
+                'status' => 422,
+                'detail' => $detail,
+                'message' => $detail,
+            ],
+        ])
+        ->and($response->json('data.3'))->toBe($response->json('data.0'))
+        ->and(batchCustomerExists('Between'))->toBeTrue();
+
+    // Every operation ran, so every one counts; and on its own the read answers in full.
+    $response->assertHeader('RateLimit', '"key";r=59, "operations";r=595');
+    $this->getJson('/api/v1/invoices?per_page=6', $this->h)->assertOk()->assertJsonCount(6, 'data');
+});
+
+it('reports a write whose answer is too large with its own status and headers, and the id', function () {
+    skipOpenApiValidation('the validator decodes megabytes of answers; the entries are asserted here');
+    $this->freezeSecond();
+    config(['api.batch.response_budget_mb' => 1]);
+
+    $write = batchLargeInvoice();
+    $first = $this->postJson('/api/v1/batch', ['operations' => [$write, batchCreateCustomer('After')]], $this->h)->assertOk();
+    $invoice = Invoice::query()->withoutGlobalScopes()->where('company_id', $this->company->id)->sole();
+
+    // A success, shaped like one: no problem that could pass for a failure.
+    expect($first->json('data.*.status'))->toBe([201, 201])
+        ->and($first->json('data.0.headers'))->toBe(['ETag' => "\"{$invoice->row_version}\""])
+        ->and($first->json('data.0.body'))->toBe([
+            'data' => ['id' => $invoice->id],
+            'meta' => [
+                'response_too_large' => true,
+                'message' => 'This operation went through, but its answer is over the 1 MB a batch can hold, so it is left out. Don\'t send the operation again as a new one: read the record in a request of its own.',
+            ],
+        ]);
+
+    // Replayed in another batch, in another place: the same entry, marked.
+    $again = $this->postJson('/api/v1/batch', ['operations' => [['method' => 'GET', 'path' => '/payment-terms'], $write]], $this->h)->assertOk();
+
+    expect($again->json('data.1.status'))->toBe(201)
+        ->and($again->json('data.1.body'))->toBe($first->json('data.0.body'))
+        ->and($again->json('data.1.headers'))->toEqualCanonicalizing(['ETag' => "\"{$invoice->row_version}\"", 'Idempotent-Replayed' => 'true']);
+
+    // Replayed on its own: the whole stored answer, which was never cut down.
+    $alone = $this->postJson('/api/v1/invoices', $write['body'], $this->h + ['Idempotency-Key' => 'large-invoice'])
+        ->assertCreated()
+        ->assertHeader('Idempotent-Replayed', 'true')
+        ->assertJsonPath('data.id', $invoice->id)
+        ->assertJsonCount(200, 'data.lines');
+
+    expect(strlen($alone->getContent()))->toBeGreaterThan(1024 * 1024)
+        ->and(Invoice::query()->withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(1);
+});
+
+it('keeps the status of a refusal whose list of errors is too large', function () {
+    skipOpenApiValidation('the validator decodes megabytes of answers; the entries are asserted here');
+    $this->freezeSecond();
+    config(['api.batch.response_budget_mb' => 1]);
+
+    $refused = ['method' => 'POST', 'path' => '/journal-entries', 'body' => ['entry_date' => '2026-05-20', 'lines' => array_fill(0, 5000, ['memo' => null])], 'idempotency_key' => 'too-many-errors'];
+    $response = $this->postJson('/api/v1/batch', ['operations' => [$refused, batchCreateCustomer('After'), $refused]], $this->h)->assertOk();
+
+    $detail = 'This operation answered 422. The rest of what it answered is over the 1 MB a batch can hold, so it is left out. Send the operation as a request of its own to read it.';
+    $body = ['type' => ProblemResponse::typeUri(ProblemType::ResponseTooLarge), 'title' => 'Response too large', 'status' => 422, 'detail' => $detail, 'message' => $detail];
+
+    expect($response->json('data.*.status'))->toBe([422, 201, 422])
+        ->and($response->json('data.0'))->toBe(['status' => 422, 'headers' => [], 'body' => $body])
+        ->and($response->json('data.2'))->toBe(['status' => 422, 'headers' => ['Idempotent-Replayed' => 'true'], 'body' => $body]);
+
+    // On its own: the refusal itself, with its errors.
+    $this->postJson('/api/v1/journal-entries', $refused['body'], $this->h + ['Idempotency-Key' => 'too-many-errors'])
+        ->assertUnprocessable()
+        ->assertHeader('Idempotent-Replayed', 'true')
+        ->assertJsonPath('type', ProblemResponse::typeUri(ProblemType::ValidationFailed))
+        ->assertJsonStructure(['errors' => ['lines', 'lines.4999.account_id']]);
+});
+
+it('gives a write too large to show a null record when its answer names none', function () {
+    skipOpenApiValidation('a throwaway route that is not in the spec');
+    config(['api.batch.response_budget_mb' => 1]);
+    Route::post('api/v1/talks-too-much', fn () => response()->json(['data' => array_fill(0, 2000, str_repeat('x', 1000))]))->middleware(['api', 'auth.api_key']);
+
+    $response = $this->postJson('/api/v1/batch', ['operations' => [['method' => 'POST', 'path' => '/talks-too-much']]], $this->h)->assertOk();
+
+    expect($response->json('data.0.status'))->toBe(200)
+        ->and($response->json('data.0.body.data'))->toBeNull()
+        ->and($response->json('data.0.body.meta.response_too_large'))->toBeTrue();
+});
+
+it('has a response budget of 16 MB by default, and never less than one', function () {
+    expect(BatchRunner::responseBudgetMegabytes())->toBe(16);
+
+    config(['api.batch.response_budget_mb' => 0]);
+
+    expect(BatchRunner::responseBudgetMegabytes())->toBe(1);
+});
+
+it('answers for every operation of a batch of huge reads without running out of memory', function (int $characters, array $statuses, int $megabytes) {
+    skipOpenApiValidation('the validator decodes every body it checks, which is the cost being measured here');
+    // The clock stands still, so only the size of the answers can stop the batch.
+    $this->freezeSecond();
+    batchInvoicesWithLongMemos(100, $characters);
+
+    // Warm up first, so the measurement doesn't pay for loading classes.
+    $this->getJson('/api/v1/invoices?per_page=1', $this->h)->assertOk();
+    gc_collect_cycles();
+    $before = memory_get_usage();
+    memory_reset_peak_usage();
+
+    $response = $this->postJson('/api/v1/batch', [
+        'operations' => [batchCreateCustomer('Written-first'), ...array_fill(0, 49, ['method' => 'GET', 'path' => '/invoices?per_page=100'])],
+    ], $this->h);
+
+    $peak = memory_get_peak_usage() - $before;
+
+    // Fifty entries, the write's among them. Held to the end, these pages
+    // would be hundreds of megabytes, and twice that to send.
+    expect(array_count_values($response->assertOk()->json('data.*.status')))->toBe($statuses)
+        ->and($response->json('data.0.status'))->toBe(201)
+        ->and(batchCustomerExists('Written-first'))->toBeTrue()
+        ->and(strlen($response->getContent()))->toBeLessThan($megabytes * 1024 * 1024)
+        // PHP's own default memory_limit is 128 MB; the app takes some twenty of them.
+        ->and($peak)->toBeLessThan(96 * 1024 * 1024);
+})->with([
+    'each too large for any batch (19 MB)' => [32000, [201 => 1, 422 => 49], 1],
+    'the largest that fit, two to a reply (15.9 MB)' => [26500, [201 => 1, 200 => 2, 503 => 47], 32],
+]);
+
+it('runs a full batch of fifty ordinary creates well inside the budget', function () {
+    // Not by the clock: a slow machine must not turn this into a test of the time budget.
+    $this->freezeSecond();
+
+    $invoice = fn (int $i): array => ['method' => 'POST', 'path' => '/invoices', 'idempotency_key' => "order-{$i}", 'body' => [
+        'contact_id' => $this->customer->id,
+        'invoice_date' => '2026-05-20',
+        'memo' => "Order {$i}",
+        'lines' => array_fill(0, 5, ['quantity' => '2', 'unit_price_cents' => 1999, 'account_id' => $this->income->id, 'description' => "A thing somebody bought in order {$i}"]),
+    ]];
+
+    $response = $this->postJson('/api/v1/batch', ['operations' => array_map($invoice, range(1, 50))], $this->h)->assertOk();
+
+    expect($response->json('data.*.status'))->toBe(array_fill(0, 50, 201))
+        ->and($response->json('data.*.body.data.memo'))->toBe(array_map(fn (int $i): string => "Order {$i}", range(1, 50)))
+        ->and(collect($response->json('data.*.body.data.lines'))->map(fn (array $lines): int => count($lines))->unique()->all())->toBe([5])
+        ->and(strlen($response->getContent()))->toBeLessThan(1024 * 1024)
+        ->and(Invoice::query()->withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(50);
 });
 
 // ---- The operations allowance ------------------------------------------------

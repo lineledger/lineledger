@@ -99,8 +99,10 @@ below). The spec got stricter and more complete:
   same answer. Each succeeds or fails by itself, and the response lists a status,
   headers and body per operation. A batch counts as one request against the rate
   limits; its operations count against the key's own allowance of 600 a minute.
-  A batch stops starting operations after 20 seconds and answers `503`
-  `operation-not-run`, a new problem type, for each one it didn't reach.
+  A batch stops starting operations after 20 seconds, or once its answers add up
+  to 16 MB, and answers `503` `operation-not-run`, a new problem type, for each one
+  it didn't reach. A read whose own answer is over 16 MB gets `422`
+  `response-too-large`, another new one: send it on its own.
   See [§2.7](#27-batch-many-operations-in-one-request).
 - **Conditional writes: `ETag` and `If-Match`.** Every record now carries
   `row_version`, `created_at` and `updated_at`, and single-record responses send
@@ -490,10 +492,10 @@ count against a third limit instead:
 
 The whole batch is weighed before anything runs. If it has more operations than the
 key has left for the minute, the batch gets `429` with `Retry-After`, and none of
-its operations ran. An operation the batch ran out of time to start
+its operations ran. An operation the batch had no time or room left to start
 ([§2.7](#27-batch-many-operations-in-one-request)) doesn't count. (The person who
-runs your LineLedger can change the 600, the 50 operations a batch may hold and the
-20 seconds it may run.)
+runs your LineLedger can change the 600, the 50 operations a batch may hold, the
+20 seconds it may run and the 16 MB it may answer with.)
 
 Every response also carries the IETF httpapi fields, so a client can pace itself
 before it hits the limit:
@@ -1251,6 +1253,50 @@ exist, and the void went through:
   place with a `503` `operation-not-run` problem and `Retry-After`. It was not run
   and changed nothing, and it doesn't count against the allowance. Send those
   again in another batch. Give your HTTP client a timeout of a minute or so.
+- **A batch stops once its answers add up to 16 MB.** Creates and updates answer
+  with a few kilobytes each, so only large reads come near it. From there the batch
+  starts no more operations, and each one not reached is a `503`
+  `operation-not-run` as above; its `detail` says which limit it was. The answer
+  that reached the limit is there in full, so a reply can be nearly 32 MB. Send the
+  operations that weren't run in another batch **without the ones that were**: sent
+  again whole, the batch would fill up at the same place.
+
+#### An answer too large for any batch
+
+An operation whose own answer is over 16 MB has run, but its entry can't hold the
+answer. It says what happened instead, and takes no room from the operations after
+it, which run as usual:
+
+- **A `GET`** is a `422` `response-too-large` problem. Send it as a request of its
+  own, or ask for fewer records at a time (`per_page`).
+- **A write that went through** keeps its `status` and `headers`. Its `body` holds
+  the record's id and a note in `meta`, in place of the record:
+
+  ```json
+  {
+    "status": 201,
+    "headers": { "ETag": "\"1\"" },
+    "body": {
+      "data": { "id": 901 },
+      "meta": {
+        "response_too_large": true,
+        "message": "This operation went through, but its answer is over the 16 MB a batch can hold, so it is left out. Don't send the operation again as a new one: read the record in a request of its own."
+      }
+    }
+  }
+  ```
+
+  `data` is `null` when the answer named no id. The change is saved, so don't send
+  it again under a new key.
+- **A refused operation** (a `422` with a very long list of `errors`) keeps its
+  status, with a `response-too-large` problem in place of its own. Send it as a
+  request of its own to read why.
+
+This goes by the size of the operation's own answer, never by its place in the
+batch, so a replay by `idempotency_key` gives the same entry again, marked
+`Idempotent-Replayed`. The stored answer is complete: send the operation as a
+request of its own with the same `Idempotency-Key` and you get all of it, without
+running it twice.
 
 #### When the batch itself fails
 
@@ -1262,12 +1308,15 @@ what happened to its operation. Anything else from the batch falls in two groups
 - **A `5xx`, a timeout or a dropped connection: you can't tell from the reply.**
   The operations ran in order and each was saved as it finished, so the ones at
   the front of the batch may be in the books and the ones at the back not. This
-  should be rare (the 20-second limit exists so that a slow batch still answers
-  properly), but a server can run out of memory or be restarted halfway.
+  should be rare (the 20-second and 16 MB limits exist so that a slow or a large
+  batch still answers properly), but a server can be restarted halfway, or run out
+  of memory on a single operation that needs nearly all of it, or on a batch whose
+  own JSON is tens of megabytes.
 
 To find out, and to finish the job, **send the same batch again with the same
 `idempotency_key` on each `POST` operation**. An operation that completed is
-replayed (`Idempotent-Replayed: true`, nothing runs twice) and the others run now.
+replayed (`Idempotent-Replayed: true`, nothing runs twice) and the others run now,
+except any answered `operation-not-run`: send those in a batch of their own.
 One that was cut off in the middle of saving answers `409`
 `idempotency-request-in-progress` for a while: wait for its `Retry-After` and send
 it again, and if it keeps answering `409`, read the record
@@ -2061,7 +2110,8 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `422` | `idempotency-key-reused` | The `Idempotency-Key` was already used for a different request. |
 | `423` | `record-being-edited` | Someone is editing the record in the web app. Wait `Retry-After` seconds. |
 | `429` | `rate-limited` | Rate limit exceeded, or a batch with more operations than the key has left for the minute. Wait `Retry-After` seconds. |
-| `503` | `operation-not-run` | Only inside a batch's reply: the batch ran out of time before starting this operation. Nothing was changed; send it again in another batch. |
+| `503` | `operation-not-run` | Only inside a batch's reply: the batch ran out of time, or its answers reached 16 MB, before starting this operation. Nothing was changed; send it again in another batch, without the operations that ran. |
+| `422` | `response-too-large` | Only inside a batch's reply: this operation's own answer is over 16 MB, so it was left out. Send it as a request of its own. An operation that was refused keeps its own status here instead of `422`. |
 | `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
 
 Another status not listed here (a `413` from a proxy-sized body, say) comes as
