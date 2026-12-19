@@ -8,9 +8,11 @@ use App\Exceptions\Api\ProblemException;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
+use App\Models\DepositLine;
 use App\Models\User;
 use App\Services\Deletion\DeletableDocuments;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\References\RecordReferences;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\Preconditions;
@@ -21,7 +23,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -58,16 +59,21 @@ abstract class ApiController extends Controller
      * @template T
      *
      * @param  callable(): T  $fn
+     * @param  Model|null  $document  the document this writes, when rows of others are locked before its own (ReceiptRowLocks)
+     * @param  iterable<DepositLine|array<string, mixed>>  $lines  the lines a deposit is to have, whose receipts are locked with them
      * @return T
      */
-    protected function posting(callable $fn): mixed
+    protected function posting(callable $fn, ?Model $document = null, iterable $lines = []): mixed
     {
         try {
             // Wrap in a transaction so a build-then-post sequence is atomic: if
             // posting throws (locked period, unbalanced, etc.) the document the
             // Action just persisted is rolled back too. Posters that open their
-            // own transaction simply nest as a savepoint.
-            return DB::transaction(function () use ($fn) {
+            // own transaction simply nest as a savepoint. The document's locks
+            // come first here, not in the poster: which rows are ahead of its own
+            // has to be read before the transaction, and the If-Match check locks
+            // its own (ReceiptRowLocks).
+            return app(ReceiptRowLocks::class)->transaction($document, function () use ($fn) {
                 // If-Match, again, with the record locked (CheckIfMatch made the
                 // first check before the write started).
                 Preconditions::recheck();
@@ -79,7 +85,7 @@ abstract class ApiController extends Controller
                 IdempotencyClaims::markCommitted();
 
                 return $result;
-            });
+            }, $lines);
         } catch (ClientSafeException|HttpExceptionInterface $e) {
             // Re-throw so the renderers in bootstrap/app.php map it to the right
             // status with its client-safe message (or, for an HTTP exception such
@@ -129,7 +135,7 @@ abstract class ApiController extends Controller
         }
 
         if ($document->getAttribute('journal_entry_id') !== null) {
-            $this->posting($void);
+            $this->posting($void, $document);
 
             return $resource()->response()->setStatusCode(200)->withHeaders([
                 'Deprecation' => 'true',
@@ -157,7 +163,7 @@ abstract class ApiController extends Controller
             $this->conflict('A draft has nothing to reverse; delete it instead.');
         }
 
-        $this->posting($void);
+        $this->posting($void, $document);
 
         return $resource()->response()->setStatusCode(200);
     }

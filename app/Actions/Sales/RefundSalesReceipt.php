@@ -14,11 +14,10 @@ use App\Models\CustomerReceipt;
 use App\Models\SalesReceipt;
 use App\Models\SalesReceiptLine;
 use App\Services\Posting\CreditMemoPoster;
-use App\Services\Posting\SalesReceiptRefunds;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -73,7 +72,7 @@ final class RefundSalesReceipt
         private SaveCreditMemo $saveCreditMemo,
         private CreditMemoPoster $creditMemoPoster,
         private RecordCustomerRefund $recordRefund,
-        private SalesReceiptRefunds $refunds,
+        private ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -84,12 +83,10 @@ final class RefundSalesReceipt
     {
         $refundDate = $this->refundDate($data['refund_date'] ?? null);
 
-        return DB::transaction(function () use ($receipt, $data, $refundDate): array {
-            // The row a void, an edit and a deposit lock too: a second refund
-            // of this sale waits here and then counts the first.
-            $this->refunds->lock($receipt);
-
-            $receipt = SalesReceipt::query()->with('lines', 'company', 'contact')->findOrFail($receipt->getKey());
+        // Begins by locking the receipt's row, as a void, an edit and a deposit of
+        // it do: a second refund of this sale waits here and then counts the first.
+        return $this->locks->transaction($receipt, function () use ($receipt, $data, $refundDate): array {
+            $receipt->loadMissing('lines', 'company', 'contact');
 
             $this->assertRefundable($receipt, $refundDate);
 

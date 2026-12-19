@@ -1,0 +1,182 @@
+<?php
+
+namespace App\Services\Posting;
+
+use App\Exceptions\Posting\PostingValidationException;
+use App\Models\CustomerReceipt;
+use App\Models\Deposit;
+use App\Models\DepositLine;
+use App\Models\SalesReceipt;
+use App\Support\EditLocks\EditLockables;
+use Closure;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The row locks of receipts and the deposits that hold them, taken in one
+ * order by everything that voids, saves, reposts or deletes one of them:
+ *
+ *   1. sales receipts, by id
+ *   2. customer payments, by id
+ *   3. the deposit
+ *
+ * A deposit therefore locks the receipts on it (and those being put on it)
+ * before its own row, and a receipt's guard, which reads the deposit holding
+ * it, does so with the receipt already locked. Two of these paths wait for
+ * each other's row locks but never in a circle.
+ *
+ * {@see self::transaction()} makes them the FIRST statement of the transaction.
+ * On MySQL (REPEATABLE READ) a transaction's plain reads all see the database
+ * as it was at its first plain read: one made before the lock would go on
+ * showing a receipt or a deposit as it was before whoever held the lock
+ * committed. Where a caller has already opened a transaction and read in it (an
+ * API create does), that can't be promised, so what is decided about a receipt
+ * or a deposit doesn't rest on it: the document is loaded from its locked row,
+ * a deposit's lines with it, and the checks in {@see DepositedReceipts} and
+ * {@see DepositPoster} look with locking reads, which see rows committed since
+ * the transaction began.
+ *
+ * The order covers these rows only. MySQL's locking reads also lock the gap an
+ * absent row would go in, so a guard can make an unrelated deposit being saved
+ * at that moment wait for it; a transaction that had already locked something
+ * else the guard's transaction needs (the organization's entry numbers) could
+ * still meet it head on, and MySQL would then roll one of the two back.
+ */
+final class ReceiptRowLocks
+{
+    /**
+     * Run a write in a transaction that begins with the locks: the receipts
+     * ahead of the document (and, for a deposit, those $lines would put on it),
+     * then the document, which is loaded from its locked row. For a document of
+     * any other kind, or a new one, it is a plain transaction after the locks on
+     * the receipts $lines name.
+     *
+     * @template TReturn
+     *
+     * @param  Closure(): TReturn  $write
+     * @param  iterable<DepositLine|array<string, mixed>>  $lines
+     * @return TReturn
+     *
+     * @throws PostingValidationException {@see self::take()}
+     */
+    public function transaction(?Model $document, Closure $write, iterable $lines = []): mixed
+    {
+        // Read before the transaction begins, so that its first statement is a lock.
+        $ahead = $this->ahead($document, $lines);
+
+        return DB::transaction(function () use ($document, $write, $ahead): mixed {
+            if ($document?->exists && ($document instanceof SalesReceipt || $document instanceof CustomerReceipt || $document instanceof Deposit)) {
+                $this->take($document, $ahead);
+            } elseif ($ahead['sales'] !== [] || $ahead['customer'] !== []) {
+                $this->receipts((int) app('current_company')->id, $ahead);
+            }
+
+            return $write();
+        });
+    }
+
+    /**
+     * The receipts whose rows come before the document's own: for a deposit,
+     * those on it now and those $lines would put on it.
+     *
+     * @param  iterable<DepositLine|array<string, mixed>>  $lines
+     * @return array{customer: list<int>, sales: list<int>}
+     */
+    public function ahead(?Model $document, iterable $lines = []): array
+    {
+        $named = DepositedReceipts::idsOn($lines);
+
+        if (! $document instanceof Deposit || ! $document->exists) {
+            return $named;
+        }
+
+        $held = DepositedReceipts::idsOn(
+            DepositLine::query()->where('deposit_id', $document->getKey())->get(['customer_receipt_id', 'sales_receipt_id']),
+        );
+
+        return [
+            'customer' => array_values(array_unique([...$held['customer'], ...$named['customer']])),
+            'sales' => array_values(array_unique([...$held['sales'], ...$named['sales']])),
+        ];
+    }
+
+    /**
+     * Lock receipts of one organization, sales receipts first, and return them
+     * as their rows now are.
+     *
+     * @param  array{customer: list<int>, sales: list<int>}  $ids
+     * @return array{customer: Collection<int, CustomerReceipt>, sales: Collection<int, SalesReceipt>}
+     */
+    public function receipts(int $companyId, array $ids): array
+    {
+        $sales = $ids['sales'] === [] ? new Collection : SalesReceipt::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->whereNull('deleted_at')
+            ->whereIn('id', $ids['sales'])
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        $customer = $ids['customer'] === [] ? new Collection : CustomerReceipt::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->whereNull('deleted_at')
+            ->whereIn('id', $ids['customer'])
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        return ['customer' => $customer, 'sales' => $sales];
+    }
+
+    /**
+     * Lock the receipts $ahead of a sales receipt, a customer payment or a
+     * deposit, then its own row, and load it from that row: its status, total,
+     * accounts and the rest are then what they are now, not what they were when
+     * the caller read it, and its relations are read afresh. Unsaved changes on
+     * the model are dropped.
+     *
+     * @param  array{customer: list<int>, sales: list<int>}  $ahead  from ahead()
+     *
+     * @throws PostingValidationException it has been deleted, or a receipt has been put on the deposit, since it was read
+     */
+    private function take(SalesReceipt|CustomerReceipt|Deposit $document, array $ahead): void
+    {
+        $this->receipts((int) $document->company_id, $ahead);
+
+        $locked = $document->newQueryWithoutScopes()->whereKey($document->getKey())->lockForUpdate()->first();
+
+        if ($locked === null || $locked->getAttribute('deleted_at') !== null) {
+            throw new PostingValidationException(__('This :document has already been deleted.', ['document' => EditLockables::noun($document)]));
+        }
+
+        $document->setRawAttributes($locked->getAttributes(), sync: true);
+        $document->unsetRelations();
+
+        if ($document instanceof Deposit) {
+            $document->setRelation('lines', $this->linesOf($document, $ahead));
+        }
+    }
+
+    /**
+     * A deposit's lines as they now are, with its row locked so that nobody can
+     * change them. Refused if a receipt has been put on it since $ahead was
+     * read: that one isn't locked, and locking it now would be out of order.
+     *
+     * @param  array{customer: list<int>, sales: list<int>}  $ahead
+     * @return Collection<int, DepositLine>
+     *
+     * @throws PostingValidationException
+     */
+    public function linesOf(Deposit $deposit, array $ahead): Collection
+    {
+        $lines = $deposit->lines()->lockForUpdate()->get();
+        $now = DepositedReceipts::idsOn($lines);
+
+        if (array_diff($now['customer'], $ahead['customer']) !== [] || array_diff($now['sales'], $ahead['sales']) !== []) {
+            throw new PostingValidationException(__("Someone else opened or changed this :noun after you did. Reload to see the latest version — your unsaved changes can't be saved.", ['noun' => __('deposit')]));
+        }
+
+        return $lines;
+    }
+}

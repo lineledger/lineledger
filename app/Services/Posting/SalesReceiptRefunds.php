@@ -28,8 +28,8 @@ use Illuminate\Database\Eloquent\Collection;
  * receipt again. (Deleting the sales receipt is refused by its deletion
  * handler while any credit memo row still names it, void or not.)
  *
- * Each check locks the sales receipt's row first, the row a new refund locks,
- * so a refund recorded at the same moment waits and is then counted.
+ * Each check is made with the sales receipt's row locked, the row a new refund
+ * locks before it begins ({@see ReceiptRowLocks}).
  */
 final class SalesReceiptRefunds
 {
@@ -47,14 +47,12 @@ final class SalesReceiptRefunds
     }
 
     /**
-     * Before a void: refuse while a refund stands.
+     * Before a void, with the receipt's row locked: refuse while a refund stands.
      *
      * @throws SalesReceiptRefundedException
      */
     public function ensureNotRefunded(SalesReceipt $receipt): void
     {
-        $this->lock($receipt);
-
         $refunds = $this->standing($receipt);
 
         if ($refunds->isEmpty()) {
@@ -69,15 +67,13 @@ final class SalesReceiptRefunds
     }
 
     /**
-     * During an edit of the receipt: refuse a total below what its refunds
-     * come to. The receipt carries its new total.
+     * During an edit of the receipt, with its row locked: refuse a total below
+     * what its refunds come to. The receipt carries its new total.
      *
      * @throws SalesReceiptRefundedException
      */
     public function ensureTotalCoversRefunds(SalesReceipt $receipt): void
     {
-        $this->lock($receipt);
-
         $refunds = $this->standing($receipt);
         $refunded = (int) $refunds->sum('total_cents');
 
@@ -126,15 +122,6 @@ final class SalesReceiptRefunds
             'This credit memo refunds sales receipt :no, and :amount of that sale is left to refund, so its total can\'t be more than that.',
             ['no' => $receipt->sales_receipt_no, 'amount' => Money::fromCents(max(0, $left))->toDecimalString()],
         ));
-    }
-
-    /**
-     * Take the receipt's row lock: the one a new refund, a void and a deposit
-     * all take.
-     */
-    public function lock(SalesReceipt $receipt): void
-    {
-        $this->depositedReceipts->lock($receipt);
     }
 
     /**

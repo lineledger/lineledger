@@ -67,12 +67,12 @@ class SalesReceiptController extends ApiController
             $this->conflict('A voided sales receipt cannot be edited.');
         }
 
-        $wasPosted = $salesReceipt->journal_entry_id !== null;
-
-        $salesReceipt = $this->posting(function () use ($request, $salesReceipt, $wasPosted): SalesReceipt {
+        $salesReceipt = $this->posting(function () use ($request, $salesReceipt): SalesReceipt {
             $salesReceipt = app(SaveSalesReceipt::class)->handle($request->validated(), $salesReceipt);
 
-            if ($wasPosted) {
+            // Asked of the receipt as its locked row has it, not as it was when
+            // the request began.
+            if ($salesReceipt->journal_entry_id !== null) {
                 $this->poster->repost($salesReceipt);
             }
 

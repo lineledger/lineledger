@@ -62,6 +62,7 @@ final class Preconditions
 
     /**
      * Inside the write's transaction: lock the record and check If-Match again.
+     * A deposit's receipts are locked by then (ApiController::posting()).
      */
     public static function recheck(?Request $request = null): void
     {
