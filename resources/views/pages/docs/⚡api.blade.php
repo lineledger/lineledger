@@ -160,7 +160,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         {{-- ─────────────── What's new in 1.6.0 for integrators ─────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What\'s new in 1.6.0 for integrators') }}</flux:heading>
         <flux:text>
-            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields that used to be ignored (see Line discounts below) or changes a receipt that a deposit holds (see deposit_id below). Everything else new is opt-in:') }}
+            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields or list parameters that used to be ignored (see Line discounts and Exact-match filters below) or changes a receipt that a deposit holds (see deposit_id below). Everything else new is opt-in:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>

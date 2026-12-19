@@ -81,6 +81,7 @@ final class ListConfig
             'date_column' => 'receipt_date',
             'status' => SalesReceiptStatus::class,
             'search' => ['sales_receipt_no', 'reference', 'memo'],
+            'filters' => ['contact_id' => ListFilter::Id],
             'sortable' => ['receipt_date', 'sales_receipt_no', 'total_cents', 'id'],
         ],
         'credit-memos' => [

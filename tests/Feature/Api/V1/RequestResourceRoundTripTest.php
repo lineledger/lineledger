@@ -2,12 +2,14 @@
 
 use App\Enums\AccountType;
 use App\Enums\ItemType;
+use App\Enums\SalesReceiptStatus;
 use App\Enums\TaxReturnAdjustmentKind;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\CustomerReceipt;
 use App\Models\Item;
+use App\Models\SalesReceipt;
 use App\Models\TaxAgency;
 use App\Models\TaxReturnAdjustment;
 use Illuminate\Database\Eloquent\Collection;
@@ -62,7 +64,11 @@ const ROUND_TRIP_COMPARES_LINES = true;
  */
 const ROUND_TRIP_LINE_RENAMED = [
     'SalesOrder' => [
-        'lines.*.quantity' => 'returned as qty_ordered, beside qty_invoiced and qty_backordered',
+        // The rule is still on `quantity`, so the names still differ here. The
+        // round trip holds all the same: SalesOrderLineRules::acceptQtyOrdered()
+        // takes the qty_ordered a read returned as the quantity when quantity is
+        // left out (SalesLineFieldsTest sends an order back as read).
+        'lines.*.quantity' => 'returned as qty_ordered, beside qty_invoiced and qty_backordered, and taken back under that name',
     ],
 ];
 
@@ -130,6 +136,7 @@ function roundTripRecord(string $resource): Model
         'Account' => Account::query()->where('type', AccountType::Asset->value)->firstOrFail(),
         'Item' => new Item(['type' => ItemType::Service]),
         'Receipt' => new CustomerReceipt,
+        'SalesReceipt' => new SalesReceipt(['status' => SalesReceiptStatus::Draft]),
         'TaxAgency' => new TaxAgency(['flat_rate_scheme' => ['rates' => [['from' => '2026-04-01', 'basis_points' => 1650]], 'left_on' => null]]),
         default => new ("App\\Models\\{$resource}"),
     };
@@ -218,7 +225,8 @@ it('covers every API resource, and reads real rules and real fields', function (
 
     // Each request file has a resource and a model behind it; a rename that
     // stopped the scan from finding them mustn't read as a pass.
-    expect(count($resources))->toBeGreaterThanOrEqual(23);
+    expect(count($resources))->toBeGreaterThanOrEqual(24)
+        ->and($resources)->toContain('SalesReceipt');
 
     foreach ($resources as $resource) {
         expect(class_exists("App\\Http\\Resources\\Api\\V1\\{$resource}Resource"))->toBeTrue("{$resource}Resource")
@@ -232,6 +240,12 @@ it('covers every API resource, and reads real rules and real fields', function (
         ->and(roundTripAccepted('Invoice'))->toContain('lines.*.quantity')
         ->and(roundTripReturned('Invoice'))->toContain('lines.*.quantity', 'lines.*.id')
         ->and(roundTripReturned('Receipt'))->toContain('applications.*.invoice_id')
+        // A sales line's discount, dates and tags (1.6.0), on a resource added the same release.
+        ->and(roundTripAccepted('SalesReceipt'))->toContain('contact_id', 'currency_code', 'lines.*.line_discount_pct', 'lines.*.service_date', 'lines.*.fund_id')
+        ->and(roundTripReturned('SalesReceipt'))->toContain('deposit_id', 'lines.*.line_discount_pct', 'lines.*.line_discount_cents', 'lines.*.service_date', 'lines.*.fund_id')
+        ->and(roundTripAccepted('Invoice'))->toContain('document_discount_pct', 'lines.*.line_markup_pct', 'lines.*.class_id')
+        ->and(roundTripAccepted('Deposit'))->toContain('lines.*.sales_receipt_id', 'lines.*.class_id')
+        ->and(roundTripReturned('Deposit'))->toContain('lines.*.sales_receipt_id', 'lines.*.customer_receipt_id')
         ->and(roundTripReturned('TaxReturn'))->toContain('adjustments.*.kind')
         ->and(ROUND_TRIP_COMPARES_LINES)->toBeTrue();
 });

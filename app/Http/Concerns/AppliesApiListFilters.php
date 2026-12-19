@@ -4,6 +4,7 @@ namespace App\Http\Concerns;
 
 use App\Http\Api\ListFilter;
 use App\Support\Api\IsoTimestamp;
+use App\Support\Api\SingleValueParameters;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -110,13 +111,7 @@ trait AppliesApiListFilters
      */
     private function refuseArrayParameters(Request $request): void
     {
-        foreach (self::SINGLE_VALUE_PARAMETERS as $name) {
-            if (is_array($request->query($name))) {
-                throw ValidationException::withMessages([
-                    $name => __('The :parameter parameter takes a single value.', ['parameter' => $name]),
-                ]);
-            }
-        }
+        SingleValueParameters::refuseArrays($request, ...self::SINGLE_VALUE_PARAMETERS);
     }
 
     /**
@@ -137,7 +132,9 @@ trait AppliesApiListFilters
     /**
      * Narrow the list by each declared filter present in the query string.
      *
-     * @param  Builder<Model>  $query
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
      * @param  array<string, array{kind: ListFilter, values: list<string>}>  $filters
      */
     private function applyExactFilters(Builder $query, Request $request, array $filters): void

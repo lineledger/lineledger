@@ -102,13 +102,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filters: `type`, `subtype` and `is_active` on accounts
   (`GET /api/v1/accounts?type=income,expense`); `email`, `account_no` and `is_active`
   on customers, vendors and employees; `sku`, `type` and `is_active` on items;
-  `contact_id` on invoices, receipts, credit memos, sales orders, bills and bill
-  payments; and `is_active` on tax codes, tax agencies, payment terms, payment
-  methods, assets and asset categories. They combine with search, sort, paging and
-  `updated_since`. A value a filter can't use is a `422` naming the parameter. These
-  parameter names were ignored until now, so an integration that already sends one
-  gets the filtered list from this release on, or the `422` if its value isn't
-  valid. No migration.
+  `contact_id` on invoices, receipts, sales receipts, credit memos, sales orders,
+  bills and bill payments; and `is_active` on tax codes, tax agencies, payment
+  terms, payment methods, assets and asset categories. They combine with search,
+  sort, paging and `updated_since`. A value a filter can't use is a `422` naming the
+  parameter. These parameter names were ignored until now, so an integration that
+  already sends one gets the filtered list from this release on, or the `422` if its
+  value isn't valid. No migration.
 
 - **A customer number of your own (#346).** A customer's **Account no.** holds your
   reference for them, such as their ID in an online store. It is on the customer
@@ -266,10 +266,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **REST API: a malformed list parameter is a `422`, not a server error.** A list
   called with an array where one value belongs (`?status[]=posted`, and the same for
-  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`), or
-  with a `from` or `to` that isn't a date, answered `500`. It now answers
-  `422 validation-failed` naming the parameter. A single value behaves as before.
-  No migration.
+  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`, for
+  `bill_type` on bills and for `since` on the deletions feed), or with a `from` or
+  `to` that isn't a date, answered `500`. It now answers `422 validation-failed`
+  naming the parameter. A single value behaves as before. No migration.
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
   Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the

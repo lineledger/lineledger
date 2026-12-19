@@ -52,20 +52,21 @@ below). The spec got stricter and more complete:
   everything: `GET /accounts?type=income,expense`, `GET /customers?email=…`,
   `GET /items?sku=…`, `GET /invoices?contact_id=…`. Accounts take `type`, `subtype`
   and `is_active`; customers, vendors and employees take `email`, `account_no` and
-  `is_active`; items take `sku`, `type` and `is_active`; invoices, receipts, credit
-  memos, sales orders, bills and bill payments take `contact_id`; tax codes, tax
-  agencies, payment terms, payment methods, assets and asset categories take
-  `is_active`. They combine with `search`, `sort`, paging and `updated_since`. A
-  value a filter can't use is a `422` naming the parameter, where `status` and
-  `sort` stay lenient. **Check this if you upgrade:** these parameter names were
-  ignored before 1.6.0, so a request that already sent one (`?is_active=1`, say)
-  now gets the filtered list, or a `422` if the value isn't valid. See
-  [§2.1](#21-listing-filtering-sorting-pagination).
+  `is_active`; items take `sku`, `type` and `is_active`; invoices, receipts, sales
+  receipts, credit memos, sales orders, bills and bill payments take `contact_id`;
+  tax codes, tax agencies, payment terms, payment methods, assets and asset
+  categories take `is_active`. They combine with `search`, `sort`, paging and
+  `updated_since`. A value a filter can't use is a `422` naming the parameter,
+  where `status` and `sort` stay lenient. **Check this if you upgrade:** these
+  parameter names were ignored before 1.6.0, so a request that already sent one
+  (`?is_active=1`, say) now gets the filtered list, or a `422` if the value isn't
+  valid. See [§2.1](#21-listing-filtering-sorting-pagination).
 - **A malformed list parameter is a `422`, not a `500`.** An array for `status`,
   `search`, `sort`, `direction`, `from`, `to` or `updated_since`
-  (`?status[]=posted`), or a `from` / `to` that isn't a date, used to end in a
-  server error. Each is now a `validation-failed` problem naming the parameter, and
-  so is an array `per_page`, which was read as 1. A single value behaves as before.
+  (`?status[]=posted`), for `bill_type` on bills or for `since` on `/deletions`, or
+  a `from` / `to` that isn't a date, used to end in a server error. Each is now a
+  `validation-failed` problem naming the parameter, and so is an array `per_page`
+  on a list, which was read as 1. A single value behaves as before.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
   `500` everywhere, `404` wherever there's an id in the path, `422` on every write
   (including a delete refused by a closed period) and `423` where edit locks apply.
@@ -632,7 +633,7 @@ value you send. Each is documented as its own parameter on the list in the spec.
 | `accounts` | `type` (`asset`, `liability`, `equity`, `income`, `expense`), `subtype` (`bank`, `accounts_receivable`, … the same values the record returns), `is_active` |
 | `customers`, `vendors`, `employees` | `email`, `account_no`, `is_active` |
 | `items` | `sku`, `type` (`service`, `non_inventory`, `other_charge`, `inventory`, `bundle`, `subtotal`, `discount`, `payment`), `is_active` |
-| `invoices`, `receipts`, `credit-memos`, `sales-orders`, `bills`, `bill-payments` | `contact_id` |
+| `invoices`, `receipts`, `sales-receipts`, `credit-memos`, `sales-orders`, `bills`, `bill-payments` | `contact_id` |
 | `tax-codes`, `tax-agencies`, `payment-terms`, `payment-methods`, `assets`, `asset-categories` | `is_active` |
 
 ```http
@@ -651,7 +652,8 @@ GET /api/v1/invoices?contact_id=42&status=posted&from=2026-01-01
 - **`is_active`** is `true` or `false` (`1` and `0` work too). Left out, a list
   returns active and inactive records alike, as it always has.
 - **`contact_id`** is the customer's or vendor's id. An id nobody has returns an
-  empty list.
+  empty list. A sales receipt recorded with no customer has no `contact_id`, so no
+  value of the filter returns it.
 - **Filters combine** with each other and with `search`, `status`, `from`/`to`,
   `sort`, paging and `updated_since` (every condition must hold). Don't filter a
   sync feed on a field that can change (`is_active`, `status`): a record that
@@ -664,8 +666,9 @@ GET /api/v1/invoices?contact_id=42&status=posted&from=2026-01-01
   `status` matches nothing and an unknown `sort` is ignored. A list ignores a
   filter it doesn't have (`?type=` on customers).
 - **No list parameter takes an array.** `?status[]=posted`, and the same for
-  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`, is
-  a `422` naming the parameter. So is a `from` or `to` that doesn't read as a date.
+  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`, for
+  `bill_type` on bills and for `since` on the deletions feed, is a `422` naming the
+  parameter. So is a `from` or `to` that doesn't read as a date.
 
 ```json
 {
@@ -1845,5 +1848,5 @@ To find an id without paging through a whole list, filter it
 ([§2.1](#21-listing-filtering-sorting-pagination)): `GET /accounts?type=income`,
 `GET /accounts?subtype=bank`, `GET /items?sku=WID-1`,
 `GET /customers?email=billing@acme.com`. And once you have a contact's id,
-`contact_id` narrows that contact's invoices, receipts, credit memos, sales orders,
-bills or bill payments.
+`contact_id` narrows that contact's invoices, receipts, sales receipts, credit memos,
+sales orders, bills or bill payments.

@@ -578,7 +578,7 @@ it('ties each list\'s exact-match filter parameters and their enums to ListConfi
         }
     }
 
-    expect($checked)->toBeGreaterThanOrEqual(27);
+    expect($checked)->toBeGreaterThanOrEqual(28);
 });
 
 it('names each status enum after the model\'s own status enum', function (string $list, string $enum) {

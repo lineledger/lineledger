@@ -232,6 +232,11 @@ it('filters each contact document by contact_id', function (string $resource, bo
         'post' => false, 'contact_id' => $contact, 'receipt_date' => '2026-05-20',
         'deposit_to_account_id' => $t->bank->id, 'amount_cents' => 15000,
     ]],
+    'sales receipts' => ['sales-receipts', false, fn (object $t, int $contact) => [
+        'post' => false, 'contact_id' => $contact, 'receipt_date' => '2026-05-20',
+        'deposit_to_account_id' => $t->bank->id,
+        'lines' => [['description' => 'Order', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $t->income->id]],
+    ]],
     'bills' => ['bills', true, fn (object $t, int $contact) => [
         'post' => false, 'contact_id' => $contact, 'bill_date' => '2026-05-20',
         'lines' => [['description' => 'Supplies', 'quantity' => '1', 'unit_price_cents' => 4000, 'account_id' => $t->expense->id]],
@@ -241,6 +246,24 @@ it('filters each contact document by contact_id', function (string $resource, bo
         'paid_from_account_id' => $t->bank->id, 'amount_cents' => 4000,
     ]],
 ]);
+
+it('leaves a sales receipt with no customer out of every contact_id filter', function () {
+    $customer = ($this->inCompany)(fn () => Contact::create(['display_name' => 'Ada', 'is_customer' => true]));
+
+    $create = fn (array $extra): int => $this->postJson('/api/v1/sales-receipts', $extra + [
+        'post' => false, 'receipt_date' => '2026-05-20', 'deposit_to_account_id' => $this->bank->id,
+        'lines' => [['description' => 'Order', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->income->id]],
+    ], $this->h)->assertCreated()->json('data.id');
+
+    $theirs = $create(['contact_id' => $customer->id]);
+    $guest = $create([]);
+
+    // A guest checkout has no contact_id, so only the unfiltered list returns it.
+    $this->getJson("/api/v1/sales-receipts?contact_id={$customer->id}", $this->h)->assertOk()->assertJsonPath('data.*.id', [$theirs]);
+    $this->getJson('/api/v1/sales-receipts?sort=id&direction=asc', $this->h)->assertOk()
+        ->assertJsonPath('data.*.id', [$theirs, $guest])
+        ->assertJsonPath('data.1.contact_id', null);
+});
 
 it('combines contact_id with status, a date range and search', function () {
     [$ours, $theirs] = ($this->inCompany)(fn () => [
@@ -401,6 +424,12 @@ it('answers 422, not 500, when a parameter that takes one value is sent as an ar
     'to' => ['bills?to[]=2026-01-01', 'to'],
     'per_page' => ['accounts?per_page[]=5', 'per_page'],
     'updated_since' => ['items?updated_since[]=2026-01-01', 'updated_since'],
+    // Read as text outside the shared list parameters: the bills list's own
+    // filter, and the deletions feed's start.
+    'bill_type on bills' => ['bills?bill_type[]=vendor', 'bill_type'],
+    'a nested bill_type' => ['bills?bill_type[a][b]=vendor', 'bill_type'],
+    'since on the deletions feed' => ['deletions?since[]=2026-01-01', 'since'],
+    'a nested since' => ['deletions?since[a][b]=2026-01-01T00:00:00Z', 'since'],
 ]);
 
 it('answers 422, not 500, for a from or to that isn\'t a date', function (string $uri, string $parameter) {
