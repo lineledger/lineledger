@@ -13,7 +13,8 @@ use RuntimeException;
  * RuntimeException, which the API treats as internal and returns generically.
  *
  * Most guards are `posting-rejected` problems; a document with no lines or a
- * zero total is the more specific `zero-total` (zeroTotal()).
+ * zero total is the more specific `zero-total` (zeroTotal()), and one voided by
+ * somebody else in the meantime `already-voided` (alreadyVoided()).
  */
 class PostingValidationException extends RuntimeException implements ClientSafeException
 {
@@ -26,6 +27,18 @@ class PostingValidationException extends RuntimeException implements ClientSafeE
     {
         $exception = new self($message);
         $exception->problemType = ProblemType::ZeroTotal;
+
+        return $exception;
+    }
+
+    /**
+     * Somebody else voided the document after this request read it: the same
+     * answer as for one that was already voided when the request came in.
+     */
+    public static function alreadyVoided(string $message): self
+    {
+        $exception = new self($message);
+        $exception->problemType = ProblemType::AlreadyVoided;
 
         return $exception;
     }

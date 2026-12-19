@@ -69,15 +69,20 @@ final class CreateInvoiceFromTimeEntries
                     $rateCents = $entry->billable_rate_cents;
                     $accountId = $customer->default_income_account_id ?? $defaultIncomeAccountId;
                     $taxCodeId = $customer->default_tax_code_id;
-                    $secondaryTaxCodeId = null;
+                    $secondaryTaxCodeId = $customer->default_secondary_tax_code_id;
                     $itemName = null;
 
                     if ($entry->item_id !== null && isset($itemsById[$entry->item_id])) {
                         $item = $itemsById[$entry->item_id];
                         $rateCents ??= $item->default_price_cents;
                         $accountId = $item->income_account_id ?? $accountId;
-                        $taxCodeId = $item->default_tax_code_id ?? $taxCodeId;
-                        $secondaryTaxCodeId = $item->default_secondary_tax_code_id;
+
+                        // The item's taxes replace the customer's as a pair.
+                        if ($item->default_tax_code_id !== null || $item->default_secondary_tax_code_id !== null) {
+                            $taxCodeId = $item->default_tax_code_id;
+                            $secondaryTaxCodeId = $item->default_secondary_tax_code_id;
+                        }
+
                         $itemName = $item->name;
                     }
 

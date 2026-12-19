@@ -60,6 +60,7 @@ final class BillMemberDues
                     'quantity' => 1,
                     'unit_price_cents' => $duesCents,
                     'tax_code_id' => $level->default_tax_code_id,
+                    'secondary_tax_code_id' => $level->default_secondary_tax_code_id,
                 ]],
             ]);
 

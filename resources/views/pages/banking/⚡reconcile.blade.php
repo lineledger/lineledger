@@ -18,6 +18,8 @@ use App\Models\JournalLine;
 use App\Services\AttachmentService;
 use App\Services\Banking\AccountCurrencyAmounts;
 use App\Services\Reconciliation\BankReconciliationService;
+use App\Support\Access\CurrentViewer;
+use App\Support\Access\PayrollDetail;
 use App\Support\Banking\LastBankAccount;
 use App\Support\Money;
 use Flux\Flux;
@@ -797,9 +799,15 @@ new #[Title('Reconcile')] class extends Component {
             ->orderBy('id'))
             ->get();
 
+        // Someone who can't open pay runs sees a payroll line as "Payroll", with
+        // no link to its entry, as in the bank register (PayrollDetail).
+        $viewer = CurrentViewer::permissions($this->company);
+
         foreach ($lines as $line) {
             $line->setAttribute('reconcile_amount_cents', $amounts->sideCents($line, $side === 'payments' ? 'payments' : 'deposits'));
             $line->setAttribute('reconcile_amount_missing', $amounts->isMissing($line));
+            $line->setAttribute('reconcile_memo', PayrollDetail::lineMemo($line, $viewer));
+            $line->setAttribute('payroll_withheld', PayrollDetail::hidesEntry($line->journalEntry, $viewer));
         }
 
         if ($side === 'payments') {
@@ -1233,9 +1241,13 @@ new #[Title('Reconcile')] class extends Component {
                                 </td>
                                 <td class="px-3 py-2 whitespace-nowrap">{{ $line->journalEntry->entry_date->toDateString() }}</td>
                                 <td class="px-3 py-2 font-mono text-xs">
-                                    <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $line->journalEntry->id]) }}" wire:navigate class="underline">{{ $line->journalEntry->entry_no }}</a>
+                                    @if ($line->payroll_withheld)
+                                        {{ $line->journalEntry->entry_no }}
+                                    @else
+                                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $line->journalEntry->id]) }}" wire:navigate class="underline">{{ $line->journalEntry->entry_no }}</a>
+                                    @endif
                                 </td>
-                                <td class="px-3 py-2 text-muted-foreground">{{ $line->memo ?? $line->journalEntry->memo }}</td>
+                                <td class="px-3 py-2 text-muted-foreground">{{ $line->reconcile_memo }}</td>
                                 <td class="px-3 py-2 text-muted-foreground">{{ $line->getAttribute('payment_method_label') ?? '—' }}</td>
                                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap">
                                     @if ($line->reconcile_amount_missing)
@@ -1289,9 +1301,13 @@ new #[Title('Reconcile')] class extends Component {
                                 </td>
                                 <td class="px-3 py-2 whitespace-nowrap">{{ $line->journalEntry->entry_date->toDateString() }}</td>
                                 <td class="px-3 py-2 font-mono text-xs">
-                                    <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $line->journalEntry->id]) }}" wire:navigate class="underline">{{ $line->journalEntry->entry_no }}</a>
+                                    @if ($line->payroll_withheld)
+                                        {{ $line->journalEntry->entry_no }}
+                                    @else
+                                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $line->journalEntry->id]) }}" wire:navigate class="underline">{{ $line->journalEntry->entry_no }}</a>
+                                    @endif
                                 </td>
-                                <td class="px-3 py-2 text-muted-foreground">{{ $line->memo ?? $line->journalEntry->memo }}</td>
+                                <td class="px-3 py-2 text-muted-foreground">{{ $line->reconcile_memo }}</td>
                                 <td class="px-3 py-2 text-right font-mono whitespace-nowrap">
                                     @if ($line->reconcile_amount_missing)
                                         <flux:icon name="exclamation-triangle" variant="micro" class="inline size-4 text-amber-600" title="{{ __('No :currency amount was recorded for this transaction, so it counts as 0.00 here. Its home value is :amount.', ['currency' => $foreignCurrency, 'amount' => number_format(abs((int) $line->debit_cents - (int) $line->credit_cents) / 100, 2).' '.$company->currency_code]) }}" data-test="missing-account-amount" />
