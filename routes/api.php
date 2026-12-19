@@ -81,7 +81,8 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         $resource('invoices', 'invoice', InvoiceController::class, 'sales', ['post', 'refund', 'void']);
         $resource('receipts', 'receipt', ReceiptController::class, 'sales', ['post', 'void']);
         // A paid sale with no invoice (receipts, above, are payments against invoices).
-        $resource('sales-receipts', 'salesReceipt', SalesReceiptController::class, 'sales', ['post', 'void']);
+        // Its refund writes a credit memo and the card refund that pays it back.
+        $resource('sales-receipts', 'salesReceipt', SalesReceiptController::class, 'sales', ['post', 'refund', 'void']);
         $resource('credit-memos', 'creditMemo', CreditMemoController::class, 'sales', ['post', 'refund', 'void']);
 
         // ---- AP / Purchasing ----

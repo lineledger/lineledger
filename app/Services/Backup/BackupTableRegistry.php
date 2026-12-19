@@ -244,16 +244,18 @@ final class BackupTableRegistry
             // classifications/locations, all in core above), so order among sales is free.
             ['table' => 'invoice_templates', 'model' => InvoiceTemplate::class, 'group' => 'sales'],
             ['table' => 'invoice_template_lines', 'model' => InvoiceTemplateLine::class, 'group' => 'sales'],
+            // Pay-now sales receipts. Exported before credit memos, because the
+            // credit memo of a refund names the receipt it gives back
+            // (credit_memos.sales_receipt_id), and before deposits so a UF-parked
+            // receipt that a deposit_line references resolves on restore.
+            ['table' => 'sales_receipts', 'model' => SalesReceipt::class, 'group' => 'sales'],
+            ['table' => 'sales_receipt_lines', 'model' => SalesReceiptLine::class, 'group' => 'sales'],
             ['table' => 'credit_memos', 'model' => CreditMemo::class, 'group' => 'sales'],
             ['table' => 'credit_memo_lines', 'model' => CreditMemoLine::class, 'group' => 'sales'],
             ['table' => 'customer_receipts', 'model' => CustomerReceipt::class, 'group' => 'sales'],
             // receipt_applications has no company_id (scoped via parent receipt) but
             // is included to round-trip the AR application graph.
             ['table' => 'receipt_applications', 'model' => ReceiptApplication::class, 'group' => 'sales'],
-            // Pay-now sales receipts. Exported before deposits so a UF-parked
-            // receipt that a deposit_line references resolves on restore.
-            ['table' => 'sales_receipts', 'model' => SalesReceipt::class, 'group' => 'sales'],
-            ['table' => 'sales_receipt_lines', 'model' => SalesReceiptLine::class, 'group' => 'sales'],
             ['table' => 'deposits', 'model' => Deposit::class, 'group' => 'sales'],
             ['table' => 'deposit_lines', 'model' => DepositLine::class, 'group' => 'sales'],
             ['table' => 'donation_receipts', 'model' => DonationReceipt::class, 'group' => 'sales'],

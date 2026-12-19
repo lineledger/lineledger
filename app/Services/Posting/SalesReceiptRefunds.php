@@ -1,0 +1,155 @@
+<?php
+
+namespace App\Services\Posting;
+
+use App\Actions\Sales\RefundSalesReceipt;
+use App\Enums\CreditMemoStatus;
+use App\Exceptions\Posting\SalesReceiptRefundedException;
+use App\Models\CreditMemo;
+use App\Models\SalesReceipt;
+use App\Support\Money;
+use Illuminate\Database\Eloquent\Collection;
+
+/**
+ * What its refunds mean for a sales receipt.
+ *
+ * A sales receipt has no receivable, so it is refunded with a credit memo
+ * that is paid back at once ({@see RefundSalesReceipt}); the credit memo names
+ * the receipt in credit_memos.sales_receipt_id. A refund that stands is such a
+ * credit memo that isn't void. While one stands:
+ *
+ *  - the receipt can't be voided: the void would reverse the whole sale and
+ *    leave the refund paying back money the books no longer say came in;
+ *  - its total can't be edited below what the refunds come to;
+ *  - and the credit memo itself can't be edited up past the part of the sale
+ *    its sibling refunds have left.
+ *
+ * Voiding the refund's receipt and then its credit memo frees the sales
+ * receipt again. (Deleting the sales receipt is refused by its deletion
+ * handler while any credit memo row still names it, void or not.)
+ *
+ * Each check locks the sales receipt's row first, the row a new refund locks,
+ * so a refund recorded at the same moment waits and is then counted.
+ */
+final class SalesReceiptRefunds
+{
+    public function __construct(private DepositedReceipts $depositedReceipts) {}
+
+    /**
+     * The refunds of the receipt that stand, oldest first, read afresh: the
+     * same credit memos the receipt reports as its refunds.
+     *
+     * @return Collection<int, CreditMemo>
+     */
+    public function standing(SalesReceipt $receipt): Collection
+    {
+        return $receipt->refundCreditMemos()->get();
+    }
+
+    /**
+     * Before a void: refuse while a refund stands.
+     *
+     * @throws SalesReceiptRefundedException
+     */
+    public function ensureNotRefunded(SalesReceipt $receipt): void
+    {
+        $this->lock($receipt);
+
+        $refunds = $this->standing($receipt);
+
+        if ($refunds->isEmpty()) {
+            return;
+        }
+
+        throw new SalesReceiptRefundedException(trans_choice(
+            '{1} This sales receipt has been refunded by credit memo :numbers. Void that credit memo and its refund first, then void the sales receipt.|[2,*] This sales receipt has been refunded by credit memos :numbers. Void those credit memos and their refunds first, then void the sales receipt.',
+            $refunds->count(),
+            ['numbers' => $refunds->pluck('credit_memo_no')->implode(', ')],
+        ));
+    }
+
+    /**
+     * During an edit of the receipt: refuse a total below what its refunds
+     * come to. The receipt carries its new total.
+     *
+     * @throws SalesReceiptRefundedException
+     */
+    public function ensureTotalCoversRefunds(SalesReceipt $receipt): void
+    {
+        $this->lock($receipt);
+
+        $refunds = $this->standing($receipt);
+        $refunded = (int) $refunds->sum('total_cents');
+
+        if ($refunded === 0 || (int) $receipt->total_cents >= $refunded) {
+            return;
+        }
+
+        throw new SalesReceiptRefundedException(trans_choice(
+            '{1} :amount of this sales receipt has been refunded (credit memo :numbers), so its total can\'t go below that. Void that credit memo and its refund first if the sale needs to be smaller.|[2,*] :amount of this sales receipt has been refunded (credit memos :numbers), so its total can\'t go below that. Void those credit memos and their refunds first if the sale needs to be smaller.',
+            $refunds->count(),
+            [
+                'amount' => Money::fromCents($refunded)->toDecimalString(),
+                'numbers' => $refunds->pluck('credit_memo_no')->implode(', '),
+            ],
+        ));
+    }
+
+    /**
+     * During an edit of a refund's credit memo: refuse a total above the part
+     * of the sale its sibling refunds have left. A no-op for a credit memo
+     * that refunds no sales receipt, and for a void one. The credit memo
+     * carries its new total.
+     *
+     * @throws SalesReceiptRefundedException
+     */
+    public function ensureWithinReceipt(CreditMemo $memo): void
+    {
+        if ($memo->sales_receipt_id === null || $memo->status === CreditMemoStatus::Void) {
+            return;
+        }
+
+        $receipt = SalesReceipt::query()->lockForUpdate()->find($memo->sales_receipt_id);
+
+        if ($receipt === null) {
+            return;
+        }
+
+        $others = (int) $this->standing($receipt)->reject(fn (CreditMemo $other): bool => $other->is($memo))->sum('total_cents');
+        $left = (int) $receipt->total_cents - $others;
+
+        if ((int) $memo->total_cents <= $left) {
+            return;
+        }
+
+        throw new SalesReceiptRefundedException(__(
+            'This credit memo refunds sales receipt :no, and :amount of that sale is left to refund, so its total can\'t be more than that.',
+            ['no' => $receipt->sales_receipt_no, 'amount' => Money::fromCents(max(0, $left))->toDecimalString()],
+        ));
+    }
+
+    /**
+     * Take the receipt's row lock: the one a new refund, a void and a deposit
+     * all take.
+     */
+    public function lock(SalesReceipt $receipt): void
+    {
+        $this->depositedReceipts->lock($receipt);
+    }
+
+    /**
+     * Move the version and updated_at of a sales receipt one of whose refunds
+     * was made, changed, voided or deleted. Nothing on the receipt's own row
+     * changed, but what it reports (refunded_cents, its refunds) and what a
+     * client may do with it did: an If-Match read before the refund must not
+     * let a void through after it, and a sync has to see the receipt again.
+     */
+    public function markChanged(int|string|null $salesReceiptId): void
+    {
+        if ($salesReceiptId === null) {
+            return;
+        }
+
+        $this->depositedReceipts->markChanged(['customer' => [], 'sales' => [(int) $salesReceiptId]]);
+    }
+}

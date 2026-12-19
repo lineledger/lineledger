@@ -10,6 +10,7 @@ use App\Models\CreditMemo;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\SalesReceiptRefunds;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -37,8 +38,13 @@ use Illuminate\Support\Facades\DB;
  *     quantity: string|int|float, unit_price_cents: int,
  *     line_discount_cents: ?int, line_discount_pct: ?string, tax_code_id: ?int,
  *     tax_override_cents: ?int, secondary_tax_code_id: ?int,
- *     secondary_tax_override_cents: ?int, class_id: ?int, location_id: ?int
+ *     secondary_tax_override_cents: ?int, class_id: ?int, location_id: ?int,
+ *     fund_id: ?int
  *   }>
+ *
+ * fund_id is kept with the line as given (a refund of a sales receipt carries
+ * the fund of the line it gives back); the credit memo's entry is not split by
+ * fund.
  *
  * line_discount_pct wins over line_discount_cents; the amount alone is a fixed
  * amount off the line. tax_override_cents / secondary_tax_override_cents, when
@@ -51,6 +57,7 @@ final class SaveCreditMemo
         protected DocumentNumberGenerator $numbers,
         protected CreditMemoPoster $poster,
         protected FixedExchangeRate $fixedRates,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
     ) {}
 
     /**
@@ -113,7 +120,7 @@ final class SaveCreditMemo
                 $memo->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, pricesIncludeTax: $pricesIncludeTax) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax) as $row) {
                 $memo->lines()->create($row);
             }
 
@@ -125,6 +132,10 @@ final class SaveCreditMemo
             if ($memo->journal_entry_id !== null) {
                 $this->poster->ensureTotalCoversRefunds($memo);
             }
+
+            // Nor can the credit memo of a sales receipt's refund grow past
+            // what that sale has left to give back.
+            $this->salesReceiptRefunds->ensureWithinReceipt($memo);
 
             return $memo;
         });

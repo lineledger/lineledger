@@ -6,6 +6,7 @@ use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
 use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
+use App\Enums\CreditMemoStatus;
 use App\Enums\DepositStatus;
 use App\Enums\SalesReceiptStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -94,6 +95,39 @@ class SalesReceipt extends Model
     {
         return $this->hasOne(DepositLine::class, 'sales_receipt_id')
             ->whereHas('deposit', fn (Builder $deposits) => $deposits->where('status', '!=', DepositStatus::Void->value));
+    }
+
+    /**
+     * The refunds of this receipt that stand: the credit memos made by
+     * refunding it (RefundSalesReceipt) that aren't void, oldest first. Each
+     * was paid back at once by a card refund, its refundReceipts.
+     *
+     * @return HasMany<CreditMemo, $this>
+     */
+    public function refundCreditMemos(): HasMany
+    {
+        return $this->hasMany(CreditMemo::class)
+            ->where('status', '!=', CreditMemoStatus::Void->value)
+            ->orderBy('id');
+    }
+
+    /**
+     * What the refunds that stand come to, in the receipt's currency. Read
+     * from the relation when it is loaded (an API list).
+     */
+    public function refundedCents(): int
+    {
+        return $this->relationLoaded('refundCreditMemos')
+            ? (int) $this->refundCreditMemos->sum('total_cents')
+            : (int) $this->refundCreditMemos()->sum('total_cents');
+    }
+
+    /**
+     * The part of the sale not yet refunded: the most a new refund can be.
+     */
+    public function remainingRefundableCents(): int
+    {
+        return max(0, (int) $this->total_cents - $this->refundedCents());
     }
 
     /**

@@ -139,8 +139,27 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
             {{ __('Void or delete? Void when the sale was real but is cancelled: the ledger entry and any stock movement are reversed, and the voided receipt stays on file, read-only, for your audit trail. Delete when it should never have been entered, say a sales receipt recorded instead of a customer payment: the receipt and its journal entries leave your books and every report, its number is not handed out again, and the record of what was deleted, by whom and when, stays in the audit log and on the Voided/Deleted Transactions report. A receipt already on a deposit has to come off the deposit first.') }}
         </x-docs.callout>
 
+        {{-- ─────────────────── Refund a sale ─────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Refund a sale') }}</flux:heading>
         <flux:text>
-            {{ __('Sales receipts are not available through the REST API — integrations that need to record a pay-now sale post an invoice and a customer receipt, or a journal entry, instead. See the') }}
+            {{ __('When a customer gets their money back, open the posted sales receipt and select Refund. Choose the date and the account the money leaves, which starts on the account the sale was received into, and confirm. LineLedger posts a credit memo for the whole sale and pays it back in the same step with a card refund, a negative customer receipt. The income and sales tax come back out, the money leaves the account, and the customer owes nothing. A sale with no customer asks you to choose one, because a credit memo is recorded against a customer.') }}
+        </flux:text>
+
+        <p><strong>{{ __('After a refund:') }}</strong></p>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('The receipt shows a Refunded badge and a Refunds list, with a link to each credit memo and the card refund that paid it back.') }}</li>
+            <li>{{ __('Void is no longer in the Actions menu, and the receipt\'s total can\'t be edited below what was refunded. To undo a refund, void the card refund and then its credit memo; the receipt is then as it was.') }}</li>
+            <li>{{ __('A refund paid out of Undeposited Funds waits there with your card receipts. Tick it on the next deposit and it comes off that deposit\'s total, the way a card payout arrives net of refunds.') }}</li>
+            <li>{{ __('Stock is not changed, as for any credit memo. If the goods came back, record a stock adjustment for them; see the') }}
+                <a class="underline" href="{{ route('docs.inventory') }}" wire:navigate>{{ __('Inventory') }}</a>{{ __(' page.') }}</li>
+        </ul>
+
+        <x-docs.callout type="note" heading="{{ __('Who can refund, and what the button covers') }}">
+            {{ __('Refund needs a role that can modify sales receipts and create both credit memos and customer receipts. The button gives the whole sale back, in the home currency. To give back part of a sale, record a credit memo for that part and use Refund to client on it; an integration can refund a sales receipt line by line through the API.') }}
+        </x-docs.callout>
+
+        <flux:text>
+            {{ __('Integrations record pay-now sales, and refund them, through the REST API at /sales-receipts. See the') }}
             <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API') }}</a>{{ __(' page for what is exposed.') }}
         </flux:text>
 

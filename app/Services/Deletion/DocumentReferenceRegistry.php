@@ -60,6 +60,8 @@ final class DocumentReferenceRegistry
             ],
             'sales_receipts' => [
                 'deposit_lines.sales_receipt_id' => self::BLOCKS,
+                // The credit memo of a refund of the receipt, void or not.
+                'credit_memos.sales_receipt_id' => self::BLOCKS,
                 'sales_receipt_lines.sales_receipt_id' => self::OWNED,
             ],
             'customer_receipts' => [

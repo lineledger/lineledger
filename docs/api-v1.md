@@ -97,6 +97,16 @@ spec got stricter and more complete:
   the sales receipts it covers plus a negative line for the processor's fee. See
   [Card payouts](#card-payouts). Deposit lines on an account also accept and return
   `class_id` and `location_id`.
+- **Refund a sales receipt in one call.** `POST /sales-receipts/{id}/refund` gives a
+  paid sale back, whole or line by line. It writes and posts two documents in one
+  transaction: a credit memo for what is refunded, and the card refund that pays that
+  credit memo back (a receipt with a negative amount), and returns both. The sales
+  receipt then reports `refunded_cents` and its `refunds`, refuses a refund of more
+  than it has left, and can't be voided, deleted or edited below what was refunded
+  until the refund is undone; a credit memo made this way reports `sales_receipt_id`.
+  The key needs `sales-receipts:write` only, though its creator must be allowed to
+  create credit memos and receipts. See
+  [Refunding a sales receipt](#refunding-a-sales-receipt).
 - **Line discounts, and the rest of what a sales line stores.** Lines on invoices,
   credit memos, sales orders and sales receipts accept and return
   `line_discount_pct` / `line_discount_cents`, `service_date`, `class_id` and
@@ -512,8 +522,8 @@ field and the server assigns the next free number in the organization's own form
 |---|---|---|
 | `invoices` | `invoice_no` | ignored |
 | `bills` | `bill_no` | ignored |
-| `credit-memos` | `credit_memo_no` | ignored |
-| `receipts`, `POST /credit-memos/{id}/refund`, `POST /invoices/{id}/refund` | `receipt_no` | ignored |
+| `credit-memos`, `POST /sales-receipts/{id}/refund` | `credit_memo_no` | ignored |
+| `receipts`, `POST /credit-memos/{id}/refund`, `POST /invoices/{id}/refund`, `POST /sales-receipts/{id}/refund` | `receipt_no` | ignored |
 | `sales-receipts` | `sales_receipt_no` | ignored |
 | `sales-orders` | `order_no` | not accepted on create or update; always server-assigned |
 | `bill-payments`, `tax-return-payments` | `payment_no` | ignored |
@@ -724,7 +734,7 @@ always requiring `{resource}:write`:
 | `sales` | `sales-orders` | `fulfill`, `cancel` |
 | `sales` | `invoices` | `post`, `refund`, `void` |
 | `sales` | `receipts` | `post`, `void` |
-| `sales` | `sales-receipts` | `post`, `void` |
+| `sales` | `sales-receipts` | `post`, `refund`, `void` |
 | `sales` | `credit-memos` | `post`, `refund`, `void` |
 | `purchases` | `vendors` | — |
 | `purchases` | `employees` | — |
@@ -913,6 +923,166 @@ receipt's line puts that receipt back in Undeposited Funds.
 Only home-currency receipts can be deposited this way. A sale or payment in a foreign
 currency on a deposit line is a `422`: receive it straight into the bank account
 (`deposit_to_account_id`) instead of Undeposited Funds.
+
+#### Refunding a sales receipt
+
+A sales receipt has no receivable, so there is nothing on it to credit. Its refund is
+the two documents LineLedger already uses for money given back, written and posted
+together by one call:
+
+1. a **credit memo** for what is refunded, tied to the sales receipt by its
+   `sales_receipt_id`. It takes the income and the sales tax back out and credits the
+   customer's receivable;
+2. a **card refund** that pays that credit memo back in full: a receipt (`/receipts`)
+   with a negative `amount_cents` and the credit memo's id in `credit_memo_id`. It
+   clears the receivable again and takes the money out of `deposit_to_account_id`.
+
+Between them the refunded income and tax are gone, the money has left the account,
+and the customer owes and is owed nothing. If either can't be posted (a closed
+period, a filed tax period), neither is written.
+
+**The whole sale.** Send no `lines`. The credit memo takes the receipt's own lines,
+with their discounts, tax codes, stated taxes and `prices_include_tax`, so it comes
+to the receipt's `total_cents` to the cent. This works only while nothing has been
+refunded yet. The receipt below was a guest checkout, so the refund names the
+customer the credit memo is recorded against:
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts/1/refund \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1042-refund-1" \
+  -d '{
+    "refund_date": "2026-12-15",
+    "contact_id": 1,
+    "reference": "re_3QXk2eLkdIwHu7ix1mN4pQ7r"
+  }'
+```
+
+```json
+{
+  "data": {
+    "credit_memo": {
+      "id": 2,
+      "credit_memo_no": "CM-000002",
+      "contact_id": 1,
+      "sales_receipt_id": 1,
+      "credit_memo_date": "2026-12-15",
+      "status": "posted",
+      "subtotal_cents": 5520,
+      "tax_cents": 276,
+      "total_cents": 5796,
+      "memo": "Refund of sales receipt WEB-1042",
+      "journal_entry_id": 19
+    },
+    "receipt": {
+      "id": 2,
+      "receipt_no": "REC-000002",
+      "contact_id": 1,
+      "receipt_date": "2026-12-15",
+      "deposit_to_account_id": 4,
+      "payment_method_id": 6,
+      "reference": "re_3QXk2eLkdIwHu7ix1mN4pQ7r",
+      "amount_cents": -5796,
+      "credit_memo_id": 2,
+      "memo": "Refund of sales receipt WEB-1042",
+      "status": "posted",
+      "journal_entry_id": 20
+    }
+  }
+}
+```
+
+The response is `201` with both documents in full, as `GET /credit-memos/{id}` and
+`GET /receipts/{id}` return them; the example keeps the fields that matter here.
+
+**Part of a sale.** Send `lines`, shaped like a sales receipt's, for what is going
+back. Here one of the two mugs on a later order, `WEB-2001`, which has a customer:
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts/5/refund \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-2001-refund-1" \
+  -d '{
+    "refund_date": "2026-12-15",
+    "reference": "re_3QXm8fLkdIwHu7ix0c2VbN5t",
+    "lines": [
+      {"description":"Ceramic mug","quantity":"1","unit_price_cents":2400,"line_discount_pct":"10","account_id":34,"tax_code_id":1}
+    ]
+  }'
+```
+
+The sales receipt then shows what has gone back and which documents did it:
+
+<!-- openapi: GET /sales-receipts/5 response -->
+```json
+{
+  "data": {
+    "id": 5,
+    "sales_receipt_no": "WEB-2001",
+    "status": "posted",
+    "total_cents": 5796,
+    "refunded_cents": 2268,
+    "refunds": [
+      {"credit_memo_id": 5, "credit_memo_no": "CM-000005", "total_cents": 2268, "receipt_id": 5}
+    ]
+  }
+}
+```
+
+- **The lines are credited exactly as you send them.** Nothing is worked out from the
+  receipt's own lines, so a line's share of a coupon or of a stated tax is yours to
+  send: `line_discount_cents` for the part of an amount discount that goes back,
+  `tax_override_cents` for the tax the shop refunded. They are priced the way the
+  receipt is: where the receipt's `prices_include_tax` is true, `unit_price_cents`
+  here includes tax too.
+- **No more than the sale has left.** The lines may come to at most the receipt's
+  `total_cents` less its `refunded_cents`; more is a `422` on `lines`, and nothing is
+  written. Once part of a receipt has been refunded, a call with no `lines` is a
+  `422` too: name what is left.
+- **The customer.** A credit memo is recorded against a customer. A receipt that has
+  one is refunded to that customer: leave `contact_id` out, or send the same id
+  (another is a `422`). A receipt with none, such as a guest checkout, needs
+  `contact_id` (`422` without it); the receipt itself stays without a customer.
+- **Where the money leaves.** `deposit_to_account_id` is a home-currency bank account
+  or Undeposited Funds; left out, it is the account the sale was received into, and
+  `payment_method_id` likewise defaults to the receipt's. A sale received into
+  Undeposited Funds is then refunded out of Undeposited Funds, and the refund goes
+  on the next payout's deposit as a line with its `customer_receipt_id`, which takes
+  the refund's negative amount ([Card payouts](#card-payouts)). A deposit that
+  already holds the sale doesn't stop the refund.
+- **Its own numbers and references.** `reference` (the processor's refund id) is kept
+  on the refund receipt. `credit_memo_no` and `receipt_no` number the two documents;
+  left out, each takes the next number in its sequence. `memo` is kept on both, and
+  defaults to "Refund of sales receipt" and the receipt's number. `refund_date` is
+  the date of both, and can't be before the sale.
+- **Scopes and permissions.** The key needs `sales-receipts:write`, and nothing for
+  the credit memo and the receipt the call writes (reading them back later needs
+  `credit-memos:read` and `receipts:read`, or `sales:read`). The person who created
+  the key needs Modify on sales receipts, Create on credit memos and Create on
+  receipts; without all three the answer is `403` `insufficient-permission`.
+- **Retries and versions.** Send an `Idempotency-Key`: a retry returns the same two
+  documents and refunds nothing twice. `If-Match` and the edit lock (`423`) are
+  checked against the sales receipt, whose `row_version` and `updated_at` move
+  whenever one of its refunds is made, changed, voided or deleted.
+- **Afterwards.** While a refund stands (`refunds` is not empty), voiding the sales
+  receipt, or editing its total below `refunded_cents`, is a `422` that names the
+  credit memo, and `DELETE …?permanent=true` is a `409`. To undo a refund, void its
+  receipt (`POST /receipts/{id}/void`) and then its credit memo
+  (`POST /credit-memos/{id}/void`); the sales receipt is free again. Voiding the
+  receipt alone leaves the credit memo standing, as credit on the customer's
+  account: it still counts in `refunded_cents`, with `receipt_id` null, until you void
+  it too or pay it back again (`POST /credit-memos/{id}/refund`). To delete the sales
+  receipt for good, delete those two for good first.
+- **The credit memo is an ordinary one.** It can be read, printed and edited like any
+  other, except that its total can't be raised past what the sale has left to refund
+  (`422`).
+- **Stock is not moved.** A credit memo changes what is owed, not what is on the
+  shelf. When the goods come back too, record a stock adjustment
+  (`POST /stock-adjustments`) for the quantity at what it cost: that puts it back on
+  hand and takes its cost out of cost of goods sold.
+- **What can't be refunded this way.** A draft or voided sales receipt (`409`), and
+  one in a foreign currency (`422`): the card refund pays back in the home currency
+  only.
 
 ### What a sales line carries
 

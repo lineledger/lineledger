@@ -49,6 +49,7 @@ class CreditMemoPoster
         protected ExchangeRateService $exchangeRates,
         protected InvoiceReconciler $invoiceReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
     ) {}
 
     public function post(CreditMemo $memo): JournalEntry
@@ -169,6 +170,7 @@ class CreditMemoPoster
             }
 
             $this->ensureTotalCoversRefunds($memo);
+            $this->salesReceiptRefunds->ensureWithinReceipt($memo);
 
             // The rebuild deletes and rewrites every line, so refuse it if a
             // completed reconciliation has claimed one of them.

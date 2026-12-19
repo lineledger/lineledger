@@ -288,6 +288,8 @@ final class RowTransformer
         ],
         'credit_memos' => [
             'contact_id' => 'contacts',
+            // The sales receipt a refund's credit memo gives back.
+            'sales_receipt_id' => 'sales_receipts',
             'sales_rep_id' => 'contacts',
             'journal_entry_id' => 'journal_entries',
         ],
