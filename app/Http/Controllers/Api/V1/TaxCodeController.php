@@ -41,7 +41,7 @@ class TaxCodeController extends ApiController
 
     public function update(UpdateTaxCodeRequest $request, TaxCode $taxCode): TaxCodeResource
     {
-        $taxCode = app(SaveTaxCode::class)->handle($request->validated(), $taxCode);
+        $taxCode = $this->writing(fn (): TaxCode => app(SaveTaxCode::class)->handle($request->validated(), $taxCode));
 
         return new TaxCodeResource($taxCode);
     }

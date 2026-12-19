@@ -66,7 +66,7 @@ class TransferController extends ApiController
             $this->conflict('This posted document cannot be edited; void and recreate.');
         }
 
-        $transfer = app(SaveTransfer::class)->handle($request->validated(), $transfer);
+        $transfer = $this->writing(fn (): Transfer => app(SaveTransfer::class)->handle($request->validated(), $transfer));
 
         return new TransferResource($transfer->fresh());
     }

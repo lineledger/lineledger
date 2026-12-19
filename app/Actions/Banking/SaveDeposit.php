@@ -3,14 +3,15 @@
 namespace App\Actions\Banking;
 
 use App\Enums\DepositStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Deposit;
 use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\CompanyReferences;
 use App\Support\Accounting\DocumentExchangeRate;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Builds or updates a deposit slip header and its lines, recalculating the
@@ -46,6 +47,7 @@ final class SaveDeposit
         protected DocumentNumberGenerator $numbers,
         protected DepositPoster $poster,
         protected DepositedReceipts $depositedReceipts,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -53,7 +55,16 @@ final class SaveDeposit
      */
     public function handle(array $data, ?Deposit $deposit = null): Deposit
     {
-        return DB::transaction(function () use ($data, $deposit): Deposit {
+        $existing = $deposit && $deposit->exists ? $deposit : null;
+
+        // Begins by locking the receipts this deposit has and those it is to
+        // have, then the deposit itself. What $existing holds from there on is
+        // what its locked row holds.
+        return $this->locks->transaction($existing, function () use ($data, $existing): Deposit {
+            if ($existing?->getAttribute('status') === DepositStatus::Void) {
+                throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+            }
+
             $company = app('current_company');
 
             // Before anything is written, and with the receipts row-locked: each
@@ -61,7 +72,7 @@ final class SaveDeposit
             // amount — whatever the form or the API sent.
             CompanyReferences::ensure((int) $company->id, $data['lines']);
 
-            $receipts = $this->poster->ensureReceiptLinesDepositable((int) $company->id, $data['lines'], $deposit);
+            $receipts = $this->poster->ensureReceiptLinesDepositable((int) $company->id, $data['lines'], $existing);
 
             $header = [
                 'bank_account_id' => $data['bank_account_id'],
@@ -80,7 +91,6 @@ final class SaveDeposit
             // A rate sent with it replaces the saved one. One saved for another
             // currency, before the deposit moved to another bank account, means
             // nothing now and goes, so the poster locks the rate on file afresh.
-            $existing = $deposit && $deposit->exists ? $deposit : null;
             $currency = AccountForeignCurrency::of($company, $data['bank_account_id']);
 
             $header += DocumentExchangeRate::columns(
@@ -101,11 +111,13 @@ final class SaveDeposit
                 ]);
             }
 
-            $heldBefore = DepositedReceipts::idsOn($deposit->lines()->get(['customer_receipt_id', 'sales_receipt_id']));
+            $heldBefore = DepositedReceipts::idsOn($existing === null ? [] : $existing->lines);
 
-            $deposit->lines()->delete();
-            // Lines are rewritten without touching the header: move its version.
-            if (! $deposit->wasRecentlyCreated) {
+            // A deposit just created has no lines to clear, and clearing none
+            // would lock the gap that two new deposits both write their lines in.
+            if ($existing) {
+                $deposit->lines()->delete();
+                // Lines are rewritten without touching the header: move its version.
                 $deposit->bumpRowVersion();
             }
 
@@ -148,6 +160,8 @@ final class SaveDeposit
                 ]);
             }
 
+            $this->poster->ensureOnNoOtherDeposit($deposit);
+
             $deposit->refresh();
             $deposit->recalculateAmount();
 
@@ -158,6 +172,6 @@ final class SaveDeposit
             );
 
             return $deposit;
-        });
+        }, $data['lines'], rerun: true);
     }
 }

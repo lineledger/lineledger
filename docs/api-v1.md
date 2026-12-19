@@ -28,6 +28,14 @@ drive documents through the general ledger, read-only reports, and a sync feed.
 
 ## What's new in 1.6.0 for integrators
 
+**The WooCommerce integration is in beta.** That means using the additions below together
+to send a WooCommerce store's sales to LineLedger, which takes a plug-in LineLedger
+doesn't ship, and not the REST API as a whole. It has been checked against WooCommerce's
+documentation and source but not yet against a live store, and details may still change,
+so try it on a test organization first, check the books for the first days of real sales,
+and tell us how it goes in
+[discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+
 Nothing was removed or renamed. A request that worked before gets a different answer
 in three cases only. Fields that used to be ignored are now read: the sales-line
 fields under "Line discounts" below, and on a deposit line `class_id`, `location_id`
@@ -716,6 +724,10 @@ curl -s -X PATCH "https://your-host/api/v1/invoices/901" \
   `ETag` is the current version. Read the record again, reapply your change, retry.
 - `If-Match: *` matches any version; weak tags (`W/"7"`) never match. Without
   `If-Match` nothing changes: the last write wins, as before.
+- An organization's writes are taken one at a time, so you can send several at once. If
+  the record in the URL changes while your request waits its turn, the request is stopped
+  and nothing is saved: a `412` when it carried `If-Match`, otherwise a `5xx`. Send it
+  again.
 - The check runs when the request starts and again inside the write's transaction
   with the record locked, so a change that lands in between is still caught.
 - Two API clients, or an API client and someone in the web app, are covered alike —

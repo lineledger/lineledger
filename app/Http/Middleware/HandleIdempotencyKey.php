@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * `Idempotency-Key` on API POSTs (creates and actions): a retry of a request
@@ -76,7 +77,16 @@ class HandleIdempotencyKey
 
         $request->attributes->set(IdempotencyClaims::CLAIM, $claim->id);
 
-        $response = $this->run($request, $next);
+        try {
+            $response = $this->run($request, $next);
+        } catch (Throwable $e) {
+            // The transaction around a create failed itself, to begin (it waits
+            // its turn there) or to commit, which no controller answers for.
+            // Like any 5xx: the retry runs, unless the write did commit.
+            ApiIdempotencyKey::query()->whereKey($claim->id)->whereNull('committed_at')->delete();
+
+            throw $e;
+        }
 
         $this->finish($claim, $response);
 
@@ -86,8 +96,10 @@ class HandleIdempotencyKey
     /**
      * Run the request. A create runs inside one transaction here, so whatever
      * path the controller takes, its write and the claim's stamp commit
-     * together. Actions are not wrapped: they pass api.edit_lock, which must
-     * not run inside a transaction, and stamp from ApiController::posting().
+     * together. It begins, like every API write's, by locking the organization
+     * (OrganizationWriteLock); the claim was made before it, in no transaction.
+     * Actions are not wrapped: they pass api.edit_lock, which must not run
+     * inside a transaction, and stamp from ApiController::posting().
      *
      * @param  Closure(Request): (Response)  $next
      */
