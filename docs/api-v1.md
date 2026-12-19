@@ -457,7 +457,7 @@ seconds until the window resets (the same as `Retry-After`).
 | Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
 | Prices that include tax | On an invoice, sales receipt or credit memo, `prices_include_tax: true` makes every `unit_price_cents` a price **including** tax. A line's total is then exactly quantity × price (plus its markup, less its discount), the tax is taken out of that amount instead of added to it, and `amount_cents` is the gross amount. `line_subtotal_cents`, `subtotal_cents`, `tax_cents` and `total_cents` mean what they always do. Default `false`; an update that leaves it out keeps the document's setting. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
-| Tax as charged | On a line of those three documents, `tax_override_cents` and `secondary_tax_override_cents` are the tax for `tax_code_id` and `secondary_tax_code_id` exactly as another system charged it, used in place of the computed amount. Each needs its tax code on the same line and takes the line's sign (zero is always allowed). Left out, the tax is worked out from the rate, as it always was. |
+| Tax as charged | On a line of those three documents, `tax_override_cents` and `secondary_tax_override_cents` are the tax for `tax_code_id` and `secondary_tax_code_id` exactly as another system charged it, used in place of the computed amount. A non-zero amount needs its tax code on the same line, and that tax code needs a tax agency to post to; it takes the line's sign. Zero is always allowed: on a line with no tax code it means nothing was stated, and reads back `null`. Left out, the tax is worked out from the rate, as it always was. |
 | Document numbers | Optional on create for every numbered document except sales orders (`invoice_no`, `bill_no`, `deposit_no`, …); omit the field and the server assigns the next free number. **Unique per organization** — a duplicate is a `422` naming the field. See [§2.2](#22-document-numbers). |
 | Dates | ISO `YYYY-MM-DD`. |
 | Timestamps | ISO 8601 in the response. |
@@ -989,7 +989,10 @@ three fields. Sales orders, and everything on the purchase side, are unchanged.
   plus its markup, less its discount) is its `line_total_cents`, exactly. The tax is
   taken out of it: the net is the amount ÷ (1 + the line's tax rates), rounded half up
   to the cent, the tax is the rest, and two tax codes share it in proportion to their
-  rates, with any odd cent going to the first. Subtotal and Discount item lines work on
+  rates: the second code's share is rounded to the cent, half up, and the first takes
+  what is left. (So where two equal rates split an odd number of cents, the extra cent
+  is the second's: 11.11 at 5% + 5% is 10.10 + 0.50 + 0.51.) To hold each tax to the
+  shop's own figure, state it. Subtotal and Discount item lines work on
   the gross amounts, and so does an invoice's `document_discount_pct`. What is stored
   and posted is what it always was: `line_subtotal_cents` is the net, and
   `line_tax_cents` and `secondary_tax_cents` the tax. Reports and tax returns read
@@ -998,12 +1001,15 @@ three fields. Sales orders, and everything on the purchase side, are unchanged.
 - **`tax_override_cents`** and **`secondary_tax_override_cents`** on a line: the tax
   for `tax_code_id` and for `secondary_tax_code_id`, to the cent, in place of the
   computed amount. Where prices include tax, the net is then the line's amount less
-  the taxes. A stated tax needs its tax code on the same line, because the tax code is
-  what names the agency the tax is owed to. It takes the line's sign: zero or more on
-  a line with a positive amount, zero or less on a negative one (a Discount item line,
-  a negative price, a credit memo's negative quantity), and zero on a line that comes
-  to nothing. Where prices include tax, the two together can't be more than the line's
-  amount. Anything else is a `422` on that field.
+  the taxes. A stated tax needs its tax code on the same line, and that tax code needs
+  a tax agency, because the agency's payable account is where the tax is posted. It
+  takes the line's sign: zero or more on a line with a positive amount, zero or less
+  on a negative one (a Discount item line, a negative price, a credit memo's negative
+  quantity), and zero on a line that comes to nothing. Where prices include tax, the
+  two together can't be more than the line's amount. Anything else is a `422` on that
+  field. Zero is always allowed, so a connector can send the shop's tax for every line:
+  against a tax code it means the shop charged none, and on a line with no tax code it
+  is taken as nothing stated and reads back `null`.
 - **`line_discount_cents`** with no `line_discount_pct`: a coupon, as an amount off
   the line ([above](#what-a-sales-line-carries)). Where prices include tax it includes
   tax, like the price it comes off.
@@ -1014,7 +1020,8 @@ so a client written before the field existed can't flip a document and change ev
 amount on it. A line's stated tax is a line field like any other: leave it out of an
 update and that line's tax is worked out from the rate again. In the web app, changing
 a line's quantity, price, discount or tax code has that line's tax worked out again;
-editing anything else keeps it.
+editing anything else keeps it, and so does ticking or clearing **Amounts include
+tax**, since what the shop charged is the same either way.
 
 A sales receipt that a deposit holds keeps its total (see
 [Sales receipts](#sales-receipts)), so a change to any of the three is a `422` when

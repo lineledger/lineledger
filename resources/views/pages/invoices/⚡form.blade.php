@@ -554,8 +554,8 @@ new #[Title('Invoice')] class extends Component
 
     /**
      * Ticking or clearing "Amounts include tax" changes what every price
-     * means, so every line is worked out again (and any tax stated for the
-     * old meaning goes).
+     * means, so every line is worked out again. A tax stated for a line stays:
+     * it is what the shop charged whichever way the prices are meant.
      */
     public function updatedPricesIncludeTax(): void
     {
@@ -1475,6 +1475,10 @@ new #[Title('Invoice')] class extends Component
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
                                 <x-sales-line.rate :index="$i" :line="$line" />
+                                {{-- With the Disc % column switched off, an amount discount still shows. --}}
+                                @if (! $fieldVisibility['discount_column'] && $lineType === 'standard')
+                                    <x-sales-line.discount-amount :index="$i" :line="$line" />
+                                @endif
                             </td>
                             @if ($fieldVisibility['discount_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
@@ -1637,6 +1641,7 @@ new #[Title('Invoice')] class extends Component
         @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
+        <x-sales-line.stated-tax-errors />
 
         <div class="flex items-center justify-between">
             <flux:button variant="filled" type="button" icon="plus" wire:click="addLine">{{ __('Add line') }}</flux:button>

@@ -3,6 +3,7 @@
 namespace App\Livewire\Concerns;
 
 use App\Enums\DocumentLineType;
+use App\Http\Requests\Api\V1\SalesLineRules;
 use App\Models\Item;
 use App\Models\TaxCode;
 use App\Services\Posting\TaxCalculator;
@@ -39,7 +40,9 @@ use Throwable;
  *
  * A stated tax lasts while the line it came with is untouched. Once the line's
  * quantity, price, discount, markup, tax codes or amount differ from tax_basis,
- * or the checkbox is flipped, the tax is worked out again from the rate.
+ * the tax is worked out again from the rate. Ticking or clearing the checkbox
+ * is not such a change: the tax the shop charged is the same tax whichever way
+ * the prices are meant, so it stays, and only what is left as net moves.
  *
  * @property array<int, array<string, mixed>> $lines
  */
@@ -233,11 +236,13 @@ trait ComputesSalesLines
     }
 
     /**
-     * Everything a line's tax depends on, as one comparable string: its type,
-     * quantity, price, discount, markup and tax codes, the amount the tax is a
-     * tax on (the gross amount where prices include tax, else the pre-tax one)
-     * and which of the two that is. Values are normalised, so "1" and "1.0"
-     * are the same quantity.
+     * Everything a line's stated tax depends on, as one comparable string: its
+     * type, quantity, price, discount, markup and tax codes, and the amount
+     * the tax is a tax on (the line's amount after markup and discount: its
+     * pre-tax amount, or its gross amount where prices include tax). That
+     * amount is the same number either way, so whether prices include tax is
+     * deliberately not part of it. Values are normalised, so "1" and "1.0" are
+     * the same quantity.
      *
      * @param  array<string, mixed>  $line
      */
@@ -256,7 +261,6 @@ trait ComputesSalesLines
             (string) (int) ($line['tax_code_id'] ?? 0),
             (string) (int) ($line['secondary_tax_code_id'] ?? 0),
             (string) $amountCents,
-            $this->salesPricesIncludeTax() ? 'gross' : 'net',
         ]);
     }
 
@@ -283,10 +287,13 @@ trait ComputesSalesLines
      */
     protected function statedLineRules(): array
     {
+        // The limits the API puts on the same amounts.
+        $tax = ['nullable', 'integer', 'min:-'.SalesLineRules::MAX_TAX_CENTS, 'max:'.SalesLineRules::MAX_TAX_CENTS];
+
         return [
-            'lines.*.discount_cents' => ['nullable', 'integer', 'min:0', 'max:2147483647'],
-            'lines.*.tax_override' => ['nullable', 'integer'],
-            'lines.*.secondary_tax_override' => ['nullable', 'integer'],
+            'lines.*.discount_cents' => ['nullable', 'integer', 'min:0', 'max:'.SalesLineRules::MAX_ADJUSTMENT_CENTS],
+            'lines.*.tax_override' => $tax,
+            'lines.*.secondary_tax_override' => $tax,
             'lines.*.tax_basis' => ['nullable', 'string', 'max:255'],
         ];
     }

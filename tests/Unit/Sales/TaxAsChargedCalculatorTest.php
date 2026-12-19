@@ -51,7 +51,7 @@ it('rounds the net half up when the rate does not divide the gross evenly', func
 
 it('shares the tax between two tax codes in proportion to their rates', function () {
     // 100.00 ÷ 1.12 = 89.2857… so 10.71 of tax: 7/12 of it (6.2475 → 6.25) to
-    // the second code, the rest to the first.
+    // the second code, and what is left to the first.
     expect(chargedFigures($this->calc->line('1', 10000, chargedTax(500), secondaryTaxCode: chargedTax(700), pricesIncludeTax: true)))
         ->toBe([8929, 446, 625, 10000])
         // GST 5% + QST 9.975% on 114.98: exactly 100.00 + 5.00 + 9.98.
@@ -59,14 +59,19 @@ it('shares the tax between two tax codes in proportion to their rates', function
         ->toBe([10000, 500, 998, 11498]);
 });
 
-it('gives the cent that rounding leaves over to the first tax code', function () {
+it('rounds the second tax code\'s share half up and leaves the rest to the first, so equal rates give an odd cent to the second', function () {
     // 0.03 at 5% + 5%: the net is 0.03 (0.0273 rounds up), so there is no tax.
     expect(chargedFigures($this->calc->line('1', 3, chargedTax(500), secondaryTaxCode: chargedTax(500), pricesIncludeTax: true)))->toBe([3, 0, 0, 3])
         // 0.11 at 5% + 5%: one cent of tax, half each; the half rounds up to the
-        // second code and the first keeps what is left.
+        // second code and the first keeps what is left, which is nothing.
         ->and(chargedFigures($this->calc->line('1', 11, chargedTax(500), secondaryTaxCode: chargedTax(500), pricesIncludeTax: true)))->toBe([10, 0, 1, 11])
         // 0.33 at 5% + 5%: three cents of tax, 1.5 each: 2 to the second, 1 to the first.
-        ->and(chargedFigures($this->calc->line('1', 33, chargedTax(500), secondaryTaxCode: chargedTax(500), pricesIncludeTax: true)))->toBe([30, 1, 2, 33]);
+        ->and(chargedFigures($this->calc->line('1', 33, chargedTax(500), secondaryTaxCode: chargedTax(500), pricesIncludeTax: true)))->toBe([30, 1, 2, 33])
+        // 11.11 at 5% + 5%: 1.01 of tax, 0.505 each: 0.51 to the second, 0.50 to the first.
+        ->and(chargedFigures($this->calc->line('1', 1111, chargedTax(500), secondaryTaxCode: chargedTax(500), pricesIncludeTax: true)))->toBe([1010, 50, 51, 1111])
+        // With unequal rates the rounding can fall either way: here the second
+        // code's 7/12 of 0.05 is 0.0292, so it gets 0.03 and the first 0.02.
+        ->and(chargedFigures($this->calc->line('1', 50, chargedTax(500), secondaryTaxCode: chargedTax(700), pricesIncludeTax: true)))->toBe([45, 2, 3, 50]);
 });
 
 it('takes a discount and a markup off the gross before it takes the tax out', function () {

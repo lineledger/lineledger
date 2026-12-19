@@ -137,7 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Disc % and keep it; typing a percentage replaces it. The API refused it before.
 
   A credit memo started from an invoice keeps the invoice's setting, stated tax and
-  amount discounts on the lines you leave as they are. Reports, tax returns and posting
+  amount discounts on the lines you leave as they are; credit part of a line's quantity
+  and that share of its amount discount is credited. Reports, tax returns and posting
   read the same stored figures as before, and existing documents are unchanged. Run the
   migration: `invoice_lines`, `sales_receipt_lines` and `credit_memo_lines` gain
   `tax_override_cents` and `secondary_tax_override_cents`, and `invoices`,
@@ -224,6 +225,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now be in that currency. No migration.
 
 ### Fixed
+
+- **A credit memo started from an invoice keeps the invoice's tax codes.** **Actions →
+  Credit Memo** on an invoice put the customer's default tax code on every line the
+  invoice had left untaxed, so the credit came to more than the invoice: an invoice of
+  113.51 with untaxed shipping became a credit of 113.94. Lines brought in from an
+  invoice now keep their tax codes, none included; a line you add yourself still takes
+  the customer's default. No migration.
 
 - **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
   each Yukon employee had $98.56 a year too much territorial tax withheld. Pay dates before

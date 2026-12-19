@@ -348,8 +348,8 @@ new #[Title('Sales receipt')] class extends Component {
 
     /**
      * Ticking or clearing "Amounts include tax" changes what every price
-     * means, so every line is worked out again (and any tax stated for the
-     * old meaning goes).
+     * means, so every line is worked out again. A tax stated for a line stays:
+     * it is what the shop charged whichever way the prices are meant.
      */
     public function updatedPricesIncludeTax(): void
     {
@@ -831,6 +831,7 @@ new #[Title('Sales receipt')] class extends Component {
         @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
+        <x-sales-line.stated-tax-errors />
 
         <div class="flex items-center justify-between">
             <flux:button variant="filled" type="button" icon="plus" wire:click="addLine">{{ __('Add line') }}</flux:button>

@@ -211,7 +211,7 @@ it('refuses a stated tax with no tax code beside it', function (array $line, str
     expect(Invoice::query()->count())->toBe(0);
 })->with([
     'no tax code at all' => [fn () => ['tax_override_cents' => 500], 'tax_override_cents'],
-    'a zero with no tax code' => [fn () => ['tax_override_cents' => 0], 'tax_override_cents'],
+    'a negative amount with no tax code' => [fn () => ['tax_override_cents' => -1], 'tax_override_cents'],
     'a second tax with only a first code' => [fn () => ['tax_code_id' => test()->gst->id, 'secondary_tax_override_cents' => 700], 'secondary_tax_override_cents'],
     'a first tax with only a second code' => [fn () => ['secondary_tax_code_id' => test()->pst->id, 'tax_override_cents' => 500], 'tax_override_cents'],
 ]);
@@ -222,6 +222,59 @@ it('refuses a stated tax on a subtotal line, which has no tax code', function ()
         ['item_id' => $this->subtotalItem->id, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 500],
     ]))->toThrow(fn (ValidationException $e) => expect($e->errors())->toHaveKey('lines.1.tax_override_cents'));
 });
+
+it('takes a stated zero with no tax code beside it as nothing stated', function (string $kind) {
+    // What a connector sends when it always passes on the shop's per-line tax:
+    // 0 and 0 for an untaxed line, and 0 for the second tax of a line with one.
+    $lines = [
+        ['account_id' => $this->sales->id, 'description' => 'Gift card', 'quantity' => '1', 'unit_price_cents' => 5000, 'tax_override_cents' => 0, 'secondary_tax_override_cents' => 0],
+        ['account_id' => $this->sales->id, 'description' => 'Kettle', 'quantity' => '1', 'unit_price_cents' => 10000, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 501, 'secondary_tax_override_cents' => 0],
+        ['item_id' => $this->subtotalItem->id, 'tax_override_cents' => 0],
+        // Zero against a tax code is still a stated tax: the shop charged none.
+        ['account_id' => $this->sales->id, 'description' => 'Book', 'quantity' => '1', 'unit_price_cents' => 2000, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 0],
+    ];
+
+    $document = match ($kind) {
+        'invoice' => chargedInvoice($lines),
+        'sales receipt' => chargedReceipt($lines),
+        'credit memo' => chargedCreditMemo($lines),
+    };
+
+    expect(chargedLines($document))->toBe([[5000, 0, 0, 5000], [10000, 501, 0, 10501], [0, 0, 0, 0], [2000, 0, 0, 2000]])
+        ->and($document->fresh()->lines->pluck('tax_override_cents')->all())->toBe([null, 501, null, 0])
+        ->and($document->fresh()->lines->pluck('secondary_tax_override_cents')->all())->toBe([null, null, null, null]);
+})->with(['invoice', 'sales receipt', 'credit memo']);
+
+it('refuses a stated tax on a tax code with no tax agency, which has no account to post it to', function (string $kind) {
+    // A code like this posts nothing to tax payable: the posters credit a
+    // line's tax to its code's agency, and without one the amount would be
+    // plugged into income while the document still called it tax.
+    $noAgency = TaxCode::create(['code' => 'WOO', 'name' => 'Shop tax', 'rate_basis_points' => 0, 'agency_id' => null, 'applies_to' => TaxAppliesTo::Both, 'is_recoverable' => true, 'is_active' => true]);
+
+    $save = fn (array $lines): Model => match ($kind) {
+        'invoice' => chargedInvoice($lines),
+        'sales receipt' => chargedReceipt($lines),
+        'credit memo' => chargedCreditMemo($lines),
+    };
+    $line = ['account_id' => $this->sales->id, 'description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 10000];
+    $message = 'Tax code WOO has no tax agency, so a tax amount on it has nowhere to post. Give the tax code a tax agency first.';
+
+    expect(fn () => $save([[...$line, 'tax_code_id' => $noAgency->id, 'tax_override_cents' => 500]]))
+        ->toThrow(fn (ValidationException $e) => expect($e->errors()['lines.0.tax_override_cents'][0] ?? null)->toBe($message));
+
+    // The second tax code is held to the same rule.
+    expect(fn () => $save([[...$line, 'tax_code_id' => $this->gst->id, 'secondary_tax_code_id' => $noAgency->id, 'secondary_tax_override_cents' => 700]]))
+        ->toThrow(fn (ValidationException $e) => expect($e->errors()['lines.0.secondary_tax_override_cents'][0] ?? null)->toBe($message));
+
+    // No tax stated for it, or a stated zero, posts nothing and is fine.
+    $document = $save([
+        [...$line, 'tax_code_id' => $noAgency->id],
+        [...$line, 'tax_code_id' => $noAgency->id, 'tax_override_cents' => 0],
+    ]);
+
+    expect(chargedLines($document))->toBe([[10000, 0, 0, 10000], [10000, 0, 0, 10000]])
+        ->and($document->fresh()->lines->pluck('tax_override_cents')->all())->toBe([null, 0]);
+})->with(['invoice', 'sales receipt', 'credit memo']);
 
 it('refuses a stated tax whose sign disagrees with its line', function (array $line, string $message) {
     expect(fn () => chargedInvoice([
