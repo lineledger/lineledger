@@ -7,6 +7,7 @@ use App\Enums\AccountType;
 use App\Enums\CashFlowActivity;
 use App\Enums\JurisdictionCapability;
 use App\Models\Account;
+use App\Models\TaxCode;
 use App\Support\Gifi\GifiCatalog;
 use App\Support\Reporting\CashFlowBucket;
 use App\Support\Tax\BusinessUseShare;
@@ -88,13 +89,10 @@ final class SaveAccount
             // the stored value. The pair is compacted so a second code never
             // stands without a first, and the same code is never stored twice.
             if (array_key_exists('default_tax_code_id', $data) || array_key_exists('default_secondary_tax_code_id', $data)) {
-                $ids = array_values(array_unique(array_filter(array_map('intval', [
+                [$attributes['default_tax_code_id'], $attributes['default_secondary_tax_code_id']] = TaxCode::compactPair(
                     array_key_exists('default_tax_code_id', $data) ? $data['default_tax_code_id'] : $account?->default_tax_code_id,
                     array_key_exists('default_secondary_tax_code_id', $data) ? $data['default_secondary_tax_code_id'] : $account?->default_secondary_tax_code_id,
-                ]))));
-
-                $attributes['default_tax_code_id'] = $ids[0] ?? null;
-                $attributes['default_secondary_tax_code_id'] = $ids[1] ?? null;
+                );
             }
 
             // Business use % (mixed-use expenses). Kept only on an Expense
