@@ -79,7 +79,7 @@ final class SaveReceipt
         // deposit taking it do, so an edit and a new refund can't both spend the
         // same unapplied credit, and no deposit takes it halfway through. What
         // $existing holds from there on is what the locked row holds.
-        return $this->locks->transaction($existing, function () use ($data, $receipt, $existing): CustomerReceipt {
+        return $this->locks->transaction($existing, function () use ($data, $existing): CustomerReceipt {
             $company = app('current_company');
 
             $header = [
@@ -139,7 +139,8 @@ final class SaveReceipt
                 $this->fixedRates->reason($existing),
             );
 
-            if ($receipt && $receipt->exists) {
+            if ($existing) {
+                $receipt = $existing;
                 $previousInvoiceIds = $receipt->applications()->pluck('invoice_id')->map(fn ($id) => (int) $id)->all();
                 $previousContactId = (int) $receipt->contact_id;
                 $receipt->update($header);
@@ -176,7 +177,7 @@ final class SaveReceipt
             $this->poster->ensureAmountCoversRefunds($saved);
 
             return $saved->rememberPreviousApplications($previousInvoiceIds, $previousContactId);
-        });
+        }, rerun: true);
     }
 
     /**

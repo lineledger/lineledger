@@ -18,6 +18,7 @@ use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\Preconditions;
 use App\Support\Api\ProblemType;
 use Closure;
+use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,6 +37,8 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
  */
 abstract class ApiController extends Controller
 {
+    use DetectsConcurrencyErrors;
+
     protected function company(): Company
     {
         $company = app('current_company');
@@ -73,6 +76,9 @@ abstract class ApiController extends Controller
             // come first here, not in the poster: which rows are ahead of its own
             // has to be read before the transaction, and the If-Match check locks
             // its own (ReceiptRowLocks).
+            //
+            // Never run twice: $fn closes over the route's model, which a first
+            // run given up to a deadlock would leave looking already saved.
             return app(ReceiptRowLocks::class)->transaction($document, function () use ($fn) {
                 // If-Match, again, with the record locked (CheckIfMatch made the
                 // first check before the write started).
@@ -92,6 +98,12 @@ abstract class ApiController extends Controller
             // as a 412 from the If-Match recheck, its own status).
             throw $e;
         } catch (RuntimeException $e) {
+            // The database gave the write up to another one: nothing is wrong
+            // with the document, and the request can be sent again.
+            if ($this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
+
             // A poster failed for an internal/config reason (missing control
             // account, item misconfiguration, …). Log the detail; never surface
             // its message to the client.

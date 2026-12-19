@@ -273,7 +273,7 @@ class ReceiptPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
@@ -709,7 +709,7 @@ class ReceiptPoster
                 ],
                 $receipt->journalEntry,
             );
-        }));
+        }), rerun: true);
     }
 
     protected function applyToInvoices(CustomerReceipt $receipt): void
