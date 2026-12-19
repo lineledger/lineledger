@@ -871,15 +871,16 @@ it('tells the customer on the portal that prices include tax', function () {
     $invoice = shopDocument('invoice', [
         ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'tax_code_id' => $this->vat->id],
     ], ['prices_include_tax' => true]);
+    $ordinary = shopDocument('invoice', [['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'tax_code_id' => $this->vat->id]]);
 
+    // Both are posted by the owner first: the customer guard's id is a contact's,
+    // which posted_by_user_id can't hold (MySQL refuses it, SQLite doesn't).
     $this->actingAs($this->customer, 'customer');
 
     Livewire::test('pages::portal.invoice', ['company' => $this->company, 'invoice' => $invoice])
         ->assertSee('Prices include tax.')
         ->assertSee('29.97')
         ->assertSee('24.98');
-
-    $ordinary = shopDocument('invoice', [['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'tax_code_id' => $this->vat->id]]);
 
     Livewire::test('pages::portal.invoice', ['company' => $this->company, 'invoice' => $ordinary])
         ->assertDontSee('Prices include tax.');
