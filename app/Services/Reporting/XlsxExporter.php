@@ -2160,7 +2160,8 @@ class XlsxExporter
 
     /**
      * Each detail line carries `reconcile_amount_cents`, its amount in the
-     * account's currency; $currency names that currency when it isn't the home one.
+     * account's currency, and `reconcile_memo`, its text as the person downloading
+     * may see it; $currency names that currency when it isn't the home one.
      *
      * @param  array{payments: Collection, deposits: Collection, payments_total_cents: int, deposits_total_cents: int}  $detail
      */
@@ -2246,7 +2247,7 @@ class XlsxExporter
             $writer->addRow(new Row([
                 Cell::fromValue($line->journalEntry->entry_date->toDateString()),
                 $this->text($line->journalEntry->entry_no),
-                $this->text($line->memo ?? $line->journalEntry->memo ?? ''),
+                $this->text($line->getAttribute('reconcile_memo') ?? ''),
                 Cell::fromValue(((int) $line->{$amountCol}) / 100, $money),
             ]));
         }

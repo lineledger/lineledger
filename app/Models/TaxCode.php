@@ -195,6 +195,19 @@ class TaxCode extends Model
     }
 
     /**
+     * A pair of default codes as stored: blanks dropped, a second code never
+     * without a first, and the same code never twice.
+     *
+     * @return array{0: ?int, 1: ?int}
+     */
+    public static function compactPair(mixed $primary, mixed $secondary): array
+    {
+        $ids = array_values(array_unique(array_filter([(int) $primary, (int) $secondary])));
+
+        return [$ids[0] ?? null, $ids[1] ?? null];
+    }
+
+    /**
      * An item, contact or account's default, if a sales document could have picked
      * it: one default serves every document, so it may only apply to purchases.
      */

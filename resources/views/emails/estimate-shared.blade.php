@@ -1,9 +1,7 @@
 <x-mail::layout>
 {{-- Header: the sending company, not the platform. --}}
 <x-slot:header>
-<x-mail::header :url="$actionUrl">
-{{ $companyName }}
-</x-mail::header>
+<x-mail::company-header :name="$companyName" :url="$actionUrl" :logo="$companyLogo ?? null" :mail="$message ?? null" />
 </x-slot:header>
 
 {{-- Body --}}
@@ -17,11 +15,9 @@
 {{ __('View estimate') }}
 </x-mail::button>
 
-{{-- Plain-text fallback for the button, same as Laravel's default. --}}
+{{-- The button's address, for mail apps where the button doesn't work. --}}
 <x-slot:subcopy>
-{{ __('If you’re having trouble clicking the ":actionText" button, copy and paste the URL below into your web browser:', ['actionText' => __('View estimate')]) }}
-
-<span class="break-all">[{{ $actionUrl }}]({{ $actionUrl }})</span>
+<x-mail::button-fallback :url="$actionUrl" :action="__('View estimate')" />
 </x-slot:subcopy>
 
 {{-- Footer: company name only — no platform branding. --}}
