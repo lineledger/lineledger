@@ -58,6 +58,22 @@ enum SecurityEvent: string
     case ApiKeyRotated = 'api_key_rotated';
     case ApiKeyRevoked = 'api_key_revoked';
 
+    // A member approved an app on the connect screen (/connect/authorize): a
+    // one-time code went to the app's redirect address, and no key exists
+    // until the app swaps it. The app's name as it gave it, the host the code
+    // went to and the scopes live in the metadata. The key itself is logged as
+    // ApiKeyCreated (`via` => connect) when the code is swapped, and as
+    // ApiKeyRevoked (`reason` => connect_code_replayed) if the whole exchange
+    // is made a second time.
+    case ApiConnectApproved = 'api_connect_approved';
+
+    // Someone presented an organization's live connect code with the wrong
+    // redirect address or the wrong verifier (`reason` says which). The code
+    // is spent and no key was made. Nobody was signed in, so the row has no
+    // user: it carries the caller's address, and the app and approver the
+    // code belonged to in the metadata.
+    case ApiConnectRefused = 'api_connect_refused';
+
     // Webhook endpoints (Settings → Webhooks, or /api/v1/webhook-endpoints).
     // The metadata names the endpoint by id and host, and says whether the
     // change came from the web app or an API key (`via`, `api_key_id`). Never

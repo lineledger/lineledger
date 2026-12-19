@@ -12,6 +12,17 @@
 
 return [
 
+    // The connect link (/connect/authorize): an app sends someone here to
+    // approve it and collects its own API key, with nobody copying one. On by
+    // default. Off, the link and the consent page say so with a 404, and a
+    // code already handed out can't be swapped for a key. Keys that apps have
+    // already received are ordinary API keys and keep working; revoke them
+    // under Settings → Security → API keys. Anything but a clear yes is off:
+    // a switch thrown in a hurry as "off" or "no" must not leave it on.
+    'connect' => [
+        'enabled' => filter_var(env('CONNECT_LINK_ENABLED', true), FILTER_VALIDATE_BOOL),
+    ],
+
     // POST /api/v1/batch: several operations in one request, each run as if
     // it had been sent on its own. See App\Support\Api\Batch\BatchRunner.
     'batch' => [

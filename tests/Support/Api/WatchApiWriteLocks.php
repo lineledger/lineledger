@@ -142,7 +142,10 @@ final class WatchApiWriteLocks
                 self::$unlocked = self::$first === [] ? self::recordTable() : null;
                 self::$first[] = ['sql' => $query->sql, 'bindings' => $query->bindings];
 
-                if (! $locksOrganization || (int) $query->bindings[0] !== (int) app('current_company')->id) {
+                // The connect link's exchange has no key to name its organization (ConnectTokenTest checks which it locks).
+                $another = $locksOrganization && app()->bound('current_company') && (int) $query->bindings[0] !== (int) app('current_company')->id;
+
+                if (! $locksOrganization || $another) {
                     self::$violations[] = 'a transaction began with another statement: '.$what;
                 }
             } elseif (self::$unlocked !== null) {

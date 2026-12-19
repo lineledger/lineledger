@@ -13,12 +13,13 @@ use Illuminate\Support\Str;
 
 /**
  * @property list<string>|null $abilities
+ * @property string|null $connected_app_host where a key made on the connect screen was sent; null for one created by hand
  * @property CarbonInterface|null $last_used_at
  * @property CarbonInterface|null $revoked_at
  * @property CarbonInterface|null $expires_at
  */
 #[Fillable([
-    'company_id', 'created_by_user_id', 'unattributed', 'label',
+    'company_id', 'created_by_user_id', 'unattributed', 'label', 'connected_app_host',
     'prefix', 'token_hash', 'last_four', 'abilities',
     'last_used_at', 'revoked_at', 'expires_at',
 ])]
@@ -105,6 +106,22 @@ class CompanyApiKey extends Model
         }
 
         return false;
+    }
+
+    /**
+     * Whether these scopes would let the key do something it can't do now. No
+     * scopes at all is full access, so clearing them widens every key that has
+     * any.
+     *
+     * @param  array<int, string>  $abilities
+     */
+    public function isWidenedBy(array $abilities): bool
+    {
+        if (empty($this->abilities)) {
+            return false;
+        }
+
+        return $abilities === [] || array_any($abilities, fn (string $ability): bool => ! $this->hasAbility($ability));
     }
 
     public function isActive(): bool

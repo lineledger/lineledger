@@ -61,6 +61,9 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         <flux:text>
             {{ __('Opening Settings → Security or an organization’s edit page is a sensitive step, so the app first checks it is really you. If two-factor authentication is on, you land on a Confirm your identity screen and enter a fresh code from your authenticator app — or select “confirm using a recovery code” — and the confirmation lasts 15 minutes. A passkey does not satisfy this check, and neither does a device you asked the app to remember at sign-in. If you do not use two-factor, the app asks for your password instead.') }}
         </flux:text>
+        <flux:text>
+            {{ __('Some actions ask for your password again when you take them, or for a confirmation from your identity provider if you log in through one: closing the books, changing a closed period, signing out your other sessions, deleting your account, and approving an app that asks for an API key. You have six tries a minute; after that, the app tells you how long to wait. Getting it right gives you all six back.') }}
+        </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/settings/security.png') }}"

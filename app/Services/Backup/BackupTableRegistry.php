@@ -500,6 +500,10 @@ final class BackupTableRegistry
             // day, keyed by API keys and record ids that change on restore.
             ['table' => 'api_idempotency_keys', 'reason' => 'ephemeral API retry state; expires after 24 hours'],
 
+            // One-time codes from the connect screen, each good for 10 minutes.
+            // A restored copy must not hand out a key for a connection approved
+            // in the original.
+            ['table' => 'api_connect_codes', 'reason' => 'ephemeral connect codes; each expires after 10 minutes'],
             // The row an organization's API writes lock to take turns. No data in
             // it; a restored organization's first API write makes its own.
             ['table' => 'api_write_locks', 'reason' => 'lock row for API writes; holds no data and is made on first use'],

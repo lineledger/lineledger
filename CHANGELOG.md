@@ -158,6 +158,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timeout) and `API_BATCH_RESPONSE_BUDGET_MB` (16, which must stay below a sixth of
   PHP's `memory_limit`). The two sizes fit a `memory_limit` of 256M. No migration.
 
+- **Connect an app without copying an API key.** An app that supports it can now
+  send someone to LineLedger to approve it, instead of asking them to create a key
+  and paste it in. They log in, choose the organization and see what the app asks
+  for: its name (marked as not verified), the whole address the key will be sent to,
+  and the scopes, with a warning where their own role allows less, and another where
+  the address is on their own computer, which only a developer testing an app needs.
+  Approving takes what creating a key under Settings → Security takes: a role that can
+  create API keys, their password (or their identity provider), a fresh two-factor code
+  if they use two-factor authentication, and two-factor on their account and the owner's
+  where `TWO_FACTOR_REQUIRED_FOR` lists `api`. The app then swaps a one-time code
+  for the key at the new `POST /api/v1/connect/token`, so the key never passes
+  through the browser and LineLedger never calls an address the app supplied. The
+  key is an ordinary one: limited to the approved scopes and to the approver's role,
+  listed under API keys with a "Connected app" badge, and revoked there like any
+  other. Its scopes can be reduced there but not added to: an app that needs more asks
+  again. A link must name its scopes, so it can't ask for a full-access key. A code
+  lasts 10 minutes and works once; if the same complete exchange is made twice
+  within those 10 minutes, the key is revoked, and a wrong attempt on a good code is
+  written to the security log. If you run the installation, `CONNECT_LINK_ENABLED=false`
+  turns the link off for everyone, at whatever step they are; keys that apps already
+  received keep working until they are revoked. A new daily `connect:prune` job deletes
+  expired codes. Developers: see "Connect link" in `docs/api-v1.md`. Run the migration (a
+  new `api_connect_codes` table, not included in organization backups, and a
+  `connected_app_host` column on `company_api_keys`).
+
 - **REST API: conditional writes and incremental sync.** Every record the API
   serves now carries `row_version`, `created_at` and `updated_at`, and
   single-record responses send `ETag: "<row_version>"`. The version moves on any
@@ -492,6 +517,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It is now a link, and the plain-text part shows the address alone.
 
 ### Security
+
+- **Only a key's creator or an owner can add scopes to it.** A key acts with the
+  permissions of the person who created it, so letting one do more, by adding scopes or
+  by clearing them for full access, is now for that person or an owner of the
+  organization. For a key with no recorded creator, it is for an owner. Anyone whose role
+  can manage API keys can still take scopes away, rename, rotate and revoke any key; a
+  rotated key belongs to whoever rotated it. Nobody can add scopes to a key that an app
+  received through the connect link. Existing keys keep the scopes they have. No migration.
+
+- **Password prompts allow six tries a minute.** Closing the books, changing a closed
+  period, signing out other sessions, deleting your account and approving an app now limit
+  tries the way the Confirm password page does: six a minute for each person, all of these
+  prompts together, then a message that says how long to wait. The right password, or a
+  confirmation from your identity provider, gives the tries back. No migration.
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
   from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):

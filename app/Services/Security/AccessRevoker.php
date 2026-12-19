@@ -7,6 +7,7 @@ use App\Enums\Activity;
 use App\Enums\DeadlineStatus;
 use App\Enums\PermissionAction;
 use App\Enums\Section;
+use App\Models\ApiConnectCode;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\CompanyInvitation;
@@ -46,6 +47,8 @@ class AccessRevoker
     public function revokeForRemoval(User $user, Company $company): void
     {
         $this->forgetSessions($user);
+        // Codes before keys, always: see forgetConnectCodes().
+        $this->forgetConnectCodes($user, $company);
         $this->revokeCompanyApiKeys($user, $company);
         $this->pauseWebhookEndpoints($user, $company, __('The person who set this endpoint up is no longer a member of this organization.'));
         $this->revokePassportTokens($user);
@@ -76,6 +79,8 @@ class AccessRevoker
     public function revokeForDowngrade(User $user, Company $company): void
     {
         $this->forgetSessions($user);
+        // Codes before keys, always: see forgetConnectCodes().
+        $this->forgetConnectCodes($user, $company);
         $this->revokeCompanyApiKeys($user, $company);
         $this->pauseWebhookEndpoints($user, $company, __('The role of the person who set this endpoint up was changed.'));
 
@@ -113,6 +118,9 @@ class AccessRevoker
     {
         $this->forgetSessions($user);
         $this->revokePassportTokens($user);
+
+        // Codes before keys, always: see forgetConnectCodes().
+        $this->forgetConnectCodes($user);
 
         CompanyApiKey::withoutGlobalScopes()
             ->where('created_by_user_id', $user->id)
@@ -298,6 +306,31 @@ class AccessRevoker
             ->where('created_by_user_id', $user->id)
             ->whereNull('revoked_at')
             ->update(['revoked_at' => now()]);
+    }
+
+    /**
+     * Drop the connections the user approved on the connect screen that no app
+     * has collected yet (in one company, or everywhere): each would still turn
+     * into an API key of theirs. The exchange checks the approver again anyway;
+     * this makes the stop immediate. Codes already swapped stay, so a replay
+     * can still be noticed, and their keys are revoked with the user's others.
+     *
+     * This must run BEFORE the user's keys are revoked, never after. An
+     * exchange in flight has claimed its code and read the approver as still
+     * permitted, but hasn't inserted the key yet, all inside one transaction
+     * (ExchangeConnectCode). This delete waits on that claimed row until the
+     * exchange commits, so the key revocation that follows sees the new key
+     * and revokes it. The other way round, the revocation would run first and
+     * find nothing, this delete would then find the code used and leave it,
+     * and the exchange would commit a key that nothing revokes.
+     */
+    protected function forgetConnectCodes(User $user, ?Company $company = null): void
+    {
+        ApiConnectCode::query()->withoutGlobalScopes()
+            ->where('user_id', $user->id)
+            ->whereNull('used_at')
+            ->when($company !== null, fn ($query) => $query->where('company_id', $company?->id))
+            ->delete();
     }
 
     /**

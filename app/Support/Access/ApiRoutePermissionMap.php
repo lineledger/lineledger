@@ -102,6 +102,12 @@ final class ApiRoutePermissionMap
             return [];
         }
 
+        // Swapping a connect code needs no key, so there is no creator to cap
+        // yet: ExchangeConnectCode checks the approver may still create keys.
+        if ($routeName === 'api.v1.connect.token') {
+            return [];
+        }
+
         $parts = explode('.', substr($routeName, strlen('api.v1.')));
 
         // Reports: the same activities the web reports and MCP tools ask for.

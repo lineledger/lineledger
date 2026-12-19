@@ -33,6 +33,10 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
             {{ __('Each key in the list shows its prefix and last four characters, a status badge (Active, Expired, or Revoked — an Active key within seven days of its expiry also carries an Expires soon badge), a Full access badge or one badge per scope, when it was created, when it was last used, and when it expires. Every key that has not been revoked has an Edit button, a Rotate button, and a red trash button. Edit changes the label or scopes without changing the key value, so the integration keeps working; it cannot change the expiry. Rotate asks you to confirm, then mints a replacement with the same label and scopes and stops the current value working immediately, so paste the new key in straight away. The replacement never expires, even if the old key had an expiry — to keep an expiry, create a new key with the window you want and revoke the old one instead. The trash button revokes the key for good once you confirm "Revoke this API key?". An expired key still shows those buttons, but none of them does anything: it cannot be edited, rotated, or revoked, so create a new one.') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('A key acts with the permissions of the person who created it, so letting one do more is up to them or the Owner. Anyone who can manage API keys can take scopes away from a key, rename it, or revoke it; only its creator or the Owner can add scopes to it, or clear them for full access. The replacement you get from Rotate is yours: it keeps the scopes and acts with your permissions. Nobody can add scopes to a key that a connected app received.') }}
+        </flux:text>
+
         <x-docs.figure
             src="{{ asset('docs/screenshots/api/api-key.png') }}"
             alt="{{ __('The API keys section on Settings → Security listing an Active key with scope badges, a key marked Expires soon, and a Revoked key, with Edit, Rotate, and a red trash button on each live row') }}"
@@ -42,6 +46,32 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
         <x-docs.callout type="warning">
             {{ __('The full key is shown once, at creation or rotation. If you lose it you cannot recover it — you rotate or create a new key and revoke the old one. Treat keys like passwords and never commit them to source control.') }}
         </x-docs.callout>
+
+        {{-- ─────────────── Connect an app without copying a key ─────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Connect an app without copying a key') }}</flux:heading>
+        <flux:text>
+            {{ __('An app that supports the connect link gets its key by itself. It sends you to LineLedger, where you log in, choose the organization and see what the app is asking for: its name, the address the key will be sent to, and the scopes. Approve, and the app receives a key limited to those scopes. Nobody copies or pastes anything. Approving takes what creating a key by hand takes: a role that can create API keys, your password, and a fresh two-factor code if you use two-factor authentication.') }}
+        </flux:text>
+
+        <x-docs.callout type="warning">
+            {{ __('The name on the approval screen is whatever the app calls itself, and LineLedger cannot verify it. The address the key will be sent to is what counts. Approve only when you started the connection yourself, from the app. The key then appears under Settings → Security → API keys with a Connected app badge, acts with your own permissions like any key you create, and is revoked there the same way.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="warning">
+            {{ __('If the approval screen warns that the key would go to a program on this computer, select Cancel unless you are a developer testing an app you are building. Never copy the address of the page that opens after you approve, and never send it to anyone.') }}
+        </x-docs.callout>
+
+        <flux:text>
+            {{ __('You can take scopes away from a connected app\'s key, but nobody can add any: it does what you approved, or less. If the app needs more, connect it again from the app, approve what it asks for, and revoke the old key.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('The people who run your LineLedger installation can turn the connect link off. The app’s link then shows a page that says so: create an API key as described above and paste it into the app instead. Apps you connected before that keep working.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('If you are building the app: send the browser to /connect/authorize with app_name, scopes, redirect_uri, state, code_challenge and code_challenge_method=S256, then swap the code your redirect address receives at POST /api/v1/connect/token, with your code_verifier. A code lasts 10 minutes and works once. Scopes are required, so a key with full access cannot be requested this way. The integration guide (docs/api-v1.md in the source, section 1.4) walks through it.') }}
+        </flux:text>
 
         {{-- ───────────────────────── Authentication ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Authentication') }}</flux:heading>
@@ -186,6 +216,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>
             <li>{{ __('Problem details') }} — {{ __('every error carries type, title, status and detail (RFC 9457) next to message. The type ends in a stable name, such as period-locked, that opens a page explaining it.') }}</li>
+            <li>{{ __('Connect link') }} — {{ __('an app can send someone to /connect/authorize to approve it, then swap the code it gets back for an API key at POST /connect/token, so nobody copies a key. See Connect an app without copying a key, above.') }}</li>
             <li><code>Idempotency-Key</code> — {{ __('send one on any POST and a retry returns the stored response instead of creating or posting twice.') }}</li>
             <li><code>GET /me</code> — {{ __('tests a key: the organization it is for, its scopes and expiry, and what it can do with each resource once its scopes and its creator\'s role are both applied.') }}</li>
             <li><code>POST /batch</code> — {{ __('up to 50 operations in one request, each checked and run as if it had been sent on its own, with a status and a body per operation. A batch counts as one request; its operations count against the key\'s own allowance of 600 a minute.') }}</li>

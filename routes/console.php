@@ -55,6 +55,9 @@ Schedule::command('sso:prune-sessions')->daily()->onOneServer()
 // Expired API Idempotency-Key claims (kept 24 hours for retries).
 Schedule::command('idempotency:prune')->daily()->onOneServer()
     ->onFailure(SchedulerFailureAlert::for('idempotency:prune'));
+// Expired connect codes (10 minutes to swap one for an API key).
+Schedule::command('connect:prune')->daily()->onOneServer()
+    ->onFailure(SchedulerFailureAlert::for('connect:prune'));
 // Webhook deliveries whose next attempt is due: retries, and any whose first
 // job was lost. Every minute, so retries don't depend on the queue driver
 // being able to delay a job. The lock expires after ten minutes in case a run
