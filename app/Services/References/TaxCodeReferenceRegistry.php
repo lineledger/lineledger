@@ -58,9 +58,11 @@ final class TaxCodeReferenceRegistry
             ['table' => 'accounts', 'column' => 'default_tax_code_id'],
             ['table' => 'accounts', 'column' => 'default_secondary_tax_code_id'],
             ['table' => 'contacts', 'column' => 'default_tax_code_id'],
+            ['table' => 'contacts', 'column' => 'default_secondary_tax_code_id'],
             ['table' => 'items', 'column' => 'default_tax_code_id'],
             ['table' => 'items', 'column' => 'default_secondary_tax_code_id'],
             ['table' => 'membership_levels', 'column' => 'default_tax_code_id'],
+            ['table' => 'membership_levels', 'column' => 'default_secondary_tax_code_id'],
 
             // Bank-feed suggestions not yet confirmed.
             ['table' => 'bank_statement_lines', 'column' => 'suggested_tax_code_id'],

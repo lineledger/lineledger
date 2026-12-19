@@ -20,6 +20,8 @@ use Illuminate\Notifications\Notification;
  * ({@see CustomerMailSender}) but shown under the company's name, with Reply-To pointed at the company
  * so customer replies reach them. The message body is editable per send. The PDF
  * is rendered at delivery time so the queued job stays small.
+ *
+ * Without a $payUrl the email carries the PDF and no links at all.
  */
 class InvoiceSharedNotification extends Notification implements CustomerFacingNotification, ShouldQueue
 {
@@ -32,7 +34,7 @@ class InvoiceSharedNotification extends Notification implements CustomerFacingNo
     public function __construct(
         public Invoice $invoice,
         public Company $company,
-        public string $payUrl,
+        public ?string $payUrl,
         public string $message,
         public ?string $replyToAddress = null,
         public ?string $senderName = null,
@@ -97,6 +99,7 @@ class InvoiceSharedNotification extends Notification implements CustomerFacingNo
         return $mail
             ->markdown('emails.invoice-shared', [
                 'companyName' => $companyName,
+                'companyLogo' => $this->company->emailLogo(),
                 'introMessage' => $this->message,
                 'detailLine' => __('Invoice :no — :amount, due :due.', [
                     'no' => $this->invoice->invoice_no,

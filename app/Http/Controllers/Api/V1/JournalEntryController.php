@@ -12,12 +12,22 @@ use App\Http\Requests\Api\V1\UpdateJournalEntryRequest;
 use App\Http\Resources\Api\V1\JournalEntryResource;
 use App\Models\JournalEntry;
 use App\Services\Posting\JournalPoster;
+use App\Support\Access\ApiViewer;
+use App\Support\Access\PayrollDetail;
 use App\Support\Api\ProblemType;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
+/**
+ * A payroll entry is withheld from a key whose creator can't open pay runs
+ * (PayrollDetail), as on the web journal: JournalEntryResource lists it as
+ * "Payroll" with its totals and none of its lines, the search below can't
+ * match its memo, and RefuseHiddenPayrollEntries answers 403 on every route
+ * that names one.
+ */
 class JournalEntryController extends ApiController
 {
     use AppliesApiListFilters;
@@ -28,7 +38,12 @@ class JournalEntryController extends ApiController
     {
         $query = JournalEntry::query()->with('lines');
 
-        $this->applyApiListFilters($query, $request, ListConfig::for('journal-entries'));
+        $this->applyApiListFilters($query, $request, [
+            ...ListConfig::for('journal-entries'),
+            // A memo the key can't read can't be searched either: matching it
+            // would tell the caller whose pay it is. The number still matches.
+            'search_scopes' => ApiViewer::permissions()->seesPayrollDetail() ? [] : ['memo' => fn (Builder $query) => PayrollDetail::withoutPayroll($query)],
+        ]);
 
         return JournalEntryResource::collection($this->paginateApi($query, $request));
     }

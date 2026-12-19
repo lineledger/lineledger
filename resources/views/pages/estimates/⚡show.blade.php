@@ -150,10 +150,9 @@ new #[Title('Estimate')] class extends Component {
             throw ValidationException::withMessages(['sendToEmail' => __('Enter at least one recipient.')]);
         }
 
-        // "CC my business email" copies the signed-in user, unless they're already
-        // a recipient, so the sender keeps a record of exactly what went out.
-        if ($this->sendCcSelf && ($me = Auth::user()?->email) && ! in_array($me, [...$to, ...$cc], true)) {
-            $cc[] = $me;
+        // A copy for the organization's own records, at the address the dialog shows.
+        if ($this->sendCcSelf) {
+            $cc = Recipients::withCopyTo($this->company->businessEmailFor(Auth::user()), $cc, $to, $bcc);
         }
 
         Recipients::ensureWithinLimit('sendToEmail', $to, $cc, $bcc);
@@ -583,7 +582,7 @@ new #[Title('Estimate')] class extends Component {
                 <flux:input wire:model="sendBcc" :label="__('BCC')" data-test="send-estimate-bcc" />
             </div>
 
-            <flux:checkbox wire:model="sendCcSelf" :label="__('CC my business email')" data-test="send-estimate-cc-self" />
+            <flux:checkbox wire:model="sendCcSelf" :label="__('CC my business email')" :description="$company->businessEmailFor(auth()->user())" data-test="send-estimate-cc-self" />
 
             <flux:input wire:model="sendSubject" :label="__('Subject')" required maxlength="150" data-test="send-estimate-subject" />
 

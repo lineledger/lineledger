@@ -291,8 +291,10 @@ it('is closed to a member without customer access', function () {
 
 it('emails the statement with the previewed range and columns', function () {
     Notification::fake();
+    $this->company->update(['email' => 'office@example.com']);
 
     statementPage($this, ['start' => '2026-01-01', 'end' => '2026-06-01', 'cols' => 'po'])
+        ->assertSee('office@example.com')
         ->set('toEmail', 'rain@example.com, second@example.com')
         ->set('ccEmail', 'bookkeeper@example.com')
         ->set('ccSelf', true)
@@ -304,7 +306,7 @@ it('emails the statement with the previewed range and columns', function () {
         CustomerStatementNotification::class,
         function (CustomerStatementNotification $notification, array $channels, object $notifiable): bool {
             return $notifiable->routes['mail'] === ['rain@example.com', 'second@example.com']
-                && $notification->cc === ['bookkeeper@example.com', 'owner@example.com']
+                && $notification->cc === ['bookkeeper@example.com', 'office@example.com']
                 && $notification->type === CustomerStatementType::OpenInvoices
                 && $notification->start === '2026-01-01'
                 && $notification->end === '2026-06-01'

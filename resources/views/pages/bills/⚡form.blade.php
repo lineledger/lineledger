@@ -7,6 +7,7 @@ use App\Enums\BillType;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Concerns\AppliesBusinessUse;
 use App\Livewire\Concerns\EntersExchangeRate;
+use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Account;
@@ -45,6 +46,7 @@ new #[Title('Bill')] class extends Component
 {
     use AppliesBusinessUse;
     use EntersExchangeRate;
+    use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
     use WithFileUploads;
@@ -375,16 +377,7 @@ new #[Title('Bill')] class extends Component
             }
         }
 
-        $defaultTaxCodeId = TaxCode::defaultForPurchases($contact?->default_tax_code_id);
-
-        if ($defaultTaxCodeId !== null) {
-            foreach ($this->lines as $i => $line) {
-                if (! $line['tax_code_id']) {
-                    $this->lines[$i]['tax_code_id'] = $defaultTaxCodeId;
-                    $this->recalcLine($i);
-                }
-            }
-        }
+        $this->fillVendorLineDefaults($contact);
     }
 
     /**

@@ -949,11 +949,13 @@ new #[Title('Import statement')] class extends Component {
 
         // The vendor's default tax code fills an empty tax picker on money out.
         if ($line->isOutflow() && array_filter($this->lineTaxIds($line)) === []) {
-            $taxCodeId = $suggestion?->taxCodeId ?? $suggester->defaultTaxCodeFor((int) $line->company_id, (int) $contact->id);
+            [$taxCodeId, $secondaryTaxCodeId] = $suggestion?->taxCodeId !== null
+                ? [$suggestion->taxCodeId, $suggestion->secondaryTaxCodeId]
+                : $suggester->defaultTaxCodesFor((int) $line->company_id, (int) $contact->id);
 
             if ($taxCodeId !== null) {
-                $this->lineTax[$lineId] = [$taxCodeId];
-                $line->forceFill(['suggested_tax_code_id' => $taxCodeId, 'suggested_secondary_tax_code_id' => $suggestion?->secondaryTaxCodeId])->save();
+                $this->lineTax[$lineId] = array_values(array_filter([$taxCodeId, $secondaryTaxCodeId]));
+                $line->forceFill(['suggested_tax_code_id' => $taxCodeId, 'suggested_secondary_tax_code_id' => $secondaryTaxCodeId])->save();
                 $this->lineHint[$lineId] = match (true) {
                     $accountPrefilled => __("Pre-filled from :name's default account and tax — confirm to add.", ['name' => $contact->display_name]),
                     isset($this->lineHint[$lineId]) => $this->lineHint[$lineId].' '.__('Tax pre-filled from their default.'),
@@ -1496,18 +1498,7 @@ new #[Title('Import statement')] class extends Component {
 
                                         @if ($line->isOutflow())
                                             @php($taxIds = array_values(array_filter($this->lineTaxIds($line))))
-                                            <flux:dropdown>
-                                                <flux:button size="sm" variant="outline" icon:trailing="chevron-down" class="font-normal" data-test="line-tax-{{ $line->id }}">
-                                                    {{ $this->lineTaxLabel($line) ?: __('No tax') }}
-                                                </flux:button>
-                                                <flux:menu>
-                                                    <flux:menu.checkbox.group wire:model.live="lineTax.{{ $line->id }}">
-                                                        @foreach ($this->purchaseTaxCodes as $code)
-                                                            <flux:menu.checkbox value="{{ $code->id }}" :disabled="count($taxIds) === 2 && ! in_array($code->id, $taxIds)" keep-open>{{ $code->label() }}</flux:menu.checkbox>
-                                                        @endforeach
-                                                    </flux:menu.checkbox.group>
-                                                </flux:menu>
-                                            </flux:dropdown>
+                                            <x-tax-picker model="lineTax.{{ $line->id }}" :options="$this->purchaseTaxCodes" :selected="$taxIds" size="sm" :full-width="false" :empty="__('No tax')" test="line-tax-{{ $line->id }}" />
                                         @endif
 
                                         <x-statement-contact-combo
