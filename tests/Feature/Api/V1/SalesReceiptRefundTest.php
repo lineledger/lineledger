@@ -661,6 +661,9 @@ it('creates a sale and refunds it in one batch, and replays both to a retry, alo
 });
 
 it('lists sales receipts and their refunds in as many queries for many as for a few, alone and in a batch', function () {
+    // A key's last use is written once a second: a tick would add a query.
+    $this->freezeSecond();
+
     $queries = function (Closure $read): int {
         $count = 0;
         DB::listen(function () use (&$count): void {
