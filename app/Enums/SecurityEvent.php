@@ -74,6 +74,18 @@ enum SecurityEvent: string
     // code belonged to in the metadata.
     case ApiConnectRefused = 'api_connect_refused';
 
+    // Webhook endpoints (Settings → Webhooks, or /api/v1/webhook-endpoints).
+    // The metadata names the endpoint by id and host, and says whether the
+    // change came from the web app or an API key (`via`, `api_key_id`). Never
+    // the secret, and never the full address, which may carry a token.
+    // Disabled is LineLedger switching one off after a run of failed
+    // deliveries: no user.
+    case WebhookEndpointCreated = 'webhook_endpoint_created';
+    case WebhookEndpointUpdated = 'webhook_endpoint_updated';
+    case WebhookEndpointSecretRotated = 'webhook_endpoint_secret_rotated';
+    case WebhookEndpointDeleted = 'webhook_endpoint_deleted';
+    case WebhookEndpointDisabled = 'webhook_endpoint_disabled';
+
     // Company inbound-email integration settings (Settings → Inbox email).
     // Enabling mints an ingest token; rotating invalidates the old forwarding
     // address. Both are admin-only config changes worth an audit trail — the

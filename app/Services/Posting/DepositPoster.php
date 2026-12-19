@@ -12,6 +12,7 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
+use App\Models\Company;
 use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\DepositLine;
@@ -58,6 +59,7 @@ class DepositPoster
         protected AccountingAuditRecorder $auditRecorder,
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected DepositedReceipts $depositedReceipts,
     ) {}
 
     public function post(Deposit $deposit): JournalEntry
@@ -275,6 +277,8 @@ class DepositPoster
                 ->get(),
         ];
 
+        $company = Company::query()->withoutGlobalScopes()->findOrFail($companyId);
+
         $undepositedIds = Account::withoutGlobalScope(CompanyScope::class)
             ->where('company_id', $companyId)
             ->where('subtype', AccountSubtype::UndepositedFunds->value)
@@ -315,6 +319,20 @@ class DepositPoster
 
             if (! in_array((int) $receipt->deposit_to_account_id, $undepositedIds, true)) {
                 throw new PostingValidationException(__('Receipt :no was not received into Undeposited Funds, so it can\'t be deposited from there.', $no));
+            }
+
+            // Undeposited Funds holds the receipt at its home value, and a deposit
+            // line can only clear the receipt's own figure. For a foreign receipt
+            // that is the foreign amount, so the difference would be stranded in
+            // Undeposited Funds for good.
+            $currency = $receipt->getAttribute('currency_code');
+
+            if ($currency !== null && ! $company->isHomeCurrency((string) $currency)) {
+                throw new PostingValidationException(__('Receipt :no is in :currency, and a deposit from Undeposited Funds only takes receipts in :home. Receive a foreign-currency sale or payment straight into the bank account instead.', [
+                    ...$no,
+                    'currency' => mb_strtoupper((string) $currency),
+                    'home' => mb_strtoupper((string) $company->currency_code),
+                ]));
             }
 
             if (isset($held[$kind][$id])) {
@@ -381,6 +399,13 @@ class DepositPoster
                 'voided_at' => now(),
                 'voided_by_user_id' => Auth::id(),
             ])->save();
+
+            // Its receipts are back in Undeposited Funds, free to be deposited
+            // again, voided or changed: that is a change to each of them.
+            $this->depositedReceipts->markChanged(
+                DepositedReceipts::idsOn($deposit->lines()->get(['customer_receipt_id', 'sales_receipt_id'])),
+                (int) $deposit->company_id,
+            );
 
             $this->auditRecorder->record(
                 (int) $deposit->company_id,

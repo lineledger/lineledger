@@ -23,8 +23,9 @@ enum PayFrequency: string
     }
 
     /**
-     * Number of pay periods in a calendar year. Drives the T4127 annualization
-     * factor and CPP basic-exemption proration.
+     * The usual number of pay periods in a calendar year; a salary is divided by it.
+     * Some years hold one more weekly or biweekly payday, which tax and CPP follow:
+     * see App\Services\Payroll\PayPeriodCounter.
      */
     public function periodsPerYear(): int
     {
@@ -34,6 +35,30 @@ enum PayFrequency: string
             self::SemiMonthly => 24,
             self::Monthly => 12,
         };
+    }
+
+    /**
+     * Days from one payday to the next, or null when pay follows the calendar month.
+     */
+    public function daysPerPeriod(): ?int
+    {
+        return match ($this) {
+            self::Weekly => 7,
+            self::Biweekly => 14,
+            self::SemiMonthly, self::Monthly => null,
+        };
+    }
+
+    /**
+     * The pay-period counts a calendar year can have: 52 or 53, 26 or 27, 24, 12.
+     *
+     * @return list<int>
+     */
+    public function payPeriodOptions(): array
+    {
+        $usual = $this->periodsPerYear();
+
+        return $this->daysPerPeriod() === null ? [$usual] : [$usual, $usual + 1];
     }
 
     /**

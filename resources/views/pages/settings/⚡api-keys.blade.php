@@ -504,6 +504,18 @@ new class extends Component {
                     </div>
                 @endforelse
             </div>
+
+            @if (auth()->user()->permissions($this->company())->canView(\App\Enums\Activity::ApiKeys))
+                <div class="flex items-center justify-between gap-4 rounded-lg border border-border p-4" data-test="api-keys-webhooks">
+                    <div class="space-y-1">
+                        <p class="font-medium tracking-tight">{{ __('Webhooks') }}</p>
+                        <flux:text size="sm">{{ __('Have :company call another system when a record changes, so it doesn\'t have to keep asking the API.', ['company' => $this->company()->name]) }}</flux:text>
+                    </div>
+                    <flux:button size="sm" :href="route('settings.webhooks', ['company' => $this->company()])" wire:navigate data-test="api-keys-webhooks-link">
+                        {{ __('Manage webhooks') }}
+                    </flux:button>
+                </div>
+            @endif
         </div>
     @endif
 

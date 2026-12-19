@@ -11,6 +11,7 @@ use App\Models\BankReconciliation;
 use App\Models\InboxItem;
 use App\Models\JournalEntry;
 use App\Models\TaxReturn;
+use App\Services\Webhooks\WebhookEventRecorder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -163,6 +164,9 @@ final class DeletionCleanup
                     'row_version' => DB::raw('row_version + 1'),
                     'updated_at' => now(),
                 ]);
+
+                // …and tell webhooks, which hear of a version move from the model.
+                WebhookEventRecorder::captureUpdatedById(BankReconciliation::class, $companyId, (int) $reconciliation->id);
             }
         }
     }
@@ -201,6 +205,8 @@ final class DeletionCleanup
                     'row_version' => DB::raw('row_version + 1'),
                     'updated_at' => now(),
                 ]);
+
+                WebhookEventRecorder::captureUpdatedById(TaxReturn::class, $companyId, (int) $return->id);
             }
         }
     }

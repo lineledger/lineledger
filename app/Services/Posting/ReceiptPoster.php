@@ -50,6 +50,7 @@ class ReceiptPoster
         protected CustomerRefundGuard $refundGuard,
         protected InvoiceReconciler $invoiceReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected DepositedReceipts $depositedReceipts,
     ) {}
 
     public function post(CustomerReceipt $receipt): JournalEntry
@@ -668,6 +669,11 @@ class ReceiptPoster
                     'no' => $deposit->deposit_no,
                 ]));
             }
+
+            // The same holds for a payment: the deposit that holds it has moved
+            // its money to the bank, and would keep a line for a payment that
+            // no longer exists.
+            $this->depositedReceipts->ensureNotHeld($receipt);
 
             $this->journalPoster->void($receipt->journalEntry, $voidDate, "Void of receipt {$receipt->receipt_no}");
 

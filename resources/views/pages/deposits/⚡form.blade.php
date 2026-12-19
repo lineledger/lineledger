@@ -233,6 +233,19 @@ new #[Title('Make deposit')] class extends Component
             ->pluck($column)
             ->all();
 
+        // A deposit clears Undeposited Funds by each receipt's own figure, which
+        // for a foreign-currency receipt is not what Undeposited Funds holds, so
+        // SaveDeposit refuses one. Leave them out of the picker, except one this
+        // deposit already holds: that has to stay in sight to be taken off.
+        $homeCurrency = mb_strtoupper((string) $this->company->currency_code);
+        $depositable = fn ($query, array $currentIds) => $query->where(function ($q) use ($homeCurrency, $currentIds) {
+            $q->whereNull('currency_code')->orWhere('currency_code', $homeCurrency);
+
+            if ($currentIds !== []) {
+                $q->orWhereIn('id', $currentIds);
+            }
+        });
+
         $rows = collect();
 
         // --- Customer receipts (Receive Payment) ---
@@ -245,6 +258,7 @@ new #[Title('Make deposit')] class extends Component
             ->where('deposit_to_account_id', $undep->id)
             ->where('status', ReceiptStatus::Posted->value)
             ->whereNotIn('id', $depositedIds('customer_receipt_id'))
+            ->tap(fn ($query) => $depositable($query, $currentCustomerIds))
             ->orderBy('receipt_date')
             ->get()
             ->each(fn ($r) => $rows->push([
@@ -269,6 +283,7 @@ new #[Title('Make deposit')] class extends Component
             ->where('deposit_to_account_id', $undep->id)
             ->where('status', SalesReceiptStatus::Posted->value)
             ->whereNotIn('id', $depositedIds('sales_receipt_id'))
+            ->tap(fn ($query) => $depositable($query, $currentSalesIds))
             ->orderBy('receipt_date')
             ->get()
             ->each(fn ($r) => $rows->push([

@@ -147,6 +147,30 @@ class Contact extends Model implements AuthenticatableContract, HasLocalePrefere
     }
 
     /**
+     * What a form's Account no. box stores: the text without the space around
+     * it, or null when the box is empty. A plain 0 is kept (`?: null` would
+     * drop it): an online store can hand that out as a customer number.
+     */
+    public static function accountNoFrom(?string $typed): ?string
+    {
+        $typed = trim((string) $typed);
+
+        return $typed !== '' ? $typed : null;
+    }
+
+    /**
+     * The memo a payment to this contact starts from: the organization's account
+     * number with them as a supplier, which prints on the cheque. Only a vendor
+     * has one. On a customer the same column holds the organization's own
+     * reference for them (their ID in an online store), which must never go on
+     * a payment; a contact who is both has a single number, and it is offered.
+     */
+    public function paymentMemoDefault(): ?string
+    {
+        return $this->is_vendor && $this->account_no ? (string) $this->account_no : null;
+    }
+
+    /**
      * The parent contact, when this is a sub-customer / job.
      *
      * @return BelongsTo<Contact, $this>

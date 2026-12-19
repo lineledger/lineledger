@@ -46,6 +46,7 @@ enum ProblemType: string
     case IdempotencyRequestInProgress = 'idempotency-request-in-progress';
     case ConnectCodeInvalid = 'connect-code-invalid';
     case RateLimited = 'rate-limited';
+    case OperationNotRun = 'operation-not-run';
     case InternalError = 'internal-error';
     case HttpError = 'http-error';
 
@@ -61,6 +62,7 @@ enum ProblemType: string
             self::AlreadyPosted, self::AlreadyVoided, self::InvalidState, self::DeletionBlocked, self::IdempotencyRequestInProgress => 409,
             self::RecordBeingEdited => 423,
             self::RateLimited => 429,
+            self::OperationNotRun => 503,
             self::InternalError => 500,
             self::HttpError => 400,
             default => 422,
@@ -105,6 +107,7 @@ enum ProblemType: string
             self::IdempotencyRequestInProgress => __('Request in progress'),
             self::ConnectCodeInvalid => __('Connect code not valid'),
             self::RateLimited => __('Rate limited'),
+            self::OperationNotRun => __('Operation not run'),
             self::InternalError => __('Internal error'),
             self::HttpError => __('Request failed'),
         };
@@ -146,7 +149,8 @@ enum ProblemType: string
             self::IdempotencyKeyReused => __('The Idempotency-Key was already sent with a different request (another path, query or body) in the last 24 hours. Nothing was run. Send a new key for a new request; reuse a key only to retry the exact same request.'),
             self::IdempotencyRequestInProgress => __('A request with this Idempotency-Key is still running, or ran into a failure after its write was saved. Nothing was run again. Wait Retry-After seconds and retry with the same key; if it keeps answering this, read the record to see whether the write happened before sending it with a new key.'),
             self::ConnectCodeInvalid => __('The code sent to POST /connect/token can\'t be swapped for an API key: it is unknown, older than 10 minutes or already used, or the redirect_uri or code_verifier isn\'t the one the connection was approved with. Which of these is never said. A code works once, and any attempt uses it up, a failed one included. If the same complete exchange arrives a second time within those 10 minutes, the key made by the first is revoked. Send the person through the connect link again.'),
-            self::RateLimited => __('Too many requests: more than 60 a minute for this key, or 120 from this address (10 a minute from one address for POST /connect/token). Wait Retry-After seconds before sending more.'),
+            self::RateLimited => __('Too many requests: more than 60 a minute for this key, or 120 from this address (10 a minute from one address for POST /connect/token). A batch is refused the same way when it has more operations than the key has left of its allowance for the minute (600 unless the operator changed it), and then none of them ran. Wait Retry-After seconds before sending more.'),
+            self::OperationNotRun => __('Only inside a batch (POST /batch): the batch ran out of time before it reached this operation, so the operation was never started and changed nothing. The operations before it in the batch did run; read their entries. Send this one again in another batch.'),
             self::InternalError => __('Something unexpected went wrong on the server. Details aren\'t exposed; retry later, and if it persists, tell the organization\'s administrator.'),
             self::HttpError => __('The request failed; the status code and detail say how.'),
         };

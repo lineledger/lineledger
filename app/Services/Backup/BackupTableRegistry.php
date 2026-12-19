@@ -509,6 +509,14 @@ final class BackupTableRegistry
             // which change on restore, so a restored organization starts a
             // fresh sync instead (documented in the API guide).
             ['table' => 'api_tombstones', 'reason' => 'API sync tombstones; ids change on restore, so clients resync'],
+
+            // Webhook endpoints, their signing secrets and their delivery log. A
+            // restored copy of an organization must not start calling the
+            // original's receivers, least of all with the original's secrets, so
+            // endpoints are registered afresh after a restore. Deliveries first:
+            // they reference endpoints, and PurgeCompany deletes in this order.
+            ['table' => 'webhook_deliveries', 'reason' => 'webhook delivery log and retry queue; belongs to endpoints that are not restored'],
+            ['table' => 'webhook_endpoints', 'reason' => 'outbound webhook endpoints and secrets; a restored copy must not call the original\'s receivers'],
         ];
     }
 }
