@@ -26,6 +26,7 @@ use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
 use App\Services\Tax\TaxPeriodLockGuard;
 use App\Support\Api\ApiTombstones;
+use App\Support\Api\OrganizationWriteLock;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -150,6 +151,8 @@ final class TransactionDeleter
                 if ($locked === null) {
                     throw new DeletionBlockedException([new DeletionBlocker(__('This :document has already been deleted.', ['document' => $handler->type()->noun()]))]);
                 }
+
+                OrganizationWriteLock::documentLocked($locked);
 
                 if ($locked instanceof Deposit) {
                     try {

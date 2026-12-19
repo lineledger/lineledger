@@ -276,10 +276,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **REST API: two requests at the same moment for one organization no longer fail.** On
   MySQL, two orders sent in the same second could both reach for the next document or
   journal entry number, and one of them was lost with an error. An organization's API
-  writes now wait for each other and all go through; other organizations' don't wait. If
-  the record a request is about changes while it waits (two requests posting the same
-  invoice), it is stopped before anything is saved and can be sent again, instead of
-  working from what the record was before. No migration.
+  writes now wait for each other and all go through. Other organizations' writes, and
+  people working in the web app, aren't part of that queue. If the record a request is
+  about changes while it waits (two requests posting the same invoice, or someone saving it
+  in the web app), it is stopped before anything is saved and can be sent again, instead of
+  working from what the record was before. Run the migration: a new `api_write_locks`
+  table, with one row for each organization that writes over the API (not included in
+  organization backups).
 
 ### Security
 

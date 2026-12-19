@@ -2,28 +2,34 @@
 
 namespace Tests\Support\Api;
 
+use App\Concerns\HasRowVersion;
 use App\Support\Api\OrganizationWriteLock;
 use Closure;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use ReflectionProperty;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ShowsLocks;
 
 /**
  * Watches every API request a test under Feature/Api/V1 makes: one that writes
- * must do so in a transaction whose first statement locks its organization
- * ({@see OrganizationWriteLock}), and one that reads must not take that lock.
- * Runs as a middleware so that it sees the requests, not what the test itself
- * does between them.
+ * must do so in a transaction whose first statement is its organization's lock
+ * ({@see OrganizationWriteLock}), and one that reads must not take it. A write
+ * about a record must then lock that record's row before any plain read: on
+ * MySQL a plain read fixes what the transaction sees, and someone in the web app
+ * may be saving the record. And it must have compared the record's version with
+ * the one the request read. Runs as a middleware so that it sees the requests,
+ * not what the test itself does between them.
  */
 final class WatchApiWriteLocks
 {
     /** What a request writes outside its transaction on purpose, each in one statement of its own. */
-    private const array OUTSIDE = ['api_idempotency_keys', 'company_api_keys', 'edit_locks'];
+    private const array OUTSIDE = ['api_idempotency_keys', 'api_write_locks', 'company_api_keys', 'edit_locks'];
 
     /** @var list<string> */
     private static array $violations = [];
@@ -40,6 +46,9 @@ final class WatchApiWriteLocks
 
     private static bool $begun = false;
 
+    /** The table of the record in the URL, until its row is locked. */
+    private static ?string $unlocked = null;
+
     public static function watch(): void
     {
         self::$violations = self::$written = self::$first = [];
@@ -49,7 +58,11 @@ final class WatchApiWriteLocks
         Event::listen(QueryExecuted::class, self::see(...));
 
         foreach ([TransactionCommitted::class, TransactionRolledBack::class] as $end) {
-            Event::listen($end, function (): void {
+            Event::listen($end, function (object $event): void {
+                if (self::$request !== null && self::$begun && DB::transactionLevel() === self::$level && $event instanceof TransactionCommitted && self::leftUnchecked()) {
+                    self::$violations[] = 'a write whose record was never checked against the version read (OrganizationWriteLock::documentLocked()): '.self::$request->method().' '.self::$request->route()?->uri();
+                }
+
                 self::$begun = self::$begun && DB::transactionLevel() > self::$level;
             });
         }
@@ -61,6 +74,7 @@ final class WatchApiWriteLocks
         self::$level = DB::transactionLevel();
         self::$begun = false;
         self::$first = [];
+        self::$unlocked = null;
 
         try {
             $response = $next($request);
@@ -94,7 +108,7 @@ final class WatchApiWriteLocks
         }
 
         $what = self::$request->method().' '.self::$request->route()?->uri().': '.$query->sql;
-        $locksOrganization = preg_match('/from [`"]companies[`"] where [`"]id[`"] = \?.*for update/i', $query->sql) === 1;
+        $locksOrganization = self::isTheLock($query->sql);
 
         if (self::$request->isMethodSafe()) {
             if ($locksOrganization) {
@@ -107,10 +121,21 @@ final class WatchApiWriteLocks
         if (DB::transactionLevel() > self::$level) {
             if (! self::$begun) {
                 self::$begun = true;
+                self::$unlocked = self::$first === [] ? self::recordTable() : null;
                 self::$first[] = ['sql' => $query->sql, 'bindings' => $query->bindings];
 
                 if (! $locksOrganization || (int) $query->bindings[0] !== (int) app('current_company')->id) {
                     self::$violations[] = 'a transaction began with another statement: '.$what;
+                }
+            } elseif (self::$unlocked !== null) {
+                $locks = ! str_starts_with(strtolower(ltrim($query->sql)), 'select') || stripos($query->sql, 'for update') !== false;
+
+                if (! $locks) {
+                    self::$violations[] = 'a plain read before the record in the URL was locked: '.$what;
+                }
+
+                if (! $locks || preg_match('/(?:from|into|update) [`"]'.self::$unlocked.'[`"]/i', $query->sql) === 1) {
+                    self::$unlocked = null;
                 }
             }
 
@@ -120,6 +145,31 @@ final class WatchApiWriteLocks
         if (preg_match('/^\s*(?:insert|update|delete|replace)\b[^`"]*[`"](\w+)/i', $query->sql, $table) && ! in_array($table[1], self::OUTSIDE, true)) {
             self::$violations[] = 'a write in no transaction (use ApiController::writing()): '.$what;
         }
+    }
+
+    /** Whether a statement takes an organization's lock for API writes. */
+    public static function isTheLock(string $sql): bool
+    {
+        return preg_match('/^select .*from [`"]api_write_locks[`"] where [`"]company_id[`"] = \?.*for update/i', $sql) === 1;
+    }
+
+    /** Whether the write in progress put off the check of its record, and nothing has made it since. */
+    private static function leftUnchecked(): bool
+    {
+        $write = (new ReflectionProperty(OrganizationWriteLock::class, 'current'))->getValue();
+
+        return $write !== null && (new ReflectionProperty(OrganizationWriteLock::class, 'checkedLater'))->getValue($write) !== null;
+    }
+
+    private static function recordTable(): ?string
+    {
+        foreach (self::$request?->route()?->parameters() ?? [] as $record) {
+            if ($record instanceof Model && in_array(HasRowVersion::class, class_uses_recursive($record), true)) {
+                return $record->getTable();
+            }
+        }
+
+        return null;
     }
 
     /** @return list<string> */

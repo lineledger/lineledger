@@ -58,8 +58,8 @@ abstract class ApiController extends Controller
 
     /**
      * Run a write in one transaction, so that it takes its turn: the request's
-     * transaction begins by locking the organization, one API write at a time
-     * (OrganizationWriteLock). Every write goes through this or posting(), but
+     * transaction begins with the organization's lock for API writes, one at a
+     * time (OrganizationWriteLock). Every write goes through this or posting(), but
      * for the two that open a transaction themselves after checking the edit
      * lock (deletePermanently() and deleteListRecord()). One statement needs it
      * too: without a transaction there is no lock.
