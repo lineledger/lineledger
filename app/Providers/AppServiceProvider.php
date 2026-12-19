@@ -38,6 +38,7 @@ use App\Services\Currency\Providers\FrankfurterProvider;
 use App\Services\Currency\Providers\NullExchangeRateProvider;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\DefaultCompanyAccess;
+use App\Support\Api\OrganizationWriteLock;
 use App\Support\CurrentCompany;
 use App\Support\Http\CanonicalUrl;
 use App\Support\MailSettings;
@@ -48,6 +49,7 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Events\Routing;
@@ -211,6 +213,10 @@ class AppServiceProvider extends ServiceProvider
         // class in app/Listeners that has one, such as NotifyNewDeviceLogin, is
         // registered by discovery; an Event::listen() here would run it twice.
         Event::subscribe(SecurityLogListener::class);
+
+        // While an API request writes, its transactions begin by locking the
+        // organization. At any other time this does nothing.
+        Event::listen(TransactionBeginning::class, OrganizationWriteLock::begin(...));
 
         // Platform-level (cross-tenant) authorization for the site admin portal.
         // Used for menu visibility and Blade @can; route access is additionally

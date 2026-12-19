@@ -65,7 +65,7 @@ class StockAdjustmentController extends ApiController
             $this->conflict('This posted document cannot be edited; void and recreate.');
         }
 
-        $adjustment = app(SaveStockAdjustment::class)->handle($request->validated(), $stockAdjustment);
+        $adjustment = $this->writing(fn (): StockAdjustment => app(SaveStockAdjustment::class)->handle($request->validated(), $stockAdjustment));
 
         return new StockAdjustmentResource($adjustment->fresh(['lines']));
     }

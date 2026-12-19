@@ -614,6 +614,10 @@ curl -s -X PATCH "https://your-host/api/v1/invoices/901" \
   `ETag` is the current version. Read the record again, reapply your change, retry.
 - `If-Match: *` matches any version; weak tags (`W/"7"`) never match. Without
   `If-Match` nothing changes: the last write wins, as before.
+- An organization's writes are taken one at a time, so you can send several at once. If
+  the record in the URL changes while your request waits its turn, the request is stopped
+  and nothing is saved: a `412` when it carried `If-Match`, otherwise a `5xx`. Send it
+  again.
 - The check runs when the request starts and again inside the write's transaction
   with the record locked, so a change that lands in between is still caught.
 - Two API clients, or an API client and someone in the web app, are covered alike —

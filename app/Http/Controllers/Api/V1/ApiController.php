@@ -57,7 +57,12 @@ abstract class ApiController extends Controller
     }
 
     /**
-     * Run a posting closure, normalizing poster exceptions to HTTP responses.
+     * Run a write in one transaction, so that it takes its turn: the request's
+     * transaction begins by locking the organization, one API write at a time
+     * (OrganizationWriteLock). Every write goes through this or posting(), but
+     * for the two that open a transaction themselves after checking the edit
+     * lock (deletePermanently() and deleteListRecord()). One statement needs it
+     * too: without a transaction there is no lock.
      *
      * @template T
      *
@@ -66,32 +71,47 @@ abstract class ApiController extends Controller
      * @param  iterable<DepositLine|array<string, mixed>>  $lines  the lines a deposit is to have, whose receipts are locked with them
      * @return T
      */
+    protected function writing(callable $fn, ?Model $document = null, iterable $lines = []): mixed
+    {
+        // The document's locks come here, not in the poster: which rows are ahead
+        // of its own has to be read before the transaction, and the If-Match
+        // check locks its own (ReceiptRowLocks).
+        //
+        // Never run twice: $fn closes over the route's model, which a first run
+        // given up to a deadlock would leave looking already saved.
+        return app(ReceiptRowLocks::class)->transaction($document, function () use ($fn) {
+            // If-Match, again, with the record locked (CheckIfMatch made the
+            // first check before the write started).
+            Preconditions::recheck();
+
+            $result = $fn();
+
+            // Last step inside the transaction: an Idempotency-Key claim
+            // is stamped committed exactly when the write commits.
+            IdempotencyClaims::markCommitted();
+
+            return $result;
+        }, $lines);
+    }
+
+    /**
+     * Run a posting closure, normalizing poster exceptions to HTTP responses.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $fn
+     * @param  Model|null  $document  as for writing()
+     * @param  iterable<DepositLine|array<string, mixed>>  $lines  as for writing()
+     * @return T
+     */
     protected function posting(callable $fn, ?Model $document = null, iterable $lines = []): mixed
     {
         try {
-            // Wrap in a transaction so a build-then-post sequence is atomic: if
+            // One transaction, so a build-then-post sequence is atomic: if
             // posting throws (locked period, unbalanced, etc.) the document the
             // Action just persisted is rolled back too. Posters that open their
-            // own transaction simply nest as a savepoint. The document's locks
-            // come first here, not in the poster: which rows are ahead of its own
-            // has to be read before the transaction, and the If-Match check locks
-            // its own (ReceiptRowLocks).
-            //
-            // Never run twice: $fn closes over the route's model, which a first
-            // run given up to a deadlock would leave looking already saved.
-            return app(ReceiptRowLocks::class)->transaction($document, function () use ($fn) {
-                // If-Match, again, with the record locked (CheckIfMatch made the
-                // first check before the write started).
-                Preconditions::recheck();
-
-                $result = $fn();
-
-                // Last step inside the transaction: an Idempotency-Key claim
-                // is stamped committed exactly when the write commits.
-                IdempotencyClaims::markCommitted();
-
-                return $result;
-            }, $lines);
+            // own transaction simply nest as a savepoint.
+            return $this->writing($fn, $document, $lines);
         } catch (ClientSafeException|HttpExceptionInterface $e) {
             // Re-throw so the renderers in bootstrap/app.php map it to the right
             // status with its client-safe message (or, for an HTTP exception such

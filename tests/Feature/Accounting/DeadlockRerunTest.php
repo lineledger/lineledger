@@ -117,13 +117,13 @@ beforeEach(function () {
     $this->givenUp = function (int|string|null $at, Closure $write): array {
         $statements = [];
         $runs = 0;
-        $died = false;
+        $died = $over = false;
 
-        Event::listen(TransactionBeginning::class, function () use (&$runs): void {
-            $runs += DB::transactionLevel() === 1 ? 1 : 0;
+        Event::listen(TransactionBeginning::class, function () use (&$runs, &$over): void {
+            $runs += ! $over && DB::transactionLevel() === 1 ? 1 : 0;
         });
-        Event::listen(QueryExecuted::class, function (QueryExecuted $query) use ($at, &$statements, &$runs, &$died): void {
-            if ($runs !== 1 || DB::transactionLevel() === 0 || $died) {
+        Event::listen(QueryExecuted::class, function (QueryExecuted $query) use ($at, &$statements, &$runs, &$died, &$over): void {
+            if ($over || $runs !== 1 || DB::transactionLevel() === 0 || $died) {
                 return;
             }
 
@@ -139,8 +139,7 @@ beforeEach(function () {
         try {
             return [$write(), $statements, $runs];
         } finally {
-            Event::forget(TransactionBeginning::class);
-            Event::forget(QueryExecuted::class);
+            $over = true;
             expect($died)->toBe($at !== null, 'the write was to die at '.$at);
         }
     };

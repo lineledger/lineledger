@@ -56,7 +56,7 @@ class SalesOrderController extends ApiController
             $this->conflict('This sales order can no longer be edited.');
         }
 
-        $salesOrder = app(SaveSalesOrder::class)->handle($request->validated(), $salesOrder);
+        $salesOrder = $this->writing(fn (): SalesOrder => app(SaveSalesOrder::class)->handle($request->validated(), $salesOrder));
 
         return new SalesOrderResource($salesOrder->load(self::WITH));
     }
