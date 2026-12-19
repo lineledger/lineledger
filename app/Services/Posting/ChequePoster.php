@@ -72,7 +72,7 @@ class ChequePoster
 
             $this->taxLockGuard->ensureNotFiled(
                 (int) $cheque->company_id,
-                $cheque->lines->pluck('tax_code_id')->all(),
+                TaxPeriodLockGuard::codesOn($cheque->lines),
                 CarbonImmutable::parse($cheque->cheque_date),
             );
 
@@ -171,7 +171,7 @@ class ChequePoster
 
                 $this->taxLockGuard->ensureNotFiled(
                     (int) $cheque->company_id,
-                    $cheque->lines->pluck('tax_code_id')->all(),
+                    TaxPeriodLockGuard::codesOn($cheque->lines),
                     $date,
                 );
             }

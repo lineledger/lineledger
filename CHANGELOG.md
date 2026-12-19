@@ -490,6 +490,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   113.51 with untaxed shipping became a credit of 113.94. Lines brought in from an
   invoice now keep their tax codes, none included; a line you add yourself still takes
   the customer's default. No migration.
+
 - **REST API: two writes at the same moment no longer look like a bad request.** When
   two requests wanted the same records at once and the database stopped one of them (a
   deadlock, or a lock it waited for too long), creating, updating or posting a document
@@ -636,6 +637,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The link under an email's button is a link again.** Invoice, reminder, estimate, statement
   and pay portal sign-in emails showed the fallback address as raw `[address](address)` text.
   It is now a link, and the plain-text part shows the address alone.
+
+- **A filed sales tax return protects a line's second tax too.** Once a return is filed, its
+  period takes no more of that tax. Only the first tax code on each line was checked, so
+  with GST first and QST or PST second, a new or edited document could still change what
+  the filed QST or PST return had reported. Both are checked now on invoices, sales
+  receipts, credit memos, bills, vendor credits and cheques, in the web app and the REST
+  API; expenses already did. If you file QST or PST, compare each filed return with the
+  balance of its payable account. No migration.
 
 ### Security
 
