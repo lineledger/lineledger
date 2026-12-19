@@ -38,7 +38,10 @@ use InvalidArgumentException;
  *  - search:        the columns ?search matches with LIKE
  *  - filters:       exact-match filters, query parameter (also the column) =>
  *                   a ListFilter kind, or an enum class for one or several of
- *                   its values. A value a filter can't use is a 422.
+ *                   its values. A value a filter can't use is a 422. A list
+ *                   whose records carry their own number (`…_no`), a reference,
+ *                   `contact_id` or `is_active` takes it as a filter
+ *                   (OpenApiSpecTest).
  *  - sortable:      the columns ?sort accepts
  *  - default_sort:  [column, direction] when ?sort is absent (default id desc)
  */
@@ -60,21 +63,21 @@ final class ListConfig
             'status' => SalesOrderStatus::class,
             'status_values' => ['open', 'cancelled'],
             'search' => ['order_no', 'memo'],
-            'filters' => ['contact_id' => ListFilter::Id],
+            'filters' => ['order_no' => ListFilter::Text, 'contact_id' => ListFilter::Id],
             'sortable' => ['order_date', 'expected_date', 'order_no', 'total_cents', 'id'],
         ],
         'invoices' => [
             'date_column' => 'invoice_date',
             'status' => InvoiceStatus::class,
             'search' => ['invoice_no', 'memo'],
-            'filters' => ['contact_id' => ListFilter::Id],
+            'filters' => ['invoice_no' => ListFilter::Text, 'contact_id' => ListFilter::Id],
             'sortable' => ['invoice_date', 'due_date', 'invoice_no', 'total_cents', 'id'],
         ],
         'receipts' => [
             'date_column' => 'receipt_date',
             'status' => ReceiptStatus::class,
             'search' => ['receipt_no', 'reference', 'memo'],
-            'filters' => ['contact_id' => ListFilter::Id],
+            'filters' => ['receipt_no' => ListFilter::Text, 'reference' => ListFilter::Text, 'contact_id' => ListFilter::Id],
             'sortable' => ['receipt_date', 'receipt_no', 'amount_cents', 'id'],
         ],
         // A paid sale with no invoice; `receipts` above are payments against invoices.
@@ -82,46 +85,49 @@ final class ListConfig
             'date_column' => 'receipt_date',
             'status' => SalesReceiptStatus::class,
             'search' => ['sales_receipt_no', 'reference', 'memo'],
-            'filters' => ['contact_id' => ListFilter::Id],
+            'filters' => ['sales_receipt_no' => ListFilter::Text, 'reference' => ListFilter::Text, 'contact_id' => ListFilter::Id],
             'sortable' => ['receipt_date', 'sales_receipt_no', 'total_cents', 'id'],
         ],
         'credit-memos' => [
             'date_column' => 'credit_memo_date',
             'status' => CreditMemoStatus::class,
             'search' => ['credit_memo_no', 'memo'],
-            'filters' => ['contact_id' => ListFilter::Id],
+            'filters' => ['credit_memo_no' => ListFilter::Text, 'contact_id' => ListFilter::Id],
             'sortable' => ['credit_memo_date', 'credit_memo_no', 'total_cents', 'id'],
         ],
         'bills' => [
             'date_column' => 'bill_date',
             'status' => BillStatus::class,
             'search' => ['bill_no', 'vendor_reference', 'memo'],
-            'filters' => ['contact_id' => ListFilter::Id],
+            'filters' => ['bill_no' => ListFilter::Text, 'vendor_reference' => ListFilter::Text, 'contact_id' => ListFilter::Id],
             'sortable' => ['bill_date', 'due_date', 'bill_no', 'total_cents', 'id'],
         ],
         'bill-payments' => [
             'date_column' => 'payment_date',
             'status' => BillPaymentStatus::class,
             'search' => ['payment_no', 'reference', 'memo'],
-            'filters' => ['contact_id' => ListFilter::Id],
+            'filters' => ['payment_no' => ListFilter::Text, 'reference' => ListFilter::Text, 'contact_id' => ListFilter::Id],
             'sortable' => ['payment_date', 'payment_no', 'amount_cents', 'id'],
         ],
         'cheques' => [
             'date_column' => 'cheque_date',
             'status' => ChequeStatus::class,
             'search' => ['cheque_no', 'payee_name', 'memo'],
+            'filters' => ['cheque_no' => ListFilter::Text],
             'sortable' => ['cheque_date', 'cheque_no', 'amount_cents', 'id'],
         ],
         'deposits' => [
             'date_column' => 'deposit_date',
             'status' => DepositStatus::class,
             'search' => ['deposit_no', 'memo'],
+            'filters' => ['deposit_no' => ListFilter::Text],
             'sortable' => ['deposit_date', 'deposit_no', 'amount_cents', 'id'],
         ],
         'transfers' => [
             'date_column' => 'transfer_date',
             'status' => TransferStatus::class,
             'search' => ['transfer_no', 'memo'],
+            'filters' => ['transfer_no' => ListFilter::Text],
             'sortable' => ['transfer_date', 'transfer_no', 'from_amount_cents', 'id'],
         ],
         'bank-reconciliations' => [
@@ -142,6 +148,7 @@ final class ListConfig
         'journal-entries' => [
             'date_column' => 'entry_date',
             'search' => ['entry_no', 'memo'],
+            'filters' => ['entry_no' => ListFilter::Text],
             'sortable' => ['entry_date', 'entry_no', 'id'],
             'default_sort' => ['entry_date', 'desc'],
         ],
@@ -184,19 +191,21 @@ final class ListConfig
             'date_column' => 'period_end',
             'status' => TaxReturnStatus::class,
             'search' => ['tax_return_no', 'filing_reference'],
+            'filters' => ['tax_return_no' => ListFilter::Text],
             'sortable' => ['period_end', 'period_start', 'tax_return_no', 'net_cents', 'id'],
         ],
         'tax-return-payments' => [
             'date_column' => 'payment_date',
             'status' => TaxReturnPaymentStatus::class,
             'search' => ['payment_no', 'reference'],
+            'filters' => ['payment_no' => ListFilter::Text, 'reference' => ListFilter::Text],
             'sortable' => ['payment_date', 'payment_no', 'total_cents', 'id'],
         ],
         'assets' => [
             'date_column' => 'acquired_date',
             'status' => AssetStatus::class,
             'search' => ['asset_no', 'name', 'serial_number', 'location'],
-            'filters' => ['is_active' => ListFilter::Boolean],
+            'filters' => ['asset_no' => ListFilter::Text, 'is_active' => ListFilter::Boolean],
             'sortable' => ['acquired_date', 'asset_no', 'name', 'cost_cents', 'id'],
         ],
         'asset-categories' => [
@@ -208,6 +217,7 @@ final class ListConfig
         'stock-adjustments' => [
             'date_column' => 'adjustment_date',
             'search' => ['adjustment_no', 'notes'],
+            'filters' => ['adjustment_no' => ListFilter::Text],
             'sortable' => ['adjustment_date', 'adjustment_no', 'id'],
         ],
     ];

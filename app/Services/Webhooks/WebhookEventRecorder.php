@@ -187,13 +187,17 @@ final class WebhookEventRecorder
 
     /**
      * Whether the organization has an endpoint to send to: one cheap query,
-     * remembered. When the query itself fails (the table isn't there yet: new
+     * remembered. Never when the operator has turned webhooks off. When the query itself fails (the table isn't there yet: new
      * code running before its migration) the answer is no, reported once and
      * remembered like any other, so every later write doesn't fail and report
      * again.
      */
     public function isListening(int $companyId): bool
     {
+        if (! config('webhooks.enabled')) {
+            return false;
+        }
+
         $known = $this->listening[$companyId] ?? null;
         $now = microtime(true);
 

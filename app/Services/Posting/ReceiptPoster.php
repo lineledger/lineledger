@@ -51,6 +51,7 @@ class ReceiptPoster
         protected InvoiceReconciler $invoiceReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected DepositedReceipts $depositedReceipts,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     public function post(CustomerReceipt $receipt): JournalEntry
@@ -145,11 +146,12 @@ class ReceiptPoster
      *   4. Recompute affected account balances and the contact's AR balance.
      *
      * Lock-date is enforced on both the original posting date and the (possibly
-     * new) receipt date — neither side can fall in a closed period.
+     * new) receipt date — neither side can fall in a closed period. All of it
+     * works from the receipt's locked row, so a void that got there first is seen.
      */
     public function repost(CustomerReceipt $receipt): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($receipt) {
+        return $this->locks->transaction($receipt, fn () => AuditMute::silence(function () use ($receipt) {
             $receipt->loadMissing('applications.invoice', 'company', 'journalEntry.lines', 'contact');
 
             if (! $receipt->journal_entry_id) {
@@ -269,7 +271,7 @@ class ReceiptPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
@@ -639,7 +641,10 @@ class ReceiptPoster
 
     public function void(CustomerReceipt $receipt, ?CarbonImmutable $voidDate = null): void
     {
-        DB::transaction(fn () => AuditMute::silence(function () use ($receipt, $voidDate) {
+        // Begins by locking the receipt's row, as a new refund of this payment and
+        // a deposit taking it do, so one of those and this void can't both go
+        // through. Everything below works from the locked row.
+        $this->locks->transaction($receipt, fn () => AuditMute::silence(function () use ($receipt, $voidDate) {
             $receipt->loadMissing('journalEntry', 'applications.invoice');
 
             if (! $receipt->journal_entry_id) {
@@ -651,10 +656,6 @@ class ReceiptPoster
             }
 
             InvoicePaymentLineSync::ensureChangedThroughInvoice($receipt);
-
-            // Lock the row a new refund of this payment locks first, so a refund
-            // and a void can't both go through.
-            CustomerReceipt::query()->lockForUpdate()->find($receipt->id);
 
             // A refund pays back this payment's unapplied credit. Voiding the
             // payment would leave that refund standing against a credit that no
@@ -706,7 +707,7 @@ class ReceiptPoster
                 ],
                 $receipt->journalEntry,
             );
-        }));
+        }), rerun: true);
     }
 
     protected function applyToInvoices(CustomerReceipt $receipt): void

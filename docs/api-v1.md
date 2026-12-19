@@ -30,6 +30,14 @@ those requests in one call.
 
 ## What's new in 1.6.0 for integrators
 
+**The WooCommerce integration is in beta.** That means using the additions below together
+to send a WooCommerce store's sales to LineLedger, which takes a plug-in LineLedger
+doesn't ship, and not the REST API as a whole. It has been checked against WooCommerce's
+documentation and source but not yet against a live store, and details may still change,
+so try it on a test organization first, check the books for the first days of real sales,
+and tell us how it goes in
+[discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+
 Nothing was removed or renamed. A request that worked before gets a different answer
 in these cases only. Parameters and fields that used to be ignored are now read: the
 list filters under "Exact-match filters on lists" below, the sales-line fields under
@@ -53,7 +61,12 @@ limit"). The spec got stricter and more complete:
   `sort` is still ignored, and an unknown `status` still matches nothing.
 - **Exact-match filters on lists.** Ask for what you need instead of paging through
   everything: `GET /accounts?type=income,expense`, `GET /customers?email=…`,
-  `GET /items?sku=…`, `GET /invoices?contact_id=…`. Accounts take `type`, `subtype`
+  `GET /items?sku=…`, `GET /invoices?contact_id=…`,
+  `GET /sales-receipts?sales_receipt_no=…`. Every numbered document takes its own
+  number (`invoice_no`, `bill_no`, `entry_no`, …); receipts, sales receipts, bill
+  payments and tax return payments take `reference`, and bills `vendor_reference`, so
+  "is this order already recorded?" no longer needs `search`, which also matches part
+  of a number. Accounts take `type`, `subtype`
   and `is_active`; customers, vendors and employees take `email`, `account_no` and
   `is_active`; items take `sku`, `type` and `is_active`; invoices, receipts, sales
   receipts, credit memos, sales orders, bills and bill payments take `contact_id`;
@@ -127,7 +140,9 @@ limit"). The spec got stricter and more complete:
   `invoices.updated`, `customers.created`, `bills.deleted`, and so on for every
   resource your key can read. The event names the record and its `row_version`;
   you read the record with your key. Delivery is retried but not guaranteed, so
-  keep your `updated_since` sync as well. See [§2.6](#26-webhooks).
+  keep your `updated_since` sync as well. A key needs the `webhook-endpoints:write`
+  scope by name (no domain scope covers it) and reaches only the endpoints it
+  registered itself. See [§2.6](#26-webhooks).
 - **Contacts return `is_active`.** Customers, vendors and employees always accepted
   it; now they report it too, so a sync can tell when someone was made inactive.
 - **Fixed: contacts return `account_no` and `default_expense_account_id`.** Both
@@ -455,11 +470,14 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
 - A `:write` grant satisfies the matching `:read` requirement.
 - A **domain** grant is a superset of every resource under it — `sales:write`
   satisfies `invoices:write`, `customers:read`, and so on.
+- **`webhook-endpoints` is under no domain.** A restricted key has it only if it was
+  given `webhook-endpoints:read` or `webhook-endpoints:write` by name: `settings:write`
+  doesn't include it, so a settings key made before 1.6.0 can't start registering
+  addresses.
 
 Every read endpoint requires `{resource}:read`; every write and every action
-endpoint requires `{resource}:write`. `webhook-endpoints` sits under `settings`, and
-the person who created the key must be allowed to manage API keys in the
-organization. `reports` is a read-only resource under
+endpoint requires `{resource}:write`. For `webhook-endpoints`, the person who created
+the key must also be allowed to manage API keys in the organization. `reports` is a read-only resource under
 `accounting`: there is no `reports:write`. Each report also accepts the scope of
 its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
 `insufficient-scope` problem:
@@ -611,7 +629,9 @@ here.
   actions follow these: `post`, `file` and `complete` need what `update` needs, and
   `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
   document, so the creator's role must also allow creating that one; `access` doesn't
-  answer for those two.
+  answer for those two. For `webhook-endpoints` it means the endpoints this key
+  registered itself ([§2.6](#26-webhooks)), and all four are `false` while webhooks are
+  turned off on the installation.
 - **`report_access`** lists the reports one by one, because each has its own scope
   and permission ([§3.1](#31-reports)). `access.reports.read` is `true` when at least
   one of them is.
@@ -662,7 +682,7 @@ description names the searched columns after "Searches:".
 | `search` | Case-insensitive `LIKE` across that resource's text columns (e.g. `invoice_no`, `memo`). |
 | `status` | Exact match on the status column, where the resource has one. |
 | `from` / `to` | Inclusive date range on the resource's document date, where it has one. |
-| Exact-match filters | A parameter named after the field it matches: `contact_id`, `type`, `is_active`, … Which list takes which is in the table below. |
+| Exact-match filters | A parameter named after the field it matches: `contact_id`, `invoice_no`, `type`, `is_active`, … Which list takes which is in the table below. |
 | `sort` + `direction` | Sort by a **whitelisted** column, `asc` or `desc`. An unrecognized `sort` is silently ignored and the resource's default ordering applies. |
 | `updated_since` | Sync feed: only records changed at or after this moment, oldest change first, paged by `cursor` — see [§2.5](#25-keeping-in-sync). `sort` and `direction` are ignored with it. |
 | `cursor` | With `updated_since`: the previous page's `meta.next_cursor`. |
@@ -680,7 +700,8 @@ GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_da
 ```
 
 **Exact-match filters** narrow a list to the records whose field is exactly the
-value you send. Each is documented as its own parameter on the list in the spec.
+value you send. Each is documented as its own parameter on the list in the spec. A
+list in more than one row takes the filters of each.
 
 | List | Filters |
 |---|---|
@@ -688,21 +709,31 @@ value you send. Each is documented as its own parameter on the list in the spec.
 | `customers`, `vendors`, `employees` | `email`, `account_no`, `is_active` |
 | `items` | `sku`, `type` (`service`, `non_inventory`, `other_charge`, `inventory`, `bundle`, `subtotal`, `discount`, `payment`), `is_active` |
 | `invoices`, `receipts`, `sales-receipts`, `credit-memos`, `sales-orders`, `bills`, `bill-payments` | `contact_id` |
+| every numbered document, `assets` included | its own number, under the name the record returns it: `invoice_no`, `order_no`, `receipt_no`, `sales_receipt_no`, `credit_memo_no`, `bill_no`, `payment_no`, `cheque_no`, `deposit_no`, `transfer_no`, `entry_no`, `asset_no`, `adjustment_no`, `tax_return_no` ([§2.2](#22-document-numbers) says which list has which) |
+| `receipts`, `sales-receipts`, `bill-payments`, `tax-return-payments` | `reference` |
+| `bills` | `vendor_reference` |
 | `tax-codes`, `tax-agencies`, `payment-terms`, `payment-methods`, `assets`, `asset-categories` | `is_active` |
 
 ```http
 GET /api/v1/accounts?type=income,expense&is_active=true&sort=code&direction=asc
 GET /api/v1/customers?email=billing@acme.com
 GET /api/v1/invoices?contact_id=42&status=posted&from=2026-01-01
+GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042
 ```
 
 - **`type` and `subtype`** take one value or several separated by commas, and
   return the records matching any of them.
-- **`email`, `account_no` and `sku`** match the whole value: `?account_no=WC-104`
-  does not match `WC-1042`. Unaccented letters match whatever their case. Accented
+- **`email`, `account_no`, `sku`, document numbers and references** match the whole
+  value: `?account_no=WC-104` does not match `WC-1042`. Spaces around the value you
+  send are ignored. Unaccented letters match whatever their case. Accented
   letters follow the database: MySQL ignores their case and accents (`?sku=CAFE`
   matches `CAFÉ`), SQLite compares them exactly. Use `search` for a partial match.
-  None of the three is unique, so a filter can return more than one record.
+- **A text filter can return several records**, so read all that come back. Nothing
+  keeps an `email`, `account_no`, `sku`, `reference` or `vendor_reference` from being
+  used twice, and `cheque_no` often is ("EFT"). The other document numbers are unique
+  in the organization, but on SQLite `INV-1` and `inv-1` count as two numbers, and the
+  filter returns both. Drafts and voided documents are returned too: check `status`,
+  or on a list without one `is_posted`, `posted_at` and `voided_at`.
 - **`is_active`** is `true` or `false` (`1` and `0` work too). Left out, a list
   returns active and inactive records alike, as it always has.
 - **`contact_id`** is the customer's or vendor's id. An id nobody has returns an
@@ -778,7 +809,9 @@ transfers, assets, stock adjustments, tax returns and tax-return payments keep t
 number they were created with. Because a number you supply is unique, it also works
 as a retry guard: create with your own number, and a retried request that would
 duplicate it gets a `422` instead of a second document (see
-[§5.4](#54-retries-and-idempotency)).
+[§5.4](#54-retries-and-idempotency)). To ask whether a number is taken before you
+send it, filter the list by it: `GET /invoices?invoice_no=WEB-1042`
+([§2.1](#21-listing-filtering-sorting-pagination)).
 
 ### 2.3 Journal lines on foreign-currency accounts
 
@@ -861,6 +894,12 @@ curl -s -X PATCH "https://your-host/api/v1/invoices/901" \
   `ETag` is the current version. Read the record again, reapply your change, retry.
 - `If-Match: *` matches any version; weak tags (`W/"7"`) never match. Without
   `If-Match` nothing changes: the last write wins, as before.
+- An organization's writes are taken one at a time, so you can send several at once. If
+  the record in the URL changes while your request waits its turn, or waits for someone
+  saving it in the web app, the request is stopped and nothing is saved: a `412` when it
+  carried `If-Match`, otherwise a `5xx`. Send it again.
+- Posting in a foreign currency with no `fx_rate`, and no rate on file, looks the rate up
+  first, and your other writes wait for that. Send `fx_rate` if you have it.
 - The check runs when the request starts and again inside the write's transaction
   with the record locked, so a change that lands in between is still caught.
 - Two API clients, or an API client and someone in the web app, are covered alike —
@@ -949,6 +988,12 @@ Polling tells you what changed when you ask. A webhook tells you when it happens
 register an address, and LineLedger sends it a small signed `POST` each time a record
 is created, updated or deleted.
 
+Whoever runs the installation can turn webhooks off. Every `/webhook-endpoints` request
+is then a `404` whose `detail` is `Webhooks are turned off on this installation.`, and
+`GET /me` shows no access to them. Your endpoints are kept. Once webhooks are back on
+they work again, but what changed in between is not sent: your `updated_since` sync
+([§2.5](#25-keeping-in-sync)) picks it up.
+
 ```bash
 curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
   -H "Authorization: Bearer $KEY" \
@@ -995,21 +1040,32 @@ curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
   (`invoices.*`), or single events (`invoices.updated`). There is a `created`,
   `updated` and `deleted` event for every resource in [§3](#3-the-resource-map)
   except `webhook-endpoints` itself.
-- **Who can.** The key needs `webhook-endpoints:write` (or `settings:write`), and the
-  person who created it must be allowed to manage API keys in the organization. An
-  organization can have 10 endpoints. The same page in the web app is Settings →
-  Webhooks.
+- **Who can.** The key needs `webhook-endpoints:write`, by name
+  ([§1.1](#11-scopes)), and the person who created it must be allowed to manage API
+  keys in the organization. An organization can have 10 endpoints, counting the ones
+  your key can't see.
+- **A key reaches only its own.** It lists, reads, changes, rotates, tests and deletes
+  the endpoints it registered itself; any other is left out of the list and is a
+  `404`, including one registered with another key of the same person or set up in the
+  web app. Settings → Webhooks in the web app shows them all. An endpoint stops being
+  your key's when someone points it elsewhere, adds events to it or turns it back on
+  there. After a key is rotated, register again with the new one; the old endpoint
+  stays paused until someone deletes it in Settings. (`GET /deletions` gives the ids of
+  deleted endpoints, whoever registered them, and nothing else about them.)
 - **What it is sent.** Only events about resources your key can read: its scopes,
   and what the person who created it may view, exactly as for a `GET`. A key with
-  `invoices:read` that subscribes to `*` is sent invoice events and nothing else,
-  and if its role or scopes are narrowed later, so is what it is sent from then
-  on. Subscribing to a resource you can't read is not an error; nothing arrives.
+  `invoices:read` that subscribes to `*` is sent invoice events and nothing else.
+  This is asked again at every attempt, retries included: if the role or scopes are
+  narrowed, or the key expires, what was already waiting isn't sent either, and its
+  delivery is marked `failed` with the reason. Subscribing to a resource you can't read is not an error; nothing arrives.
 - **It stops with the key.** An endpoint answers to the key that registered it. If
   that key is revoked or rotated, or the person who created it is removed from the
   organization, has their role changed or their account disabled, the endpoint is
-  set to `paused` with a `paused_reason`. Whoever sets it back to `active` (with a
-  current key, or in the web app) takes it over: it is then sent what they can
-  read.
+  set to `paused` with a `paused_reason`.
+- **Who answers for it can change.** Whoever points it at another address, adds
+  events to it or sets it back to `active` takes it over: from then on it is sent what
+  *they* can read, and what was still waiting under the person before is dropped.
+  Taking events away, or changing the description, hands nothing over.
 
 #### What an event says
 
@@ -1101,6 +1157,14 @@ http_response_code(204);                                 // answer first, then d
   refused connection.
 - **A failed delivery is retried** after 1, 5 and 15 minutes, 1, 2 and 4 hours, then
   8 hours twice: nine attempts over about 23 hours. Then it is given up on.
+- **No answer at all holds the rest back.** After three attempts in a row that time out
+  or can't connect, nothing more is sent to the endpoint for a minute. Then one
+  delivery tries it: if that goes unanswered too, the next try is 5 minutes later, then
+  every 15. The others wait without using up an attempt, and all go out as soon as your
+  receiver answers, with any status. A `ping` is sent whatever the hold.
+- **Events come a few at a time.** LineLedger sends at most three of an organization's
+  at once and the next as each is answered, so a quick answer gets you a long run of
+  events sooner.
 - **An endpoint that keeps failing is switched off**: once it has failed 20 times in
   a row, with no success in between, *and* has been failing for 24 hours
   (`failing_since`), its `status` becomes `disabled`. Both must be true, so a burst
@@ -1112,8 +1176,8 @@ http_response_code(204);                                 // answer first, then d
   ([§2.5](#25-keeping-in-sync)).
 - **`paused`** is the same switch in your hands: `{"status": "paused"}` stops
   deliveries and `{"status": "active"}` resumes them.
-- **Pointing an endpoint at a new `url`, or setting it back to `active`**, counts as
-  setting it up afresh. Where the installation keeps API access behind two-factor
+- **Pointing an endpoint at a new `url`, adding events to it, or setting it back to
+  `active`**, counts as setting it up afresh. Where the installation keeps API access behind two-factor
   authentication, that needs it, like creating one (`422`
   `two-factor-required`).
 - **`POST /webhook-endpoints/{id}/ping`** queues a `ping` event (its `data` is just
@@ -1121,8 +1185,8 @@ http_response_code(204);                                 // answer first, then d
   count towards the 20. An organization can send 6 test events a minute; after
   that the answer is `429`.
 - **`GET /webhook-endpoints/{id}/deliveries`** is the endpoint's log, newest first:
-  each delivery's status, attempts, the status code you answered and when the next
-  attempt is due. Like `GET /deletions`, it shows your key only the rows about
+  each delivery's status, attempts, the status code you answered, how long you took
+  (`duration_ms`, `null` when nothing answered) and when the next attempt is due. Like `GET /deletions`, it shows your key only the rows about
   resources it can read (`ping` rows always). Only the status code of your answer
   is read; its body is ignored and never kept. The log is kept 30 days.
 
@@ -1382,7 +1446,7 @@ always requiring `{resource}:write`:
 | `tax` | `tax-return-payments` | `post`, `void` |
 | `settings` | `payment-terms` | — |
 | `settings` | `payment-methods` | — |
-| `settings` | `webhook-endpoints` | `ping`, `rotate` |
+| by name only | `webhook-endpoints` | `ping`, `rotate` |
 
 **`receipts` and `sales-receipts` are different things.** A receipt is a customer's
 payment against invoices; a sales receipt is a paid sale with no invoice at all
@@ -1398,9 +1462,10 @@ of its own route. Any key may call those three.
 **`GET /api/v1/webhook-endpoints/{id}/deliveries`** is a webhook endpoint's delivery
 log ([§2.6](#26-webhooks)), read with `webhook-endpoints:read`.
 
-`webhook-endpoints` differs from the other resources in two ways: `PATCH` is a true
-partial update (send only what changes), and it is never locked for editing, so it
-never answers `423`.
+`webhook-endpoints` differs from the other resources in four ways: `PATCH` is a true
+partial update (send only what changes), it is never locked for editing, so it never
+answers `423`, no domain scope covers it, and a key reaches only the ones it registered
+([§2.6](#26-webhooks)).
 
 ### 3.1 Reports
 
@@ -1495,8 +1560,9 @@ curl -X POST https://your-host/api/v1/sales-receipts \
 - **`sales_receipt_no` and `reference`.** The number (up to 40 characters, unique in
   the organization) is a good place for the order number of the system the sale came
   from; omit it for the next number in sequence. `reference` (up to 100 characters)
-  takes the payment's own reference, such as the processor's transaction id. Both
-  are searched by `?search=`.
+  takes the payment's own reference, such as the processor's transaction id. To see
+  whether an order is already recorded, filter by either one
+  (`GET /sales-receipts?sales_receipt_no=WEB-1042`); `?search=` finds part of one.
 - **`deposit_to_account_id`** is where the money landed: a bank account, or
   Undeposited Funds when it reaches the bank later as part of a batch (see
   [Card payouts](#card-payouts)). It takes the accounts the web form offers, and a
@@ -2010,19 +2076,26 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 **If the server fails after your write was saved** (the process dies between
 saving the document and storing its response), LineLedger knows the write
 committed and never runs the request again: the key keeps answering `409`
-until it expires. Read the record — search by your reference or document number,
+until it expires. Read the record — filter by your document number or reference,
 below — to see what was saved before sending it again under a new key.
 
-**Without a key**, a retry may create a duplicate. The fallbacks still work:
-put your own reference in `memo` and search for it before retrying,
+**Without a key**, a retry may create a duplicate. The fallback still works: supply
+the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
+[§2.2](#22-document-numbers)) and filter the list by it before retrying
+([§2.1](#21-listing-filtering-sorting-pagination)). `0` means it isn't there:
 
 ```bash
-curl -s "https://your-host/api/v1/invoices?search=YOUR-REF-123" \
+curl -s "https://your-host/api/v1/invoices?invoice_no=WEB-1042" \
   -H "Authorization: Bearer $KEY" | jq '.meta.total'
 ```
 
-or supply the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
-[§2.2](#22-document-numbers)). Numbers are unique per organization, so a retry
+If you leave the number to the server, filter by your own `reference` on a receipt,
+sales receipt, bill payment or tax return payment, or by `vendor_reference` on a
+bill. A record with neither, such as a sales order, has only `memo`: put your
+reference there and `search` for it, then compare the whole memo, because `search`
+also matches part of a longer one.
+
+Numbers are unique per organization (`cheque_no` is not), so a retry
 that would create the document a second time fails with `422` on that field, and
 that `422` tells you the first attempt went through.
 

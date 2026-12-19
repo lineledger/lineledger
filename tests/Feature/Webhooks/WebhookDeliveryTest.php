@@ -20,6 +20,7 @@ use App\Support\Webhooks\WebhookSignature;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -202,6 +203,36 @@ it('counts a redirect as a failure and never follows it', function () {
         ->and($delivery->response_status)->toBe(302)
         ->and($delivery->error)->toContain('Redirects are not followed');
     Http::assertSentCount(1);
+});
+
+it('doesn\'t give away how long an attempt took when nothing answered', function () {
+    // A port that refuses does so at once; one that is filtered runs into the
+    // timeout. Either way every time that is kept is when the attempt began.
+    foreach ([0, 9] as $seconds) {
+        Carbon::setTestNow('2026-12-19 10:00:00');
+        Http::swap(new Factory);
+        Http::fake(function () use ($seconds) {
+            $this->travel($seconds)->seconds();
+
+            throw new ConnectionException('no answer');
+        });
+        $endpoint = makeWebhookEndpoint($this->company, ['url' => "https://hooks.example.com/{$seconds}"]);
+        $delivery = attemptWebhookDelivery(pendingWebhookDelivery($endpoint));
+        $endpoint->refresh();
+
+        $seen[] = [
+            $delivery->duration_ms, $delivery->last_attempt_at->toDateTimeString(), $delivery->next_attempt_at->toDateTimeString(), $delivery->error,
+            $endpoint->last_failure_at->toDateTimeString(), $endpoint->failing_since->toDateTimeString(),
+        ];
+    }
+
+    expect($seen[0])->toBe([null, '2026-12-19 10:00:00', '2026-12-19 10:01:00', 'Could not connect, or no answer came in time.', '2026-12-19 10:00:00', '2026-12-19 10:00:00'])
+        ->and($seen[1])->toBe($seen[0]);
+
+    // An answer, even a bad one, says how long it took.
+    Http::swap(new Factory);
+    Http::fake(['hooks.example.com/*' => Http::response('', 503)]);
+    expect(attemptWebhookDelivery($delivery)->duration_ms)->toBeInt();
 });
 
 it('records a connection failure and schedules a retry', function () {

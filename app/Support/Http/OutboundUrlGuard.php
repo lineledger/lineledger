@@ -62,8 +62,8 @@ final class OutboundUrlGuard
     /**
      * Where cloud hosts serve instance metadata and credentials. Never called,
      * whatever the switches say: several sit in ranges the private-address
-     * switch opens (Alibaba's in carrier-grade NAT, AWS's and Google's IPv6
-     * ones in unique-local space), and Azure's is in public space.
+     * switch opens (Alibaba's in carrier-grade NAT, every IPv6 one in
+     * unique-local space), and Azure's is in public space.
      *
      * @var list<string>
      */
@@ -75,6 +75,16 @@ final class OutboundUrlGuard
         '192.0.0.192',      // Oracle Cloud
         'fd00:ec2::254',    // AWS over IPv6
         'fd20:ce::254',     // Google Cloud over IPv6
+
+        // AWS EKS Pod Identity credentials (169.254.170.23 over IPv4)
+        // https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html#pod-id-considerations
+        'fd00:ec2::23',
+        // Oracle Cloud, from a server with only IPv6
+        // https://docs.oracle.com/en-us/iaas/Content/Compute/Tasks/gettingmetadata.htm
+        'fd00:c1::a9fe:a9fe',
+        // Scaleway (169.254.42.42 over IPv4)
+        // https://www.scaleway.com/en/docs/instances/how-to/use-cloud-init/
+        'fd00:42::42',
     ];
 
     /**

@@ -18,6 +18,7 @@ use App\Http\Middleware\EnsureSectionAccess;
 use App\Http\Middleware\EnsureSectionEnabled;
 use App\Http\Middleware\EnsureSiteAdmin;
 use App\Http\Middleware\EnsureSsoEnabled;
+use App\Http\Middleware\EnsureWebhooksEnabled;
 use App\Http\Middleware\RequireTwoFactorForFeature;
 use App\Http\Middleware\ResolvePortalCompany;
 use App\Listeners\Security\SecurityLogListener;
@@ -41,6 +42,7 @@ use App\Services\Webhooks\WebhookEventRecorder;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\DefaultCompanyAccess;
 use App\Support\Api\Batch\BatchOperationRequest;
+use App\Support\Api\OrganizationWriteLock;
 use App\Support\CurrentCompany;
 use App\Support\Http\CanonicalUrl;
 use App\Support\Http\DnsHostResolver;
@@ -54,6 +56,7 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Contracts\Translation\Translator;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Events\Routing;
@@ -186,6 +189,7 @@ class AppServiceProvider extends ServiceProvider
             EnsureSiteAdmin::class,
             EnsureEmailIsVerified::class,
             EnsureSsoEnabled::class,
+            EnsureWebhooksEnabled::class,
         ]);
 
         // Mail views escape what they print for HTML only; this escapes it for
@@ -233,6 +237,10 @@ class AppServiceProvider extends ServiceProvider
         // class in app/Listeners that has one, such as NotifyNewDeviceLogin, is
         // registered by discovery; an Event::listen() here would run it twice.
         Event::subscribe(SecurityLogListener::class);
+
+        // While an API request writes, its transactions begin with its
+        // organization's lock for API writes. At any other time this does nothing.
+        Event::listen(TransactionBeginning::class, OrganizationWriteLock::begin(...));
 
         // Platform-level (cross-tenant) authorization for the site admin portal.
         // Used for menu visibility and Blade @can; route access is additionally

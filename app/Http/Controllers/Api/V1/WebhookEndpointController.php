@@ -8,6 +8,7 @@ use App\Actions\Webhooks\SaveWebhookEndpoint;
 use App\Actions\Webhooks\SendWebhookPing;
 use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
+use App\Http\Middleware\CheckWebhookAddress;
 use App\Http\Requests\Api\V1\StoreWebhookEndpointRequest;
 use App\Http\Requests\Api\V1\UpdateWebhookEndpointRequest;
 use App\Http\Resources\Api\V1\WebhookDeliveryResource;
@@ -28,6 +29,14 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
  * call at what the key's creator may do (Activity::ApiKeys). Every write goes
  * through the same Actions as Settings → Webhooks.
  *
+ * A key reaches only the endpoints it registered itself; any other, the
+ * organization's own included, is not in the list and is a 404
+ * (WebhookEndpoint::scopeRegisteredBy(), which the {webhookEndpoint} binding
+ * uses too). Settings → Webhooks shows every one. An endpoint stops being the
+ * key's when a person points it elsewhere, adds events to it or turns it back on
+ * there, and that can happen while a request is under way: so each write locks
+ * the endpoint and asks again (current()).
+ *
  * A key is only ever told about records it could read: an endpoint is sent
  * only events for resources whoever set it up may read (WebhookDeliveries),
  * and the delivery log shows a key only those rows.
@@ -42,7 +51,7 @@ class WebhookEndpointController extends ApiController
 
     public function index(Request $request): AnonymousResourceCollection
     {
-        $query = WebhookEndpoint::query();
+        $query = WebhookEndpoint::query()->registeredBy($this->apiKey());
 
         $this->applyApiListFilters($query, $request, ListConfig::for('webhook-endpoints'));
 
@@ -57,7 +66,7 @@ class WebhookEndpointController extends ApiController
     public function store(StoreWebhookEndpointRequest $request): JsonResponse
     {
         ['endpoint' => $endpoint, 'secret' => $secret] = app(SaveWebhookEndpoint::class)
-            ->handle($this->company(), $request->validated(), null, $this->actor(), $this->apiKey());
+            ->handle($this->company(), $request->validated(), null, $this->actor(), $this->apiKey(), CheckWebhookAddress::result($request));
 
         IdempotencyClaims::seal();
 
@@ -67,14 +76,14 @@ class WebhookEndpointController extends ApiController
     public function update(UpdateWebhookEndpointRequest $request, WebhookEndpoint $webhookEndpoint): WebhookEndpointResource
     {
         ['endpoint' => $endpoint] = $this->posting(fn (): array => app(SaveWebhookEndpoint::class)
-            ->handle($this->company(), $request->validated(), $webhookEndpoint, $this->actor(), $this->apiKey()));
+            ->handle($this->company(), $request->validated(), $this->current($webhookEndpoint), $this->actor(), $this->apiKey(), CheckWebhookAddress::result($request)));
 
         return new WebhookEndpointResource($endpoint);
     }
 
     public function destroy(WebhookEndpoint $webhookEndpoint): JsonResponse
     {
-        $this->posting(fn () => app(DeleteWebhookEndpoint::class)->handle($webhookEndpoint, $this->actor(), $this->apiKey()));
+        $this->posting(fn () => app(DeleteWebhookEndpoint::class)->handle($this->current($webhookEndpoint), $this->actor(), $this->apiKey()));
 
         return response()->json(null, 204);
     }
@@ -89,7 +98,7 @@ class WebhookEndpointController extends ApiController
             $this->conflict("This endpoint is {$webhookEndpoint->status->value}, so nothing is sent to it. Set its status to active first.");
         }
 
-        $delivery = $this->posting(fn () => app(SendWebhookPing::class)->handle($webhookEndpoint));
+        $delivery = $this->posting(fn () => app(SendWebhookPing::class)->handle($this->current($webhookEndpoint)));
 
         // The job is queued once the write above has committed. On the sync
         // queue it has run by now, so read what came of it.
@@ -102,11 +111,15 @@ class WebhookEndpointController extends ApiController
      */
     public function rotate(WebhookEndpoint $webhookEndpoint): WebhookEndpointResource
     {
-        $secret = $this->posting(fn (): string => app(RotateWebhookEndpointSecret::class)->handle($webhookEndpoint, $this->actor(), $this->apiKey()));
+        [$endpoint, $secret] = $this->posting(function () use ($webhookEndpoint): array {
+            $endpoint = $this->current($webhookEndpoint);
+
+            return [$endpoint, app(RotateWebhookEndpointSecret::class)->handle($endpoint, $this->actor(), $this->apiKey())];
+        });
 
         IdempotencyClaims::seal();
 
-        return (new WebhookEndpointResource($webhookEndpoint))->withSecret($secret);
+        return (new WebhookEndpointResource($endpoint))->withSecret($secret);
     }
 
     /**
@@ -118,20 +131,30 @@ class WebhookEndpointController extends ApiController
      */
     public function deliveries(Request $request, WebhookEndpoint $webhookEndpoint): AnonymousResourceCollection
     {
-        $readable = ApiReadableResources::forKey($this->apiKey() ?? abort(401), $this->company());
+        $readable = ApiReadableResources::forKey($this->apiKey(), $this->company());
 
         $query = $webhookEndpoint->deliveries()->getQuery()
+            ->with('endpoint')
             ->orderByDesc('id')
             ->where(fn (Builder $visible) => $visible->whereNull('resource')->orWhereIn('resource', $readable));
 
         return WebhookDeliveryResource::collection($this->paginateApi($query, $request));
     }
 
-    private function apiKey(): ?CompanyApiKey
+    /**
+     * The endpoint as it is now, locked until the write is over, if it is still
+     * the key's. Call inside posting().
+     */
+    private function current(WebhookEndpoint $endpoint): WebhookEndpoint
+    {
+        return WebhookEndpoint::query()->registeredBy($this->apiKey())->lockForUpdate()->find($endpoint->id) ?? abort(404);
+    }
+
+    private function apiKey(): CompanyApiKey
     {
         $key = app()->bound('current_api_key') ? app('current_api_key') : null;
 
-        return $key instanceof CompanyApiKey ? $key : null;
+        return $key instanceof CompanyApiKey ? $key : abort(401);
     }
 
     /**
@@ -139,7 +162,7 @@ class WebhookEndpointController extends ApiController
      */
     private function actor(): ?User
     {
-        $actor = $this->apiKey()?->createdByUser;
+        $actor = $this->apiKey()->createdByUser;
 
         return $actor instanceof User ? $actor : null;
     }

@@ -38,6 +38,16 @@ return [
     */
     'heavy' => env('HEAVY_QUEUE') ?: null,
 
+    /*
+    | The queue for outbound webhooks. Each one calls an address a member typed,
+    | which may never answer, so a worker that takes them last is never held up
+    | by more than the one it is on: php artisan queue:work --queue=default,webhooks
+    | The Docker and DigitalOcean setups do that. Empty, the default queue takes
+    | them, a few per organization at a time. Name one only once a worker listens
+    | to it, or webhooks are never sent.
+    */
+    'webhooks' => env('WEBHOOKS_QUEUE') ?: null,
+
     'connections' => [
 
         'sync' => [

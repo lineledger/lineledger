@@ -20,9 +20,9 @@ use Tests\Support\Webhooks\LoopbackReceiver;
 |--------------------------------------------------------------------------
 | Http::fake() sees the options the sender asks for, never what curl does
 | with them. These tests make real requests, to a listener this test starts
-| on 127.0.0.1 and nowhere else, to prove the two things that only show on
-| the wire: the connection goes to the address the guard checked and no
-| other, and an answer's body is not taken in.
+| on 127.0.0.1 and nowhere else, to prove the things that only show on the
+| wire: the connection goes to the address the guard checked and no other,
+| through no proxy, and an answer's body is not taken in.
 |
 | Skipped where a child process can't be started.
 */
@@ -112,6 +112,29 @@ it('aborts before a byte is sent when curl connects somewhere the guard did not 
     expect(Http::withOptions($checked->pinnedOptions())->timeout(5)->withBody('{}', 'application/json')->post($checked->url)->status())->toBe(204)
         ->and(array_column($this->receiver->hits(), 'path'))->toBe(['/ok']);
 });
+
+it('goes straight to the receiver when the server has an outbound proxy set', function (string $variable) {
+    // A proxy is given the name to look up for itself, past the checked address.
+    $proxy = LoopbackReceiver::start() ?? $this->markTestSkipped('A second loopback listener could not be started.');
+    $before = getenv($variable);
+    putenv("{$variable}=http://127.0.0.1:{$proxy->port}");
+
+    try {
+        // The setting is live: a request that says nothing about proxies uses it.
+        Http::timeout(5)->get("http://127.0.0.1:{$this->receiver->port}/ordinary");
+        expect(array_column($proxy->hits(), 'path'))->toBe(['/ordinary'])
+            ->and($this->receiver->hits())->toBe([]);
+
+        $delivery = ($this->deliver)(($this->endpoint)("http://receiver.test:{$this->receiver->port}/ok"));
+
+        expect($delivery->status)->toBe(WebhookDeliveryStatus::Succeeded)
+            ->and(array_column($this->receiver->hits(), 'path'))->toBe(['/ok'])
+            ->and($proxy->hits())->toHaveCount(1);
+    } finally {
+        putenv($before === false ? $variable : "{$variable}={$before}");
+        $proxy->stop();
+    }
+})->with(['ALL_PROXY', 'http_proxy', 'HTTP_PROXY']);
 
 it('does not follow a redirect', function () {
     $delivery = ($this->deliver)(($this->endpoint)("http://receiver.test:{$this->receiver->port}/redirect"));
