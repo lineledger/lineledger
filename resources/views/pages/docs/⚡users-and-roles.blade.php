@@ -204,7 +204,7 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
             {{ __('Balances need View balance. Without it, the Dashboard leaves out the cash, receivables, and payables cards, the Chart of accounts hides its Balance column, search results show no account balances, and the API and the AI assistant leave balances out of their answers. Net income and the Dashboard charts need access to financial reports, and each daily insight shows only to people who can open the report it links to.') }}
         </flux:text>
         <flux:text>
-            {{ __('Payroll names and wages are shown only to people who can open pay runs. Everyone else still sees payroll entries on the General Ledger, the Journal, the Transactions report, and the bank register, but as “Payroll” with the amount, without the employee’s name.') }}
+            {{ __('Payroll names and wages are shown only to people who can open pay runs. Everyone else still sees payroll entries on the General Ledger, the Journal, the Transactions report, the bank register, and bank reconciliations, but as “Payroll” with the amount, without the employee’s name.') }}
             {{ __('An API key and an AI assistant connection follow the same rule.') }}
         </flux:text>
 

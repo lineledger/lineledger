@@ -11,6 +11,7 @@ use App\Models\JournalLine;
 use App\Models\PayrollCheque;
 use App\Models\User;
 use App\Services\Posting\JournalPoster;
+use App\Services\Reconciliation\BankReconciliationService;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -78,6 +79,36 @@ function payrollRedactionCsv(Testable $page): string
     return (string) base64_decode((string) data_get($page->call('exportCsv')->effects, 'download.content'));
 }
 
+/** The text in a reconciliation's Excel download. */
+function payrollRedactionXlsx(Testable $page): string
+{
+    $path = (string) tempnam(sys_get_temp_dir(), 'xlsx');
+    file_put_contents($path, base64_decode((string) data_get($page->call('exportXlsx')->effects, 'download.content')));
+
+    $zip = new ZipArchive;
+    $zip->open($path);
+    $text = $zip->getFromName('xl/worksheets/sheet1.xml').$zip->getFromName('xl/sharedStrings.xml');
+    $zip->close();
+    unlink($path);
+
+    return html_entity_decode($text, ENT_QUOTES | ENT_XML1);
+}
+
+/** What a reconciliation's PDF is made from: the view exportPdf() names, with the page's own figures. */
+function payrollRedactionPdf(Testable $page): string
+{
+    $component = $page->instance();
+
+    return html_entity_decode(view('pdf.reconciliations.show', [
+        'company' => $component->company,
+        'rec' => $component->reconciliation,
+        'detail' => $component->detail,
+        'clearedBalance' => $component->clearedBalanceCents(),
+        'difference' => $component->differenceCents(),
+        'currency' => null,
+    ])->render(), ENT_QUOTES);
+}
+
 it('withholds payroll detail from the general ledger, on screen and in its exports', function () {
     $member = $this->actingAs($this->member)->get(route('reports.general-ledger', ['company' => $this->company->slug]))->assertOk();
     $member->assertDontSee('Jane Employee')->assertSee('Payroll')->assertSee('1,234.56')
@@ -121,6 +152,55 @@ it('withholds payroll memos and the entry link from the bank register', function
         ->assertDontSee('Jane Employee')->assertSee('Payroll')->assertSee('PAY-0007')->assertDontSee($showById);
 
     $this->actingAs($this->owner)->get($url)->assertSee('Jane Employee')->assertSee($showById);
+});
+
+it('withholds payroll memos and the entry link from a bank reconciliation, while it is open, once finished and in its downloads', function () {
+    $service = app(BankReconciliationService::class);
+    $showById = route('journal.show', ['company' => $this->company->slug, 'entry' => $this->entry->id]);
+    $line = $this->entry->lines()->where('account_id', $this->bank->id)->firstOrFail();
+
+    // A bank line with no text of its own falls back to its entry's, which names the employee.
+    $make = function (string $number, string $memo, int $cents, ?string $source): JournalEntry {
+        $entry = JournalEntry::create(['entry_no' => $number, 'entry_date' => $this->entry->entry_date->toDateString(), 'memo' => $memo, 'source_type' => $source, 'is_posted' => true]);
+        foreach ([[$this->expense, $cents, 0], [$this->bank, 0, $cents]] as $order => [$account, $debit, $credit]) {
+            JournalLine::create(['journal_entry_id' => $entry->id, 'account_id' => $account->id, 'debit_cents' => $debit, 'credit_cents' => $credit, 'line_order' => $order]);
+        }
+
+        return $entry;
+    };
+    $make('PAY-0008', 'Payroll cheque 8 — Jane Employee', 65_432, PayrollCheque::class);
+    $ordinary = $make('JE-0008', 'Office rent', 5_000, null);
+
+    $rec = $service->begin($this->bank, $this->company->currentDateTime()->addDay(), -(123_456 + 65_432 + 5_000));
+    $open = fn (User $viewer) => Livewire::actingAs($viewer)
+        ->test('pages::banking.reconcile', ['company' => $this->company])->set('account_id', $this->bank->id);
+
+    $page = $open($this->member)
+        ->assertSee('PAY-0007')->assertSee('PAY-0008')->assertSee('1,234.56')->assertSee('Payroll')->assertSee('Office rent')
+        ->assertDontSee('Jane Employee')->assertDontSee('Payroll cheque')->assertDontSeeHtml($showById.'"')
+        ->assertSeeHtml(route('journal.show', ['company' => $this->company->slug, 'entry' => $ordinary->id]).'"');
+    $open($this->owner)->assertSee('Payroll cheque 7 — Jane Employee')->assertSeeHtml($showById.'"');
+
+    // The member still reconciles it like any other line.
+    $page->call('toggleMark', $line->id);
+    expect($service->clearedBalanceCents($rec->refresh()))->toBe(-123_456);
+
+    $service->markLines($rec, JournalLine::query()->where('account_id', $this->bank->id)->pluck('id')->all());
+    $rec = $service->complete($rec->refresh());
+    $finished = fn (User $viewer) => Livewire::actingAs($viewer)
+        ->test('pages::banking.reconciliation-show', ['company' => $this->company, 'reconciliation' => $rec]);
+
+    $finished($this->member)
+        ->assertSee('PAY-0007')->assertSee('PAY-0008')->assertSee('1,234.56')->assertSee('Payroll')->assertSee('Office rent')
+        ->assertDontSee('Jane Employee')->assertDontSee('Payroll cheque')->assertDontSeeHtml($showById.'"');
+    $finished($this->owner)->assertSee('Payroll cheque 7 — Jane Employee')->assertSeeHtml($showById.'"');
+
+    foreach (['payrollRedactionCsv', 'payrollRedactionXlsx', 'payrollRedactionPdf'] as $download) {
+        expect($download($finished($this->member)))
+            ->toContain('PAY-0007')->toContain('Office rent')->toContain('Payroll')
+            ->not->toContain('Jane Employee')->not->toContain('Payroll cheque')
+            ->and($download($finished($this->owner)))->toContain('Jane Employee');
+    }
 });
 
 it('withholds payroll memos and the entry link from the journal list, and its memo search', function () {

@@ -3,6 +3,7 @@
 namespace App\Support\Access;
 
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Models\PayrollCheque;
 use App\Models\PayrollRemittance;
 use App\Models\PayRun;
@@ -15,8 +16,9 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * net-pay line, its memo, the link through to the pay run — is shown only to
  * members who can open pay runs (PermissionSet::seesPayrollDetail()). Everyone
  * else who reads the ledger (the journal, the general ledger, the
- * transactions report, the bank register) sees such lines as "Payroll", with
- * no name and no link. Amounts stay, so balances and totals still foot.
+ * transactions report, the bank register, bank reconciliations) sees such
+ * lines as "Payroll", with no name and no link. Amounts stay, so balances and
+ * totals still foot.
  *
  * Journal lists (the web journal, GET /api/v1/journal-entries) show one row
  * per entry: a withheld one keeps its number, date, status and totals, reads
@@ -125,6 +127,17 @@ final class PayrollDetail
         }
 
         return JournalEntry::query()->whereKey($reversed->reverses_entry_id)->value('source_type');
+    }
+
+    /**
+     * A bank line's text as the viewer may see it: its own memo or, without
+     * one, its entry's.
+     */
+    public static function lineMemo(JournalLine $line, PermissionSet $viewer): ?string
+    {
+        return self::hidesEntry($line->journalEntry, $viewer)
+            ? self::label()
+            : ($line->memo ?? $line->journalEntry?->memo);
     }
 
     /**
