@@ -44,11 +44,12 @@ use Illuminate\Support\Facades\DB;
  * {@see DepositPoster} and {@see SalesReceiptRefunds} look with locking reads,
  * which see rows committed since the transaction began.
  *
- * The order covers these rows only. MySQL's locking reads also lock the gap an
- * absent row would go in, so a guard can make an unrelated deposit being saved
- * at that moment wait for it; a transaction that had already locked something
- * else the guard's transaction needs (the organization's entry numbers) could
- * still meet it head on, and MySQL would then roll one of the two back.
+ * The order covers these rows only, and writes lock others. Numbering a new
+ * document locks the newest one of its kind, and MySQL's locking reads also lock
+ * the gap an absent row would go in. So a check that a receipt is on no deposit
+ * can meet an unrelated new deposit head on, when that one holds the newest
+ * deposit's row. MySQL then rolls one of the two back, and transaction() runs it
+ * again from the start.
  */
 final class ReceiptRowLocks
 {
@@ -58,6 +59,10 @@ final class ReceiptRowLocks
      * then the document, which is loaded from its locked row. For a document of
      * any other kind, or a new one, it is a plain transaction after the locks on
      * the receipts $lines name.
+     *
+     * $write runs a second time when the database gives the first up to a
+     * deadlock, unless the caller is in a transaction of its own (only that can
+     * be run again then), so it must do nothing a rollback doesn't undo.
      *
      * @template TReturn
      *
@@ -80,7 +85,7 @@ final class ReceiptRowLocks
             }
 
             return $write();
-        });
+        }, attempts: 2);
     }
 
     /**
