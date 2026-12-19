@@ -44,7 +44,8 @@ Route::get('v1/openapi.json', OpenApiController::class)->name('api.v1.openapi');
 // one-time code its redirect address received for an API key. The only write
 // under /api/v1 without a key, so it has none of the key middleware below (no
 // Idempotency-Key either: claims belong to a key, and a code works once
-// anyway) and its own, much tighter, limit per address.
+// anyway) and its own, much tighter, limit per address. It takes the
+// organization's write lock itself, once the code says which organization.
 Route::post('v1/connect/token', ConnectTokenController::class)
     ->middleware([EnsureConnectLinkEnabled::class, 'throttle:connect-token'])
     ->name('api.v1.connect.token');

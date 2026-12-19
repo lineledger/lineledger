@@ -182,6 +182,7 @@ it('describes sales receipts and webhook endpoints when a link asks for them', f
     // Both joined the API in the same release as the connect link. The screen
     // words every scope from the ApiResource enum, so each is described the day
     // it exists: by name when asked for alone, and among what its domain covers.
+    // Webhook endpoints are under no domain, so "settings" must not promise them.
     $id = ConnectLink::pending(['scopes' => 'sales-receipts:write,webhook-endpoints:write,sales:read,settings:read']);
 
     connectConsentScreen($this->owner, $this->company, $id)
@@ -193,7 +194,8 @@ it('describes sales receipts and webhook endpoints when a link asks for them', f
         ->assertSee('Sales: read')
         ->assertSee('Customers, Sales orders, Invoices, Receipts, Sales receipts, Credit memos')
         ->assertSee('Settings: read')
-        ->assertSee('Payment terms, Payment methods, Webhook endpoints')
+        ->assertSee('Payment terms, Payment methods')
+        ->assertDontSee('Payment methods, Webhook endpoints')
         ->assertDontSeeHtml('data-test="connect-role-limits"');
 });
 

@@ -863,7 +863,8 @@ and ask them to revoke the old one.
   they approved.
 - **A webhook endpoint the key registers** ([§2.6](#26-webhooks)) stops with the
   key: it is paused when the key is revoked, by the person or by a repeated
-  exchange.
+  exchange. To register one, the link has to ask for `webhook-endpoints:write` by
+  name, as in `sales:write,webhook-endpoints:write`: no other scope includes it.
 - **`POST /connect/token` can't be an operation of a batch**
   ([§2.7](#27-batch-many-operations-in-one-request)): a batch reaches only endpoints
   that take a key. Sent as one, it is refused with a `422` in its place and the code

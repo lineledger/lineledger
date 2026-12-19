@@ -35,6 +35,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\Api\WatchApiWriteLocks;
 use Tests\Support\Backup\BackupRoundTrip;
+use Tests\Support\Connect\ConnectLink;
 
 /*
  * API writes are taken one at a time per organization: each begins its
@@ -170,13 +171,18 @@ it('begins every write route of the API with the organization\'s lock', function
     $write('POST', "bank-reconciliations/{$reconciliation}/complete");
     $write('DELETE', "bank-reconciliations/{$reconciliation}");
 
+    $owner = User::factory()->create();
+    $this->company->members()->attach($owner, ['role' => CompanyRole::Owner->value]);
+    $write('POST', 'connect/token', ConnectLink::exchange(ConnectLink::approve($this->company, $owner)));
     $write('POST', 'batch', ['operations' => [['method' => 'POST', 'path' => '/customers', 'body' => ['display_name' => 'In a batch']]]]);
 
     $routes = collect(Route::getRoutes()->getRoutes())
         ->filter(fn ($route) => str_starts_with((string) $route->uri(), 'api/') && array_diff($route->methods(), ['GET', 'HEAD', 'OPTIONS']) !== []);
 
     expect($routes->map->getName()->diff(WatchApiWriteLocks::writtenRoutes())->values()->all())->toBe([], 'write routes this walk leaves out: add them')
-        ->and($routes->reject(fn ($route) => in_array('api.write_lock', $route->gatherMiddleware(), true))->map->uri()->values()->all())->toBe([])
+        ->and($routes->reject(fn ($route) => in_array('api.write_lock', $route->gatherMiddleware(), true))->map->uri()->values()->all())
+        // No key says whose it is, so ExchangeConnectCode takes the lock once the code has.
+        ->toBe(['api/v1/connect/token'])
         ->and(WatchApiWriteLocks::violations())->toBe([]);
 });
 
