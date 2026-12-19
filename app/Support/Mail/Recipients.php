@@ -39,6 +39,25 @@ final class Recipients
     }
 
     /**
+     * The CC list with $email added, unless it is blank or the message already
+     * goes to it, whatever the capitals.
+     *
+     * @param  list<string>  $cc
+     * @param  array<int, string>  ...$others  The To and BCC lists.
+     * @return list<string>
+     */
+    public static function withCopyTo(?string $email, array $cc, array ...$others): array
+    {
+        $already = array_map(mb_strtolower(...), array_merge($cc, ...array_values($others)));
+
+        if (blank($email) || in_array(mb_strtolower($email), $already, true)) {
+            return $cc;
+        }
+
+        return [...$cc, $email];
+    }
+
+    /**
      * @param  array<int, string>  ...$lists
      *
      * @throws ValidationException

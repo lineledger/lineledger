@@ -4,6 +4,7 @@ namespace App\Actions\MasterData;
 
 use App\Enums\RecurrenceFrequency;
 use App\Models\MembershipLevel;
+use App\Models\TaxCode;
 
 /**
  * Creates or updates a membership level (tier). Shared by the Livewire settings
@@ -16,6 +17,7 @@ use App\Models\MembershipLevel;
  *   revenue_account_id:  ?int
  *   default_terms_id:    ?int
  *   default_tax_code_id: ?int
+ *   default_secondary_tax_code_id: ?int (a second default, e.g. QST beside GST)
  *   is_active:           ?bool
  */
 final class SaveMembershipLevel
@@ -27,10 +29,17 @@ final class SaveMembershipLevel
     {
         $attributes = ['name' => $data['name']];
 
-        foreach (['default_dues_cents', 'billing_frequency', 'revenue_account_id', 'default_terms_id', 'default_tax_code_id'] as $key) {
+        foreach (['default_dues_cents', 'billing_frequency', 'revenue_account_id', 'default_terms_id'] as $key) {
             if (array_key_exists($key, $data)) {
                 $attributes[$key] = $data[$key];
             }
+        }
+
+        if (array_key_exists('default_tax_code_id', $data) || array_key_exists('default_secondary_tax_code_id', $data)) {
+            [$attributes['default_tax_code_id'], $attributes['default_secondary_tax_code_id']] = TaxCode::compactPair(
+                array_key_exists('default_tax_code_id', $data) ? $data['default_tax_code_id'] : $level?->default_tax_code_id,
+                array_key_exists('default_secondary_tax_code_id', $data) ? $data['default_secondary_tax_code_id'] : $level?->default_secondary_tax_code_id,
+            );
         }
 
         if (array_key_exists('is_active', $data)) {

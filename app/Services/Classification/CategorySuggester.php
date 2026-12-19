@@ -73,12 +73,15 @@ class CategorySuggester
 
         if ($contact->default_expense_account_id !== null
             && $this->isUsable($companyId, (int) $contact->default_expense_account_id)) {
+            [$taxCodeId, $secondaryTaxCodeId] = $this->usableTaxPair($companyId, $contact->default_tax_code_id, $contact->default_secondary_tax_code_id);
+
             return new CategorySuggestion(
                 accountId: (int) $contact->default_expense_account_id,
-                taxCodeId: $this->usableTaxCodeId($companyId, $contact->default_tax_code_id),
+                taxCodeId: $taxCodeId,
                 confidence: 95,
                 reason: __('Default category for :name.', ['name' => $contact->display_name]),
                 source: CategorySuggestion::SOURCE_CONTACT_DEFAULT,
+                secondaryTaxCodeId: $secondaryTaxCodeId,
             );
         }
 
@@ -88,37 +91,38 @@ class CategorySuggester
             return null;
         }
 
-        [$accountId, $taxCodeId, $count] = $this->rank($companyId, $records);
+        [$accountId, $taxCodeIds, $count] = $this->rank($companyId, $records);
 
         if ($accountId === null) {
             return null;
         }
 
+        [$taxCodeId, $secondaryTaxCodeId] = $this->usableTaxPair($companyId, ...$taxCodeIds);
+
         return new CategorySuggestion(
             accountId: $accountId,
-            taxCodeId: $this->usableTaxCodeId($companyId, $taxCodeId),
+            taxCodeId: $taxCodeId,
             confidence: min(85, 60 + $count * 5),
             reason: __('You usually file :name here.', ['name' => $contact->display_name]),
             source: CategorySuggestion::SOURCE_HISTORY,
+            secondaryTaxCodeId: $secondaryTaxCodeId,
         );
     }
 
     /**
-     * The contact's explicit default purchase tax code, when it is still an
-     * active purchase code — independent of whether they have a default account.
+     * The contact's explicit default purchase tax codes, those still active
+     * purchase codes — independent of whether they have a default account.
+     *
+     * @return array{0: ?int, 1: ?int}
      */
-    public function defaultTaxCodeFor(int $companyId, ?int $contactId): ?int
+    public function defaultTaxCodesFor(int $companyId, ?int $contactId): array
     {
-        if ($contactId === null) {
-            return null;
-        }
-
-        $taxCodeId = Contact::query()
+        $contact = $contactId === null ? null : Contact::query()
             ->where('company_id', $companyId)
             ->whereKey($contactId)
-            ->value('default_tax_code_id');
+            ->first(['id', 'default_tax_code_id', 'default_secondary_tax_code_id']);
 
-        return $this->usableTaxCodeId($companyId, $taxCodeId);
+        return $this->usableTaxPair($companyId, $contact?->default_tax_code_id, $contact?->default_secondary_tax_code_id);
     }
 
     /**
@@ -358,6 +362,20 @@ class CategorySuggester
     }
 
     /**
+     * Both codes of a pair that are still usable; a usable second one moves up
+     * when the first is not.
+     *
+     * @return array{0: ?int, 1: ?int}
+     */
+    private function usableTaxPair(int $companyId, mixed $primary, mixed $secondary): array
+    {
+        return TaxCode::compactPair(
+            $this->usableTaxCodeId($companyId, $primary),
+            $this->usableTaxCodeId($companyId, $secondary),
+        );
+    }
+
+    /**
      * @return Collection<int, int>
      */
     private function usableTaxCodeIds(int $companyId): Collection
@@ -372,9 +390,9 @@ class CategorySuggester
 
     /**
      * Prior posted, non-voided bills/expenses for the contact, flattened to one
-     * record per line: {account_id, tax_code_id, date}, most recent first.
+     * record per line: {account_id, tax_code_ids, date}, most recent first.
      *
-     * @return list<array{account_id: int, tax_code_id: ?int, date: string}>
+     * @return list<array{account_id: int, tax_code_ids: array{0: ?int, 1: ?int}, date: string}>
      */
     private function contactHistoryRecords(int $companyId, int $contactId): array
     {
@@ -389,7 +407,7 @@ class CategorySuggester
             ->orderByDesc('expense_date')
             ->orderByDesc('id')
             ->limit($maxRows)
-            ->with('lines:id,expense_id,account_id,tax_code_id')
+            ->with('lines:id,expense_id,account_id,tax_code_id,secondary_tax_code_id')
             ->get(['id', 'expense_date']);
 
         $bills = Bill::query()
@@ -401,7 +419,7 @@ class CategorySuggester
             ->orderByDesc('bill_date')
             ->orderByDesc('id')
             ->limit($maxRows)
-            ->with('lines:id,bill_id,account_id,tax_code_id')
+            ->with('lines:id,bill_id,account_id,tax_code_id,secondary_tax_code_id')
             ->get(['id', 'bill_date']);
 
         $records = [];
@@ -411,7 +429,7 @@ class CategorySuggester
             foreach ($expense->lines as $line) {
                 $records[] = [
                     'account_id' => (int) $line->account_id,
-                    'tax_code_id' => $line->tax_code_id !== null ? (int) $line->tax_code_id : null,
+                    'tax_code_ids' => TaxCode::compactPair($line->tax_code_id, $line->secondary_tax_code_id),
                     'date' => $date,
                 ];
             }
@@ -422,7 +440,7 @@ class CategorySuggester
             foreach ($bill->lines as $line) {
                 $records[] = [
                     'account_id' => (int) $line->account_id,
-                    'tax_code_id' => $line->tax_code_id !== null ? (int) $line->tax_code_id : null,
+                    'tax_code_ids' => TaxCode::compactPair($line->tax_code_id, $line->secondary_tax_code_id),
                     'date' => $date,
                 ];
             }
@@ -435,11 +453,11 @@ class CategorySuggester
 
     /**
      * Rank flattened history records: most-used account wins, ties broken by the
-     * most recent occurrence; the winning account's most common tax code rides
-     * along. Records are assumed pre-sorted most-recent first.
+     * most recent occurrence; the winning account's most common tax (one code, or a
+     * pair such as GST and QST) rides along. Records are assumed pre-sorted most-recent first.
      *
-     * @param  list<array{account_id: int, tax_code_id: ?int, date: string}>  $records
-     * @return array{0: ?int, 1: ?int, 2: int} [accountId, taxCodeId, count]
+     * @param  list<array{account_id: int, tax_code_ids: array{0: ?int, 1: ?int}, date: string}>  $records
+     * @return array{0: ?int, 1: array{0: ?int, 1: ?int}, 2: int} [accountId, taxCodeIds, count]
      */
     private function rank(int $companyId, array $records): array
     {
@@ -459,14 +477,14 @@ class CategorySuggester
 
             $byAccount[$accountId]['count']++;
 
-            if ($record['tax_code_id'] !== null) {
-                $taxId = $record['tax_code_id'];
-                $byAccount[$accountId]['tax'][$taxId] = ($byAccount[$accountId]['tax'][$taxId] ?? 0) + 1;
+            if ($record['tax_code_ids'][0] !== null) {
+                $pair = implode(':', array_filter($record['tax_code_ids']));
+                $byAccount[$accountId]['tax'][$pair] = ($byAccount[$accountId]['tax'][$pair] ?? 0) + 1;
             }
         }
 
         if ($byAccount === []) {
-            return [null, null, 0];
+            return [null, [null, null], 0];
         }
 
         uasort($byAccount, fn (array $a, array $b): int => $b['count'] <=> $a['count'] ?: $a['first_index'] <=> $b['first_index']);
@@ -474,13 +492,14 @@ class CategorySuggester
         $winnerId = (int) array_key_first($byAccount);
         $winner = $byAccount[$winnerId];
 
-        $taxCodeId = null;
+        $taxCodeIds = [null, null];
         if ($winner['tax'] !== []) {
             arsort($winner['tax']);
-            $taxCodeId = (int) array_key_first($winner['tax']);
+            [$primary, $secondary] = [...explode(':', (string) array_key_first($winner['tax'])), null];
+            $taxCodeIds = TaxCode::compactPair($primary, $secondary);
         }
 
-        return [$winnerId, $taxCodeId, (int) $winner['count']];
+        return [$winnerId, $taxCodeIds, (int) $winner['count']];
     }
 
     /**

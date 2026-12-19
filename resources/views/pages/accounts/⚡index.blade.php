@@ -1225,23 +1225,7 @@ new #[Title('Chart of Accounts')] class extends Component {
             @if ($this->showDefaultTaxCodeField)
                 <flux:field>
                     <flux:label>{{ __('Default tax codes') }}</flux:label>
-                    <flux:dropdown>
-                        <flux:button
-                            variant="outline"
-                            icon:trailing="chevron-down"
-                            class="w-full justify-between font-normal"
-                            data-test="account-default-tax-code-select"
-                        >
-                            <span class="truncate">{{ $this->taxCodeOptions->whereIn('id', $form_default_tax_code_ids)->map->label()->implode(', ') ?: __('— None —') }}</span>
-                        </flux:button>
-                        <flux:menu>
-                            <flux:menu.checkbox.group wire:model.live="form_default_tax_code_ids">
-                                @foreach ($this->taxCodeOptions as $taxCode)
-                                    <flux:menu.checkbox value="{{ $taxCode->id }}" :disabled="count($form_default_tax_code_ids) === 2 && ! in_array($taxCode->id, $form_default_tax_code_ids)" keep-open>{{ $taxCode->label() }} — {{ $taxCode->displayName() }}</flux:menu.checkbox>
-                                @endforeach
-                            </flux:menu.checkbox.group>
-                        </flux:menu>
-                    </flux:dropdown>
+                    <x-tax-picker model="form_default_tax_code_ids" :options="$this->taxCodeOptions" :selected="$form_default_tax_code_ids" :empty="__('— None —')" named test="account-default-tax-code-select" />
                     <flux:description>{{ __('Pre-selected on transaction lines posting to this account. Pick up to two (e.g. GST and QST) — each is applied separately on the line.') }}</flux:description>
                     <flux:error name="form_default_tax_code_ids" />
                 </flux:field>

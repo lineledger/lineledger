@@ -56,11 +56,17 @@ it('reads payroll memos as "Payroll" for a key whose creator cannot open pay run
     // Its void copies the memos but has no source of its own.
     $reversal = app(JournalPoster::class)->void($entry);
 
+    // And a reversal of that void, as releases before 1.5.0 could write.
+    $again = JournalEntry::create(['entry_no' => 'REV-AGAIN', 'entry_date' => $company->currentDateTime()->toDateString(), 'reverses_entry_id' => $reversal->id, 'is_posted' => true]);
+    JournalLine::create(['journal_entry_id' => $again->id, 'account_id' => $expense->id, 'debit_cents' => 123_456, 'credit_cents' => 0, 'memo' => 'Net pay', 'line_order' => 0]);
+    JournalLine::create(['journal_entry_id' => $again->id, 'account_id' => $bank->id, 'debit_cents' => 0, 'credit_cents' => 123_456, 'memo' => 'Payroll cheque 7 — Jane Employee', 'line_order' => 1]);
+
     $activity = fn (): string => (string) (new AccountBalanceTool)->handle(new Request(['account' => $bank->code, 'period' => 'ytd']))->content();
 
     expect($activity())->not->toContain('Jane Employee')
         ->toContain('PAY-0007')
         ->toContain($reversal->entry_no)
+        ->toContain('REV-AGAIN')
         ->toContain('— Payroll');
 
     $membership->update(['sections' => [Section::Accounting->value, Section::Reports->value, Section::Payroll->value]]);

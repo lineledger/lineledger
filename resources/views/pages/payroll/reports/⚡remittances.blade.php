@@ -1,5 +1,6 @@
 <?php
 
+use App\Contracts\ClientSafeException;
 use App\Enums\PermissionAction;
 use App\Enums\RemittanceStatus;
 use App\Livewire\Attributes\Requires;
@@ -51,8 +52,15 @@ new #[Title('Remittance history')] class extends Component {
             return;
         }
 
-        $poster->void($remittance);
-        unset($this->remittances);
+        try {
+            $poster->void($remittance);
+        } catch (ClientSafeException $e) {
+            Flux::toast(variant: 'danger', text: $e->clientSafeMessage());
+
+            return;
+        } finally {
+            unset($this->remittances);
+        }
 
         Flux::toast(variant: 'success', text: __('Remittance voided.'));
     }

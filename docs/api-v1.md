@@ -505,8 +505,14 @@ its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
 }
 ```
 
-A key never does more than the person who created it may do in the organization:
-when their role doesn't allow it, the `403` is `insufficient-permission` instead.
+**A key can do no more than the person who created it.** Whatever its scopes, it is
+held to what that person may do in the organization today (**Settings → Users and
+roles**): an action they can't take answers `403`
+`insufficient-permission`, and what they can't see is left out
+(`balance_cents` on accounts is `null` without View balance; see also
+[Payroll entries](#payroll-entries)). It stops working when they leave. A key with no
+recorded creator, such as one made from the server's console, has its scopes as its
+only limit.
 
 **Changing a key's scopes.** Editing a key under **Settings → Security → API keys**
 changes what it may do without changing the token. Anyone who may manage API keys can
@@ -1000,7 +1006,8 @@ GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042
 
 Every numbered document except sales orders takes its number on create. Omit the
 field and the server assigns the next free number in the organization's own format
-(`INV-000124`, `DEP-000012`, …), skipping any that already exist.
+(`INV-000124`, `DEP-000012`, …), skipping any that already exist. A number
+you supply can be up to 40 characters long; a longer one is a `422` naming the field.
 
 | Resource | Field | On `PATCH`/`PUT` |
 |---|---|---|
@@ -1974,6 +1981,41 @@ Posting is atomic with creation: if the post fails (locked period, unbalanced
 entry, zero total), the document the request just created is rolled back too.
 Nothing partial persists.
 
+### Payroll entries
+
+A pay run, a payroll cheque and a payroll remittance each post a journal entry, and so
+does voiding one. As in the web app, only people who can open pay runs see into them, so
+a key made by anyone else gets them **withheld**. `GET /journal-entries` still lists each
+one, and the totals are the real ones, so the debits and credits you add up across
+entries match the ledger:
+
+| Field | On a withheld entry |
+|---|---|
+| `id`, `entry_no`, `entry_date`, `is_posted`, `status`, `posted_at`, `voided_at` | As usual. |
+| `total_debits_cents`, `total_credits_cents` | As usual. |
+| `memo` | `"Payroll"`, in the server's language. |
+| `lines` | `[]` |
+| `reversed_by_entry_id`, `reverses_entry_id` | `null` |
+
+The lines are left out altogether, not just their names: a pay run has a wage line and a
+net-pay line for each employee, so the amounts alone are what people were paid.
+`search` finds a withheld entry by its `entry_no` only. Reading one by id answers `403`,
+and so do `PATCH`, `DELETE`, `post` and `void` on it:
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/insufficient-permission",
+  "title": "Insufficient permission",
+  "status": 403,
+  "detail": "This is a payroll entry, and the person who created this API key can't open pay runs in the organization.",
+  "message": "This is a payroll entry, and the person who created this API key can't open pay runs in the organization."
+}
+```
+
+An entry with no `lines` and totals above zero is a withheld one. Account balances added
+up from `lines` therefore miss payroll for such a key: read `balance_cents` from
+`GET /accounts` instead, or use a key made by someone who can open pay runs.
+
 ### 4.1 Drafts
 
 `"post": false` on any create leaves the document unposted:
@@ -2398,7 +2440,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `400` | `connect-code-invalid` | `POST /connect/token` only: the code can't be swapped for a key ([§1.4](#14-connect-link-a-key-without-copy-and-paste)). |
 | `401` | `unauthenticated` | Missing, unknown, revoked or expired API key. |
 | `403` | `insufficient-scope` | The key is valid but lacks the required scope. |
-| `403` | `insufficient-permission` | The key's creator may not do this in the organization. |
+| `403` | `insufficient-permission` | The key's creator may not do this in the organization, which includes opening a [payroll entry](#payroll-entries) without access to pay runs. |
 | `403` | `organization-read-only` | The organization is read-only; its keys can only read. |
 | `404` | `connect-link-disabled` | `POST /connect/token` only: the connect link is turned off on this installation ([§1.4](#14-connect-link-a-key-without-copy-and-paste)). |
 | `404` | `not-found` | No such record **in this company** (also returned for a wrong-role contact). |
