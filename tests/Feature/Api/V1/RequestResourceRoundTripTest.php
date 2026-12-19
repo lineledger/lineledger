@@ -234,6 +234,15 @@ it('covers every API resource, and reads real rules and real fields', function (
             ->and(roundTripReturned($resource))->toContain('id', 'row_version');
     }
 
+    // A sale as another system charged it (1.6.0): each of these is taken and
+    // given back by every document that posts sales tax.
+    foreach (['Invoice', 'SalesReceipt', 'CreditMemo'] as $resource) {
+        foreach (['prices_include_tax', 'lines.*.tax_override_cents', 'lines.*.secondary_tax_override_cents', 'lines.*.line_discount_cents'] as $field) {
+            expect(roundTripAccepted($resource))->toContain($field)
+                ->and(roundTripReturned($resource))->toContain($field);
+        }
+    }
+
     // The scan sees nested objects and lines, and would see the bug it was written for.
     expect(roundTripAccepted('Contact'))->toContain('account_no', 'default_expense_account_id', 'billing_address.line1')
         ->and(roundTripReturned('Contact'))->toContain('account_no', 'default_expense_account_id', 'billing_address.line1', 'shipping_address.country')

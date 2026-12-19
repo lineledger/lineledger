@@ -31,15 +31,26 @@ those requests in one call.
 ## What's new in 1.6.0 for integrators
 
 Nothing was removed or renamed. A request that worked before gets a different answer
-in these cases only. Parameters and fields that used to be ignored are now read: the
-list filters under "Exact-match filters on lists" below, the sales-line fields under
-"Line discounts", and on a deposit line `class_id`, `location_id` and
-`sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
-`account_id` it also carries). An array sent as `per_page` is refused where it was
-read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
-longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
-deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
-below). The spec got stricter and more complete:
+in these cases only:
+
+- **It sent something that used to be ignored and is now read**: the list filters
+  ("Exact-match filters on lists" below) and `updated_since`; the discount, markup,
+  date, class and location fields of a sales line and an invoice's own discount
+  ("Line discounts"); a stated tax, `prices_include_tax` or a discount amount on an
+  invoice or credit memo ("Tax as it was charged"); `qty_ordered` on a sales order
+  line with no `quantity`; `class_id`, `location_id` and `sales_receipt_id` on a
+  deposit line (a line that names a sales receipt is a receipt line, whatever
+  `account_id` it also carries); or an `If-Match` or `Idempotency-Key` header.
+- **It sent an array as `per_page`**, which is refused where it was read as 1 (see
+  "A malformed list parameter").
+- **It changed a payment that a deposit holds, or put a foreign-currency payment on a
+  deposit.** A held payment can no longer be voided, re-amounted or moved to another
+  account, and a foreign-currency payment can no longer go on a deposit. Both used to
+  succeed and leave the books wrong (see "A receipt on a deposit").
+- **Its lines were saved in another order than it sent them** (see "Lines keep the
+  order you send them").
+
+The spec also got stricter and more complete. Everything that changed:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.
@@ -179,9 +190,10 @@ below). The spec got stricter and more complete:
   the tax for each of its tax codes, used in place of the computed amount.
   `prices_include_tax` on the document makes its prices gross, with the tax taken out of
   each line's amount, so a line's total is exactly quantity × price. And a line's
-  discount can be an amount, as a coupon is: `line_discount_cents` with no percentage,
-  which on these three documents is no longer a `422`. All three are returned on every
-  read. See [Recording tax as it was charged](#recording-tax-as-it-was-charged).
+  discount can be an amount, as a coupon is: `line_discount_cents` with no percentage.
+  All three are returned on every read. **If you already send any of these fields** on
+  an invoice or a credit memo, they were ignored before: they take effect now. See
+  [Recording tax as it was charged](#recording-tax-as-it-was-charged).
 - **A receipt on a deposit is protected.** Customer payments (`/receipts`) and sales
   receipts report a read-only `deposit_id`: the deposit that has moved them from
   Undeposited Funds to the bank. While it is set, voiding the receipt, or changing

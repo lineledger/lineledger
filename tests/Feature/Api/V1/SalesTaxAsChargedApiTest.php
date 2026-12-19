@@ -420,6 +420,59 @@ it('records an online order to the cent: a coupon, two taxes as charged and tax-
         ->assertJsonPath('data.lines.1.line_subtotal_cents', 759);
 });
 
+it('records a sales receipt at the same amounts through POST /batch as sent alone', function () {
+    $order = [
+        'receipt_date' => '2026-03-11',
+        'deposit_to_account_id' => $this->undeposited->id,
+        'reference' => 'ch_batched',
+        'prices_include_tax' => true,
+        'lines' => [
+            ['description' => 'Ceramic mug', 'quantity' => '2', 'unit_price_cents' => 1499, 'line_discount_cents' => 300, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id, 'secondary_tax_code_id' => $this->pst->id, 'tax_override_cents' => 121, 'secondary_tax_override_cents' => 168],
+            ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 999, 'account_id' => $this->sales->id, 'tax_code_id' => $this->vat->id],
+        ],
+    ];
+
+    // The same lines with neither the setting nor a stated tax, on both sides
+    // of it in the batch: an operation may not pick either up from another.
+    $plain = ['prices_include_tax' => false, 'lines' => array_map(fn (array $line): array => collect($line)->except(['tax_override_cents', 'secondary_tax_override_cents'])->all(), $order['lines'])] + $order;
+
+    $alone = $this->postJson('/api/v1/sales-receipts', $order, $this->h)->assertCreated()->json('data');
+    $plainAlone = $this->postJson('/api/v1/sales-receipts', $plain, $this->h)->assertCreated()->json('data');
+
+    $operation = fn (array $body): array => ['method' => 'POST', 'path' => '/sales-receipts', 'body' => $body];
+    $batch = $this->postJson('/api/v1/batch', ['operations' => [$operation($plain), $operation($order), $operation($plain)]], $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.*.status', [201, 201, 201])
+        ->json('data.*.body.data');
+
+    // Everything but what belongs to one document: its id, number, entry and times.
+    $amounts = fn (array $document): array => collect(($this->comparable)($document))->except(['id', 'sales_receipt_no', 'journal_entry_id', 'created_at', 'posted_at'])->all();
+
+    expect($amounts($batch[1]))->toBe($amounts($alone))
+        ->and($amounts($batch[0]))->toBe($amounts($plainAlone))
+        ->and($amounts($batch[2]))->toBe($amounts($plainAlone))
+        // The prices added up, 26.98 + 29.97, with the mugs' tax as stated and
+        // the tea's taken out of its price.
+        ->and($batch[1]['total_cents'])->toBe(5695)
+        ->and(array_column($batch[1]['lines'], 'line_tax_cents'))->toBe([121, 499])
+        ->and(array_column($batch[1]['lines'], 'secondary_tax_cents'))->toBe([168, 0])
+        // Plain prices, tax on top: more than the shop charged.
+        ->and($batch[0]['total_cents'])->toBeGreaterThan(5695);
+
+    // And it posts the same entry, leg for leg.
+    $journal = fn (array $document): array => ($this->journal)(SalesReceipt::class, $document['id']);
+
+    expect($journal($batch[1]))->toBe($journal($alone))
+        ->and($journal($alone))->toBe([
+            ['1200', 5695, 0],
+            ['4000', 0, 4907],
+            ['2200', 0, 121],
+            ['2210', 0, 667],
+        ])
+        ->and($journal($batch[0]))->toBe($journal($plainAlone))
+        ->and($journal($batch[2]))->toBe($journal($plainAlone));
+});
+
 it('says in the invoice-lines search when a line\'s price includes tax', function () {
     foreach ([true, false] as $inclusive) {
         $this->postJson('/api/v1/invoices', [

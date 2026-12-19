@@ -245,7 +245,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the rate again. The document's page marks it "as charged".
   - A line's discount can be an amount as well as a percentage (`line_discount_cents`
     with no percentage), which is how a shop's coupon arrives. The forms show it under
-    Disc % and keep it; typing a percentage replaces it. The API refused it before.
+    Disc % and keep it; typing a percentage replaces it. The API used to ignore it.
 
   A credit memo started from an invoice keeps the invoice's setting, stated tax and
   amount discounts on the lines you leave as they are; credit part of a line's quantity
