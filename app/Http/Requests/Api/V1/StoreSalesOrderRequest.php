@@ -9,6 +9,7 @@ use Illuminate\Validation\Rule;
 
 class StoreSalesOrderRequest extends FormRequest
 {
+    use AcceptsMetadata;
     use KeepsLineOrder;
 
     public function authorize(): bool

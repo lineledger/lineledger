@@ -15,6 +15,7 @@ use App\Services\References\RecordReferences;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\Preconditions;
 use App\Support\Api\ProblemType;
+use App\Support\Api\RecordMetadata;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -53,6 +54,38 @@ abstract class ApiController extends Controller
     }
 
     /**
+     * Run a write in one transaction, with what every API write carries: the
+     * If-Match recheck before it, the request's `metadata` and the
+     * Idempotency-Key stamp after it. Every store() and update() goes through
+     * this, or through posting(), and returns the record it wrote from the
+     * closure: that is what the metadata is stored on.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $fn
+     * @return T
+     */
+    protected function writing(callable $fn): mixed
+    {
+        return DB::transaction(function () use ($fn) {
+            // If-Match, again, with the record locked (CheckIfMatch made the
+            // first check before the write started).
+            Preconditions::recheck();
+
+            $result = $fn();
+
+            // Only a create or an update whose body had `metadata` has any.
+            RecordMetadata::store($result);
+
+            // Last step inside the transaction: an Idempotency-Key claim
+            // is stamped committed exactly when the write commits.
+            IdempotencyClaims::markCommitted();
+
+            return $result;
+        });
+    }
+
+    /**
      * Run a posting closure, normalizing poster exceptions to HTTP responses.
      *
      * @template T
@@ -63,23 +96,11 @@ abstract class ApiController extends Controller
     protected function posting(callable $fn): mixed
     {
         try {
-            // Wrap in a transaction so a build-then-post sequence is atomic: if
+            // One transaction, so a build-then-post sequence is atomic: if
             // posting throws (locked period, unbalanced, etc.) the document the
             // Action just persisted is rolled back too. Posters that open their
             // own transaction simply nest as a savepoint.
-            return DB::transaction(function () use ($fn) {
-                // If-Match, again, with the record locked (CheckIfMatch made the
-                // first check before the write started).
-                Preconditions::recheck();
-
-                $result = $fn();
-
-                // Last step inside the transaction: an Idempotency-Key claim
-                // is stamped committed exactly when the write commits.
-                IdempotencyClaims::markCommitted();
-
-                return $result;
-            });
+            return $this->writing($fn);
         } catch (ClientSafeException|HttpExceptionInterface $e) {
             // Re-throw so the renderers in bootstrap/app.php map it to the right
             // status with its client-safe message (or, for an HTTP exception such

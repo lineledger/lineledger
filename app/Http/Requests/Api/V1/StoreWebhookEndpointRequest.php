@@ -14,6 +14,8 @@ use Illuminate\Validation\Rule;
  */
 class StoreWebhookEndpointRequest extends FormRequest
 {
+    use AcceptsMetadata;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');

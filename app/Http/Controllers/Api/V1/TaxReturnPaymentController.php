@@ -66,7 +66,7 @@ class TaxReturnPaymentController extends ApiController
             $this->conflict('This posted document cannot be edited; void and recreate.');
         }
 
-        $payment = app(SaveTaxReturnPayment::class)->handle($request->validated(), $taxReturnPayment);
+        $payment = $this->writing(fn (): TaxReturnPayment => app(SaveTaxReturnPayment::class)->handle($request->validated(), $taxReturnPayment));
 
         return new TaxReturnPaymentResource($payment->fresh());
     }

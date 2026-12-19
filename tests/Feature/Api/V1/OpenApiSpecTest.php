@@ -8,6 +8,9 @@ use App\Enums\SalesReceiptStatus;
 use App\Enums\TaxReturnStatus;
 use App\Http\Api\ListConfig;
 use App\Http\Api\ListFilter;
+use App\Support\Access\ApiRoutePermissionMap;
+use App\Support\Api\ApiTombstones;
+use App\Support\Api\RecordMetadata;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Tests\Support\OpenApi\SpecValidator;
@@ -344,6 +347,45 @@ it('documents a document\'s own exchange rate on invoices, sales receipts, bills
     'cheques' => ['Cheque', 'home_amount_cents'],
     'deposits' => ['Deposit', 'home_amount_cents'],
 ]);
+
+it('documents metadata on every record and on every create and update body', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+    $schemas = $spec['components']['schemas'];
+
+    // A record is a schema with a row_version of its own.
+    $records = array_keys(array_filter($schemas, fn (array $schema): bool => ($schema['properties']['row_version']['type'] ?? null) === 'integer'));
+    expect($records)->toHaveCount(count(ApiTombstones::MODELS));
+
+    foreach ($records as $record) {
+        expect($schemas[$record]['properties']['metadata'] ?? null)->toBe(['$ref' => '#/components/schemas/Metadata'], $record);
+    }
+
+    $bodies = 0;
+
+    foreach ($spec['paths'] as $path => $item) {
+        // A create posts to a list; an update patches one record. Actions take none.
+        foreach (['post' => specIsResourceList($path) && isset($item['get']), 'patch' => isset($item['patch'])] as $method => $takesMetadata) {
+            if (! isset($item[$method]['requestBody'])) {
+                continue;
+            }
+
+            $body = $spec['components']['requestBodies'][basename($item[$method]['requestBody']['$ref'])];
+            $input = basename($body['content']['application/json']['schema']['$ref']);
+
+            expect($schemas[$input]['properties']['metadata'] ?? null)
+                ->toBe($takesMetadata ? ['$ref' => '#/components/schemas/MetadataInput'] : null, strtoupper($method)." {$path} ({$input})");
+            $bodies += (int) $takesMetadata;
+        }
+    }
+
+    expect($bodies)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES));
+
+    // The limits are the ones RecordMetadata holds to.
+    expect($schemas['Metadata']['maxProperties'])->toBe(RecordMetadata::MAX_KEYS)
+        ->and($schemas['Metadata']['additionalProperties'])->toBe(['type' => 'string', 'maxLength' => RecordMetadata::MAX_VALUE_LENGTH])
+        ->and($schemas['Metadata']['propertyNames']['pattern'])->toContain('{1,'.RecordMetadata::MAX_KEY_LENGTH.'}')
+        ->and($schemas['MetadataInput']['anyOf'][0])->toBe(['$ref' => '#/components/schemas/Metadata']);
+});
 
 it('documents sales receipts, the deposit lines that take them, and what a sales line carries', function () {
     $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();

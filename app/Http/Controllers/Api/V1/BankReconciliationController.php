@@ -98,7 +98,11 @@ class BankReconciliationController extends ApiController
 
         $ids = array_values(array_unique(array_map('intval', $request->validated('marked_line_ids'))));
 
-        $bankReconciliation->forceFill(['marked_line_ids' => $ids])->save();
+        $this->writing(function () use ($bankReconciliation, $ids): BankReconciliation {
+            $bankReconciliation->forceFill(['marked_line_ids' => $ids])->save();
+
+            return $bankReconciliation;
+        });
 
         return new BankReconciliationResource($bankReconciliation->fresh());
     }

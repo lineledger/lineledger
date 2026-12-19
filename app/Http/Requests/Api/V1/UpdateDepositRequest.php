@@ -10,6 +10,7 @@ use Illuminate\Validation\Rule;
 
 class UpdateDepositRequest extends FormRequest
 {
+    use AcceptsMetadata;
     use KeepsLineOrder;
 
     public function authorize(): bool

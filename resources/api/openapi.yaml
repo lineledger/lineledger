@@ -61,6 +61,11 @@ info:
     `updated_since` (changed records, oldest first, paged by `cursor`), and
     `GET /deletions` lists deleted records.
 
+    **Metadata** — every record takes and returns `metadata`, a map of up to 50
+    keys with text values for your own facts about it, such as the id it has in
+    your system. An update that leaves it out keeps it; one that sends it replaces
+    the whole map. Lists can't be filtered by it.
+
     **Webhooks** — instead of polling, register an address under
     `/webhook-endpoints` and LineLedger POSTs a small signed event to it whenever
     a record of any resource is created, updated or deleted, whoever changed it
@@ -3491,6 +3496,30 @@ components:
         region: { type: [string, "null"], maxLength: 255 }
         postal_code: { type: [string, "null"], maxLength: 255 }
         country: { type: [string, "null"], minLength: 2, maxLength: 2, description: "Two-letter country code." }
+    Metadata:
+      type: object
+      description: >
+        Your own facts about the record: the id it has in your system, a sync
+        marker. Keys and values are text, kept and returned as you sent them (the
+        order of the keys isn't kept). `{}` when there is none. Every API key that
+        can read the record sees it; the web app's pages, printed documents, emails
+        and the portals don't show it, though the audit trail may record a change to
+        it. Not for secrets or personal data. Lists can't be filtered by it.
+      maxProperties: 50
+      propertyNames: { type: string, pattern: '^[A-Za-z0-9_.:-]{1,40}$' }
+      additionalProperties: { type: string, maxLength: 500 }
+    MetadataInput:
+      description: >
+        On an update, the map sent replaces the whole stored map, so send every key
+        you want to keep. Left out, the stored map stays as it is; `{}` or null
+        clears it. An empty list is read as `{}`. At most 50 keys, each 1 to 40
+        characters (letters A to Z, digits, `_`, `-`, `.` and `:`), with text values
+        of at most 500 characters; anything else is a 422 on `metadata` or
+        `metadata.<key>`.
+      anyOf:
+        - { $ref: '#/components/schemas/Metadata' }
+        - { type: array, maxItems: 0, description: 'How some languages (PHP) write an empty object they read from a response.' }
+        - { type: 'null' }
     DocumentLine:
       type: object
       description: >
@@ -3686,6 +3715,7 @@ components:
         default_income_account_id: { type: [integer, "null"] }
         default_expense_account_id: { type: [integer, "null"], description: "A vendor's default expense account: the one the app proposes when an imported bank statement line is matched to them." }
         notes: { type: [string, "null"] }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: "When the contact last changed (UTC); moves with row_version, and not when only the contact's balance changes (an invoice or payment is posted). What updated_since filters on." }
@@ -3720,6 +3750,7 @@ components:
         default_tax_code_id: { type: [integer, "null"], description: "An active tax code." }
         default_income_account_id: { type: [integer, "null"], description: "An active income account." }
         default_expense_account_id: { type: [integer, "null"], description: "An active expense account." }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Sales orders ---------------------------------------------------
     SalesOrder:
@@ -3764,6 +3795,7 @@ components:
               line_tax_cents: { type: integer }
               secondary_tax_cents: { type: integer }
               line_total_cents: { type: integer }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -3778,6 +3810,7 @@ components:
         memo: { type: [string, "null"] }
         customer_message: { type: [string, "null"] }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesOrderLineInput' } }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     SalesOrderFulfillmentInput:
       type: object
       required: [lines]
@@ -3818,6 +3851,7 @@ components:
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
         lines: { type: array, items: { $ref: '#/components/schemas/DocumentLine' } }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -3840,6 +3874,7 @@ components:
         document_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount document_discount_pct works out to, as a read returns it. Accepted beside document_discount_pct so an invoice can be sent back as it was read; the percentage is what is used. Above zero with no document_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the invoice's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this invoice alone and never changes the organization's exchange rates. Left out or null on create, the invoice takes the rate on file for invoice_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when invoice_date changes; sent on update, it replaces the saved rate and a posted invoice is reposted at it. 422 on a home-currency invoice, and 422 for a different rate while posted receipts are applied to the invoice (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/InvoiceLineInput' } }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Receipts -------------------------------------------------------
     Receipt:
@@ -3874,6 +3909,7 @@ components:
               id: { type: integer }
               invoice_id: { type: integer }
               amount_cents: { type: integer }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -3901,6 +3937,7 @@ components:
             properties:
               invoice_id: { type: integer }
               amount_cents: { type: integer, minimum: 1 }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Sales receipts -------------------------------------------------
     SalesReceipt:
@@ -3929,6 +3966,7 @@ components:
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
         lines: { type: array, items: { $ref: '#/components/schemas/DocumentLine' } }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -3947,6 +3985,7 @@ components:
         currency_code: { type: [string, "null"], minLength: 3, maxLength: 3, description: "The receipt's currency: the home currency or a foreign currency the organization has turned on (422 otherwise). Left out, it is the customer's currency, or the home currency when there is no customer. Fixed once the receipt exists: an update may send the same code back, and another is a 422." }
         fx_rate: { type: [string, number, "null"], description: "Only for a receipt in a foreign currency: its own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this receipt alone and never changes the organization's exchange rates. Left out or null on create, the receipt takes the rate on file for receipt_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when receipt_date changes; sent on update, it replaces the saved rate and a posted receipt is reposted at it. 422 on a home-currency receipt, and 422 for a different rate while a deposit holds the receipt." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesReceiptLineInput' } }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Credit memos ---------------------------------------------------
     CreditMemo:
@@ -3968,6 +4007,7 @@ components:
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
         lines: { type: array, items: { $ref: '#/components/schemas/DocumentLine' } }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -3983,6 +4023,7 @@ components:
         memo: { type: [string, "null"] }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the credit memo's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this memo alone; it never changes the organization's exchange rates. Left out or null on create, the memo takes the rate on file for credit_memo_date when it first posts. Left out or null on update, the saved rate is kept, even when credit_memo_date changes; sent on update, it replaces the saved rate and a posted memo is reposted at it. 422 on a home-currency memo." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/CreditMemoLineInput' } }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     CreditMemoRefundInput:
       type: object
       required: [refund_date, amount_cents, deposit_to_account_id]
@@ -4031,6 +4072,7 @@ components:
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
         lines: { type: array, items: { $ref: '#/components/schemas/BillLine' } }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4080,6 +4122,7 @@ components:
         memo: { type: [string, "null"] }
         fx_rate: { type: [string, number, "null"], description: "Only for a vendor in a foreign currency: the bill's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this bill alone and never changes the organization's exchange rates. Left out or null on create, the bill takes the rate on file for bill_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when bill_date changes; sent on update, it replaces the saved rate and a posted bill is reposted at it. 422 on a home-currency bill, and 422 for a different rate while posted payments are applied to the bill (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/BillLineInput' } }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Bill payments --------------------------------------------------
     BillPayment:
@@ -4109,6 +4152,7 @@ components:
               id: { type: integer }
               bill_id: { type: integer }
               amount_cents: { type: integer }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4137,6 +4181,7 @@ components:
             properties:
               bill_id: { type: integer }
               amount_cents: { type: integer, minimum: 1 }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Cheques --------------------------------------------------------
     ChequeLine:
@@ -4195,6 +4240,7 @@ components:
         journal_entry_id: { type: [integer, "null"] }
         payee_address: { $ref: '#/components/schemas/Address', description: "The mailing address snapshotted onto the cheque." }
         lines: { type: array, items: { $ref: '#/components/schemas/ChequeLine' } }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4214,6 +4260,7 @@ components:
           description: "Mailing address snapshotted onto the cheque. Omit the key and the payee contact's billing address is used; send it (even with null fields) to override."
         fx_rate: { type: [string, number, "null"], description: "Only when bank_account_id is in a foreign currency: this cheque's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this cheque alone; it never changes the organization's exchange rates. Left out or null on create, the rate on file for cheque_date is locked when it first posts. Left out or null on update, the saved rate is kept (even when cheque_date changes) unless bank_account_id moves to an account in another currency, which drops it so the new currency's rate on file is locked. 422 for a home-currency bank account." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/ChequeLineInput' } }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Deposits -------------------------------------------------------
     Deposit:
@@ -4245,6 +4292,7 @@ components:
               location_id: { type: [integer, "null"], description: "Account lines only." }
               description: { type: [string, "null"] }
               amount_cents: { type: integer }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4274,6 +4322,7 @@ components:
               location_id: { type: [integer, "null"], description: "Account lines only: one of the organization's locations." }
               description: { type: [string, "null"], maxLength: 1000 }
               amount_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "Required on an account line; never 0. On a receipt line it defaults to the receipt's amount (a sales receipt's total_cents) when omitted, negative for a card refund; a supplied value must equal it. A negative account line nets a fee out of the deposit. The deposit total may be negative — a batch where refunds outweigh receipts — and then posts as money out of the bank." }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Transfers ------------------------------------------------------
     Transfer:
@@ -4295,6 +4344,7 @@ components:
         status: { type: string, enum: [draft, posted, void] }
         posted_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4321,6 +4371,7 @@ components:
         from_amount_cents: { type: integer, minimum: 1, maximum: 999999999999 }
         to_amount_cents: { type: integer, minimum: 1, maximum: 999999999999 }
         memo: { type: [string, "null"] }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Bank reconciliations -------------------------------------------
     BankReconciliation:
@@ -4343,6 +4394,7 @@ components:
         marked_line_ids: { type: array, items: { type: integer }, description: "Journal line ids currently marked as cleared candidates." }
         completed_at: { type: [string, "null"], format: date-time }
         completed_by_user_id: { type: [integer, "null"] }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4369,6 +4421,7 @@ components:
             cents: { type: integer, minimum: 1 }
             date: { type: [string, "null"], format: date, description: "Defaults to statement_date." }
             account_id: { type: integer, description: "Income account for the interest." }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     BankReconciliationUpdateInput:
       type: object
       required: [marked_line_ids]
@@ -4378,6 +4431,7 @@ components:
           maxItems: 100000
           description: "The complete replacement set of journal line ids to mark as cleared candidates. Every id must be a journal line on the reconciliation's account. Send [] to unmark everything."
           items: { type: integer }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Accounts -------------------------------------------------------
     Account:
@@ -4399,6 +4453,7 @@ components:
         is_system: { type: boolean, description: "System accounts (control accounts) can be renamed but not otherwise changed or deleted." }
         is_active: { type: boolean }
         balance_cents: { type: integer, description: "Posted balance in the account's normal-balance sense." }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: "When the account last changed (UTC). Moves with row_version, and also when only balance_cents changes, which leaves row_version alone. What updated_since filters on." }
@@ -4444,6 +4499,7 @@ components:
         business_use_percent: { type: [number, string, "null"], description: "Expense accounts only: the business share of a mixed-use cost (above 0, at most 100), pre-filled on expense, bill, cheque and reimbursement lines in the app. Null or 100 clears it; it is cleared on any other type of account." }
         currency_code: { type: [string, "null"], description: "Three-letter code of one of the company's enabled foreign currencies (case-insensitive). Null or omitted means the home currency." }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Journal entries ------------------------------------------------
     JournalEntry:
@@ -4477,6 +4533,7 @@ components:
               fx_rate: { type: [string, "null"], description: "Home units per 1 foreign unit, e.g. \"1.35\". Null on a home-currency line without a memo." }
               foreign_debit_cents: { type: integer, description: "What the line moved in that currency, in its cents. 0 on a home-currency line without a memo." }
               foreign_credit_cents: { type: integer }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4507,6 +4564,7 @@ components:
               fx_rate: { type: [string, number, "null"], description: "Home units per 1 foreign unit, above zero, at most 8 decimal places." }
               foreign_debit_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The debit in the account's currency, in that currency's cents." }
               foreign_credit_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The credit in the account's currency." }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Fixed assets ---------------------------------------------------
     Asset:
@@ -4535,6 +4593,7 @@ components:
         is_active: { type: boolean }
         source_type: { type: [string, "null"], description: "The document the asset was created from, if any." }
         source_id: { type: [integer, "null"] }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4562,6 +4621,7 @@ components:
         disposal_notes: { type: [string, "null"] }
         notes: { type: [string, "null"] }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     AssetCategory:
       type: object
       properties:
@@ -4573,6 +4633,7 @@ components:
         default_depreciation_expense_account_id: { type: [integer, "null"] }
         default_useful_life_months: { type: [integer, "null"] }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4587,6 +4648,7 @@ components:
         default_depreciation_expense_account_id: { type: [integer, "null"], description: "An expense account." }
         default_useful_life_months: { type: [integer, "null"], minimum: 1, maximum: 1200 }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Items & stock --------------------------------------------------
     Item:
@@ -4612,6 +4674,7 @@ components:
         qty_on_hand: { type: string, description: "Decimal quantity as a string (cached)." }
         unit_cost_cents: { type: integer, description: "Current average unit cost (cached)." }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4638,6 +4701,7 @@ components:
         reorder_point: { type: [string, number, "null"], description: "Decimal quantity ≥ 0." }
         opening_qty: { type: [string, number, "null"], description: "Opening quantity on hand ≥ 0 (tracked items)." }
         opening_cost_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "Opening cost per unit for opening_qty." }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     StockAdjustment:
       type: object
       properties:
@@ -4659,6 +4723,7 @@ components:
               qty_change: { type: string, description: "Signed decimal quantity as a string." }
               unit_cost_cents: { type: integer }
               notes: { type: [string, "null"] }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4683,6 +4748,7 @@ components:
               qty_change: { type: [string, number], description: "Signed decimal quantity; must not be 0." }
               unit_cost_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "Cost per unit for an increase. Omitted means 0 — the stock is received at zero cost and dilutes the item's average — so send it for any positive qty_change. Ignored on a decrease, which relieves stock at the current average." }
               notes: { type: [string, "null"], maxLength: 1000 }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Tax ------------------------------------------------------------
     TaxCode:
@@ -4696,6 +4762,7 @@ components:
         applies_to: { type: string, enum: [sale_only, purchase_only, both] }
         is_recoverable: { type: boolean }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4710,6 +4777,7 @@ components:
         applies_to: { type: string, enum: [sale_only, purchase_only, both] }
         is_recoverable: { type: boolean }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     TaxAgency:
       type: object
       properties:
@@ -4725,6 +4793,7 @@ components:
         flat_rate_income_account_id: { type: [integer, "null"], description: "Where a filed return posts the flat rate VAT less the VAT charged on sales. Always set while the agency is on the scheme; null if it never was, or once cleared." }
         flat_rate_expense_account_id: { type: [integer, "null"], description: "Where a filed return posts the input VAT the scheme does not let the business reclaim. Always set while the agency is on the scheme; null if it never was, or once cleared." }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4743,6 +4812,7 @@ components:
         flat_rate_income_account_id: { type: [integer, "null"], description: "An account of this company that is not an AR/AP control account or the agency's payable account. Omit or send null with the scheme on and the agency keeps its current account, or a \"Flat Rate Scheme VAT Adjustment\" income account is found or created when it has none. Null with the scheme off clears it." }
         flat_rate_expense_account_id: { type: [integer, "null"], description: "As flat_rate_income_account_id; the account found or created is an \"Irrecoverable VAT\" expense account." }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     FlatRateScheme:
       type: object
       description: "A VAT registration's time on HMRC's Flat Rate Scheme. The business is on the scheme from its first rate's date up to, but not including, left_on. A VAT period that holds a change of rate, or the day the business joined or left, is worked out in parts, one each side of the date."
@@ -4843,6 +4913,7 @@ components:
                 type: [string, "null"]
                 enum: [in_scheme, outside, outside_with_original, always_outside, null]
                 description: "How the line was treated under the VAT Flat Rate Scheme when the return was filed. in_scheme: the flat rate replaced its output VAT, or its input VAT was not reclaimed. outside: it was listed in outside_scheme_journal_line_ids, itself or through its document. outside_with_original: the void of a transaction that an earlier filed return accounted for outside the scheme. always_outside: output VAT with no sales document behind it. Null on a day off the scheme and on a return that was not under it."
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4868,6 +4939,7 @@ components:
           type: array
           description: "Replaces the return's adjustments. Omit to keep the saved ones; an empty array clears them."
           items: { $ref: '#/components/schemas/TaxReturnAdjustmentInput' }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     TaxReturnAdjustment:
       type: object
       properties:
@@ -4962,6 +5034,7 @@ components:
         posted_at: { type: [string, "null"], format: date-time }
         voided_at: { type: [string, "null"], format: date-time }
         journal_entry_id: { type: [integer, "null"] }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -4986,6 +5059,7 @@ components:
         commission_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999 }
         commission_account_id: { type: [integer, "null"] }
         notes: { type: [string, "null"], maxLength: 2000 }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Settings -------------------------------------------------------
     PaymentTerm:
@@ -4995,6 +5069,7 @@ components:
         name: { type: string }
         days: { type: integer }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -5005,6 +5080,7 @@ components:
         name: { type: string, maxLength: 255 }
         days: { type: integer, minimum: 0, maximum: 365 }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     PaymentMethod:
       type: object
       properties:
@@ -5013,6 +5089,7 @@ components:
         is_cheque: { type: boolean }
         is_card: { type: boolean }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -5024,6 +5101,7 @@ components:
         is_cheque: { type: boolean, description: "Marks the method as a cheque so receipts using it feed the deposit workflow." }
         is_card: { type: boolean, description: "Marks the method as a card (credit, debit or prepaid) or a payment app such as PayPal. The card company or app reports these payments on Form 1099-K, so the US 1099 Summary leaves them out." }
         is_active: { type: boolean }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     WebhookEndpoint:
       type: object
       description: "An address LineLedger calls when a record changes. Delivery results (`consecutive_failures`, `failing_since`, `last_success_at`, `last_failure_at`, `last_failure_reason`) are bookkeeping and move neither `row_version` nor `updated_at`; a change of `status` moves both, including LineLedger switching the endpoint to `disabled` or pausing it."
@@ -5044,6 +5122,7 @@ components:
         last_failure_at: { type: [string, 'null'], format: date-time }
         last_failure_reason: { type: [string, 'null'], description: 'Why the last failed attempt failed: the status your address answered, or that it could not be reached.' }
         disabled_at: { type: [string, 'null'], format: date-time, description: When LineLedger switched it off; null unless status is disabled. }
+        metadata: { $ref: '#/components/schemas/Metadata' }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
         updated_at: { type: [string, 'null'], format: date-time, description: When the record last changed (UTC); moves with row_version. What updated_since filters on. }
@@ -5065,6 +5144,7 @@ components:
           description: 'Defaults to `["*"]`: every event.'
           items: { $ref: '#/components/schemas/WebhookEventPattern' }
         status: { type: string, enum: [active, paused], description: 'Defaults to active.' }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     WebhookEndpointUpdateInput:
       type: object
       description: Every field is optional; what is left out stays as it is.
@@ -5077,6 +5157,7 @@ components:
           maxItems: 200
           items: { $ref: '#/components/schemas/WebhookEventPattern' }
         status: { type: string, enum: [active, paused], description: '`paused` stops deliveries; `active` resumes them, or turns a disabled endpoint back on.' }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     WebhookDelivery:
       type: object
       description: One event sent, or waiting to be sent, to one endpoint.
@@ -5592,7 +5673,9 @@ components:
           default_income_account_id: null
           default_expense_account_id: null
           notes: null
-          row_version: 1
+          metadata:
+            woo_customer_id: '1042'
+          row_version: 2
           created_at: '2026-12-13T14:38:25+00:00'
           updated_at: '2026-12-13T14:38:25+00:00'
     ContactCollectionResponse:
@@ -5633,7 +5716,9 @@ components:
             default_income_account_id: null
             default_expense_account_id: null
             notes: null
-            row_version: 1
+            metadata:
+              woo_customer_id: '1042'
+            row_version: 2
             created_at: '2026-12-13T14:38:25+00:00'
             updated_at: '2026-12-13T14:38:25+00:00'
         links:
@@ -6019,7 +6104,9 @@ components:
               line_tax_cents: 60
               secondary_tax_cents: 0
               line_total_cents: 1260
-          row_version: 4
+          metadata:
+            woo_order_id: '10482'
+          row_version: 5
           created_at: '2026-12-18T20:50:42+00:00'
           updated_at: '2026-12-18T20:50:58+00:00'
     SalesReceiptCollectionResponse:
@@ -6087,7 +6174,9 @@ components:
                 line_tax_cents: 60
                 secondary_tax_cents: 0
                 line_total_cents: 1260
-            row_version: 4
+            metadata:
+              woo_order_id: '10482'
+            row_version: 5
             created_at: '2026-12-18T20:50:42+00:00'
             updated_at: '2026-12-18T20:50:58+00:00'
         links:
@@ -7774,6 +7863,8 @@ components:
         phone: 604-555-0142
         invoice_emails_enabled: true
         reminder_emails_enabled: true
+        metadata:
+          woo_customer_id: '1042'
     SalesOrderRequest:
       summary: 'Request body: sales order'
       value:
@@ -7838,6 +7929,8 @@ components:
             unit_price_cents: 1200
             account_id: 34
             tax_code_id: 1
+        metadata:
+          woo_order_id: '10482'
     CreditMemoRequest:
       summary: 'Request body: credit memo'
       value:

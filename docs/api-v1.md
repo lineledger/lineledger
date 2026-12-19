@@ -35,7 +35,9 @@ in these cases only. Parameters and fields that used to be ignored are now read:
 list filters under "Exact-match filters on lists" below, the sales-line fields under
 "Line discounts", and on a deposit line `class_id`, `location_id` and
 `sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
-`account_id` it also carries). An array sent as `per_page` is refused where it was
+`account_id` it also carries). `metadata` in the body of a create or an update is now
+stored, and refused with a `422` if it breaks the rules in
+[§2.8](#28-metadata). An array sent as `per_page` is refused where it was
 read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
 longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
 deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
@@ -139,6 +141,11 @@ below). The spec got stricter and more complete:
   `GET /customers?account_no=…`; `search` matches it too. The web app now shows it
   on the customer form and, as an optional column, in the customer list, and people
   can search by it. See [§5.2](#52-create-a-customer).
+- **`metadata` on every record.** A map of up to 50 keys with text values, for your
+  own facts about a record: the order id on a sales receipt, the customer's id in
+  your shop. Every create and update takes it and every record returns it. An update
+  that leaves it out keeps it. The web app's pages, documents and emails don't show
+  it, and lists can't be filtered by it. See [§2.8](#28-metadata).
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
   `sales-tax` return the organization's reports as JSON, in integer cents of the
@@ -1159,6 +1166,7 @@ curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
     "last_failure_at": null,
     "last_failure_reason": null,
     "disabled_at": null,
+    "metadata": {},
     "row_version": 1,
     "created_at": "2026-12-18T15:20:00+00:00",
     "updated_at": "2026-12-18T15:20:00+00:00"
@@ -1472,6 +1480,90 @@ it again, and if it keeps answering `409`, read the record
 with `if_match` and a repeat that already went through is refused with `412`
 instead of being applied twice. A `POST` sent without a key can only be checked by
 reading the records back.
+
+### 2.8 Metadata
+
+Every record takes and returns **`metadata`**: a map of your own keys and text values,
+for what your integration needs to remember about the record. LineLedger stores it,
+hands it back and does nothing else with it. Put the order's id on the sales receipt
+you made from it:
+
+```bash
+curl -s -X POST "https://your-host/api/v1/sales-receipts" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-10482" \
+  -d '{
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB1c",
+    "lines": [{"description": "Ceramic mug", "quantity": "2", "unit_price_cents": 2400, "account_id": 34}],
+    "metadata": {"woo_order_id": "10482", "woo_order_key": "wc_order_7Qm2x"}
+  }'
+```
+
+and the shop's id for a customer on the customer. The map can be set on an update too:
+
+```bash
+curl -s -X PATCH "https://your-host/api/v1/customers/42" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"display_name": "Acme Corp", "account_no": "WC-1042", "email": "billing@acme.com", "metadata": {"woo_customer_id": "1042"}}'
+```
+
+Every response that carries the record has it: a create, an update, a read, a list, an
+action, a batch entry. It is always an object, `{}` when there is nothing in it.
+
+| | Limit |
+|---|---|
+| Keys | At most 50. Each 1 to 40 characters: letters (A to Z, either case), digits, `_`, `-`, `.` and `:`. |
+| Values | Text in quotes, at most 500 characters. Not a number, `true`, `false`, `null`, an object or a list: send `"10482"`, not `10482`. |
+
+Anything else is a `422` `validation-failed` on `metadata`, or on `metadata.<key>` for a
+bad value, and nothing is saved. Values are kept exactly as sent, spaces at either end
+and empty text included, and never read as numbers or dates. The order of the keys
+isn't kept.
+
+- **Changing it.** An update that leaves `metadata` out **keeps the stored map**,
+  unlike other fields, so a client that doesn't know about it can't wipe it. An update
+  that sends it **replaces the whole map**: to change one key, read the record and send
+  every key back. `{}` or `null` clears it. So does an empty list (`[]`), which is how
+  PHP writes an empty object it has read.
+- **Shared by every integration.** There is one map per record, and any key that can
+  read or update the record can read or replace it. Start your keys with your app's
+  name (`woo_order_id`), keep the keys you don't recognize, and if two integrations
+  update the same records, send `If-Match`
+  ([§2.4](#24-versions-etag-and-if-match)).
+- **It's a change to the record.** A different map moves `row_version` and `updated_at`,
+  so the record comes back in an `updated_since` list and sends an `updated` event.
+  The same map sent again moves nothing. `If-Match` and an edit lock refuse it like any
+  other change. On a record whose edits the audit trail covers (invoices, bills,
+  payments, contacts, accounts and others, but not sales receipts or items), it
+  records the old map and the new one.
+- **On a posted document it is a full update.** Sending only a new map isn't possible:
+  `PATCH` takes the whole document, and a posted one is reposted even if nothing but
+  `metadata` is different. So a document in a closed period can't take new metadata
+  (`422` `period-locked`), and neither can a record that can't be updated at all: a
+  voided document, a posted transfer, stock adjustment or tax-return payment, a filed
+  tax return, a completed reconciliation. Send `metadata` when you create the record.
+- **It stays with the record.** Nothing copies it: not a duplicated bill, not the
+  invoice a sales order becomes, not a refund. When two contacts are merged, the one
+  that is kept keeps its own map and the other's is deleted with it. Edits in the web
+  app leave it alone, and organization backups include it.
+- **You can't search by it.** `?metadata[…]=` isn't a filter and is ignored. To find a
+  record by your own id, put that id in a field with an exact lookup as well:
+  `account_no` or `email` on customers, vendors and employees, `sku` on items
+  ([§2.1](#21-listing-filtering-sorting-pagination)), or your order number as the
+  document's number (`sales_receipt_no`, `invoice_no`), which is unique and found by
+  `search` ([§2.2](#22-document-numbers)). Or store the `id` LineLedger returns on your
+  side.
+
+**What it isn't for.** No passwords, tokens or card data: it is stored as plain text and
+every key that can read the record sees it. No personal data: nobody can correct or
+remove it in the web app, and what the audit trail records stays for good. And nothing
+the organization's staff should know: the web app's pages, printed documents, emails,
+the portals and the AI assistant don't show it (only the details of an audit trail
+entry do). Use `memo` or `reference` for that.
 
 ---
 
@@ -2416,6 +2508,8 @@ others) are collected for an API v2 and won't arrive in v1.
   ([§2.6](#26-webhooks)). Events aren't replayed, and one can be lost outright, so
   what an endpoint missed you catch up on with `updated_since` and
   `GET /deletions` ([§2.5](#25-keeping-in-sync)).
+- **No searching by `metadata`.** It's returned with the record, not indexed: look
+  records up by a field that has a filter ([§2.8](#28-metadata)).
 - **No cross-company access.** One key, one company, always. To integrate with
   several organizations, mint a key per organization.
 - **No key rotation over the API.** Keys are created, given an optional expiry,

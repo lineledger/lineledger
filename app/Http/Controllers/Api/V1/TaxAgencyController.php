@@ -34,14 +34,14 @@ class TaxAgencyController extends ApiController
 
     public function store(StoreTaxAgencyRequest $request): JsonResponse
     {
-        $agency = app(SaveTaxAgency::class)->handle($request->validated());
+        $agency = $this->writing(fn (): TaxAgency => app(SaveTaxAgency::class)->handle($request->validated()));
 
         return (new TaxAgencyResource($agency))->response()->setStatusCode(201);
     }
 
     public function update(UpdateTaxAgencyRequest $request, TaxAgency $taxAgency): TaxAgencyResource
     {
-        $agency = app(SaveTaxAgency::class)->handle($request->validated(), $taxAgency);
+        $agency = $this->writing(fn (): TaxAgency => app(SaveTaxAgency::class)->handle($request->validated(), $taxAgency));
 
         return new TaxAgencyResource($agency);
     }

@@ -46,7 +46,7 @@ class AccountController extends ApiController
 
     public function store(StoreAccountRequest $request): JsonResponse
     {
-        $account = app(SaveAccount::class)->handle($request->validated());
+        $account = $this->writing(fn (): Account => app(SaveAccount::class)->handle($request->validated()));
 
         return (new AccountResource($account))->response()->setStatusCode(201);
     }
@@ -66,7 +66,7 @@ class AccountController extends ApiController
             throw ValidationException::withMessages(['subtype' => 'An account with transactions cannot change its type.']);
         }
 
-        $account = app(SaveAccount::class)->handle($data, $account);
+        $account = $this->writing(fn (): Account => app(SaveAccount::class)->handle($data, $account));
 
         return new AccountResource($account);
     }

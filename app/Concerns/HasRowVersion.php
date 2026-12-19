@@ -23,10 +23,15 @@ use Illuminate\Support\Facades\DB;
  * `<resource>.created` and `<resource>.updated` (WebhookEventRecorder), so
  * those events fire whoever made the change.
  *
+ * A record the API serves also carries an integration's own `metadata`, which
+ * comes with this trait ({@see HasMetadata}).
+ *
  * @property int $row_version
  */
 trait HasRowVersion
 {
+    use HasMetadata;
+
     public static function bootHasRowVersion(): void
     {
         // The column defaults to 1; set it so a model just created reports it.

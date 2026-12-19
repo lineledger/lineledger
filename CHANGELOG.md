@@ -123,6 +123,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (600) and `API_BATCH_TIME_BUDGET_SECONDS` (20, which must stay well below PHP's
   `max_execution_time` and your proxy's timeout). No migration.
 
+- **REST API: `metadata` on every record.** An integration can keep its own facts about
+  a record on the record: up to 50 keys with text values, such as the online store's
+  order id on a sales receipt or its customer id on a customer. Every create and update
+  accepts `metadata`, and every record returns it. An update that leaves it out keeps
+  it, one that sends it replaces the whole map, and `{}` or `null` clears it. A change
+  to it counts as a change to the record: it moves `row_version` and `updated_at`, sends
+  the `updated` webhook, is written to the audit trail where edits to that kind of
+  record are, and reposts a posted document, so a closed period refuses it. The web
+  app's pages, printed documents, emails, the portals and AI assistants don't show it
+  (only the details of an audit trail entry do), and lists can't be filtered by it.
+  Saving a list record such as a customer, an item or an account through the API now
+  also checks `If-Match` a second time inside the write, as documents already did. Run
+  the migration (`2026_12_18_160000_add_metadata_to_api_tables`: a nullable `metadata`
+  column on the 25 tables behind the API's records). Organization backups include it,
+  except on webhook endpoints, which aren't backed up.
+
 - **Connect an app without copying an API key.** An app that supports it can now
   send someone to LineLedger to approve it, instead of asking them to create a key
   and paste it in. They log in, choose the organization and see what the app asks

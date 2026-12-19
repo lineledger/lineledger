@@ -34,14 +34,14 @@ class PaymentMethodController extends ApiController
 
     public function store(StorePaymentMethodRequest $request): JsonResponse
     {
-        $method = app(SavePaymentMethod::class)->handle($request->validated());
+        $method = $this->writing(fn (): PaymentMethod => app(SavePaymentMethod::class)->handle($request->validated()));
 
         return (new PaymentMethodResource($method))->response()->setStatusCode(201);
     }
 
     public function update(UpdatePaymentMethodRequest $request, PaymentMethod $paymentMethod): PaymentMethodResource
     {
-        $method = app(SavePaymentMethod::class)->handle($request->validated(), $paymentMethod);
+        $method = $this->writing(fn (): PaymentMethod => app(SavePaymentMethod::class)->handle($request->validated(), $paymentMethod));
 
         return new PaymentMethodResource($method);
     }
