@@ -256,6 +256,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lines. Where a Subtotal or a percentage Discount line follows the lines it works on,
   that could change its amount. No migration.
 
+- **A deposit and a void at the same moment can't both go through.** On MySQL, a payment
+  or sales receipt voided, or given another amount, in the instant a deposit took it could
+  end up gone or changed while the deposit still held its money, and two deposits made
+  together could bank the same receipt. Each now waits for the other, then works from
+  what it left and is refused if that no longer fits. The same goes for editing, voiding
+  or deleting a deposit while someone works on one of its receipts. No migration.
+
 ### Security
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`

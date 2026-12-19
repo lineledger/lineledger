@@ -4,17 +4,18 @@ namespace App\Actions\Sales;
 
 use App\Enums\SalesDocumentKind;
 use App\Enums\SalesReceiptStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\SalesReceipt;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptPoster;
 use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -48,6 +49,7 @@ final class SaveSalesReceipt
         protected DocumentNumberGenerator $numbers,
         protected FixedExchangeRate $fixedRates,
         protected DepositedReceipts $depositedReceipts,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -55,7 +57,16 @@ final class SaveSalesReceipt
      */
     public function handle(array $data, ?SalesReceipt $receipt = null): SalesReceipt
     {
-        return DB::transaction(function () use ($data, $receipt): SalesReceipt {
+        $existing = $receipt && $receipt->exists ? $receipt : null;
+
+        // An edit begins by locking the receipt's row, as a deposit does before
+        // it takes the receipt, so one can't take it halfway through. What
+        // $existing holds from there on is what the locked row holds.
+        return $this->locks->transaction($existing, function () use ($data, $existing): SalesReceipt {
+            if ($existing?->status === SalesReceiptStatus::Void) {
+                throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+            }
+
             $company = app('current_company');
             $receiptDate = CarbonImmutable::parse($data['receipt_date']);
 
@@ -78,7 +89,6 @@ final class SaveSalesReceipt
             // A sales receipt keeps the currency it was created in. A rate sent
             // with it is this receipt's own; one already saved stays unless
             // replaced, and can't be while a deposit holds the receipt.
-            $existing = $receipt && $receipt->exists ? $receipt : null;
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);
@@ -86,14 +96,9 @@ final class SaveSalesReceipt
             $this->ensureAccountTakesCurrency($company, $data['deposit_to_account_id'], $currencyCode);
 
             // What a deposit holding this receipt has banked: its total, out of
-            // the account it was received into. Locked as a deposit locks it, so
-            // one can't take the receipt halfway through this edit.
+            // the account it was received into.
             $totalBefore = (int) $existing?->total_cents;
             $accountBefore = (int) $existing?->deposit_to_account_id;
-
-            if ($existing) {
-                $this->depositedReceipts->lock($existing);
-            }
 
             $header += DocumentExchangeRate::columns(
                 ! $company->isHomeCurrency($currencyCode),
