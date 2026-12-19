@@ -62,7 +62,7 @@ class ExpensePoster
 
             $this->taxLockGuard->ensureNotFiled(
                 (int) $expense->company_id,
-                $expense->lines->pluck('tax_code_id')->merge($expense->lines->pluck('secondary_tax_code_id'))->all(),
+                TaxPeriodLockGuard::codesOn($expense->lines),
                 CarbonImmutable::parse($expense->expense_date),
             );
 

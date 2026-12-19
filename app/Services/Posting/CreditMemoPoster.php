@@ -69,7 +69,7 @@ class CreditMemoPoster
 
             $this->taxLockGuard->ensureNotFiled(
                 (int) $memo->company_id,
-                $memo->lines->pluck('tax_code_id')->all(),
+                TaxPeriodLockGuard::codesOn($memo->lines),
                 CarbonImmutable::parse($memo->credit_memo_date),
             );
 
@@ -155,7 +155,7 @@ class CreditMemoPoster
                 throw PeriodLockedException::for($newEntryDate, CarbonImmutable::parse($lockDate));
             }
 
-            $taxCodeIds = $memo->lines->pluck('tax_code_id')->merge(
+            $taxCodeIds = TaxPeriodLockGuard::codesOn($memo->lines)->merge(
                 $entry->lines->pluck('tax_code_id')
             )->all();
 

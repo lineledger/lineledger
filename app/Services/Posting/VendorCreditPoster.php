@@ -68,7 +68,7 @@ class VendorCreditPoster
 
             $this->taxLockGuard->ensureNotFiled(
                 (int) $credit->company_id,
-                $credit->lines->pluck('tax_code_id')->all(),
+                TaxPeriodLockGuard::codesOn($credit->lines),
                 CarbonImmutable::parse($credit->vendor_credit_date),
             );
 
@@ -154,7 +154,7 @@ class VendorCreditPoster
                 throw PeriodLockedException::for($newEntryDate, CarbonImmutable::parse($lockDate));
             }
 
-            $taxCodeIds = $credit->lines->pluck('tax_code_id')->merge(
+            $taxCodeIds = TaxPeriodLockGuard::codesOn($credit->lines)->merge(
                 $entry->lines->pluck('tax_code_id')
             )->all();
 
