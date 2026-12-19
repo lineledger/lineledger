@@ -122,12 +122,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   large lists can't run the server out of memory after its writes were saved. An
   operation whose own answer is over 16 MB is reported without it: a read gets
   `422 response-too-large` (send it on its own), and a write keeps its status and
-  shows the record's id. A batch only reaches endpoints that take the API key. To
-  change the limits set `API_BATCH_MAX_OPERATIONS` (50),
-  `API_BATCH_OPERATIONS_PER_MINUTE` (600), `API_BATCH_TIME_BUDGET_SECONDS` (20,
-  which must stay well below PHP's `max_execution_time` and your proxy's timeout)
-  and `API_BATCH_RESPONSE_BUDGET_MB` (16, which must stay below a sixth of PHP's
-  `memory_limit`). No migration.
+  shows the record's id. A batch sent as more than 512 KB of JSON is refused whole,
+  before anything runs. A batch only reaches endpoints that take the API key. To
+  change the limits set `API_BATCH_MAX_OPERATIONS` (50), `API_BATCH_MAX_REQUEST_KB`
+  (512), `API_BATCH_OPERATIONS_PER_MINUTE` (600), `API_BATCH_TIME_BUDGET_SECONDS`
+  (20, which must stay well below PHP's `max_execution_time` and your proxy's
+  timeout) and `API_BATCH_RESPONSE_BUDGET_MB` (16, which must stay below a sixth of
+  PHP's `memory_limit`). The two sizes fit a `memory_limit` of 256M. No migration.
 
 - **REST API: conditional writes and incremental sync.** Every record the API
   serves now carries `row_version`, `created_at` and `updated_at`, and

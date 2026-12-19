@@ -109,7 +109,8 @@ limit"). The spec got stricter and more complete:
   A batch stops starting operations after 20 seconds, or once its answers add up
   to 16 MB, and answers `503` `operation-not-run`, a new problem type, for each one
   it didn't reach. A read whose own answer is over 16 MB gets `422`
-  `response-too-large`, another new one: send it on its own.
+  `response-too-large`, another new one: send it on its own. The batch itself can be
+  at most 512 KB of JSON.
   See [§2.7](#27-batch-many-operations-in-one-request).
 - **Conditional writes: `ETag` and `If-Match`.** Every record now carries
   `row_version`, `created_at` and `updated_at`, and single-record responses send
@@ -501,8 +502,8 @@ The whole batch is weighed before anything runs. If it has more operations than 
 key has left for the minute, the batch gets `429` with `Retry-After`, and none of
 its operations ran. An operation the batch had no time or room left to start
 ([§2.7](#27-batch-many-operations-in-one-request)) doesn't count. (The person who
-runs your LineLedger can change the 600, the 50 operations a batch may hold, the
-20 seconds it may run and the 16 MB it may answer with.)
+runs your LineLedger can change the 600, the 50 operations and the 512 KB of JSON a
+batch may hold, the 20 seconds it may run and the 16 MB it may answer with.)
 
 Every response also carries the IETF httpapi fields, so a client can pace itself
 before it hits the limit:
@@ -1242,6 +1243,9 @@ exist, and the void went through:
   a full URL, contain `..` or name `/batch`, and an operation takes `method`,
   `path`, `body`, `idempotency_key` and `if_match` and nothing else, so a misspelt
   `idempotencyKey` is refused rather than ignored.
+- **A batch is at most 512 KB of JSON.** A larger one is refused whole, a `422` on
+  `operations`, before anything runs: split it into smaller batches. Fifty invoices
+  of five lines each are about 40 KB.
 - **A batch stays on the endpoints that take your key.** An operation whose path
   leads outside `/api/v1`, or to an endpoint that needs no key (`/openapi.json`),
   is refused with a `422` of its own. The rest of the batch runs.
@@ -1266,7 +1270,8 @@ exist, and the void went through:
   `operation-not-run` as above; its `detail` says which limit it was. The answer
   that reached the limit is there in full, so a reply can be nearly 32 MB. Send the
   operations that weren't run in another batch **without the ones that were**: sent
-  again whole, the batch would fill up at the same place.
+  again whole, the batch would fill up at the same place. Very large pages belong
+  outside a batch: ask for each in a request of its own.
 
 #### An answer too large for any batch
 
@@ -1317,8 +1322,7 @@ what happened to its operation. Anything else from the batch falls in two groups
   the front of the batch may be in the books and the ones at the back not. This
   should be rare (the 20-second and 16 MB limits exist so that a slow or a large
   batch still answers properly), but a server can be restarted halfway, or run out
-  of memory on a single operation that needs nearly all of it, or on a batch whose
-  own JSON is tens of megabytes.
+  of memory on a single operation that needs nearly all of it.
 
 To find out, and to finish the job, **send the same batch again with the same
 `idempotency_key` on each `POST` operation**. An operation that completed is

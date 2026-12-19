@@ -20,6 +20,14 @@ return [
         // ledger, so a batch runs for as long as that many requests would.
         'max_operations' => (int) env('API_BATCH_MAX_OPERATIONS', 50),
 
+        // The most kilobytes of JSON a batch may be sent as. A larger one is
+        // refused whole (422) before anything runs. Fifty invoices of five
+        // lines are about 40 KB. What was sent is held in memory, parsed,
+        // while the operations run, and JSON made of tiny arrays takes up to
+        // 250 times its length: at the default, that and the largest reply
+        // fit a memory_limit of 256M. Raise the two together.
+        'max_request_kb' => (int) env('API_BATCH_MAX_REQUEST_KB', 512),
+
         // How many batch operations one API key may run a minute. A batch
         // counts as a single request against the key's 60 a minute; its
         // operations draw on this allowance instead, and a batch that needs
@@ -39,11 +47,12 @@ return [
         // above. An operation whose own answer is larger than this is
         // reported without it. The answers are held in memory until the last
         // operation ends, then joined and sent, which takes about four times
-        // this much: the largest replies measured at the default peaked at
-        // 89 MB with the app itself, under a memory_limit of 128M, 256M and
-        // 512M alike. Running out would lose the reply after operations had
-        // been saved, so keep this below a sixth of memory_limit. (What an
-        // operation needs while it runs, it needs in a batch as well.)
+        // this much. Measured at the defaults, the largest replies peaked at
+        // 89 MB with the app itself, and at 215 MB beside the densest JSON
+        // max_request_kb lets in. Running out would lose the reply after
+        // operations had been saved, so keep this below a sixth of
+        // memory_limit. (What an operation needs while it runs, it needs in
+        // a batch as well.)
         'response_budget_mb' => (int) env('API_BATCH_RESPONSE_BUDGET_MB', 16),
 
     ],

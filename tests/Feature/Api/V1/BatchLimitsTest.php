@@ -19,11 +19,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
 
 /*
 |--------------------------------------------------------------------------
-| What a batch may cost: memory, time, the size of its answer, and the key's
-| operations allowance
+| What a batch may cost: memory, time, the size of its request and of its
+| answer, and the key's operations allowance
 |--------------------------------------------------------------------------
 | A batch is fifty requests in one process. It must not hold fifty responses
 | at once, collect more text than PHP has memory to send, run past the point
@@ -323,6 +324,9 @@ it('reports a write whose answer is too large with its own status and headers, a
     $this->freezeSecond();
     config(['api.batch.response_budget_mb' => 1]);
 
+    // The request that creates it is over a megabyte too, as \u00e9 escapes.
+    config(['api.batch.max_request_kb' => 2048]);
+
     $write = batchLargeInvoice();
     $first = $this->postJson('/api/v1/batch', ['operations' => [$write, batchCreateCustomer('After')]], $this->h)->assertOk();
     $invoice = Invoice::query()->withoutGlobalScopes()->where('company_id', $this->company->id)->sole();
@@ -453,6 +457,89 @@ it('runs a full batch of fifty ordinary creates well inside the budget', functio
         ->and(collect($response->json('data.*.body.data.lines'))->map(fn (array $lines): int => count($lines))->unique()->all())->toBe([5])
         ->and(strlen($response->getContent()))->toBeLessThan(1024 * 1024)
         ->and(Invoice::query()->withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(50);
+});
+
+// ---- The size of the request ------------------------------------------------------
+
+/**
+ * A batch of one create, as JSON of exactly $bytes bytes.
+ */
+function batchJsonOf(int $bytes, string $name): string
+{
+    $json = json_encode(['operations' => [['method' => 'POST', 'path' => '/customers', 'body' => ['display_name' => $name, 'ignored' => '']]]]);
+
+    return substr_replace($json, str_repeat('x', $bytes - strlen($json)), strrpos($json, '""') + 1, 0);
+}
+
+function sendBatchJson(string $json): TestResponse
+{
+    return test()->call('POST', '/api/v1/batch', server: test()->transformHeadersToServerVars(test()->h + ['Content-Type' => 'application/json', 'Accept' => 'application/json']), content: $json);
+}
+
+it('refuses a batch of more JSON than the limit before anything runs', function () {
+    $this->freezeSecond();
+
+    // 512 KB by default, to the byte.
+    $fits = batchJsonOf(512 * 1024, 'Fits');
+    $over = batchJsonOf(512 * 1024 + 1, 'Over');
+
+    expect(strlen($fits))->toBe(512 * 1024)
+        ->and(sendBatchJson($fits)->assertOk()->json('data.*.status'))->toBe([201]);
+
+    $message = 'A batch can be at most 512 KB, and this one is 513 KB. Nothing was run. Split it into smaller batches.';
+    $refused = sendBatchJson($over);
+
+    assertApiProblem($refused, ProblemType::ValidationFailed, 422, $message, ['errors' => ['operations' => [$message]]]);
+
+    // Nothing ran, and nothing was drawn from the operations allowance.
+    expect(batchCustomerExists('Fits'))->toBeTrue()
+        ->and(batchCustomerExists('Over'))->toBeFalse();
+    $refused->assertHeader('RateLimit', '"key";r=58');
+});
+
+it('takes the size of the request from configuration, and measures one that isn\'t JSON too', function () {
+    skipOpenApiValidation('a batch sent as a form, which the spec does not describe');
+    config(['api.batch.max_request_kb' => 2]);
+
+    expect(sendBatchJson(batchJsonOf(2048, 'Fits'))->assertOk()->json('data.*.status'))->toBe([201]);
+    sendBatchJson(batchJsonOf(2049, 'Over'))->assertUnprocessable()->assertJsonPath('detail', 'A batch can be at most 2 KB, and this one is 3 KB. Nothing was run. Split it into smaller batches.');
+
+    // PHP reads a multipart form itself and leaves no content behind: only its length says how long it was.
+    $this->call('POST', '/api/v1/batch', ['operations' => [['method' => 'POST', 'path' => '/customers', 'body' => ['display_name' => 'Form']]]], server: $this->transformHeadersToServerVars($this->h + ['Content-Type' => 'multipart/form-data; boundary=x', 'Accept' => 'application/json']) + ['CONTENT_LENGTH' => '4096'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.operations.0', 'A batch can be at most 2 KB, and this one is 4 KB. Nothing was run. Split it into smaller batches.');
+
+    // Never less than a kilobyte, so that a batch can be sent at all.
+    config(['api.batch.max_request_kb' => 0]);
+    expect(sendBatchJson(batchJsonOf(1024, 'Smallest'))->assertOk()->json('data.*.status'))->toBe([201])
+        ->and(batchCustomerExists('Over'))->toBeFalse()
+        ->and(batchCustomerExists('Form'))->toBeFalse();
+});
+
+it('keeps the densest JSON a batch may hold within the memory PHP has', function () {
+    $this->freezeSecond();
+
+    // Lists of one number: four bytes each, and some two hundred once parsed.
+    $json = json_encode(['operations' => [
+        batchCreateCustomer('Before'),
+        ['method' => 'POST', 'path' => '/customers', 'body' => ['display_name' => 'Dense', 'ignored' => '@']],
+        batchCreateCustomer('After'),
+    ]]);
+    $dense = str_replace('"@"', '['.implode(',', array_fill(0, intdiv(512 * 1024 - strlen($json) - 10, 4), '[1]')).']', $json);
+
+    // Warm up first, so the measurement doesn't pay for loading classes.
+    sendBatchJson($json)->assertOk();
+    unset($json);
+    gc_collect_cycles();
+    $before = memory_get_usage();
+    memory_reset_peak_usage();
+
+    $response = sendBatchJson($dense);
+    $peak = memory_get_peak_usage() - $before;
+
+    // The largest reply takes another 70 MB or so (above), and memory_limit may be 256 MB.
+    expect($response->assertOk()->json('data.*.status'))->toBe([201, 201, 201])
+        ->and($peak)->toBeLessThan(160 * 1024 * 1024);
 });
 
 // ---- The operations allowance ------------------------------------------------

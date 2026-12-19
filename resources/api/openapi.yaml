@@ -2929,7 +2929,8 @@ paths:
         The answer is **200** with one entry per operation, in the same order,
         whatever each operation's own status: read every `status`. A malformed
         envelope is a **422** whose `errors` are keyed `operations.N.field`, and
-        then nothing runs.
+        then nothing runs. So is a batch of more than 512 KB of JSON, keyed
+        `operations`: split it into smaller batches.
 
 
         No scope of its own: any key may call it, and each operation needs the
@@ -2961,7 +2962,7 @@ paths:
         refused keeps its status, with a `response-too-large` problem for a body.
         A replay by `idempotency_key` gives the same entry, and the same operation
         sent on its own with that key gets the complete stored answer. The
-        server's operator can change the 20 seconds and the 16 MB.
+        server's operator can change the 20 seconds, the 16 MB and the 512 KB.
 
 
         The batch itself takes no `Idempotency-Key` header (422). To retry a
@@ -5130,7 +5131,7 @@ components:
       properties:
         operations:
           type: array
-          description: The operations to run, in order. At most 50 unless the server's operator has set another limit.
+          description: The operations to run, in order. At most 50, and at most 512 KB of JSON for the whole batch, unless the server's operator has set other limits.
           minItems: 1
           maxItems: 50
           items: { $ref: '#/components/schemas/BatchOperation' }
@@ -8254,6 +8255,17 @@ components:
             - The operations.0.method field is required.
           operations.1.path:
             - A batch can't contain another batch.
+    BatchRequestTooLargeError:
+      summary: 'A batch of more than 512 KB of JSON: nothing ran'
+      value:
+        type: https://ledger.example.com/docs/api/problems/validation-failed
+        title: Validation failed
+        status: 422
+        detail: A batch can be at most 512 KB, and this one is 812 KB. Nothing was run. Split it into smaller batches.
+        message: A batch can be at most 512 KB, and this one is 812 KB. Nothing was run. Split it into smaller batches.
+        errors:
+          operations:
+            - A batch can be at most 512 KB, and this one is 812 KB. Nothing was run. Split it into smaller batches.
     BatchTooManyRequestsError:
       summary: "The key's operations allowance can't cover this batch: nothing ran"
       value:
@@ -8533,10 +8545,10 @@ components:
             required: [data]
           examples: { default: { $ref: '#/components/examples/BatchResponse' }, outOfTime: { $ref: '#/components/examples/BatchOutOfTimeResponse' }, tooLarge: { $ref: '#/components/examples/BatchTooLargeResponse' } }
     BatchValidationError:
-      description: "The envelope is malformed, so nothing ran: `errors` names each problem by its place, `operations.N.field`. Also when the batch itself carries an `Idempotency-Key` header."
+      description: "The envelope is malformed, so nothing ran: `errors` names each problem by its place, `operations.N.field`. Also when the batch is more than 512 KB of JSON, or itself carries an `Idempotency-Key` header."
       content:
-        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' } } }
-        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' } } }
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' }, tooLarge: { $ref: '#/components/examples/BatchRequestTooLargeError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' }, tooLarge: { $ref: '#/components/examples/BatchRequestTooLargeError' } } }
       x-problem-types: [validation-failed]
     BatchTooManyRequests:
       description: "Rate limited, and nothing ran: more than 60 requests a minute for this key or 120 from this address, or the batch has more operations than are left of the key's 600 a minute. Wait Retry-After seconds."
