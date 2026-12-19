@@ -54,7 +54,7 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
         </x-docs.callout>
 
         <flux:text>
-            {{ __('If you are building the app: send the browser to /connect/authorize with app_name, scopes, redirect_uri, state, code_challenge and code_challenge_method=S256, then swap the code your redirect address receives at POST /api/v1/connect/token, with your code_verifier. A code lasts 10 minutes and works once. Scopes are required, so a key with full access cannot be requested this way. The integration guide (docs/api-v1.md in the source, section 1.3) walks through it.') }}
+            {{ __('If you are building the app: send the browser to /connect/authorize with app_name, scopes, redirect_uri, state, code_challenge and code_challenge_method=S256, then swap the code your redirect address receives at POST /api/v1/connect/token, with your code_verifier. A code lasts 10 minutes and works once. Scopes are required, so a key with full access cannot be requested this way. The integration guide (docs/api-v1.md in the source, section 1.4) walks through it.') }}
         </flux:text>
 
         {{-- ───────────────────────── Authentication ───────────────────────── --}}
