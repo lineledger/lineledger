@@ -1,6 +1,6 @@
 # LineLedger API v1 — Integration Guide
 
-A company-scoped REST API over a single organization's books: **full CRUD on 26
+A company-scoped REST API over a single organization's books: **full CRUD on 27
 resources**, plus the lifecycle actions (post, void, fulfill, file, complete) that
 drive documents through the general ledger, read-only reports, a sync feed, and
 webhooks that tell you when a record changes.
