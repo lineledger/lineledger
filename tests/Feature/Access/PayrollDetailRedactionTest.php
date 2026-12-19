@@ -214,3 +214,33 @@ it('withholds the void of a payroll entry, which copies its memos and employee b
 
     $this->actingAs($this->owner)->get($reversalUrl)->assertOk()->assertSee('Jane Employee');
 });
+
+it('withholds the reversal of such a void, which releases before 1.5.0 could write', function () {
+    $void = app(JournalPoster::class)->void($this->entry, null, 'Void of payroll cheque 7 — Jane Employee');
+    $again = JournalEntry::create([
+        'entry_no' => 'REV-AGAIN',
+        'entry_date' => $void->entry_date->toDateString(),
+        'memo' => 'Undoes the void for Jane Employee',
+        'reverses_entry_id' => $void->id,
+        'is_posted' => true,
+    ]);
+    foreach ([[$this->expense, 123_456, 0], [$this->bank, 0, 123_456]] as $order => [$account, $debit, $credit]) {
+        JournalLine::create([
+            'journal_entry_id' => $again->id, 'account_id' => $account->id, 'contact_id' => $this->employee->id,
+            'debit_cents' => $debit, 'credit_cents' => $credit, 'memo' => 'Net pay of Jane Employee', 'line_order' => $order,
+        ]);
+    }
+
+    foreach (['journal.index', 'reports.transactions', 'reports.general-ledger'] as $route) {
+        $url = route($route, ['company' => $this->company->slug]);
+
+        $this->actingAs($this->member)->get($url)->assertOk()->assertSee('REV-AGAIN')->assertDontSee('Jane Employee');
+        $this->actingAs($this->owner)->get($url)->assertOk()->assertSee('Jane Employee');
+    }
+
+    $this->actingAs($this->member)->get(route('journal.show', ['company' => $this->company->slug, 'entry' => $again->id]))->assertForbidden();
+    Livewire::actingAs($this->member)->test('pages::journal.index', ['company' => $this->company])
+        ->set('search', 'Undoes')->assertDontSee('REV-AGAIN');
+    Livewire::actingAs($this->owner)->test('pages::journal.index', ['company' => $this->company])
+        ->set('search', 'Undoes')->assertSee('REV-AGAIN');
+});

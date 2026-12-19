@@ -33,7 +33,8 @@ Route::get('v1/openapi.json', OpenApiController::class)->name('api.v1.openapi');
 
 // api.permission caps every key at what the person who created it may do
 // in the organization (EnsureApiPermission), on top of the key's own scopes.
-Route::middleware(['throttle:api', 'auth.api_key', 'api.permission'])
+// api.payroll_detail refuses a payroll journal entry that person can't open.
+Route::middleware(['throttle:api', 'auth.api_key', 'api.permission', 'api.payroll_detail'])
     ->prefix('v1')
     ->name('api.v1.')
     ->group(function () {

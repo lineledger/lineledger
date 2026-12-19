@@ -16,6 +16,9 @@ use Illuminate\Http\Request;
  *     'date_column'    => 'invoice_date',          // for ?from / ?to
  *     'status_column'  => 'status',                // for ?status
  *     'search'         => ['invoice_no', 'memo'],  // for ?search (LIKE)
+ *     'search_scopes'  => ['memo' => fn (Builder $q) => …],  // optional: the
+ *                         rows a search column may match on, when the caller
+ *                         can't read that column on every row
  *     'sortable'       => ['invoice_date', 'invoice_no', 'total_cents'],
  *     'default_sort'   => ['id', 'desc'],
  *   ]
@@ -45,9 +48,16 @@ trait AppliesApiListFilters
         $searchColumns = $config['search'] ?? [];
         if ($searchColumns !== [] && $request->filled('search')) {
             $term = '%'.$request->string('search').'%';
-            $query->where(function (Builder $q) use ($searchColumns, $term): void {
+            $scopes = $config['search_scopes'] ?? [];
+            $query->where(function (Builder $q) use ($searchColumns, $scopes, $term): void {
                 foreach ($searchColumns as $column) {
-                    $q->orWhere($column, 'like', $term);
+                    $scope = $scopes[$column] ?? null;
+
+                    if ($scope === null) {
+                        $q->orWhere($column, 'like', $term);
+                    } else {
+                        $q->orWhere(fn (Builder $readable) => $scope($readable->where($column, 'like', $term)));
+                    }
                 }
             });
         }

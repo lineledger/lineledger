@@ -205,6 +205,7 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         </flux:text>
         <flux:text>
             {{ __('Payroll names and wages are shown only to people who can open pay runs. Everyone else still sees payroll entries on the General Ledger, the Journal, the Transactions report, and the bank register, but as “Payroll” with the amount, without the employee’s name.') }}
+            {{ __('An API key and an AI assistant connection follow the same rule.') }}
         </flux:text>
 
         {{-- ─────────────────────── Permission report ─────────────────────── --}}

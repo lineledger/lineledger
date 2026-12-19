@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **API keys follow the payroll rule on journal entries.** Payroll detail in the ledger is
+  for people who can open pay runs, and an API key is now held to that like the person who
+  made it. For a key made by someone who can't open pay runs, `/api/v1/journal-entries` gives
+  the entries of pay runs, payroll cheques and remittances, and the entries that reverse them,
+  as "Payroll" with their number, date, status and totals. The memo, employees and lines are
+  withheld, and opening or changing such an entry answers `403`. Keys made by the Owner or by
+  anyone who can open pay runs, and keys with no recorded creator, work as before. An
+  integration that needs payroll lines needs one of those. No migration.
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
   from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
   on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a

@@ -14,9 +14,12 @@ info:
     (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`,
     `settings`). A `write` scope implies the matching `read`. A key with no
     scopes has full access. Read endpoints require `:read`; writes require `:write`.
+    Whatever its scopes, a key can do no more than the person who created it may
+    do in the organization.
     Every operation can answer **401** (missing or invalid key), **403** (key
-    lacks the scope) and **429** (rate limited); 401 and 403 are shown on the list
-    operations only and not repeated on every write.
+    lacks the scope, or its creator the permission) and **429** (rate limited);
+    401 and 403 are shown on the list operations only and not repeated on every
+    write, except where a 403 depends on the record (journal entries).
 
     **Money & dates** — all monetary amounts are integer cents (e.g. `1050` =
     $10.50). Dates are `YYYY-MM-DD`; timestamps are ISO-8601. Quantities are
@@ -509,7 +512,7 @@ paths:
     get:
       tags: [Accounting]
       summary: List journal entries
-      description: "Sortable: entry_date, entry_no, id (default entry_date desc). from/to filter entry_date; search matches entry_no and memo. No status filter — read is_posted / status on each row."
+      description: "Sortable: entry_date, entry_no, id (default entry_date desc). from/to filter entry_date; search matches entry_no and memo. No status filter — read is_posted / status on each row. A payroll entry (a pay run's, a payroll cheque's or a remittance's, or the void of one) is withheld from a key whose creator can't open pay runs: it is listed with its number, date, status and totals, memo reads \"Payroll\", lines is empty, reversed_by_entry_id and reverses_entry_id are null, and search matches its entry_no only."
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
@@ -526,15 +529,15 @@ paths:
     post: { tags: [Accounting], summary: Create (and post) a journal entry, requestBody: {$ref: '#/components/requestBodies/JournalEntry'}, responses: { '201': {$ref: '#/components/responses/JournalEntry'}, '422': {$ref: '#/components/responses/ValidationError'}, '500': {$ref: '#/components/responses/InternalError'} } }
   /journal-entries/{journalEntry}:
     parameters: [{ $ref: '#/components/parameters/journalEntry' }]
-    get: { tags: [Accounting], summary: Get a journal entry, responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '404': {$ref: '#/components/responses/NotFound'}, '500': {$ref: '#/components/responses/InternalError'} } }
-    patch: { tags: [Accounting], summary: Update a draft / amend a posted entry, requestBody: {$ref: '#/components/requestBodies/JournalEntry'}, responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
-    delete: { tags: [Accounting], summary: "Delete (?permanent=true) or void a posted manual entry, or delete a draft (422 for an entry another document created, or the reversal a void wrote — act on that document instead)", parameters: [{ $ref: '#/components/parameters/permanent' }], responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '204': {description: "Deleted (a draft, or any document with ?permanent=true)."}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
+    get: { tags: [Accounting], summary: Get a journal entry, description: "403 for a payroll entry when the key's creator can't open pay runs; updating, posting, voiding and deleting one answer the same.", responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '500': {$ref: '#/components/responses/InternalError'} } }
+    patch: { tags: [Accounting], summary: Update a draft / amend a posted entry, requestBody: {$ref: '#/components/requestBodies/JournalEntry'}, responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
+    delete: { tags: [Accounting], summary: "Delete (?permanent=true) or void a posted manual entry, or delete a draft (422 for an entry another document created, or the reversal a void wrote — act on that document instead)", parameters: [{ $ref: '#/components/parameters/permanent' }], responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '204': {description: "Deleted (a draft, or any document with ?permanent=true)."}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
   /journal-entries/{journalEntry}/post:
     parameters: [{ $ref: '#/components/parameters/journalEntry' }]
-    post: { tags: [Accounting], summary: Post a draft journal entry, responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
+    post: { tags: [Accounting], summary: Post a draft journal entry, responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
   /journal-entries/{journalEntry}/void:
     parameters: [{ $ref: '#/components/parameters/journalEntry' }]
-    post: { tags: [Accounting], summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided), responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
+    post: { tags: [Accounting], summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided), responses: { '200': {$ref: '#/components/responses/JournalEntry'}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}, '423': {$ref: '#/components/responses/Locked'}, '500': {$ref: '#/components/responses/InternalError'} } }
 
   /assets:
     get:
@@ -1626,17 +1629,18 @@ components:
         id: { type: integer }
         entry_no: { type: [string, "null"] }
         entry_date: { type: string, format: date }
-        memo: { type: [string, "null"] }
+        memo: { type: [string, "null"], description: "Reads \"Payroll\", in the server's language, on a payroll entry withheld from the key." }
         is_posted: { type: boolean }
         status: { type: string, enum: [draft, posted, void] }
         total_debits_cents: { type: integer }
         total_credits_cents: { type: integer }
         posted_at: { type: [string, "null"], format: date-time }
         voided_at: { type: [string, "null"], format: date-time }
-        reversed_by_entry_id: { type: [integer, "null"], description: "The reversing entry written when this one was voided." }
-        reverses_entry_id: { type: [integer, "null"], description: "Set on a reversing entry, pointing at the entry it voids." }
+        reversed_by_entry_id: { type: [integer, "null"], description: "The reversing entry written when this one was voided. Null on a withheld payroll entry." }
+        reverses_entry_id: { type: [integer, "null"], description: "Set on a reversing entry, pointing at the entry it voids. Null on a withheld payroll entry." }
         lines:
           type: array
+          description: "Empty, with totals above zero, on a payroll entry withheld from the key: each line of a pay run is what one person was paid."
           items:
             type: object
             properties:
@@ -2197,7 +2201,7 @@ components:
       description: Missing or invalid API key.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Forbidden:
-      description: The API key lacks the required scope.
+      description: The API key lacks the required scope, or the person who created it may not do this in the organization.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     NotFound:
       description: Resource not found in this company.
