@@ -107,7 +107,9 @@ below). The spec got stricter and more complete:
   `invoices.updated`, `customers.created`, `bills.deleted`, and so on for every
   resource your key can read. The event names the record and its `row_version`;
   you read the record with your key. Delivery is retried but not guaranteed, so
-  keep your `updated_since` sync as well. See [§2.6](#26-webhooks).
+  keep your `updated_since` sync as well. A key needs the `webhook-endpoints:write`
+  scope by name (no domain scope covers it) and reaches only the endpoints it
+  registered itself. See [§2.6](#26-webhooks).
 - **Contacts return `is_active`.** Customers, vendors and employees always accepted
   it; now they report it too, so a sync can tell when someone was made inactive.
 - **Fixed: contacts return `account_no` and `default_expense_account_id`.** Both
@@ -435,11 +437,14 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
 - A `:write` grant satisfies the matching `:read` requirement.
 - A **domain** grant is a superset of every resource under it — `sales:write`
   satisfies `invoices:write`, `customers:read`, and so on.
+- **`webhook-endpoints` is under no domain.** A restricted key has it only if it was
+  given `webhook-endpoints:read` or `webhook-endpoints:write` by name: `settings:write`
+  doesn't include it, so a settings key made before 1.6.0 can't start registering
+  addresses.
 
 Every read endpoint requires `{resource}:read`; every write and every action
-endpoint requires `{resource}:write`. `webhook-endpoints` sits under `settings`, and
-the person who created the key must be allowed to manage API keys in the
-organization. `reports` is a read-only resource under
+endpoint requires `{resource}:write`. For `webhook-endpoints`, the person who created
+the key must also be allowed to manage API keys in the organization. `reports` is a read-only resource under
 `accounting`: there is no `reports:write`. Each report also accepts the scope of
 its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
 `insufficient-scope` problem:
@@ -567,7 +572,8 @@ here.
   actions follow these: `post`, `file` and `complete` need what `update` needs, and
   `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
   document, so the creator's role must also allow creating that one; `access` doesn't
-  answer for those two.
+  answer for those two. For `webhook-endpoints` it means the endpoints this key
+  registered itself ([§2.6](#26-webhooks)).
 - **`report_access`** lists the reports one by one, because each has its own scope
   and permission ([§3.1](#31-reports)). `access.reports.read` is `true` when at least
   one of them is.
@@ -951,21 +957,32 @@ curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
   (`invoices.*`), or single events (`invoices.updated`). There is a `created`,
   `updated` and `deleted` event for every resource in [§3](#3-the-resource-map)
   except `webhook-endpoints` itself.
-- **Who can.** The key needs `webhook-endpoints:write` (or `settings:write`), and the
-  person who created it must be allowed to manage API keys in the organization. An
-  organization can have 10 endpoints. The same page in the web app is Settings →
-  Webhooks.
+- **Who can.** The key needs `webhook-endpoints:write`, by name
+  ([§1.1](#11-scopes)), and the person who created it must be allowed to manage API
+  keys in the organization. An organization can have 10 endpoints, counting the ones
+  your key can't see.
+- **A key reaches only its own.** It lists, reads, changes, rotates, tests and deletes
+  the endpoints it registered itself; any other is left out of the list and is a
+  `404`, including one registered with another key of the same person or set up in the
+  web app. Settings → Webhooks in the web app shows them all. An endpoint stops being
+  your key's when someone points it elsewhere, adds events to it or turns it back on
+  there. After a key is rotated, register again with the new one; the old endpoint
+  stays paused until someone deletes it in Settings. (`GET /deletions` gives the ids of
+  deleted endpoints, whoever registered them, and nothing else about them.)
 - **What it is sent.** Only events about resources your key can read: its scopes,
   and what the person who created it may view, exactly as for a `GET`. A key with
-  `invoices:read` that subscribes to `*` is sent invoice events and nothing else,
-  and if its role or scopes are narrowed later, so is what it is sent from then
-  on. Subscribing to a resource you can't read is not an error; nothing arrives.
+  `invoices:read` that subscribes to `*` is sent invoice events and nothing else.
+  This is asked again at every attempt, retries included: if the role or scopes are
+  narrowed, or the key expires, what was already waiting isn't sent either, and its
+  delivery is marked `failed` with the reason. Subscribing to a resource you can't read is not an error; nothing arrives.
 - **It stops with the key.** An endpoint answers to the key that registered it. If
   that key is revoked or rotated, or the person who created it is removed from the
   organization, has their role changed or their account disabled, the endpoint is
-  set to `paused` with a `paused_reason`. Whoever sets it back to `active` (with a
-  current key, or in the web app) takes it over: it is then sent what they can
-  read.
+  set to `paused` with a `paused_reason`.
+- **Who answers for it can change.** Whoever points it at another address, adds
+  events to it or sets it back to `active` takes it over: from then on it is sent what
+  *they* can read, and what was still waiting under the person before is dropped.
+  Taking events away, or changing the description, hands nothing over.
 
 #### What an event says
 
@@ -1055,6 +1072,14 @@ http_response_code(204);                                 // answer first, then d
   refused connection.
 - **A failed delivery is retried** after 1, 5 and 15 minutes, 1, 2 and 4 hours, then
   8 hours twice: nine attempts over about 23 hours. Then it is given up on.
+- **No answer at all holds the rest back.** After three attempts in a row that time out
+  or can't connect, nothing more is sent to the endpoint for a minute. Then one
+  delivery tries it: if that goes unanswered too, the next try is 5 minutes later, then
+  every 15. The others wait without using up an attempt, and all go out as soon as your
+  receiver answers, with any status. A `ping` is sent whatever the hold.
+- **Events come a few at a time.** LineLedger sends at most three of an organization's
+  at once and the next as each is answered, so a quick answer gets you a long run of
+  events sooner.
 - **An endpoint that keeps failing is switched off**: once it has failed 20 times in
   a row, with no success in between, *and* has been failing for 24 hours
   (`failing_since`), its `status` becomes `disabled`. Both must be true, so a burst
@@ -1066,8 +1091,8 @@ http_response_code(204);                                 // answer first, then d
   ([§2.5](#25-keeping-in-sync)).
 - **`paused`** is the same switch in your hands: `{"status": "paused"}` stops
   deliveries and `{"status": "active"}` resumes them.
-- **Pointing an endpoint at a new `url`, or setting it back to `active`**, counts as
-  setting it up afresh. Where the installation keeps API access behind two-factor
+- **Pointing an endpoint at a new `url`, adding events to it, or setting it back to
+  `active`**, counts as setting it up afresh. Where the installation keeps API access behind two-factor
   authentication, that needs it, like creating one (`422`
   `two-factor-required`).
 - **`POST /webhook-endpoints/{id}/ping`** queues a `ping` event (its `data` is just
@@ -1075,8 +1100,8 @@ http_response_code(204);                                 // answer first, then d
   count towards the 20. An organization can send 6 test events a minute; after
   that the answer is `429`.
 - **`GET /webhook-endpoints/{id}/deliveries`** is the endpoint's log, newest first:
-  each delivery's status, attempts, the status code you answered and when the next
-  attempt is due. Like `GET /deletions`, it shows your key only the rows about
+  each delivery's status, attempts, the status code you answered, how long you took
+  (`duration_ms`, `null` when nothing answered) and when the next attempt is due. Like `GET /deletions`, it shows your key only the rows about
   resources it can read (`ping` rows always). Only the status code of your answer
   is read; its body is ignored and never kept. The log is kept 30 days.
 
@@ -1161,7 +1186,7 @@ always requiring `{resource}:write`:
 | `tax` | `tax-return-payments` | `post`, `void` |
 | `settings` | `payment-terms` | — |
 | `settings` | `payment-methods` | — |
-| `settings` | `webhook-endpoints` | `ping`, `rotate` |
+| by name only | `webhook-endpoints` | `ping`, `rotate` |
 
 **`receipts` and `sales-receipts` are different things.** A receipt is a customer's
 payment against invoices; a sales receipt is a paid sale with no invoice at all
@@ -1175,9 +1200,10 @@ may call either of those two.
 **`GET /api/v1/webhook-endpoints/{id}/deliveries`** is a webhook endpoint's delivery
 log ([§2.6](#26-webhooks)), read with `webhook-endpoints:read`.
 
-`webhook-endpoints` differs from the other resources in two ways: `PATCH` is a true
-partial update (send only what changes), and it is never locked for editing, so it
-never answers `423`.
+`webhook-endpoints` differs from the other resources in four ways: `PATCH` is a true
+partial update (send only what changes), it is never locked for editing, so it never
+answers `423`, no domain scope covers it, and a key reaches only the ones it registered
+([§2.6](#26-webhooks)).
 
 ### 3.1 Reports
 

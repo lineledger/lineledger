@@ -6,7 +6,8 @@ use App\Services\Webhooks\WebhookDeliveries;
 use Illuminate\Console\Command;
 
 /**
- * Every minute: queue the webhook deliveries that are due. A failed delivery
+ * Every minute: queue the webhook deliveries that are due, a few for each
+ * organization (the rest follow as those finish). A failed delivery
  * is not re-queued with a delay; it is given a time for its next attempt and
  * waits for this command, so retries work the same on every queue driver
  * (the `sync` driver included). It also picks up a delivery whose first job

@@ -45,8 +45,12 @@ return [
     | Delivery
     |--------------------------------------------------------------------------
     |
-    | Seconds allowed to connect and for the whole request. Redirects are never
-    | followed.
+    | Seconds allowed to connect and for the whole attempt, looking the name up
+    | included. Redirects are never followed, and an outbound proxy
+    | (HTTPS_PROXY, ALL_PROXY) is never used: it would look the name up itself,
+    | past the check above. The server must be able to reach receivers directly.
+    |
+    | The queue they run on is queue.webhooks (WEBHOOKS_QUEUE).
     |
     */
 
@@ -57,6 +61,18 @@ return [
     // Seconds to wait before each retry of a failed delivery: the first
     // attempt, then one more per entry (nine attempts over about 23 hours).
     'retry_delays' => [60, 300, 900, 3600, 7200, 14400, 28800, 28800],
+
+    // Most deliveries of one organization on the queue, or being sent, at once.
+    // The rest wait in the database and follow as these finish, so however much
+    // an organization has to send, other queued work (and other organizations)
+    // waits for no more than this many: at most this times the timeout above.
+    'max_queued_per_organization' => (int) env('WEBHOOKS_MAX_QUEUED', 3),
+
+    // After this many attempts in a row with no answer at all (a timeout, a
+    // refused connection) nothing more is sent to an endpoint for a minute, then
+    // one delivery tries it again: five minutes more if that fails too, then
+    // fifteen at a time. Its other deliveries wait without using up an attempt.
+    'hold_after_unanswered' => (int) env('WEBHOOKS_HOLD_AFTER_UNANSWERED', 3),
 
     // An endpoint is switched to "disabled" once BOTH are true: it has failed
     // this many attempts in a row with no success in between, and it has been

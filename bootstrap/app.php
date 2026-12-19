@@ -11,6 +11,7 @@ use App\Http\Middleware\AuthenticateApiKey;
 use App\Http\Middleware\BindMcpCompany;
 use App\Http\Middleware\CheckIfMatch;
 use App\Http\Middleware\CheckSiteMaintenance;
+use App\Http\Middleware\CheckWebhookAddress;
 use App\Http\Middleware\EndEndedSsoSession;
 use App\Http\Middleware\EnsureAiFeaturesEnabled;
 use App\Http\Middleware\EnsureApiAbility;
@@ -133,6 +134,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.idempotency' => HandleIdempotencyKey::class,
             'api.precondition' => CheckIfMatch::class,
             'api.etag' => AddEntityTag::class,
+            'api.webhook_address' => CheckWebhookAddress::class,
         ]);
 
         // API-key auth (and the ability gate) must run before route-model

@@ -13,8 +13,10 @@ info:
 
     **Scopes** — keys may be restricted to `{domain}:{read|write}` abilities
     (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`,
-    `settings`). A `write` scope implies the matching `read`. A key with no
-    scopes has full access. Read endpoints require `:read`; writes require `:write`.
+    `settings`), or to one resource (`invoices:write`), which its domain also
+    covers. `webhook-endpoints` is under no domain: a key needs
+    `webhook-endpoints:read` or `webhook-endpoints:write` by name. A `write`
+    scope implies the matching `read`. A key with no scopes has full access. Read endpoints require `:read`; writes require `:write`.
     Every operation documents the answers it can give: **401** (missing or
     invalid key), **403** (key lacks the scope, or its creator the permission),
     **429** (rate limited) and **500**; **404** on every operation with a record
@@ -51,8 +53,10 @@ info:
     (`invoices.updated`, `customers.created`, `bills.deleted`, …). The event names
     the record and its `row_version`, not its contents: read it with your key.
     An endpoint is only sent events about resources the key that registered it
-    could read. Delivery is retried but not guaranteed, so keep a periodic
-    `updated_since` and `GET /deletions` sync as well. The `recordChanged`
+    can read, asked again at every attempt. A key sees and changes only the
+    endpoints it registered itself; any other is a 404. Delivery is retried but not
+    guaranteed, so keep a periodic `updated_since` and `GET /deletions` sync as well.
+    The `recordChanged`
     webhook below documents the request your address receives, its
     `LineLedger-Signature` header and the retries.
 
@@ -2725,7 +2729,7 @@ paths:
       operationId: listWebhookEndpoints
       tags: [Webhooks]
       summary: List webhook endpoints
-      description: "Searches: url, description. Default order: id descending. A signing secret is never listed."
+      description: "The endpoints this key registered itself. The organization's others, registered with another key or set up in the web app, are not listed and are a `404` in every operation below; Settings → Webhooks shows them all. Searches: url, description. Default order: id descending. A signing secret is never listed."
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
@@ -2746,7 +2750,7 @@ paths:
       operationId: createWebhookEndpoint
       tags: [Webhooks]
       summary: Register a webhook endpoint
-      description: "Registers an address to be sent events, and returns its signing `secret`: this response is the only place it appears, so store it. The address must be `https://` and on the public internet: `422` otherwise (a host that doesn't resolve or that is on a private, loopback, link-local or cloud-metadata address, which get the same message; credentials in the URL; a host ending in a dot; or this site's own host), and again when the organization already has its limit of endpoints (10 by default). The address is stored and returned in the form it is called: scheme and host in lower case, nothing after a `#`. The endpoint is sent only events about resources this key can read (its scopes, and its creator's role), whatever `events` says, and it is paused if this key is revoked or its creator loses their access. Send `status: paused` to register it without starting deliveries."
+      description: "Registers an address to be sent events, and returns its signing `secret`: this response is the only place it appears, so store it. The address must be `https://` and on the public internet: `422` otherwise (a host that doesn't resolve or that is on a private, loopback, link-local or cloud-metadata address, which get the same message; credentials in the URL; a host ending in a dot; or this site's own host), and again when the organization already has its limit of endpoints (10 by default, counting those this key can't see). The address is stored and returned in the form it is called: scheme and host in lower case, nothing after a `#`. The endpoint is sent only events about resources this key can read (its scopes, and its creator's role), whatever `events` says, and it is paused if this key is revoked or its creator loses their access. Needs the `webhook-endpoints:write` scope by name: no domain scope covers it. Send `status: paused` to register it without starting deliveries."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/WebhookEndpoint' }
@@ -2775,7 +2779,7 @@ paths:
       operationId: updateWebhookEndpoint
       tags: [Webhooks]
       summary: Update, pause, resume or re-enable a webhook endpoint
-      description: "Unlike the documents, this is a true partial update: a field left out stays as it is. `status: paused` stops deliveries (what is still waiting to be sent is dropped) and `status: active` resumes them. `status: active` on a `disabled` endpoint turns it back on and starts its count of failures again. A new `url` is checked like a new endpoint's. Changing `url`, or setting `status: active` on an endpoint that isn't, counts as setting the endpoint up afresh: it needs what creating one needs (`422 two-factor-required` where the installation asks for it), and from then on the endpoint is sent what this key can read and is paused if this key is revoked. Never returns 423: webhook endpoints aren't covered by edit locks."
+      description: "Unlike the documents, this is a true partial update: a field left out stays as it is. `status: paused` stops deliveries (what is still waiting to be sent is dropped) and `status: active` resumes them. `status: active` on a `disabled` endpoint turns it back on and starts its count of failures again. A new `url` is checked like a new endpoint's. Changing `url`, adding to `events`, or setting `status: active` on an endpoint that isn't, counts as setting the endpoint up afresh: it needs what creating one needs (`422 two-factor-required` where the installation asks for it). Never returns 423: webhook endpoints aren't covered by edit locks."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/WebhookEndpointUpdate' }
@@ -4885,10 +4889,10 @@ components:
         description: { type: [string, 'null'] }
         events:
           type: array
-          description: 'What the endpoint subscribes to: `*` for everything, a resource with `.*` for all of its events (`invoices.*`), or single events (`invoices.updated`). Of those it is sent only the events about resources that whoever set it up may read.'
+          description: 'What the endpoint subscribes to: `*` for everything, a resource with `.*` for all of its events (`invoices.*`), or single events (`invoices.updated`). Of those it is sent only the events about resources that whoever answers for it may read: the key that registered it, or, once someone has pointed it elsewhere, added events to it or turned it back on in the web app, that person.'
           items: { $ref: '#/components/schemas/WebhookEventPattern' }
         status: { type: string, enum: [active, paused, disabled], description: '`active`: events are being sent. `paused`: someone stopped them, or LineLedger did (see `paused_reason`). `disabled`: LineLedger stopped them because the endpoint had failed 20 times in a row and had been failing for 24 hours (the defaults). Set `active` to turn it back on.' }
-        paused_reason: { type: [string, 'null'], description: 'Why LineLedger paused the endpoint: whoever set it up was removed from the organization, had their role changed or their account disabled, or the API key that registered it was revoked. Null when a person paused it, or it is not paused.' }
+        paused_reason: { type: [string, 'null'], description: 'Why LineLedger paused the endpoint: whoever answered for it was removed from the organization, had their role changed or their account disabled, or the API key that registered it was revoked. Null when a person paused it, or it is not paused.' }
         secret: { type: string, description: 'The signing secret (`whsec_…`). Present only in the response to creating the endpoint or rotating its secret; never returned again.' }
         consecutive_failures: { type: integer, minimum: 0, description: Failed attempts in a row; a success puts it back to zero. }
         failing_since: { type: [string, 'null'], format: date-time, description: When the current run of failures began; null while the last attempt succeeded. }
@@ -4937,12 +4941,12 @@ components:
         webhook_endpoint_id: { type: integer }
         event_id: { type: string, description: 'The event (`evt_…`), also `id` in the body. The same for every endpoint the event went to, and when a delivery is sent again from the web app.' }
         event_type: { type: string, description: '`invoices.updated`, `customers.created`, …, or `ping`.' }
-        status: { type: string, enum: [pending, succeeded, failed], description: '`pending`: not sent yet, or failed and waiting for its next attempt. `succeeded`: your address answered 2xx. `failed`: given up on, after the last retry or because the endpoint was paused, disabled or deleted.' }
+        status: { type: string, enum: [pending, succeeded, failed], description: '`pending`: not sent yet, or failed and waiting for its next attempt. `succeeded`: your address answered 2xx. `failed`: given up on, after the last retry or because it may no longer be sent (the endpoint was paused, disabled or taken over by someone else, or whoever answers for it can no longer read the resource); `error` says which.' }
         attempts: { type: integer, minimum: 0 }
         response_status: { type: [integer, 'null'], description: The status code of the last answer; null when the address could not be reached. Nothing else of the answer is kept. }
-        error: { type: [string, 'null'], description: Why the last attempt failed. }
-        duration_ms: { type: [integer, 'null'], description: How long the last attempt took. }
-        next_attempt_at: { type: [string, 'null'], format: date-time, description: When a pending delivery is next due. }
+        error: { type: [string, 'null'], description: 'Why the last attempt failed, or why none was made.' }
+        duration_ms: { type: [integer, 'null'], description: 'How long your address took to answer the last attempt. Null when nothing answered.' }
+        next_attempt_at: { type: [string, 'null'], format: date-time, description: 'When a pending delivery is next due, or when the pause after three unanswered attempts in a row ends, if that is later. It goes out then or soon after: an organization''s deliveries are sent a few at a time.' }
         last_attempt_at: { type: [string, 'null'], format: date-time }
         delivered_at: { type: [string, 'null'], format: date-time }
         created_at: { type: [string, 'null'], format: date-time }
@@ -5019,7 +5023,7 @@ components:
       required: [label, last_four, scopes, full_access, expires_at, created_at]
     ResourceAccess:
       type: object
-      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read).'
+      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read). For `webhook-endpoints` it is about the endpoints this key registered itself.'
       properties:
         read: { type: boolean, description: 'List the resource and read one record (GET). For `reports`: read at least one report; `report_access` says which.' }
         create: { type: boolean, description: 'Create a record (POST). A document is posted as it is created unless the request says `"post": false`.' }

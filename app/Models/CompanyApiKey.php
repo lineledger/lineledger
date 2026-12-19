@@ -69,7 +69,8 @@ class CompanyApiKey extends Model
      *  - an exact grant matches;
      *  - a `:write` grant satisfies the matching `:read` requirement;
      *  - a parent-domain grant satisfies any resource scope under it (so
-     *    `sales:write` covers `invoices:write`, `customers:read`, …).
+     *    `sales:write` covers `invoices:write`, `customers:read`, …). A resource
+     *    with no domain (ApiResource::domain()) is only ever granted by name.
      */
     public function hasAbility(string $required): bool
     {
