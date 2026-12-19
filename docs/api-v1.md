@@ -29,13 +29,14 @@ drive documents through the general ledger, read-only reports, and a sync feed.
 ## What's new in 1.6.0 for integrators
 
 Nothing was removed or renamed. A request that worked before gets a different answer
-in three cases only. Fields that used to be ignored are now read: the sales-line
+in four cases only. Fields that used to be ignored are now read: the sales-line
 fields under "Line discounts" below, and on a deposit line `class_id`, `location_id`
 and `sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
 `account_id` it also carries). A payment that a deposit holds can no longer be voided
-or re-amounted, and a foreign-currency payment can no longer go on a deposit; both
-used to succeed and leave the books wrong (see "A receipt on a deposit" below). The
-spec got stricter and more complete:
+or re-amounted, and a foreign-currency payment can no longer go on a deposit (see "A
+receipt on a deposit" below). A credit memo that has been refunded can no longer move to
+another customer: a new `contact_id` is a `422` until the refund is removed. Those three
+used to succeed and leave the books wrong. The spec got stricter and more complete:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.

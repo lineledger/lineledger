@@ -740,6 +740,7 @@ paths:
       operationId: updateCreditMemo
       tags: [Sales]
       summary: Update / repost a credit memo
+      description: "A full update: send the whole header and every line, as you read them. A posted credit memo is reposted. While a refund of it stands (a draft refund cheque counts), a total below what was refunded is a 422, and so is another contact_id: the refund pays back this customer's credit. Remove the refund first."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemo' }

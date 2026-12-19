@@ -15,6 +15,7 @@ use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptRefunds;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Builds or updates a credit memo header and its line items, recalculating
@@ -64,6 +65,9 @@ final class SaveCreditMemo
 
     /**
      * @param  array<string, mixed>  $data
+     *
+     * @throws PostingValidationException
+     * @throws ValidationException an edit its refunds don't allow
      */
     public function handle(array $data, ?CreditMemo $memo = null): CreditMemo
     {
@@ -75,6 +79,13 @@ final class SaveCreditMemo
         return $this->locks->transaction($existing, function () use ($data, $existing): CreditMemo {
             if ($existing?->status === CreditMemoStatus::Void) {
                 throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+            }
+
+            // A refund pays this customer's credit back: moved to another, the
+            // credit would sit in one customer's receivable and the refund in the
+            // other's.
+            if ($existing && (int) $data['contact_id'] !== (int) $existing->contact_id && $existing->hasLiveRefunds()) {
+                throw ValidationException::withMessages(['contact_id' => __('This credit memo has been refunded, so it can\'t move to another customer. Remove its refunds first.')]);
             }
 
             $company = app('current_company');

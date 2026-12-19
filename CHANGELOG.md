@@ -296,6 +296,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lines. Where a Subtotal or a percentage Discount line follows the lines it works on,
   that could change its amount. No migration.
 
+- **A refunded credit memo can't move to another customer.** Changing the customer of a
+  credit memo that had been refunded, by cheque or by card, was accepted. The credit moved
+  to the new customer and the refund stayed with the first, so one showed a credit and the
+  other a balance owing that neither had. It is now refused, on the web form and in the
+  REST API (a `422` on `contact_id`), until the refund is removed. If you have done this in
+  the past, look for two customers whose balances differ by the same amount in opposite
+  directions. No migration.
+
 - **A deposit and a void at the same moment can't both go through.** On MySQL, a payment
   or sales receipt voided, or given another amount, in the instant a deposit took it could
   end up gone or changed while the deposit still held its money, and two deposits made

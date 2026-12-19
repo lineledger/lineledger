@@ -152,3 +152,26 @@ it('rejects an update that takes a refunded credit memo below its refunds, and v
         ->assertStatus(200)
         ->assertJsonPath('data.total_cents', 6000);
 });
+
+it('refuses to move a refunded credit memo to another customer, naming contact_id, until the refund is voided', function () {
+    $memoId = makeCreditMemo(10000);
+    $auth = ['Authorization' => "Bearer {$this->plain}"];
+    $other = $this->postJson('/api/v1/customers', ['display_name' => 'Other Co'], $auth)->assertCreated()->json('data.id');
+
+    $refundId = $this->postJson("/api/v1/credit-memos/{$memoId}/refund", [
+        'refund_date' => '2026-07-02',
+        'amount_cents' => 4000,
+        'deposit_to_account_id' => $this->undeposited->id,
+    ], $auth)->assertCreated()->json('data.id');
+
+    $body = ['contact_id' => $other] + $this->getJson("/api/v1/credit-memos/{$memoId}", $auth)->json('data');
+
+    $this->putJson("/api/v1/credit-memos/{$memoId}", $body, $auth)
+        ->assertStatus(422)
+        ->assertJsonPath('errors.contact_id.0', 'This credit memo has been refunded, so it can\'t move to another customer. Remove its refunds first.');
+
+    expect((int) CreditMemo::query()->withoutGlobalScopes()->findOrFail($memoId)->contact_id)->toBe($this->customer->id);
+
+    $this->postJson("/api/v1/receipts/{$refundId}/void", [], $auth)->assertOk();
+    $this->putJson("/api/v1/credit-memos/{$memoId}", $body, $auth)->assertOk()->assertJsonPath('data.contact_id', $other);
+});
