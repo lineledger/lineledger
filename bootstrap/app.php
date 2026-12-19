@@ -27,6 +27,7 @@ use App\Http\Middleware\HandleIdempotencyKey;
 use App\Http\Middleware\IgnoreRememberMe;
 use App\Http\Middleware\LockOrganizationForApiWrite;
 use App\Http\Middleware\RecordRequestStart;
+use App\Http\Middleware\RefuseHiddenPayrollEntries;
 use App\Http\Middleware\RefuseLocalLogin;
 use App\Http\Middleware\RejectEditLockedRecords;
 use App\Http\Middleware\RequireTwoFactorConfirmation;
@@ -125,6 +126,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'auth.api_key' => AuthenticateApiKey::class,
             'api.ability' => EnsureApiAbility::class,
             'api.permission' => EnsureApiPermission::class,
+            'api.payroll_detail' => RefuseHiddenPayrollEntries::class,
             'api.ratelimit_headers' => AddRateLimitHeaders::class,
             'portal.company' => ResolvePortalCompany::class,
             'portal.audience' => EnsurePortalAudience::class,

@@ -4,11 +4,22 @@ namespace App\Http\Resources\Api\V1;
 
 use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
 use App\Models\JournalEntry;
+use App\Support\Access\ApiViewer;
+use App\Support\Access\PayrollDetail;
 use App\Support\Currency;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
+ * A payroll entry the key's creator can't open (PayrollDetail) reads as it
+ * does in the web journal's list: its number, date, status and totals, with
+ * "Payroll" for its memo, no lines, and nothing about which entry it reverses.
+ * The totals balance and are the real ones, so a client adding entries up
+ * still gets the ledger's debits and credits. The lines go altogether, rather
+ * than without their names or summed by account: a pay run has a wage and a
+ * net-pay line per employee, so each amount is somebody's pay, and with one
+ * employee so is the sum.
+ *
  * @mixin JournalEntry
  */
 class JournalEntryResource extends JsonResource
@@ -20,20 +31,22 @@ class JournalEntryResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $withheld = PayrollDetail::hidesEntry($this->resource, ApiViewer::permissions());
+
         return [
             'id' => $this->id,
             'entry_no' => $this->entry_no,
             'entry_date' => optional($this->entry_date)->toDateString(),
-            'memo' => $this->memo,
+            'memo' => $withheld ? PayrollDetail::label() : $this->memo,
             'is_posted' => (bool) $this->is_posted,
             'status' => $this->statusLabel(),
             'total_debits_cents' => $this->totalDebitsCents(),
             'total_credits_cents' => $this->totalCreditsCents(),
             'posted_at' => optional($this->posted_at)->toIso8601String(),
             'voided_at' => optional($this->voided_at)->toIso8601String(),
-            'reversed_by_entry_id' => $this->reversed_by_entry_id,
-            'reverses_entry_id' => $this->reverses_entry_id,
-            'lines' => $this->lines->map(fn ($line) => [
+            'reversed_by_entry_id' => $withheld ? null : $this->reversed_by_entry_id,
+            'reverses_entry_id' => $withheld ? null : $this->reverses_entry_id,
+            'lines' => $withheld ? [] : $this->lines->map(fn ($line) => [
                 'id' => $line->id,
                 'account_id' => $line->account_id,
                 'contact_id' => $line->contact_id,

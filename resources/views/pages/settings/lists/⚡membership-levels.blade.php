@@ -34,7 +34,8 @@ new #[Title('Membership levels')] class extends Component {
 
     public ?int $f_default_terms_id = null;
 
-    public ?int $f_default_tax_code_id = null;
+    /** @var array<int, int|string> Up to two default taxes, first = primary */
+    public array $f_default_tax_code_ids = [];
 
     public bool $f_is_active = true;
 
@@ -48,7 +49,7 @@ new #[Title('Membership levels')] class extends Component {
     public function openCreate(): void
     {
         $this->releaseEditLock();
-        $this->reset(['editingId', 'f_name', 'f_dues', 'f_billing_frequency', 'f_revenue_account_id', 'f_default_terms_id', 'f_default_tax_code_id', 'f_is_active']);
+        $this->reset(['editingId', 'f_name', 'f_dues', 'f_billing_frequency', 'f_revenue_account_id', 'f_default_terms_id', 'f_default_tax_code_ids', 'f_is_active']);
         $this->f_billing_frequency = RecurrenceFrequency::Annual->value;
         $this->f_is_active = true;
         Flux::modal('membership-level-form')->show();
@@ -68,7 +69,7 @@ new #[Title('Membership levels')] class extends Component {
         $this->f_billing_frequency = $level->billing_frequency->value;
         $this->f_revenue_account_id = $level->revenue_account_id;
         $this->f_default_terms_id = $level->default_terms_id;
-        $this->f_default_tax_code_id = $level->default_tax_code_id;
+        $this->f_default_tax_code_ids = array_values(array_filter([$level->default_tax_code_id, $level->default_secondary_tax_code_id]));
         $this->f_is_active = $level->is_active;
         Flux::modal('membership-level-form')->show();
     }
@@ -86,7 +87,8 @@ new #[Title('Membership levels')] class extends Component {
             'f_billing_frequency' => ['required', Rule::enum(RecurrenceFrequency::class)],
             'f_revenue_account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $this->company->id)],
             'f_default_terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $this->company->id)],
-            'f_default_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $this->company->id)],
+            'f_default_tax_code_ids' => ['array', 'max:2'],
+            'f_default_tax_code_ids.*' => ['integer', 'distinct', Rule::exists('tax_codes', 'id')->where('company_id', $this->company->id)],
             'f_is_active' => ['boolean'],
         ]);
 
@@ -99,7 +101,8 @@ new #[Title('Membership levels')] class extends Component {
             'billing_frequency' => $validated['f_billing_frequency'],
             'revenue_account_id' => $validated['f_revenue_account_id'] ?: null,
             'default_terms_id' => $validated['f_default_terms_id'] ?: null,
-            'default_tax_code_id' => $validated['f_default_tax_code_id'] ?: null,
+            'default_tax_code_id' => $validated['f_default_tax_code_ids'][0] ?? null,
+            'default_secondary_tax_code_id' => $validated['f_default_tax_code_ids'][1] ?? null,
             'is_active' => $validated['f_is_active'],
         ], $editing);
 
@@ -129,7 +132,7 @@ new #[Title('Membership levels')] class extends Component {
     #[Computed]
     public function taxCodes()
     {
-        return TaxCode::query()->offeredForSales([$this->f_default_tax_code_id])->orderBy('name')->get(['id', 'name']);
+        return TaxCode::query()->offeredForSales($this->f_default_tax_code_ids)->orderBy('code')->get(['id', 'code', 'name']);
     }
 }; ?>
 
@@ -201,12 +204,11 @@ new #[Title('Membership levels')] class extends Component {
                         <flux:select.option value="{{ $term->id }}">{{ $term->name }}</flux:select.option>
                     @endforeach
                 </flux:select>
-                <flux:select wire:model="f_default_tax_code_id" :label="__('Default tax code')">
-                    <flux:select.option value="">{{ __('None') }}</flux:select.option>
-                    @foreach ($this->taxCodes as $code)
-                        <flux:select.option value="{{ $code->id }}">{{ $code->displayName() }}</flux:select.option>
-                    @endforeach
-                </flux:select>
+                <flux:field>
+                    <flux:label>{{ __('Default tax codes') }}</flux:label>
+                    <x-tax-picker model="f_default_tax_code_ids" :options="$this->taxCodes" :selected="$f_default_tax_code_ids" :empty="__('— None —')" named test="membership-level-default-tax" />
+                    <flux:error name="f_default_tax_code_ids" />
+                </flux:field>
             </div>
             <flux:switch wire:model="f_is_active" :label="__('Active')" />
             <div class="flex justify-end gap-2">

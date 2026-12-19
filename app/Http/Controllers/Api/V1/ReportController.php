@@ -12,7 +12,6 @@ use App\Services\Reporting\Reports\SalesTaxReport;
 use App\Services\Reporting\Reports\TrialBalanceReport;
 use App\Support\Access\ApiViewer;
 use App\Support\Access\PayrollDetail;
-use App\Support\Access\PermissionSet;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -124,10 +123,10 @@ class ReportController extends ApiController
         $account = Account::query()->findOrFail((int) $request->integer('account_id'));
         $perPage = max(1, min((int) $request->integer('per_page', 100), 500));
         $ledger = $calculator->generalLedgerPaginated($account, $start, $end, $perPage);
-        $viewer = app()->bound(ApiViewer::BINDING) ? app(ApiViewer::BINDING) : null;
+        $viewer = ApiViewer::permissions();
 
         $lines = $ledger['lines']->map(function (array $line) use ($viewer): array {
-            $hidden = $viewer instanceof PermissionSet && PayrollDetail::hides($line['source_type'], $viewer);
+            $hidden = PayrollDetail::hides($line['source_type'], $viewer);
 
             return [
                 'date' => $line['date'],

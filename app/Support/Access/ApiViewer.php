@@ -13,6 +13,21 @@ final class ApiViewer
 {
     public const BINDING = 'current_api_permissions';
 
+    /**
+     * What the request may see, for rules that take a PermissionSet, such as
+     * PayrollDetail::hidesEntry(). Everything when nothing is bound.
+     */
+    public static function permissions(): PermissionSet
+    {
+        if (! app()->bound(self::BINDING)) {
+            return PermissionSet::owner();
+        }
+
+        $permissions = app(self::BINDING);
+
+        return $permissions instanceof PermissionSet ? $permissions : PermissionSet::none();
+    }
+
     public static function canViewBalances(Activity $activity): bool
     {
         if (! app()->bound(self::BINDING)) {

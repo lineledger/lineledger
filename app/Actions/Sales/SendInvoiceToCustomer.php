@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\Notification;
 /**
  * Emails an invoice to a customer: mints a one-click magic link that deep-links to
  * the invoice in the portal, then sends it (with the PDF) to the confirmed address.
+ * An organization that emails the PDF only (Settings → Invoices) gets no link, and
+ * none is minted.
  * The recipient address and message are passed in from the send modal — the From
  * identity comes from the company's invoice settings.
  *
@@ -55,14 +57,14 @@ final class SendInvoiceToCustomer
             return false;
         }
 
-        $intendedPath = route('portal.invoices.show', [
-            'company' => $company->slug,
-            'invoice' => $invoice->id,
-        ], absolute: false);
-
-        $payUrl = $this->tokens->handle($company, $contact, $intendedPath);
-
         $settings = $company->invoiceSettingsOrNew();
+
+        $payUrl = $settings->email_include_link
+            ? $this->tokens->handle($company, $contact, route('portal.invoices.show', [
+                'company' => $company->slug,
+                'invoice' => $invoice->id,
+            ], absolute: false))
+            : null;
 
         Notification::route('mail', $to)->notify(new InvoiceSharedNotification(
             invoice: $invoice,
