@@ -9,6 +9,8 @@ use Illuminate\Validation\Rule;
 
 class StoreTaxReturnRequest extends FormRequest
 {
+    use AcceptsMetadata;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');

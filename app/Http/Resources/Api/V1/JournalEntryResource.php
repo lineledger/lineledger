@@ -62,6 +62,8 @@ class JournalEntryResource extends JsonResource
                 'foreign_credit_cents' => (int) $line->foreign_credit_cents,
             ])->all(),
             ...$this->versionFields(),
+            // An integration's own notes can name the person a payroll entry pays.
+            ...($withheld ? ['metadata' => (object) []] : []),
         ];
     }
 

@@ -33,7 +33,7 @@ class AssetCategoryController extends ApiController
 
     public function store(StoreAssetCategoryRequest $request): JsonResponse
     {
-        $category = app(SaveAssetCategory::class)->handle($request->validated());
+        $category = $this->writing(fn (): AssetCategory => app(SaveAssetCategory::class)->handle($request->validated()));
 
         return (new AssetCategoryResource($category))->response()->setStatusCode(201);
     }

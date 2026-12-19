@@ -44,7 +44,8 @@ in these cases only:
 - **It sent something that used to be ignored and is now read**: the list filters
   ("Exact-match filters on lists" below) and `updated_since`; the discount, markup,
   date, class and location fields of a sales line and an invoice's own discount
-  ("Line discounts"); a stated tax, `prices_include_tax` or a discount amount on an
+  ("Line discounts"); `metadata` ("`metadata` on every record", also refused with a
+  `422` when it breaks the rules in [§2.8](#28-metadata)); a stated tax, `prices_include_tax` or a discount amount on an
   invoice or credit memo ("Tax as it was charged"); `qty_ordered` on a sales order
   line with no `quantity`; `class_id`, `location_id` and `sales_receipt_id` on a
   deposit line (a line that names a sales receipt is a receipt line, whatever
@@ -54,7 +55,7 @@ in these cases only:
 - **It sent more than 1,000 items in one of three lists that had no limit** (see "A
   list over its limit").
 - **The record it is about changed while it waited its turn.** The request is stopped
-  and nothing is saved: a `412` if it carried `If-Match`, otherwise a `5xx`. Before,
+  and nothing is saved: a `412` if it carried `If-Match`, otherwise a `503`. Before,
   whichever write came last won (see "One write at a time").
 - **It changed a payment that a deposit holds, or put a foreign-currency payment on a
   deposit.** A held payment can no longer be voided, re-amounted or moved to another
@@ -107,8 +108,9 @@ The spec also got stricter and more complete. Everything that changed:
   return's `adjustments`, a Flat Rate Scheme's `rates` and the `lines` of
   `POST /sales-orders/{id}/fulfill` had no limit; they take at most 1,000 now too.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
-  `500` everywhere, `404` wherever there's an id in the path, `422` on every write
-  (including a delete refused by a closed period) and `423` where edit locks apply.
+  `500` everywhere, `404` wherever there's an id in the path, `422` and `503` on every
+  write (a delete refused by a closed period is a `422`) and `423` where edit locks
+  apply.
   The new `TooManyRequests` response documents `Retry-After` and `X-RateLimit-*`.
 - **Examples** on every request body, response and error, taken from a sample
   Canadian company's real output.
@@ -163,7 +165,7 @@ The spec also got stricter and more complete. Everything that changed:
   the next number, and one of them was lost. If the record a request is about changes
   while it waits (someone saves it in LineLedger, or another request gets there
   first), nothing is saved: read the record again after a `412`, or send the same
-  request again after a `5xx`. See [§2.4](#24-versions-etag-and-if-match).
+  request again after a `503`. See [§2.4](#24-versions-etag-and-if-match).
 - **Incremental sync.** Every list takes `updated_since` (records changed since,
   oldest first, paged by `cursor`), and the new `GET /deletions` lists what was
   deleted. See [§2.5](#25-keeping-in-sync), which has a worked example for
@@ -190,6 +192,19 @@ The spec also got stricter and more complete. Everything that changed:
   `GET /customers?account_no=…`; `search` matches it too. The web app now shows it
   on the customer form and, as an optional column, in the customer list, and people
   can search by it. See [§5.2](#52-create-a-customer).
+- **`metadata` on every record.** A map of up to 50 keys with text values, for your
+  own facts about a record: the order id on a sales receipt, the customer's id in
+  your shop. Every create and update takes it, the refunds and
+  `POST /sales-orders/{id}/fulfill` take it for the record they make, and every record
+  returns it. An update that leaves it out keeps it. The web app's pages, documents
+  and emails don't show it, and lists can't be filtered by it. See
+  [§2.8](#28-metadata).
+- **Two writes at once get a `503`, not a `422`.** When the database stops a write
+  because another one wanted the same records at the same moment, the answer is now a
+  `503` with `Retry-After`: nothing was saved, so send the same request again, with the
+  same `Idempotency-Key`. A write stopped because its record changed while it waited is
+  answered the same way ("One write at a time" above). On a document this used to be a `422` `posting-failed`, as if
+  the document were at fault. See [§6](#6-error-reference).
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
   `sales-tax` return the organization's reports as JSON, in integer cents of the
@@ -1189,7 +1204,7 @@ curl -s -X PATCH "https://your-host/api/v1/invoices/901" \
 - An organization's writes are taken one at a time, so you can send several at once. If
   the record in the URL changes while your request waits its turn, or waits for someone
   saving it in the web app, the request is stopped and nothing is saved: a `412` when it
-  carried `If-Match`, otherwise a `5xx`. Send it again.
+  carried `If-Match`, otherwise a `503`. Send it again.
 - Posting in a foreign currency with no `fx_rate`, and no rate on file, looks the rate up
   first, and your other writes wait for that. Send `fx_rate` if you have it.
 - The check runs when the request starts and again inside the write's transaction
@@ -1309,6 +1324,7 @@ curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
     "last_failure_at": null,
     "last_failure_reason": null,
     "disabled_at": null,
+    "metadata": {},
     "row_version": 1,
     "created_at": "2026-12-18T15:20:00+00:00",
     "updated_at": "2026-12-18T15:20:00+00:00"
@@ -1600,7 +1616,9 @@ exist, and the void went through:
   problem by its place: `operations.3.path`, `operations.0.method`. A path can't be
   a full URL, contain `..` or name `/batch`, and an operation takes `method`,
   `path`, `body`, `idempotency_key` and `if_match` and nothing else, so a misspelt
-  `idempotencyKey` is refused rather than ignored.
+  `idempotencyKey` is refused rather than ignored. A name anywhere in the batch that
+  starts with a null character (`"\u0000…"`) makes the whole of it unreadable: that is a
+  `422` on `operations`.
 - **A batch is at most 512 KB of JSON.** A larger one is refused whole, a `422` on
   `operations`, before anything runs: split it into smaller batches. Fifty invoices
   of five lines each are about 40 KB.
@@ -1693,6 +1711,110 @@ it again, and if it keeps answering `409`, read the record
 with `if_match` and a repeat that already went through is refused with `412`
 instead of being applied twice. A `POST` sent without a key can only be checked by
 reading the records back.
+
+### 2.8 Metadata
+
+Every record takes and returns **`metadata`**: a map of your own keys and text values,
+for what your integration needs to remember about the record. LineLedger stores it,
+hands it back and does nothing else with it. Put the order's id on the sales receipt
+you made from it:
+
+```bash
+curl -s -X POST "https://your-host/api/v1/sales-receipts" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-10482" \
+  -d '{
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB1c",
+    "lines": [{"description": "Ceramic mug", "quantity": "2", "unit_price_cents": 2400, "account_id": 34}],
+    "metadata": {"woo_order_id": "10482", "woo_order_key": "wc_order_7Qm2x"}
+  }'
+```
+
+and the shop's id for a customer on the customer. The map can be set on an update too:
+
+```bash
+curl -s -X PATCH "https://your-host/api/v1/customers/42" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"display_name": "Acme Corp", "account_no": "WC-1042", "email": "billing@acme.com", "metadata": {"woo_customer_id": "1042"}}'
+```
+
+Four actions create a record, and take `metadata` for it: `POST /credit-memos/{id}/refund`
+and `POST /invoices/{id}/refund`, which return a refund receipt,
+`POST /sales-receipts/{id}/refund`, which returns a credit memo and a refund receipt and
+puts the map on **both**, and `POST /sales-orders/{id}/fulfill`, which returns an invoice.
+The map goes on what comes back, not on the record in the path. Send it then: a refund
+receipt can't be updated afterwards, and updating an invoice made from a sales order
+reopens the order.
+Other actions (`post`, `void` and so on) create nothing and ignore it.
+
+Every response that carries the record has it: a create, an update, a read, a list, an
+action, a batch entry. It is always an object, `{}` when there is nothing in it.
+
+| | Limit |
+|---|---|
+| Keys | At most 50. Each 1 to 40 characters: letters (A to Z, either case), digits, `_`, `-`, `.` and `:`. |
+| Values | Text in quotes, at most 500 characters. Not a number, `true`, `false`, `null`, an object or a list: send `"10482"`, not `10482`. |
+
+Anything else is a `422` `validation-failed` on `metadata`, or on `metadata.<key>` for a
+bad value, and nothing is saved. Values are kept exactly as sent, spaces at either end
+and empty text included, and never read as numbers or dates. The order of the keys
+isn't kept.
+
+- **Changing it.** An update that leaves `metadata` out **keeps the stored map**,
+  unlike other fields, so a client that doesn't know about it can't wipe it. An update
+  that sends it **replaces the whole map**: to change one key, read the record and send
+  every key back. `{}` or `null` clears it. So does an empty list (`[]`), which is how
+  PHP writes an empty object it has read.
+- **Shared by every integration.** There is one map per record, and any key that can
+  read or update the record can read or replace it. Start your keys with your app's
+  name (`woo_order_id`), keep the keys you don't recognize, and if two integrations
+  update the same records, send `If-Match`
+  ([§2.4](#24-versions-etag-and-if-match)).
+- **It's a change to the record.** A different map moves `row_version` and `updated_at`,
+  so the record comes back in an `updated_since` list and sends an `updated` event.
+  `If-Match` and an edit lock refuse it like any other change.
+- **The same map again is no change of its own, but the `PATCH` may be.** Updating a
+  customer, an account or another plain list record with what it already holds moves
+  nothing. Most documents, payments and items are written again by every update: their
+  `row_version` moves and an `updated` event is sent even when every value is the same.
+  **If you write a marker whenever you receive an `updated` event, compare first**:
+  read the record, and send nothing when the marker is already right. Otherwise your
+  own write sends the next event, and the two of you never stop.
+- **On a posted document it is a full update.** Sending only a new map isn't possible:
+  `PATCH` takes the whole document, and a posted one is reposted even if nothing but
+  `metadata` is different. So a document can't take new metadata once its period is
+  closed (`422` `period-locked`), or once its money has been reconciled (`422`
+  `reconciled-line`): after the month's bank reconciliation, that is every sale paid
+  straight into the bank account. Neither can a record that can't be updated at all: a
+  voided document, a posted transfer, stock adjustment or tax-return payment, a filed
+  tax return, a completed reconciliation, a refund receipt. **Send `metadata` when you
+  create the record**; don't plan on adding it later.
+- **It stays with the record.** Nothing copies it: not a duplicated bill, not the
+  invoice a sales order becomes, not a refund. When two contacts are merged, the one
+  that is kept keeps its own map and the other's is deleted with it. Edits in the web
+  app leave it alone, and organization backups include it.
+- **The audit trail keeps what it sees.** Where it records edits (invoices, bills,
+  payments, contacts, accounts and others, but not sales receipts or items), it records
+  the old map and the new one. Deleting a contact, an account, an item, a tax code, a
+  payment term, a payment method or an asset category records the map it had.
+- **You can't search by it.** `?metadata[…]=` isn't a filter and is ignored. To find a
+  record by your own id, put that id in a field with an exact lookup as well:
+  `account_no` or `email` on customers, vendors and employees, `sku` on items
+  ([§2.1](#21-listing-filtering-sorting-pagination)), or your order number as the
+  document's number (`sales_receipt_no`, `invoice_no`), which is unique and has a filter of
+  its own ([§2.2](#22-document-numbers)). Or store the `id` LineLedger returns on your
+  side.
+
+**What it isn't for.** No passwords, tokens or card data: it is stored as plain text and
+every key that can read the record sees it. No personal data: nobody can correct or
+remove it in the web app, and what the audit trail records stays for good. And nothing
+the organization's staff should know: the web app's pages, printed documents, emails,
+the portals and the AI assistant don't show it (only the details of an audit trail
+entry do). Use `memo` or `reference` for that.
 
 ---
 
@@ -2055,7 +2177,9 @@ The sales receipt then shows what has gone back and which documents did it:
 - **Its own numbers and references.** `reference` (the processor's refund id) is kept
   on the refund receipt. `credit_memo_no` and `receipt_no` number the two documents;
   left out, each takes the next number in its sequence. `memo` is kept on both, and
-  defaults to "Refund of sales receipt" and the receipt's number. `refund_date` is
+  defaults to "Refund of sales receipt" and the receipt's number. `metadata`
+  ([§2.8](#28-metadata)) is stored on both too, so you can recognise your own refund from
+  the webhook of either; the sales receipt's own map is copied to neither. `refund_date` is
   the date of both, and can't be before the sale. That holds afterwards too: moving the
   credit memo to a day before the sale, or the sale to a day after its refund, is a `422`
   on `credit_memo_date` or `receipt_date` that names the other document.
@@ -2351,6 +2475,7 @@ entries match the ledger:
 | `memo` | `"Payroll"`, in the server's language. |
 | `lines` | `[]` |
 | `reversed_by_entry_id`, `reverses_entry_id` | `null` |
+| `metadata` | `{}`, whatever it holds. |
 
 The lines are left out altogether, not just their names: a pay run has a wage line and a
 net-pay line for each employee, so the amounts alone are what people were paid.
@@ -2679,7 +2804,8 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 ```
 
 - **A retry with the same key and the same request** (method, path, query and
-  body; the order of object keys doesn't matter) gets the stored response back:
+  body; the order of object keys doesn't matter, and `metadata` counts exactly as
+  sent, spaces included) gets the stored response back:
   same status, same body, plus `Idempotent-Replayed: true`. Nothing runs again.
   That holds for a final refusal too — a `422` for a closed period is replayed even
   if the period has since been reopened. Send a new key to try again.
@@ -2826,10 +2952,11 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `429` | `rate-limited` | Rate limit exceeded, or a batch with more operations than the key has left for the minute. Wait `Retry-After` seconds. |
 | `503` | `operation-not-run` | Only inside a batch's reply: the batch ran out of time, or its answers reached 16 MB, before starting this operation. Nothing was changed; send it again in another batch, without the operations that ran. |
 | `422` | `response-too-large` | Only inside a batch's reply: this operation's own answer is over 16 MB, so it was left out. Send it as a request of its own. An operation that was refused keeps its own status here instead of `422`. |
+| `503` | `http-error` | Another write wanted the same records at the same moment, or changed the record in the URL while this one waited its turn ([§2.4](#24-versions-etag-and-if-match)), so this one was stopped. Nothing is wrong with the request and nothing was saved. Wait `Retry-After` seconds and send the same request again, with the same `Idempotency-Key`: a `503` is never kept under it. |
 | `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
 
 Another status not listed here (a `413` from a proxy-sized body, say) comes as
-`http-error`.
+`http-error` too.
 
 ### Validation (`422`)
 
@@ -2981,6 +3108,8 @@ others) are collected for an API v2 and won't arrive in v1.
   ([§2.6](#26-webhooks)). Events aren't replayed, and one can be lost outright, so
   what an endpoint missed you catch up on with `updated_since` and
   `GET /deletions` ([§2.5](#25-keeping-in-sync)).
+- **No searching by `metadata`.** It's returned with the record, not indexed: look
+  records up by a field that has a filter ([§2.8](#28-metadata)).
 - **No cross-company access.** One key, one company, always. To integrate with
   several organizations, mint a key per organization.
 - **No key rotation over the API.** Keys are created, given an optional expiry,

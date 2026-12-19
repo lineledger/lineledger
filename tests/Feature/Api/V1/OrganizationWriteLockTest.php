@@ -395,7 +395,7 @@ it('stops a write about a deposit that changed while it waited, once its receipt
 
     $response = $this->json($method, "/api/v1/deposits/{$id}{$path}", $method === 'PUT' ? $data : [], ($matching ? ['If-Match' => $etag] : []) + $this->headers);
 
-    $response->assertStatus($matching ? 412 : 500);
+    $response->assertStatus($matching ? 412 : 503);
     expect($now()?->status)->toBe($posted ? DepositStatus::Posted : DepositStatus::Draft);
 
     $this->json($method, "/api/v1/deposits/{$id}{$path}", $method === 'PUT' ? $data : [], $this->headers)->assertSuccessful();
@@ -422,7 +422,7 @@ it('stops a write about a refund of a sale that changed while it waited, once th
     whileWaitingForTheOrganization(fn () => DB::table($table)->where('id', $refund[$document]['id'])->increment('row_version'));
     $send = fn (array $headers) => $this->json($method, "/api/v1/{$uri}{$path}", [], $headers + $this->headers);
 
-    $send($matching ? ['If-Match' => $etag] : [])->assertStatus($matching ? 412 : 500);
+    $send($matching ? ['If-Match' => $etag] : [])->assertStatus($matching ? 412 : 503);
     expect(DB::table($table)->where('id', $refund[$document]['id'])->value('voided_at'))->toBeNull();
 
     $send([])->assertSuccessful();

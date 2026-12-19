@@ -44,7 +44,7 @@ abstract class AbstractContactController extends ApiController
 
     public function store(StoreContactRequest $request): JsonResponse
     {
-        $contact = app(SaveContact::class)->handle($request->validated(), $this->role);
+        $contact = $this->writing(fn (): Contact => app(SaveContact::class)->handle($request->validated(), $this->role));
 
         return (new ContactResource($contact))->response()->setStatusCode(201);
     }

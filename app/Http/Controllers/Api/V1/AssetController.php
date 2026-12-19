@@ -33,7 +33,7 @@ class AssetController extends ApiController
 
     public function store(StoreAssetRequest $request): JsonResponse
     {
-        $asset = app(SaveAsset::class)->handle($request->validated());
+        $asset = $this->writing(fn (): Asset => app(SaveAsset::class)->handle($request->validated()));
 
         return (new AssetResource($asset))->response()->setStatusCode(201);
     }

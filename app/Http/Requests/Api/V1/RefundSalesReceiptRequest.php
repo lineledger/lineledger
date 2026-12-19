@@ -17,6 +17,7 @@ use Illuminate\Validation\Rule;
  */
 class RefundSalesReceiptRequest extends FormRequest
 {
+    use AcceptsMetadata;
     use KeepsLineOrder;
 
     public function authorize(): bool

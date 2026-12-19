@@ -768,7 +768,7 @@ it('documents the refund, what it writes and what the two resources gained', fun
         // Beside the other sales receipt paths, not at the end of the section.
         ->and(array_search('/sales-receipts/{salesReceipt}/refund', $paths, true))->toBe(array_search('/sales-receipts/{salesReceipt}/void', $paths, true) + 1)
         ->and($schemas['SalesReceiptRefundInput']['required'])->toBe(['refund_date'])
-        ->and(array_keys($schemas['SalesReceiptRefundInput']['properties']))->toBe(['refund_date', 'lines', 'contact_id', 'deposit_to_account_id', 'payment_method_id', 'reference', 'memo', 'credit_memo_no', 'receipt_no'])
+        ->and(array_keys($schemas['SalesReceiptRefundInput']['properties']))->toBe(['refund_date', 'lines', 'contact_id', 'deposit_to_account_id', 'payment_method_id', 'reference', 'memo', 'credit_memo_no', 'receipt_no', 'metadata'])
         ->and($schemas['SalesReceiptRefundInput']['properties']['lines']['items']['$ref'])->toBe('#/components/schemas/SalesReceiptLineInput')
         // Not nullable: only a missing lines is the whole sale.
         ->and($schemas['SalesReceiptRefundInput']['properties']['lines']['type'])->toBe('array')

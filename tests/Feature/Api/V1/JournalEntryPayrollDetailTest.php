@@ -171,6 +171,28 @@ it('lists payroll entries and their reversals as "Payroll", with totals and no l
         ->and($rows[$this->manual->id]['lines'][0])->contact_id->toBe($this->employee->id)->debit_cents->toBe(5_000);
 });
 
+it('withholds the metadata of a payroll entry too, in a list and in a batch', function () {
+    foreach ([$this->run, $this->cheque, $this->manual] as $entry) {
+        $entry->forceFill(['metadata' => ['paid_to' => 'Jane Employee']])->saveQuietly();
+    }
+
+    $list = payrollApiCall($this->bookkeeper, 'GET', '/journal-entries')->assertOk();
+    $rows = collect($list->json('data'))->keyBy('id');
+
+    expect($rows[$this->run->id]['metadata'])->toBe([])
+        ->and($rows[$this->cheque->id]['metadata'])->toBe([])
+        ->and($rows[$this->manual->id]['metadata'])->toBe(['paid_to' => 'Jane Employee'])
+        // An object still, as everywhere else.
+        ->and($list->getContent())->toContain('"metadata":{}')->not->toContain('"metadata":[]');
+
+    $batch = payrollApiCall($this->bookkeeper, 'POST', '/batch', ['operations' => [['method' => 'GET', 'path' => '/journal-entries?search=JE-000101']]])->assertOk();
+    expect($batch->getContent())->toContain('JE-000101')->not->toContain('Jane');
+
+    // Someone who can open pay runs reads it as it was saved.
+    $open = collect(payrollApiCall($this->payrollClerk, 'GET', '/journal-entries')->assertOk()->json('data'))->keyBy('id');
+    expect($open[$this->run->id]['metadata'])->toBe(['paid_to' => 'Jane Employee']);
+});
+
 it('refuses to open a payroll entry or the reversal of one', function () {
     foreach (payrollApiHiddenIds() as $id) {
         $response = payrollApiCall($this->bookkeeper, 'GET', "/journal-entries/{$id}")->assertForbidden();

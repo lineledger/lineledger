@@ -158,6 +158,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timeout) and `API_BATCH_RESPONSE_BUDGET_MB` (16, which must stay below a sixth of
   PHP's `memory_limit`). The two sizes fit a `memory_limit` of 256M. No migration.
 
+- **REST API: `metadata` on every record.** An integration can keep its own facts about
+  a record on the record: up to 50 keys with text values, such as the online store's
+  order id on a sales receipt or its customer id on a customer. Every create and update
+  accepts `metadata`, so do the actions that create a record (the refund of a credit
+  memo, an invoice or a sales receipt, which puts it on both documents it writes, and
+  fulfilling a sales order), and every record returns it. An update that leaves it out
+  keeps it, one that sends it replaces the whole map, and `{}` or
+  `null` clears it. A change to it counts as a change to the record: it moves
+  `row_version` and `updated_at`, sends the `updated` webhook, is written to the audit
+  trail where edits to that kind of record are, and reposts a posted document, so a
+  closed period or a reconciled bank line refuses it. The web app's pages, printed
+  documents, emails, the portals and AI assistants don't show it (only the details of an
+  audit trail entry do), and lists can't be filtered by it. Saving a list record such as
+  a customer, an item or an account through the API now also checks `If-Match` a second
+  time inside the write, as documents already did. Run the migration
+  (`2026_12_18_160000_add_metadata_to_api_tables`: a nullable `metadata` column on the
+  25 tables behind the API's records). Organization backups include it, except on
+  webhook endpoints, which aren't backed up.
+
 - **Connect an app without copying an API key.** An app that supports it can now
   send someone to LineLedger to approve it, instead of asking them to create a key
   and paste it in. They log in, choose the organization and see what the app asks
@@ -443,6 +462,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   113.51 with untaxed shipping became a credit of 113.94. Lines brought in from an
   invoice now keep their tax codes, none included; a line you add yourself still takes
   the customer's default. No migration.
+- **REST API: two writes at the same moment no longer look like a bad request.** When
+  two requests wanted the same records at once and the database stopped one of them (a
+  deadlock, or a lock it waited for too long), creating, updating or posting a document
+  answered `422 posting-failed`, as if the document were at fault. It is now a `503` with
+  `Retry-After`: nothing was saved, and the same request can be sent again, under the
+  same `Idempotency-Key`.
 
 - **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
   each Yukon employee had $98.56 a year too much territorial tax withheld. Pay dates before

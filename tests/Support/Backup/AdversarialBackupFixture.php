@@ -3,6 +3,8 @@
 namespace Tests\Support\Backup;
 
 use App\Actions\Accounting\SaveAccount;
+use App\Actions\Assets\SaveAssetCategory;
+use App\Actions\Banking\SaveDeposit;
 use App\Actions\Inventory\SaveStockAdjustment;
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\Purchasing\SaveBill;
@@ -11,6 +13,7 @@ use App\Actions\Sales\RefundSalesReceipt;
 use App\Actions\Sales\SaveCreditMemo;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SaveSalesReceipt;
+use App\Actions\Tax\SaveTaxReturnPayment;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\CostingMethod;
@@ -21,6 +24,7 @@ use App\Enums\ItemType;
 use App\Enums\SalesTaxBucket;
 use App\Enums\StatementLineMatchStatus;
 use App\Enums\TaxAppliesTo;
+use App\Enums\TaxReturnPaymentDirection;
 use App\Enums\TaxReturnStatus;
 use App\Models\Account;
 use App\Models\Attachment;
@@ -50,6 +54,7 @@ use App\Models\TaxCode;
 use App\Models\TaxReturn;
 use App\Models\TaxReturnLine;
 use App\Models\User;
+use App\Models\WebhookEndpoint;
 use App\Services\Deletion\TransactionDeleter;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ExpensePoster;
@@ -58,6 +63,7 @@ use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\Tax\FlatRateFigures;
 use App\Services\Tax\FlatRateSchemeCalculator;
+use App\Support\Api\ApiTombstones;
 use App\Support\Banking\LastBankAccount;
 use App\Support\Storage\StorageDisks;
 use App\Support\Tax\FlatRateScheme;
@@ -104,7 +110,9 @@ use Illuminate\Support\Facades\Storage;
  *    receipt it gives back (credit_memos.sales_receipt_id), keeps a fund on its
  *    line, and is paid back by a negative customer receipt that names it;
  *  - an API key an app collected through the connect link, which records the
- *    host it was sent to (the key itself comes back revoked, as every key does).
+ *    host it was sent to (the key itself comes back revoked, as every key does);
+ *  - an integration's `metadata` on a record of every kind the API serves,
+ *    holding what looks like one of our ids but is only the integration's text.
  *
  * Each call to the methods the seeder doesn't make goes through the same
  * actions and posters the app uses, where one exists.
@@ -136,6 +144,7 @@ final class AdversarialBackupFixture
             self::taxAsCharged($ctx);
             self::refundedSalesReceipt($ctx);
             self::connectedApiKey($company, $owner);
+            self::metadata($ctx);
         } finally {
             Auth::logout();
             app()->forgetInstance('current_company');
@@ -764,6 +773,49 @@ final class AdversarialBackupFixture
         CompanyApiKey::mint($company, 'Backup Shop', $owner->id, ['sales:write', 'items:read'])['key']
             ->forceFill(['connected_app_host' => 'shop.example:8443'])
             ->save();
+    }
+
+    /**
+     * One record of each kind, so a table whose column a backup left out fails
+     * the round trip: the kinds the demo has none of are made here. Webhook
+     * endpoints aren't backed up.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function metadata(array $ctx): void
+    {
+        app(SaveAssetCategory::class)->handle(['name' => 'Backup vehicles']);
+        app(SaveDeposit::class)->handle([
+            'bank_account_id' => $ctx['bank']->id,
+            'deposit_date' => now()->subDays(3)->toDateString(),
+            'lines' => [['account_id' => $ctx['revenue']->id, 'amount_cents' => 2_500]],
+        ]);
+        app(SaveSalesReceipt::class)->handle([
+            'receipt_date' => now()->subDays(3)->toDateString(),
+            'deposit_to_account_id' => $ctx['bank']->id,
+            'lines' => [['account_id' => $ctx['revenue']->id, 'description' => 'Counter sale', 'quantity' => '1', 'unit_price_cents' => 4_000]],
+        ]);
+        app(SaveTaxReturnPayment::class)->handle([
+            'tax_return_id' => TaxReturn::query()->where('status', TaxReturnStatus::Filed)->orderBy('id')->firstOrFail()->id,
+            'payment_date' => now()->subDays(3)->toDateString(),
+            'direction' => TaxReturnPaymentDirection::Outgoing->value,
+            'bank_account_id' => $ctx['bank']->id,
+            'net_amount_cents' => 1_200,
+        ]);
+
+        foreach (array_keys(ApiTombstones::MODELS) as $model) {
+            if ($model === WebhookEndpoint::class) {
+                continue;
+            }
+
+            $model::query()->orderBy('id')->firstOrFail()->forceFill(['metadata' => [
+                'woo_order_id' => '10482',
+                'account_id' => (string) $ctx['bank']->id,
+                'note' => 'Café ☕ "quoted" \\ /',
+                'empty' => '',
+                '7' => ' spaces kept ',
+            ]])->save();
+        }
     }
 
     private static function emailedEstimate(Company $company, User $owner): void

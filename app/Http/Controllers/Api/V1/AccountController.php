@@ -46,7 +46,7 @@ class AccountController extends ApiController
 
     public function store(StoreAccountRequest $request): JsonResponse
     {
-        $account = app(SaveAccount::class)->handle($request->validated());
+        $account = $this->writing(fn (): Account => app(SaveAccount::class)->handle($request->validated()));
 
         return (new AccountResource($account))->response()->setStatusCode(201);
     }

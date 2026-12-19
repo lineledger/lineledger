@@ -65,8 +65,14 @@ class WebhookEndpointController extends ApiController
 
     public function store(StoreWebhookEndpointRequest $request): JsonResponse
     {
-        ['endpoint' => $endpoint, 'secret' => $secret] = app(SaveWebhookEndpoint::class)
-            ->handle($this->company(), $request->validated(), null, $this->actor(), $this->apiKey(), CheckWebhookAddress::result($request));
+        $secret = null;
+
+        $endpoint = $this->writing(function () use ($request, &$secret): WebhookEndpoint {
+            ['endpoint' => $endpoint, 'secret' => $secret] = app(SaveWebhookEndpoint::class)
+                ->handle($this->company(), $request->validated(), null, $this->actor(), $this->apiKey(), CheckWebhookAddress::result($request));
+
+            return $endpoint;
+        });
 
         IdempotencyClaims::seal();
 
@@ -75,8 +81,8 @@ class WebhookEndpointController extends ApiController
 
     public function update(UpdateWebhookEndpointRequest $request, WebhookEndpoint $webhookEndpoint): WebhookEndpointResource
     {
-        ['endpoint' => $endpoint] = $this->posting(fn (): array => app(SaveWebhookEndpoint::class)
-            ->handle($this->company(), $request->validated(), $this->current($webhookEndpoint), $this->actor(), $this->apiKey(), CheckWebhookAddress::result($request)));
+        $endpoint = $this->posting(fn (): WebhookEndpoint => app(SaveWebhookEndpoint::class)
+            ->handle($this->company(), $request->validated(), $this->current($webhookEndpoint), $this->actor(), $this->apiKey(), CheckWebhookAddress::result($request))['endpoint']);
 
         return new WebhookEndpointResource($endpoint);
     }
