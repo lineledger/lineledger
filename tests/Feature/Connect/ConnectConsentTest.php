@@ -69,7 +69,7 @@ it('shows who is asking, where the key goes, what it could do and for which orga
         ->assertSee('Whoever controls this address gets the key.')
         ->assertSeeHtml('data-test="connect-organization">Maple Street Books<')
         ->assertSee('Sales: read and write')
-        ->assertSee('Customers, Sales orders, Invoices, Receipts, Credit memos')
+        ->assertSee('Customers, Sales orders, Invoices, Receipts, Sales receipts, Credit memos')
         ->assertSee('sales:write')
         ->assertSee('Items: read')
         ->assertSee('items:read')
@@ -122,14 +122,35 @@ it('says where the approver\'s own role allows less than the app asks for', func
         ->assertSee('Your role allows less than the app asks for')
         ->assertSee('Customers: changes (it could still read them)')
         ->assertSee('Sales orders: everything')
+        ->assertSee('Sales receipts: everything')
         ->assertSee('Accounts: everything')
         ->assertSee('Reports: everything')
         ->assertDontSee('Invoices: everything')
         ->assertDontSee('Invoices: changes');
 
-    // Six rows: customers, sales orders, receipts and credit memos under
-    // sales; accounts; reports. Invoices, which the role covers, isn't one.
-    expect(substr_count($screen->html(), 'data-test="connect-role-limit"'))->toBe(6);
+    // Seven rows: customers, sales orders, receipts, sales receipts and credit
+    // memos under sales; accounts; reports. Invoices, which the role covers,
+    // isn't one.
+    expect(substr_count($screen->html(), 'data-test="connect-role-limit"'))->toBe(7);
+});
+
+it('describes sales receipts and webhook endpoints when a link asks for them', function () {
+    // Both joined the API in the same release as the connect link. The screen
+    // words every scope from the ApiResource enum, so each is described the day
+    // it exists: by name when asked for alone, and among what its domain covers.
+    $id = ConnectLink::pending(['scopes' => 'sales-receipts:write,webhook-endpoints:write,sales:read,settings:read']);
+
+    connectConsentScreen($this->owner, $this->company, $id)
+        ->assertOk()
+        ->assertSee('Sales receipts: read and write')
+        ->assertSee('sales-receipts:write')
+        ->assertSee('Webhook endpoints: read and write')
+        ->assertSee('webhook-endpoints:write')
+        ->assertSee('Sales: read')
+        ->assertSee('Customers, Sales orders, Invoices, Receipts, Sales receipts, Credit memos')
+        ->assertSee('Settings: read')
+        ->assertSee('Payment terms, Payment methods, Webhook endpoints')
+        ->assertDontSeeHtml('data-test="connect-role-limits"');
 });
 
 it('asks for the password, and refuses the wrong one', function () {
