@@ -63,17 +63,19 @@ class DepositController extends ApiController
             $this->conflict('A voided deposit cannot be edited.');
         }
 
-        $wasPosted = $deposit->journal_entry_id !== null;
+        $data = $request->validated();
 
-        $deposit = $this->posting(function () use ($request, $deposit, $wasPosted): Deposit {
-            $deposit = app(SaveDeposit::class)->handle($request->validated(), $deposit);
+        $deposit = $this->posting(function () use ($data, $deposit): Deposit {
+            $deposit = app(SaveDeposit::class)->handle($data, $deposit);
 
-            if ($wasPosted) {
+            // Asked of the deposit as its locked row has it, not as it was when
+            // the request began.
+            if ($deposit->journal_entry_id !== null) {
                 $this->poster->repost($deposit);
             }
 
             return $deposit->fresh(['lines']);
-        });
+        }, $deposit, $data['lines']);
 
         return new DepositResource($deposit);
     }
@@ -95,7 +97,7 @@ class DepositController extends ApiController
             $this->poster->post($deposit);
 
             return $deposit->fresh(['lines']);
-        });
+        }, $deposit);
 
         return new DepositResource($deposit);
     }

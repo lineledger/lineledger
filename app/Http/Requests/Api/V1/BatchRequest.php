@@ -41,14 +41,37 @@ class BatchRequest extends FormRequest
     }
 
     /**
+     * The most kilobytes of JSON a batch may be sent as.
+     */
+    public static function maxKilobytes(): int
+    {
+        return max(1, (int) config('api.batch.max_request_kb', 512));
+    }
+
+    /**
      * A batch reached from inside a batch is refused whatever its path looked
      * like. BatchOperationPath already turns `/batch` away when the envelope
      * is validated; this is the same rule where it can't be worked around.
+     *
+     * A batch sent as more JSON than the limit is refused here too, on its raw
+     * length, before any of it is looked at. What was sent stays in memory for
+     * as long as the batch runs, parsed several times over, and JSON made of
+     * small arrays takes fifty times its length each time: without a limit,
+     * the operations could run PHP out of memory after some had been saved.
      */
     protected function prepareForValidation(): void
     {
         if (BatchOperationRequest::isOperation($this)) {
             throw new ProblemException(ProblemType::ValidationFailed, 'A batch can\'t contain another batch.');
+        }
+
+        // The content is empty for a multipart form, which PHP parses itself.
+        $bytes = max(strlen($this->getContent()), (int) $this->server('CONTENT_LENGTH'));
+
+        if ($bytes > self::maxKilobytes() * 1024) {
+            $message = sprintf('A batch can be at most %d KB, and this one is %d KB. Nothing was run. Split it into smaller batches.', self::maxKilobytes(), (int) ceil($bytes / 1024));
+
+            throw new ProblemException(ProblemType::ValidationFailed, $message, ['errors' => ['operations' => [$message]]]);
         }
     }
 
@@ -155,6 +178,9 @@ class BatchRequest extends FormRequest
                 ifMatch: $this->condition($raw, $operation, 'if_match'),
             );
         }
+
+        // Not needed again, and the operations have yet to run beside it.
+        $this->sent = null;
 
         return $operations;
     }

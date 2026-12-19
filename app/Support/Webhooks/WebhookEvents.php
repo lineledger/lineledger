@@ -115,6 +115,35 @@ final class WebhookEvents
     }
 
     /**
+     * Whether everything in one subscription list is already in another: false
+     * when the second list adds something. `*` is only covered by `*`, since it
+     * takes in resources a later version adds.
+     *
+     * @param  list<string>  $subscribed
+     * @param  list<string>  $events
+     */
+    public static function covers(array $subscribed, array $events): bool
+    {
+        foreach ($events as $event) {
+            [$resource, $kind] = array_pad(explode('.', $event, 2), 2, '');
+
+            $parts = match (true) {
+                $event === self::ALL => [self::ALL],
+                $kind === self::ALL => array_map(fn (string $one): string => $resource.'.'.$one, self::KINDS),
+                default => [$event],
+            };
+
+            foreach ($parts as $part) {
+                if (! self::matches($subscribed, $part)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * A subscription list as stored: de-duplicated, and just `*` when it
      * covers everything anyway.
      *

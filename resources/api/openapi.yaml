@@ -13,8 +13,10 @@ info:
 
     **Scopes** — keys may be restricted to `{domain}:{read|write}` abilities
     (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`,
-    `settings`). A `write` scope implies the matching `read`. A key with no
-    scopes has full access. Read endpoints require `:read`; writes require `:write`.
+    `settings`), or to one resource (`invoices:write`), which its domain also
+    covers. `webhook-endpoints` is under no domain: a key needs
+    `webhook-endpoints:read` or `webhook-endpoints:write` by name. A `write`
+    scope implies the matching `read`. A key with no scopes has full access. Read endpoints require `:read`; writes require `:write`.
     Every operation documents the answers it can give: **401** (missing or
     invalid key), **403** (key lacks the scope, or its creator the permission),
     **429** (rate limited) and **500**; **404** on every operation with a record
@@ -51,8 +53,10 @@ info:
     validation, idempotency, `If-Match` and edit lock, and the same errors. Each
     succeeds or fails by itself, and the response lists a status, the headers
     that matter and the body for every operation. A batch stops starting
-    operations after 20 seconds; the ones it didn't reach are answered `503`
-    `operation-not-run` in their places, to be sent again.
+    operations after 20 seconds, or once its answers add up to 16 MB; the ones it
+    didn't reach are answered `503` `operation-not-run` in their places, to be sent
+    again. A read whose own answer is over 16 MB is answered `422`
+    `response-too-large`: send it on its own.
 
     **Versions & sync** — every record carries `row_version`, `created_at` and
     `updated_at`. Single-record responses send `ETag: "<row_version>"`; send it
@@ -67,8 +71,11 @@ info:
     (`invoices.updated`, `customers.created`, `bills.deleted`, …). The event names
     the record and its `row_version`, not its contents: read it with your key.
     An endpoint is only sent events about resources the key that registered it
-    could read. Delivery is retried but not guaranteed, so keep a periodic
-    `updated_since` and `GET /deletions` sync as well. The `recordChanged`
+    can read, asked again at every attempt. A key sees and changes only the
+    endpoints it registered itself; any other is a 404. Delivery is retried but not
+    guaranteed, so keep a periodic `updated_since` and `GET /deletions` sync as well.
+    Where whoever runs the installation has turned webhooks off, every
+    `/webhook-endpoints` operation is a 404 that says so. The `recordChanged`
     webhook below documents the request your address receives, its
     `LineLedger-Signature` header and the retries.
 
@@ -90,7 +97,9 @@ info:
     `desc`, applied only together with `sort`). Dated documents also accept
     `from` / `to` on the date named in the description, and documents with a
     lifecycle accept `status` (each list's own `enum`). Lists also take
-    exact-match filters, each its own parameter: `contact_id` on a customer's or
+    exact-match filters, each its own parameter: a numbered document's own number
+    (`invoice_no`, `sales_receipt_no`, `payment_no`, …), `reference` where the
+    record has one and `vendor_reference` on bills, `contact_id` on a customer's or
     vendor's documents, `type`, `subtype` and `is_active` on accounts, `email`,
     `account_no` and `is_active` on contacts, `sku`, `type` and `is_active` on
     items, and `is_active` on the other list records. `type` and `subtype` take
@@ -191,6 +200,12 @@ paths:
         means they leaked. So don't retry this call. On anything but a `201`,
         send the person through the connect link again. It takes no
         `Idempotency-Key` for the same reason.
+
+
+        The people who run an installation can turn the connect link off.
+        `/connect/authorize` then shows the person a page that says so, and this
+        call answers `404` `connect-link-disabled` to any code, one handed out
+        before that included. Ask for an API key to paste instead.
       # No API key: the code and its verifier are what the caller has.
       security: []
       requestBody: { $ref: '#/components/requestBodies/ConnectToken' }
@@ -198,6 +213,7 @@ paths:
         '201': { $ref: '#/components/responses/ConnectToken' }
         '400': { $ref: '#/components/responses/ConnectCodeInvalid' }
         '403': { $ref: '#/components/responses/ConnectForbidden' }
+        '404': { $ref: '#/components/responses/ConnectLinkDisabled' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/ConnectTooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -224,6 +240,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusSalesOrders' }
+        - { $ref: '#/components/parameters/filterOrderNo' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesOrders' }
@@ -355,6 +372,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusInvoices' }
+        - { $ref: '#/components/parameters/filterInvoiceNo' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortInvoices' }
@@ -506,6 +524,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusReceipts' }
+        - { $ref: '#/components/parameters/filterReceiptNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortReceipts' }
@@ -637,6 +657,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusSalesReceipts' }
+        - { $ref: '#/components/parameters/filterSalesReceiptNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesReceipts' }
@@ -769,6 +791,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusCreditMemos' }
+        - { $ref: '#/components/parameters/filterCreditMemoNo' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCreditMemos' }
@@ -940,6 +963,8 @@ paths:
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBills' }
         - { $ref: '#/components/parameters/billType' }
+        - { $ref: '#/components/parameters/filterBillNo' }
+        - { $ref: '#/components/parameters/filterVendorReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBills' }
@@ -1069,6 +1094,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBillPayments' }
+        - { $ref: '#/components/parameters/filterPaymentNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBillPayments' }
@@ -1200,6 +1227,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusCheques' }
+        - { $ref: '#/components/parameters/filterChequeNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCheques' }
         - { $ref: '#/components/parameters/direction' }
@@ -1333,6 +1361,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusDeposits' }
+        - { $ref: '#/components/parameters/filterDepositNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortDeposits' }
         - { $ref: '#/components/parameters/direction' }
@@ -1461,6 +1490,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTransfers' }
+        - { $ref: '#/components/parameters/filterTransferNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTransfers' }
         - { $ref: '#/components/parameters/direction' }
@@ -1784,6 +1814,7 @@ paths:
         - { $ref: '#/components/parameters/perPage' }
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/filterEntryNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortJournalEntries' }
         - { $ref: '#/components/parameters/direction' }
@@ -1912,6 +1943,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusAssets' }
+        - { $ref: '#/components/parameters/filterAssetNo' }
         - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAssets' }
@@ -2124,6 +2156,7 @@ paths:
         - { $ref: '#/components/parameters/perPage' }
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/filterAdjustmentNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortStockAdjustments' }
         - { $ref: '#/components/parameters/direction' }
@@ -2403,6 +2436,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTaxReturns' }
+        - { $ref: '#/components/parameters/filterTaxReturnNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturns' }
         - { $ref: '#/components/parameters/direction' }
@@ -2533,6 +2567,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTaxReturnPayments' }
+        - { $ref: '#/components/parameters/filterPaymentNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturnPayments' }
         - { $ref: '#/components/parameters/direction' }
@@ -2789,7 +2825,7 @@ paths:
       operationId: listWebhookEndpoints
       tags: [Webhooks]
       summary: List webhook endpoints
-      description: "Searches: url, description. Default order: id descending. A signing secret is never listed."
+      description: "The endpoints this key registered itself. The organization's others, registered with another key or set up in the web app, are not listed and are a `404` in every operation below; Settings → Webhooks shows them all. Searches: url, description. Default order: id descending. A signing secret is never listed."
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
@@ -2803,6 +2839,7 @@ paths:
         '200': { $ref: '#/components/responses/WebhookEndpointCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2810,7 +2847,7 @@ paths:
       operationId: createWebhookEndpoint
       tags: [Webhooks]
       summary: Register a webhook endpoint
-      description: "Registers an address to be sent events, and returns its signing `secret`: this response is the only place it appears, so store it. The address must be `https://` and on the public internet: `422` otherwise (a host that doesn't resolve or that is on a private, loopback, link-local or cloud-metadata address, which get the same message; credentials in the URL; a host ending in a dot; or this site's own host), and again when the organization already has its limit of endpoints (10 by default). The address is stored and returned in the form it is called: scheme and host in lower case, nothing after a `#`. The endpoint is sent only events about resources this key can read (its scopes, and its creator's role), whatever `events` says, and it is paused if this key is revoked or its creator loses their access. Send `status: paused` to register it without starting deliveries."
+      description: "Registers an address to be sent events, and returns its signing `secret`: this response is the only place it appears, so store it. The address must be `https://` and on the public internet: `422` otherwise (a host that doesn't resolve or that is on a private, loopback, link-local or cloud-metadata address, which get the same message; credentials in the URL; a host ending in a dot; or this site's own host), and again when the organization already has its limit of endpoints (10 by default, counting those this key can't see). The address is stored and returned in the form it is called: scheme and host in lower case, nothing after a `#`. The endpoint is sent only events about resources this key can read (its scopes, and its creator's role), whatever `events` says, and it is paused if this key is revoked or its creator loses their access. Needs the `webhook-endpoints:write` scope by name: no domain scope covers it. Send `status: paused` to register it without starting deliveries."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/WebhookEndpoint' }
@@ -2818,6 +2855,7 @@ paths:
         '201': { $ref: '#/components/responses/WebhookEndpointWithSecret' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -2839,7 +2877,7 @@ paths:
       operationId: updateWebhookEndpoint
       tags: [Webhooks]
       summary: Update, pause, resume or re-enable a webhook endpoint
-      description: "Unlike the documents, this is a true partial update: a field left out stays as it is. `status: paused` stops deliveries (what is still waiting to be sent is dropped) and `status: active` resumes them. `status: active` on a `disabled` endpoint turns it back on and starts its count of failures again. A new `url` is checked like a new endpoint's. Changing `url`, or setting `status: active` on an endpoint that isn't, counts as setting the endpoint up afresh: it needs what creating one needs (`422 two-factor-required` where the installation asks for it), and from then on the endpoint is sent what this key can read and is paused if this key is revoked. Never returns 423: webhook endpoints aren't covered by edit locks."
+      description: "Unlike the documents, this is a true partial update: a field left out stays as it is. `status: paused` stops deliveries (what is still waiting to be sent is dropped) and `status: active` resumes them. `status: active` on a `disabled` endpoint turns it back on and starts its count of failures again. A new `url` is checked like a new endpoint's. Changing `url`, adding to `events`, or setting `status: active` on an endpoint that isn't, counts as setting the endpoint up afresh: it needs what creating one needs (`422 two-factor-required` where the installation asks for it). Never returns 423: webhook endpoints aren't covered by edit locks."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/WebhookEndpointUpdate' }
@@ -2976,7 +3014,8 @@ paths:
         The answer is **200** with one entry per operation, in the same order,
         whatever each operation's own status: read every `status`. A malformed
         envelope is a **422** whose `errors` are keyed `operations.N.field`, and
-        then nothing runs.
+        then nothing runs. So is a batch of more than 512 KB of JSON, keyed
+        `operations`: split it into smaller batches.
 
 
         No scope of its own: any key may call it, and each operation needs the
@@ -2991,6 +3030,24 @@ paths:
         answered **503** `operation-not-run` in its place, with `Retry-After`,
         and doesn't count against the allowance. Send those again in another
         batch.
+
+
+        A batch stops the same way once the answers it has collected add up to
+        16 MB. Send the operations not reached in another batch without the ones
+        that ran: sent again whole, the batch would fill up at the same place.
+
+
+        An operation whose own answer is over 16 MB has run, but is reported
+        without it, and the operations after it run as usual. A GET is answered
+        **422** `response-too-large`: send it as a request of its own, or ask for
+        less with `per_page`. A write that went through keeps its status and
+        headers, and its body is `{"data": {"id": 901}, "meta":
+        {"response_too_large": true, "message": "…"}}`: the change is saved, so
+        read the record rather than sending the write again. An operation that was
+        refused keeps its status, with a `response-too-large` problem for a body.
+        A replay by `idempotency_key` gives the same entry, and the same operation
+        sent on its own with that key gets the complete stored answer. The
+        server's operator can change the 20 seconds, the 16 MB and the 512 KB.
 
 
         The batch itself takes no `Idempotency-Key` header (422). To retry a
@@ -3254,6 +3311,22 @@ components:
     direction: { name: direction, in: query, schema: { type: string, enum: [asc, desc], default: desc }, description: "Sort direction. Only applied together with a valid sort; any value other than asc is treated as desc." }
     billType: { name: bill_type, in: query, schema: { type: string, enum: [vendor, reimbursement] }, description: "Only bills of this type." }
     accountId: { name: account_id, in: query, schema: { type: integer }, description: "Only reconciliations of this bank or credit-card account." }
+    filterInvoiceNo: { name: invoice_no, in: query, schema: { type: string, minLength: 1 }, description: "Only invoices whose invoice_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on invoice_no." }
+    filterOrderNo: { name: order_no, in: query, schema: { type: string, minLength: 1 }, description: "Only sales orders whose order_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on order_no." }
+    filterReceiptNo: { name: receipt_no, in: query, schema: { type: string, minLength: 1 }, description: "Only receipts whose receipt_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on receipt_no." }
+    filterSalesReceiptNo: { name: sales_receipt_no, in: query, schema: { type: string, minLength: 1 }, description: "Only sales receipts whose sales_receipt_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on sales_receipt_no." }
+    filterCreditMemoNo: { name: credit_memo_no, in: query, schema: { type: string, minLength: 1 }, description: "Only credit memos whose credit_memo_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on credit_memo_no." }
+    filterBillNo: { name: bill_no, in: query, schema: { type: string, minLength: 1 }, description: "Only bills whose bill_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on bill_no." }
+    filterPaymentNo: { name: payment_no, in: query, schema: { type: string, minLength: 1 }, description: "Only payments whose payment_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on payment_no." }
+    filterChequeNo: { name: cheque_no, in: query, schema: { type: string, minLength: 1 }, description: "Only cheques whose cheque_no is exactly this value. Several cheques may have the same one (EFT, DD). Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on cheque_no." }
+    filterDepositNo: { name: deposit_no, in: query, schema: { type: string, minLength: 1 }, description: "Only deposits whose deposit_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on deposit_no." }
+    filterTransferNo: { name: transfer_no, in: query, schema: { type: string, minLength: 1 }, description: "Only transfers whose transfer_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on transfer_no." }
+    filterEntryNo: { name: entry_no, in: query, schema: { type: string, minLength: 1 }, description: "Only journal entries whose entry_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on entry_no." }
+    filterAssetNo: { name: asset_no, in: query, schema: { type: string, minLength: 1 }, description: "Only assets whose asset_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on asset_no." }
+    filterAdjustmentNo: { name: adjustment_no, in: query, schema: { type: string, minLength: 1 }, description: "Only stock adjustments whose adjustment_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on adjustment_no." }
+    filterTaxReturnNo: { name: tax_return_no, in: query, schema: { type: string, minLength: 1 }, description: "Only tax returns whose tax_return_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on tax_return_no." }
+    filterReference: { name: reference, in: query, schema: { type: string, minLength: 1 }, description: "Only records whose reference is exactly this value. A reference is not unique, so several may come back. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on reference." }
+    filterVendorReference: { name: vendor_reference, in: query, schema: { type: string, minLength: 1 }, description: "Only bills whose vendor_reference is exactly this value. The vendor's own number is not unique, so several may come back. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on vendor_reference." }
     filterContactId: { name: contact_id, in: query, schema: { type: integer, minimum: 1 }, description: "Only documents of this contact (the customer's or vendor's id). An id that matches nothing returns an empty list; a value that isn't a whole number above zero is a 422 on contact_id." }
     filterIsActive: { name: is_active, in: query, schema: { type: boolean }, description: "Only active records (true) or only inactive ones (false). 1 and 0 are read the same way; anything else is a 422 on is_active." }
     filterEmail: { name: email, in: query, schema: { type: string, minLength: 1 }, description: "Only contacts whose email is exactly this address. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on email." }
@@ -3794,6 +3867,7 @@ components:
         lines:
           type: object
           minProperties: 1
+          maxProperties: 1000
           additionalProperties: { type: number, exclusiveMinimum: 0, maximum: 1000000, description: "Quantity to invoice for this line." }
 
     # ---- Invoices -------------------------------------------------------
@@ -4765,6 +4839,7 @@ components:
         rates:
           type: array
           minItems: 1
+          maxItems: 1000
           description: "The flat rate from each date. Sent in any order, stored and returned oldest first; each date may appear once."
           items:
             type: object
@@ -4880,6 +4955,7 @@ components:
           items: { type: integer }
         adjustments:
           type: array
+          maxItems: 1000
           description: "Replaces the return's adjustments. Omit to keep the saved ones; an empty array clears them."
           items: { $ref: '#/components/schemas/TaxReturnAdjustmentInput' }
     TaxReturnAdjustment:
@@ -5047,10 +5123,10 @@ components:
         description: { type: [string, 'null'] }
         events:
           type: array
-          description: 'What the endpoint subscribes to: `*` for everything, a resource with `.*` for all of its events (`invoices.*`), or single events (`invoices.updated`). Of those it is sent only the events about resources that whoever set it up may read.'
+          description: 'What the endpoint subscribes to: `*` for everything, a resource with `.*` for all of its events (`invoices.*`), or single events (`invoices.updated`). Of those it is sent only the events about resources that whoever answers for it may read: the key that registered it, or, once someone has pointed it elsewhere, added events to it or turned it back on in the web app, that person.'
           items: { $ref: '#/components/schemas/WebhookEventPattern' }
         status: { type: string, enum: [active, paused, disabled], description: '`active`: events are being sent. `paused`: someone stopped them, or LineLedger did (see `paused_reason`). `disabled`: LineLedger stopped them because the endpoint had failed 20 times in a row and had been failing for 24 hours (the defaults). Set `active` to turn it back on.' }
-        paused_reason: { type: [string, 'null'], description: 'Why LineLedger paused the endpoint: whoever set it up was removed from the organization, had their role changed or their account disabled, or the API key that registered it was revoked. Null when a person paused it, or it is not paused.' }
+        paused_reason: { type: [string, 'null'], description: 'Why LineLedger paused the endpoint: whoever answered for it was removed from the organization, had their role changed or their account disabled, or the API key that registered it was revoked. Null when a person paused it, or it is not paused.' }
         secret: { type: string, description: 'The signing secret (`whsec_…`). Present only in the response to creating the endpoint or rotating its secret; never returned again.' }
         consecutive_failures: { type: integer, minimum: 0, description: Failed attempts in a row; a success puts it back to zero. }
         failing_since: { type: [string, 'null'], format: date-time, description: When the current run of failures began; null while the last attempt succeeded. }
@@ -5099,12 +5175,12 @@ components:
         webhook_endpoint_id: { type: integer }
         event_id: { type: string, description: 'The event (`evt_…`), also `id` in the body. The same for every endpoint the event went to, and when a delivery is sent again from the web app.' }
         event_type: { type: string, description: '`invoices.updated`, `customers.created`, …, or `ping`.' }
-        status: { type: string, enum: [pending, succeeded, failed], description: '`pending`: not sent yet, or failed and waiting for its next attempt. `succeeded`: your address answered 2xx. `failed`: given up on, after the last retry or because the endpoint was paused, disabled or deleted.' }
+        status: { type: string, enum: [pending, succeeded, failed], description: '`pending`: not sent yet, or failed and waiting for its next attempt. `succeeded`: your address answered 2xx. `failed`: given up on, after the last retry or because it may no longer be sent (the endpoint was paused, disabled or taken over by someone else, or whoever answers for it can no longer read the resource); `error` says which.' }
         attempts: { type: integer, minimum: 0 }
         response_status: { type: [integer, 'null'], description: The status code of the last answer; null when the address could not be reached. Nothing else of the answer is kept. }
-        error: { type: [string, 'null'], description: Why the last attempt failed. }
-        duration_ms: { type: [integer, 'null'], description: How long the last attempt took. }
-        next_attempt_at: { type: [string, 'null'], format: date-time, description: When a pending delivery is next due. }
+        error: { type: [string, 'null'], description: 'Why the last attempt failed, or why none was made.' }
+        duration_ms: { type: [integer, 'null'], description: 'How long your address took to answer the last attempt. Null when nothing answered.' }
+        next_attempt_at: { type: [string, 'null'], format: date-time, description: 'When a pending delivery is next due, or when the pause after three unanswered attempts in a row ends, if that is later. It goes out then or soon after: an organization''s deliveries are sent a few at a time.' }
         last_attempt_at: { type: [string, 'null'], format: date-time }
         delivered_at: { type: [string, 'null'], format: date-time }
         created_at: { type: [string, 'null'], format: date-time }
@@ -5181,7 +5257,7 @@ components:
       required: [label, last_four, scopes, full_access, expires_at, created_at]
     ResourceAccess:
       type: object
-      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read).'
+      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read). For `webhook-endpoints` it is about the endpoints this key registered itself, and all false while webhooks are turned off on the installation.'
       properties:
         read: { type: boolean, description: 'List the resource and read one record (GET). For `reports`: read at least one report; `report_access` says which.' }
         create: { type: boolean, description: 'Create a record (POST). A document is posted as it is created unless the request says `"post": false`.' }
@@ -5202,7 +5278,7 @@ components:
       properties:
         operations:
           type: array
-          description: The operations to run, in order. At most 50 unless the server's operator has set another limit.
+          description: The operations to run, in order. At most 50, and at most 512 KB of JSON for the whole batch, unless the server's operator has set other limits.
           minItems: 1
           maxItems: 50
           items: { $ref: '#/components/schemas/BatchOperation' }
@@ -5235,7 +5311,7 @@ components:
       type: object
       description: What one operation answered.
       properties:
-        status: { type: integer, description: "The operation's HTTP status: what the same request would have returned on its own. Or 503 with an `operation-not-run` problem when the batch ran out of time before starting it.", example: 201 }
+        status: { type: integer, description: "The operation's HTTP status: what the same request would have returned on its own. Or 503 with an `operation-not-run` problem when the batch ran out of time, or its answers had reached 16 MB, before starting it; or 422 with a `response-too-large` problem for a GET whose own answer is over 16 MB.", example: 201 }
         headers:
           type: object
           description: "The operation's response headers a client acts on, each present only when the operation sent it. `{}` when it sent none of them."
@@ -5247,7 +5323,7 @@ components:
             Deprecation: { type: string, description: 'On a DELETE that voided a posted document: use POST …/void.' }
             Link: { type: string, description: The successor of a deprecated call. }
         body:
-          description: "The operation's response body: the same JSON its endpoint returns on its own, byte for byte, a problem object when it failed, or null when it has none (a 204)."
+          description: "The operation's response body: the same JSON its endpoint returns on its own, byte for byte, a problem object when it failed, or null when it has none (a 204). When that is over 16 MB: a `response-too-large` problem, or, for a write that went through, `data` with the record's `id` alone (null when the answer named none) and `meta` with `response_too_large: true` and a `message`."
       required: [status, headers, body]
     ReportMeta:
       type: object
@@ -5516,6 +5592,14 @@ components:
         status: 403
         detail: The person who approved this connection may no longer create API keys in the organization.
         message: The person who approved this connection may no longer create API keys in the organization.
+    ConnectLinkDisabledError:
+      summary: The connect link is turned off on this installation
+      value:
+        type: https://ledger.example.com/docs/api/problems/connect-link-disabled
+        title: Connect link turned off
+        status: 404
+        detail: Connecting an app by link is turned off on this LineLedger installation, so no code can be exchanged for a key. Ask the person for an API key they create under Settings → Security → API keys.
+        message: Connecting an app by link is turned off on this LineLedger installation, so no code can be exchanged for a key. Ask the person for an API key they create under Settings → Security → API keys.
     ConnectTooManyRequestsError:
       summary: 'Rate limited: more than 10 exchanges a minute from this address'
       value:
@@ -8355,6 +8439,27 @@ components:
               status: 503
               detail: 'This operation was not run: the batch had been running for 20 seconds, and starts no more after that. Nothing was changed by it. Send it again in another batch.'
               message: 'This operation was not run: the batch had been running for 20 seconds, and starts no more after that. Nothing was changed by it. Send it again in another batch.'
+    BatchTooLargeResponse:
+      summary: 'Two operations whose own answers are over 16 MB: a create, which went through, and a read'
+      value:
+        data:
+          - status: 201
+            headers:
+              ETag: '"1"'
+            body:
+              data:
+                id: 901
+              meta:
+                response_too_large: true
+                message: "This operation went through, but its answer is over the 16 MB a batch can hold, so it is left out. Don't send the operation again as a new one: read the record in a request of its own."
+          - status: 422
+            headers: {}
+            body:
+              type: https://ledger.example.com/docs/api/problems/response-too-large
+              title: Response too large
+              status: 422
+              detail: 'The answer to this operation is over the 16 MB a batch can hold, so it is left out. Send it as a request of its own, or ask for less at a time (per_page).'
+              message: 'The answer to this operation is over the 16 MB a batch can hold, so it is left out. Send it as a request of its own, or ask for less at a time (per_page).'
     BatchValidationError:
       summary: 'A malformed envelope: nothing ran'
       value:
@@ -8368,6 +8473,17 @@ components:
             - The operations.0.method field is required.
           operations.1.path:
             - A batch can't contain another batch.
+    BatchRequestTooLargeError:
+      summary: 'A batch of more than 512 KB of JSON: nothing ran'
+      value:
+        type: https://ledger.example.com/docs/api/problems/validation-failed
+        title: Validation failed
+        status: 422
+        detail: A batch can be at most 512 KB, and this one is 812 KB. Nothing was run. Split it into smaller batches.
+        message: A batch can be at most 512 KB, and this one is 812 KB. Nothing was run. Split it into smaller batches.
+        errors:
+          operations:
+            - A batch can be at most 512 KB, and this one is 812 KB. Nothing was run. Split it into smaller batches.
     BatchTooManyRequestsError:
       summary: "The key's operations allowance can't cover this batch: nothing ran"
       value:
@@ -8516,6 +8632,12 @@ components:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectForbiddenError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectForbiddenError' } } }
       x-problem-types: [insufficient-permission, organization-read-only]
+    ConnectLinkDisabled:
+      description: The people who run this installation have turned the connect link off. Nothing is exchanged, the code is left as it was and no key was made. Sending the person through the link again won't help; ask them for an API key instead.
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectLinkDisabledError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectLinkDisabledError' } } }
+      x-problem-types: [connect-link-disabled]
     ConnectTooManyRequests:
       description: 'Rate limited: more than 10 exchanges a minute from this address. Wait Retry-After seconds.'
       headers:
@@ -8661,8 +8783,8 @@ components:
               links: { $ref: '#/components/schemas/PaginationLinks' }
           examples: { default: { $ref: '#/components/examples/DeletionCollectionResponse' } }
     Batch:
-      description: "The batch ran: one entry per operation, in the order sent. 200 says nothing about the operations themselves; read each entry's `status`. An entry's body is whatever its operation answers, any problem included. One problem appears only here: `operation-not-run` (503), for an operation the batch ran out of time to start."
-      x-problem-types: [operation-not-run]
+      description: "The batch ran: one entry per operation, in the order sent. 200 says nothing about the operations themselves; read each entry's `status`. An entry's body is whatever its operation answers, any problem included. Two problems appear only here: `operation-not-run` (503), for an operation the batch had no time or room left to start, and `response-too-large` (422, or the operation's own status when it was refused), for one whose answer is over the 16 MB a batch can hold."
+      x-problem-types: [operation-not-run, response-too-large]
       headers:
         RateLimit-Policy: { description: 'The limits that apply, with the operations allowance: `"key";q=60;w=60, "ip";q=120;w=60, "operations";q=600;w=60`.', schema: { type: string } }
         RateLimit: { description: "Requests left for this key and operations left of its allowance: `\"key\";r=57, \"operations\";r=550`.", schema: { type: string } }
@@ -8673,12 +8795,12 @@ components:
             properties:
               data: { type: array, items: { $ref: '#/components/schemas/BatchResult' } }
             required: [data]
-          examples: { default: { $ref: '#/components/examples/BatchResponse' }, outOfTime: { $ref: '#/components/examples/BatchOutOfTimeResponse' } }
+          examples: { default: { $ref: '#/components/examples/BatchResponse' }, outOfTime: { $ref: '#/components/examples/BatchOutOfTimeResponse' }, tooLarge: { $ref: '#/components/examples/BatchTooLargeResponse' } }
     BatchValidationError:
-      description: "The envelope is malformed, so nothing ran: `errors` names each problem by its place, `operations.N.field`. Also when the batch itself carries an `Idempotency-Key` header."
+      description: "The envelope is malformed, so nothing ran: `errors` names each problem by its place, `operations.N.field`. Also when the batch is more than 512 KB of JSON, or itself carries an `Idempotency-Key` header."
       content:
-        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' } } }
-        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' } } }
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' }, tooLarge: { $ref: '#/components/examples/BatchRequestTooLargeError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' }, tooLarge: { $ref: '#/components/examples/BatchRequestTooLargeError' } } }
       x-problem-types: [validation-failed]
     BatchTooManyRequests:
       description: "Rate limited, and nothing ran: more than 60 requests a minute for this key or 120 from this address, or the batch has more operations than are left of the key's 600 a minute. Wait Retry-After seconds."

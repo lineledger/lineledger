@@ -14,6 +14,7 @@ use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\User;
 use App\Services\Audit\SecurityLogRecorder;
+use App\Support\Api\OrganizationWriteLock;
 use App\Support\Api\ProblemType;
 use App\Support\Connect\ConnectRequest;
 use App\Support\Connect\ConnectRequestValidator;
@@ -46,10 +47,14 @@ use Throwable;
  * browser's history and the app's access log, and whoever reads it there must
  * not be able to switch the key off.
  *
- * The claim and the mint share a transaction. A second presentation's UPDATE
- * waits for it, then finds the key to revoke; it can never slip in between.
- * Refusals after the claim are returned out of the transaction, not thrown
- * through it, so the claim still commits.
+ * Like every write of the API it takes its turn with the organization's others
+ * (OrganizationWriteLock). No key names the organization here, so the lock can
+ * only be asked for once the code has been found.
+ *
+ * The claim and the mint, or the revocation, share a transaction. A second
+ * presentation waits for it, then finds the key to revoke; it can never slip in
+ * between. Refusals after the claim are returned out of the transaction, not
+ * thrown through it, so the claim still commits.
  */
 final class ExchangeConnectCode
 {
@@ -75,7 +80,7 @@ final class ExchangeConnectCode
             throw self::invalid();
         }
 
-        $outcome = DB::transaction(function () use ($pending, $verifier, $redirectUri): array|Throwable|null {
+        $outcome = OrganizationWriteLock::during((int) $pending->company_id, request(), fn (): array|Throwable => DB::transaction(function () use ($pending, $verifier, $redirectUri): array|Throwable {
             $claimed = ApiConnectCode::query()->withoutGlobalScopes()
                 ->whereKey($pending->id)
                 ->whereNull('used_at')
@@ -83,7 +88,9 @@ final class ExchangeConnectCode
                 ->update(['used_at' => now()]);
 
             if ($claimed !== 1) {
-                return null;
+                $this->revokeIfReplayed($pending, $verifier, $redirectUri);
+
+                return self::invalid();
             }
 
             [$addressMatches, $verifierMatches] = self::proof($pending, $verifier, $redirectUri);
@@ -105,13 +112,7 @@ final class ExchangeConnectCode
             }
 
             return $this->mint($pending);
-        });
-
-        if ($outcome === null) {
-            $this->revokeIfReplayed($pending, $verifier, $redirectUri);
-
-            throw self::invalid();
-        }
+        }));
 
         if ($outcome instanceof Throwable) {
             throw $outcome;

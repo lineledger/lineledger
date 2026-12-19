@@ -42,7 +42,7 @@
                     @if ($listsInventory)
                         <flux:navlist.item :href="route('settings.inventory', ['company' => $listsCompany])" :current="request()->routeIs('settings.inventory')" wire:navigate>{{ __('Inventory') }}</flux:navlist.item>
                     @endif
-                    @if ($listsPermissions?->canView(\App\Enums\Activity::ApiKeys))
+                    @if (config('webhooks.enabled') && $listsPermissions?->canView(\App\Enums\Activity::ApiKeys))
                         <flux:navlist.item :href="route('settings.webhooks', ['company' => $listsCompany])" :current="request()->routeIs('settings.webhooks')" wire:navigate data-test="nav-webhooks">{{ __('Webhooks') }}</flux:navlist.item>
                     @endif
                     @if ($listsIsOwner)

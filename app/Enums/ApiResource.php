@@ -7,7 +7,8 @@ namespace App\Enums;
  * segment, and resource-level scopes are expressed as `{resource}:{action}`
  * (e.g. `invoices:write`). Each resource belongs to one coarse {@see ApiAbility}
  * domain; a domain grant (e.g. `sales:write`) is a superset that satisfies every
- * resource scope under it — see CompanyApiKey::hasAbility.
+ * resource scope under it — see CompanyApiKey::hasAbility. Webhook endpoints are
+ * the exception: they belong to none, and a key has them only by name.
  */
 enum ApiResource: string
 {
@@ -50,6 +51,8 @@ enum ApiResource: string
     // Settings / Lists
     case PaymentTerms = 'payment-terms';
     case PaymentMethods = 'payment-methods';
+
+    // Granted by name only
     case WebhookEndpoints = 'webhook-endpoints';
 
     // Reports (read only)
@@ -57,9 +60,16 @@ enum ApiResource: string
 
     /**
      * The coarse domain (an ApiAbility prefix, e.g. "sales") this resource
-     * belongs to. A domain grant is a superset of every resource scope under it.
+     * belongs to, or null when it belongs to none. A domain grant is a superset
+     * of every resource scope under it.
+     *
+     * Webhook endpoints have none. Registering one sends what happens in the
+     * organization to an address of the caller's choosing for as long as it
+     * stands, which is more than anyone who ticked "settings" for payment terms
+     * and methods agreed to, and keys with that scope exist from before there
+     * were webhooks.
      */
-    public function domain(): string
+    public function domain(): ?string
     {
         return match ($this) {
             self::Customers, self::SalesOrders, self::Invoices, self::Receipts, self::SalesReceipts, self::CreditMemos => 'sales',
@@ -68,7 +78,8 @@ enum ApiResource: string
             self::Accounts, self::JournalEntries, self::Assets, self::AssetCategories, self::Reports => 'accounting',
             self::Items, self::StockAdjustments => 'inventory',
             self::TaxCodes, self::TaxAgencies, self::TaxReturns, self::TaxReturnPayments => 'tax',
-            self::PaymentTerms, self::PaymentMethods, self::WebhookEndpoints => 'settings',
+            self::PaymentTerms, self::PaymentMethods => 'settings',
+            self::WebhookEndpoints => null,
         };
     }
 

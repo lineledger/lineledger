@@ -35,6 +35,12 @@ final readonly class OutboundTarget
      *    to get there, including a host it read differently from the entry
      *    above.
      *
+     * And no proxy, whatever HTTPS_PROXY, ALL_PROXY or curl's own defaults name:
+     * a proxy is handed the host name and looks it up itself, so neither of the
+     * above would hold, and the address it reached would be its own choice. An
+     * empty string tells curl to ignore the environment; leaving the option out
+     * would not.
+     *
      * @return array<string, mixed>
      */
     public function pinnedOptions(): array
@@ -56,7 +62,7 @@ final readonly class OutboundTarget
                 : CURL_PREREQFUNC_ABORT;
         }
 
-        return ['curl' => $curl];
+        return ['curl' => $curl, 'proxy' => ''];
     }
 
     /**

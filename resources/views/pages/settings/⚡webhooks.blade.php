@@ -9,6 +9,7 @@ use App\Enums\ApiResource;
 use App\Enums\PermissionAction;
 use App\Enums\WebhookDeliveryStatus;
 use App\Enums\WebhookEndpointStatus;
+use App\Exceptions\EditLocks\EditLockLostException;
 use App\Exceptions\Webhooks\WebhookSendRefused;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Attributes\RequiresSave;
@@ -55,6 +56,10 @@ new #[Title('Webhooks')] class extends Component {
     #[Locked]
     public ?int $editingId = null;
 
+    /** The version of it the dialog was filled from: a save is refused once it has moved on. */
+    #[Locked]
+    public ?int $editingVersion = null;
+
     /** The signing secret of the endpoint just created or rotated: shown once. */
     #[Locked]
     public ?string $secret = null;
@@ -94,6 +99,7 @@ new #[Title('Webhooks')] class extends Component {
         }
 
         return $this->visibleDeliveries()
+            ->with('endpoint')
             ->where('webhook_endpoint_id', $this->deliveriesFor)
             ->orderByDesc('id')
             ->limit(50)
@@ -148,6 +154,7 @@ new #[Title('Webhooks')] class extends Component {
 
         $this->resetForm();
         $this->editingId = $endpoint->id;
+        $this->editingVersion = (int) $endpoint->row_version;
         $this->url = $endpoint->url;
         $this->description = (string) $endpoint->description;
         $this->scope = in_array(WebhookEvents::ALL, $endpoint->events, true) ? 'all' : 'selected';
@@ -180,11 +187,17 @@ new #[Title('Webhooks')] class extends Component {
 
         $endpoint = $this->editingId === null ? null : WebhookEndpoint::query()->findOrFail($this->editingId);
 
-        ['secret' => $secret] = $save->handle($this->company, [
-            'url' => $this->url,
-            'description' => $this->description,
-            'events' => $this->scope === 'all' ? [WebhookEvents::ALL] : array_values($this->events),
-        ], $endpoint, auth()->user());
+        try {
+            ['secret' => $secret] = $save->handle($this->company, [
+                'url' => $this->url,
+                'description' => $this->description,
+                'events' => $this->scope === 'all' ? [WebhookEvents::ALL] : array_values($this->events),
+            ], $endpoint, auth()->user(), seenVersion: $this->editingVersion);
+        } catch (EditLockLostException $e) {
+            $this->sayItChanged($e);
+
+            return;
+        }
 
         unset($this->endpoints);
 
@@ -211,13 +224,32 @@ new #[Title('Webhooks')] class extends Component {
     }
 
     /**
+     * Someone else has changed (or deleted) the endpoint since this page showed
+     * it: say so, and show the list as it is now.
+     */
+    protected function sayItChanged(EditLockLostException $e): void
+    {
+        unset($this->endpoints);
+        $this->closeEndpointModal();
+        Flux::toast(variant: 'danger', text: $e->getMessage());
+    }
+
+    /**
      * Resume a paused endpoint, or turn a disabled one back on (which starts
-     * its count of failures again).
+     * its count of failures again). Whoever does it answers for the endpoint from
+     * then on, so the button names the version they were looking at: not an
+     * address or a list of events somebody has since changed.
      */
     #[Requires(null, PermissionAction::Modify)]
-    public function resume(int $endpointId, SaveWebhookEndpoint $save): void
+    public function resume(int $endpointId, SaveWebhookEndpoint $save, ?int $seenVersion = null): void
     {
-        $save->handle($this->company, ['status' => WebhookEndpointStatus::Active->value], WebhookEndpoint::query()->findOrFail($endpointId), auth()->user());
+        try {
+            $save->handle($this->company, ['status' => WebhookEndpointStatus::Active->value], WebhookEndpoint::query()->findOrFail($endpointId), auth()->user(), seenVersion: $seenVersion);
+        } catch (EditLockLostException $e) {
+            $this->sayItChanged($e);
+
+            return;
+        }
 
         unset($this->endpoints);
         Flux::toast(variant: 'success', text: __('Webhook endpoint turned on.'));
@@ -337,6 +369,7 @@ new #[Title('Webhooks')] class extends Component {
     {
         $this->resetValidation();
         $this->editingId = null;
+        $this->editingVersion = null;
         $this->secret = null;
         $this->secretRotated = false;
         $this->url = '';
@@ -449,9 +482,9 @@ new #[Title('Webhooks')] class extends Component {
                                         <flux:button variant="ghost" size="sm" wire:click="sendTest({{ $endpoint->id }})" data-test="webhook-test">{{ __('Send test event') }}</flux:button>
                                         <flux:button variant="ghost" size="sm" wire:click="pause({{ $endpoint->id }})" data-test="webhook-pause">{{ __('Pause') }}</flux:button>
                                     @elseif ($endpoint->status === WebhookEndpointStatus::Paused)
-                                        <flux:button variant="ghost" size="sm" wire:click="resume({{ $endpoint->id }})" :disabled="$locked" data-test="webhook-resume">{{ __('Resume') }}</flux:button>
+                                        <flux:button variant="ghost" size="sm" wire:click="resume({{ $endpoint->id }}, {{ $endpoint->row_version }})" :disabled="$locked" data-test="webhook-resume">{{ __('Resume') }}</flux:button>
                                     @else
-                                        <flux:button variant="ghost" size="sm" wire:click="resume({{ $endpoint->id }})" :disabled="$locked" data-test="webhook-enable">{{ __('Turn back on') }}</flux:button>
+                                        <flux:button variant="ghost" size="sm" wire:click="resume({{ $endpoint->id }}, {{ $endpoint->row_version }})" :disabled="$locked" data-test="webhook-enable">{{ __('Turn back on') }}</flux:button>
                                     @endif
                                     <flux:button variant="ghost" size="sm" wire:click="openEdit({{ $endpoint->id }})" data-test="webhook-edit">{{ __('Edit') }}</flux:button>
                                     <flux:button
@@ -531,6 +564,10 @@ new #[Title('Webhooks')] class extends Component {
                     data-test="webhook-url"
                 />
 
+                @if ($editingId)
+                    <flux:text size="sm" variant="subtle" data-test="webhook-takeover-note">{{ __('If you change the address or add events, the endpoint becomes yours: it is sent only what you may view, and anything still waiting to be sent to it is dropped if it was someone else\'s.') }}</flux:text>
+                @endif
+
                 <flux:input wire:model="description" :label="__('Description')" :placeholder="__('Online store')" data-test="webhook-description" />
 
                 <div class="space-y-2">
@@ -598,8 +635,8 @@ new #[Title('Webhooks')] class extends Component {
                                     @if ($delivery->error)
                                         <div class="mt-1 text-xs text-muted-foreground whitespace-normal">{{ $delivery->error }}</div>
                                     @endif
-                                    @if ($delivery->status === WebhookDeliveryStatus::Pending && $delivery->attempts > 0 && $delivery->next_attempt_at)
-                                        <div class="mt-1 text-xs text-muted-foreground">{{ __('Next attempt :time', ['time' => $delivery->next_attempt_at->diffForHumans()]) }}</div>
+                                    @if ($delivery->status === WebhookDeliveryStatus::Pending && $delivery->expectedAt()?->isFuture())
+                                        <div class="mt-1 text-xs text-muted-foreground">{{ __('Next attempt :time', ['time' => $delivery->expectedAt()->diffForHumans()]) }}</div>
                                     @endif
                                 </flux:table.cell>
                                 <flux:table.cell>
