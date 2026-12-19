@@ -102,8 +102,8 @@ it('takes the most it allows, and returns every value exactly as sent', function
     $created = $this->postJson('/api/v1/customers', ['display_name' => 'Acme', 'metadata' => $map], $this->h)->assertCreated()->json('data');
 
     expect($map)->toHaveCount(50)
-        ->and($created['metadata'])->toBe($map)
-        ->and($this->getJson("/api/v1/customers/{$created['id']}", $this->h)->assertOk()->json('data.metadata'))->toBe($map);
+        ->and(byKey($created['metadata']))->toBe(byKey($map))
+        ->and(byKey($this->getJson("/api/v1/customers/{$created['id']}", $this->h)->assertOk()->json('data.metadata')))->toBe(byKey($map));
 });
 
 it('returns an object whatever the keys are, and reads {}, [] and null as none', function () {

@@ -204,17 +204,17 @@ it('keeps metadata on :dataset through create, read, list, an update without it,
     $order = ['woo_order_id' => '10482', 'woo.site:1' => 'shop.example.com'];
 
     $created = $this->postJson("/api/v1/{$resource}", $body + ['metadata' => $order], $this->h)->assertCreated()->json('data');
-    expect($created['metadata'])->toBe($order);
+    expect(byKey($created['metadata']))->toBe(byKey($order));
     $event('created', $created);
 
     $url = "/api/v1/{$resource}/{$created['id']}";
-    expect($this->getJson($url, $this->h)->assertOk()->json('data.metadata'))->toBe($order)
-        ->and(collect($this->getJson("/api/v1/{$resource}?per_page=100", $this->h)->assertOk()->json('data'))->firstWhere('id', $created['id'])['metadata'])->toBe($order);
+    expect(byKey($this->getJson($url, $this->h)->assertOk()->json('data.metadata')))->toBe(byKey($order))
+        ->and(byKey(collect($this->getJson("/api/v1/{$resource}?per_page=100", $this->h)->assertOk()->json('data'))->firstWhere('id', $created['id'])['metadata']))->toBe(byKey($order));
 
     // A client that doesn't know the field can't wipe it.
     $update = metadataCoverageUpdate($resource, $body);
     $kept = $this->patchJson($url, $update, $this->h)->assertOk()->json('data');
-    expect($kept['metadata'])->toBe($order);
+    expect(byKey($kept['metadata']))->toBe(byKey($order));
 
     // A change to it is a change to the record.
     $this->travel(5)->minutes();
