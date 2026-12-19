@@ -515,6 +515,10 @@ it('ties each list\'s exact-match filter parameters and their enums to ListConfi
     $standard = ['page', 'per_page', 'from', 'to', 'status', 'search', 'sort', 'direction', 'updated_since', 'cursor'];
     $lenient = ['/bills' => ['bill_type'], '/bank-reconciliations' => ['account_id']];
 
+    // References a list returns and has no filter for, on purpose: a tax
+    // return's is the agency's confirmation of the filing, not a key a client gave it.
+    $unfiltered = ['/tax-returns' => ['filing_reference']];
+
     $resolve = function (array $node) use ($spec): array {
         while (isset($node['$ref'])) {
             $node = data_get($spec, str_replace('/', '.', substr($node['$ref'], 2)));
@@ -567,18 +571,21 @@ it('ties each list\'s exact-match filter parameters and their enums to ListConfi
             $checked++;
         }
 
-        // A list whose records say whether they are active, or whose they
-        // are, can be narrowed by it.
+        // A list whose records say whether they are active, whose they are,
+        // their own number or a reference can be narrowed by it.
         $record = $resolve($resolve($resolve($item['get']['responses']['200'])['content']['application/json']['schema']['properties']['data']['items']));
 
-        foreach (['is_active', 'contact_id'] as $field) {
-            if (array_key_exists($field, $record['properties'])) {
-                expect($filters)->toHaveKey($field, message: "GET {$path} returns {$field} but ListConfig declares no {$field} filter");
-            }
+        $narrowing = array_filter(
+            array_keys($record['properties']),
+            fn (string $field): bool => preg_match('/^(is_active|contact_id|.+_no|(.+_)?reference)$/', $field) === 1,
+        );
+
+        foreach (array_diff($narrowing, $unfiltered[$path] ?? []) as $field) {
+            expect($filters)->toHaveKey($field, message: "GET {$path} returns {$field} but ListConfig declares no {$field} filter");
         }
     }
 
-    expect($checked)->toBeGreaterThanOrEqual(28);
+    expect($checked)->toBeGreaterThanOrEqual(48);
 });
 
 it('names each status enum after the model\'s own status enum', function (string $list, string $enum) {

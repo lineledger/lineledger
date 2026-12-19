@@ -50,7 +50,12 @@ below). The spec got stricter and more complete:
   `sort` is still ignored, and an unknown `status` still matches nothing.
 - **Exact-match filters on lists.** Ask for what you need instead of paging through
   everything: `GET /accounts?type=income,expense`, `GET /customers?email=…`,
-  `GET /items?sku=…`, `GET /invoices?contact_id=…`. Accounts take `type`, `subtype`
+  `GET /items?sku=…`, `GET /invoices?contact_id=…`,
+  `GET /sales-receipts?sales_receipt_no=…`. Every numbered document takes its own
+  number (`invoice_no`, `bill_no`, `entry_no`, …); receipts, sales receipts, bill
+  payments and tax return payments take `reference`, and bills `vendor_reference`, so
+  "is this order already recorded?" no longer needs `search`, which also matches part
+  of a number. Accounts take `type`, `subtype`
   and `is_active`; customers, vendors and employees take `email`, `account_no` and
   `is_active`; items take `sku`, `type` and `is_active`; invoices, receipts, sales
   receipts, credit memos, sales orders, bills and bill payments take `contact_id`;
@@ -608,7 +613,7 @@ description names the searched columns after "Searches:".
 | `search` | Case-insensitive `LIKE` across that resource's text columns (e.g. `invoice_no`, `memo`). |
 | `status` | Exact match on the status column, where the resource has one. |
 | `from` / `to` | Inclusive date range on the resource's document date, where it has one. |
-| Exact-match filters | A parameter named after the field it matches: `contact_id`, `type`, `is_active`, … Which list takes which is in the table below. |
+| Exact-match filters | A parameter named after the field it matches: `contact_id`, `invoice_no`, `type`, `is_active`, … Which list takes which is in the table below. |
 | `sort` + `direction` | Sort by a **whitelisted** column, `asc` or `desc`. An unrecognized `sort` is silently ignored and the resource's default ordering applies. |
 | `updated_since` | Sync feed: only records changed at or after this moment, oldest change first, paged by `cursor` — see [§2.5](#25-keeping-in-sync). `sort` and `direction` are ignored with it. |
 | `cursor` | With `updated_since`: the previous page's `meta.next_cursor`. |
@@ -626,7 +631,8 @@ GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_da
 ```
 
 **Exact-match filters** narrow a list to the records whose field is exactly the
-value you send. Each is documented as its own parameter on the list in the spec.
+value you send. Each is documented as its own parameter on the list in the spec. A
+list in more than one row takes the filters of each.
 
 | List | Filters |
 |---|---|
@@ -634,21 +640,31 @@ value you send. Each is documented as its own parameter on the list in the spec.
 | `customers`, `vendors`, `employees` | `email`, `account_no`, `is_active` |
 | `items` | `sku`, `type` (`service`, `non_inventory`, `other_charge`, `inventory`, `bundle`, `subtotal`, `discount`, `payment`), `is_active` |
 | `invoices`, `receipts`, `sales-receipts`, `credit-memos`, `sales-orders`, `bills`, `bill-payments` | `contact_id` |
+| every numbered document, `assets` included | its own number, under the name the record returns it: `invoice_no`, `order_no`, `receipt_no`, `sales_receipt_no`, `credit_memo_no`, `bill_no`, `payment_no`, `cheque_no`, `deposit_no`, `transfer_no`, `entry_no`, `asset_no`, `adjustment_no`, `tax_return_no` ([§2.2](#22-document-numbers) says which list has which) |
+| `receipts`, `sales-receipts`, `bill-payments`, `tax-return-payments` | `reference` |
+| `bills` | `vendor_reference` |
 | `tax-codes`, `tax-agencies`, `payment-terms`, `payment-methods`, `assets`, `asset-categories` | `is_active` |
 
 ```http
 GET /api/v1/accounts?type=income,expense&is_active=true&sort=code&direction=asc
 GET /api/v1/customers?email=billing@acme.com
 GET /api/v1/invoices?contact_id=42&status=posted&from=2026-01-01
+GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042
 ```
 
 - **`type` and `subtype`** take one value or several separated by commas, and
   return the records matching any of them.
-- **`email`, `account_no` and `sku`** match the whole value: `?account_no=WC-104`
-  does not match `WC-1042`. Unaccented letters match whatever their case. Accented
+- **`email`, `account_no`, `sku`, document numbers and references** match the whole
+  value: `?account_no=WC-104` does not match `WC-1042`. Spaces around the value you
+  send are ignored. Unaccented letters match whatever their case. Accented
   letters follow the database: MySQL ignores their case and accents (`?sku=CAFE`
   matches `CAFÉ`), SQLite compares them exactly. Use `search` for a partial match.
-  None of the three is unique, so a filter can return more than one record.
+- **A text filter can return several records**, so read all that come back. Nothing
+  keeps an `email`, `account_no`, `sku`, `reference` or `vendor_reference` from being
+  used twice, and `cheque_no` often is ("EFT"). The other document numbers are unique
+  in the organization, but on SQLite `INV-1` and `inv-1` count as two numbers, and the
+  filter returns both. Drafts and voided documents are returned too: check `status`,
+  or on a list without one `is_posted`, `posted_at` and `voided_at`.
 - **`is_active`** is `true` or `false` (`1` and `0` work too). Left out, a list
   returns active and inactive records alike, as it always has.
 - **`contact_id`** is the customer's or vendor's id. An id nobody has returns an
@@ -724,7 +740,9 @@ transfers, assets, stock adjustments, tax returns and tax-return payments keep t
 number they were created with. Because a number you supply is unique, it also works
 as a retry guard: create with your own number, and a retried request that would
 duplicate it gets a `422` instead of a second document (see
-[§5.4](#54-retries-and-idempotency)).
+[§5.4](#54-retries-and-idempotency)). To ask whether a number is taken before you
+send it, filter the list by it: `GET /invoices?invoice_no=WEB-1042`
+([§2.1](#21-listing-filtering-sorting-pagination)).
 
 ### 2.3 Journal lines on foreign-currency accounts
 
@@ -1039,8 +1057,9 @@ curl -X POST https://your-host/api/v1/sales-receipts \
 - **`sales_receipt_no` and `reference`.** The number (up to 40 characters, unique in
   the organization) is a good place for the order number of the system the sale came
   from; omit it for the next number in sequence. `reference` (up to 100 characters)
-  takes the payment's own reference, such as the processor's transaction id. Both
-  are searched by `?search=`.
+  takes the payment's own reference, such as the processor's transaction id. To see
+  whether an order is already recorded, filter by either one
+  (`GET /sales-receipts?sales_receipt_no=WEB-1042`); `?search=` finds part of one.
 - **`deposit_to_account_id`** is where the money landed: a bank account, or
   Undeposited Funds when it reaches the bank later as part of a batch (see
   [Card payouts](#card-payouts)). It takes the accounts the web form offers, and a
@@ -1551,19 +1570,26 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 **If the server fails after your write was saved** (the process dies between
 saving the document and storing its response), LineLedger knows the write
 committed and never runs the request again: the key keeps answering `409`
-until it expires. Read the record — search by your reference or document number,
+until it expires. Read the record — filter by your document number or reference,
 below — to see what was saved before sending it again under a new key.
 
-**Without a key**, a retry may create a duplicate. The fallbacks still work:
-put your own reference in `memo` and search for it before retrying,
+**Without a key**, a retry may create a duplicate. The fallback still works: supply
+the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
+[§2.2](#22-document-numbers)) and filter the list by it before retrying
+([§2.1](#21-listing-filtering-sorting-pagination)). `0` means it isn't there:
 
 ```bash
-curl -s "https://your-host/api/v1/invoices?search=YOUR-REF-123" \
+curl -s "https://your-host/api/v1/invoices?invoice_no=WEB-1042" \
   -H "Authorization: Bearer $KEY" | jq '.meta.total'
 ```
 
-or supply the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
-[§2.2](#22-document-numbers)). Numbers are unique per organization, so a retry
+If you leave the number to the server, filter by your own `reference` on a receipt,
+sales receipt, bill payment or tax return payment, or by `vendor_reference` on a
+bill. A record with neither, such as a sales order, has only `memo`: put your
+reference there and `search` for it, then compare the whole memo, because `search`
+also matches part of a longer one.
+
+Numbers are unique per organization (`cheque_no` is not), so a retry
 that would create the document a second time fails with `422` on that field, and
 that `422` tells you the first attempt went through.
 

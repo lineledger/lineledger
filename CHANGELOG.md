@@ -104,7 +104,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on customers, vendors and employees; `sku`, `type` and `is_active` on items;
   `contact_id` on invoices, receipts, sales receipts, credit memos, sales orders,
   bills and bill payments; and `is_active` on tax codes, tax agencies, payment
-  terms, payment methods, assets and asset categories. They combine with search,
+  terms, payment methods, assets and asset categories. Every numbered document can be
+  asked for by its own number (`GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042`),
+  payments and sales receipts by `reference` and bills by `vendor_reference`, so an
+  online store can check whether an order is already recorded. These match the whole
+  value, where `search` also matches part of it. They combine with search,
   sort, paging and `updated_since`. A value a filter can't use is a `422` naming the
   parameter. These parameter names were ignored until now, so an integration that
   already sends one gets the filtered list from this release on, or the `422` if its

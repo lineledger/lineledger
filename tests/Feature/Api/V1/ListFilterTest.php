@@ -9,14 +9,28 @@ use App\Http\Api\ListFilter;
 use App\Models\Account;
 use App\Models\Asset;
 use App\Models\AssetCategory;
+use App\Models\Bill;
+use App\Models\BillPayment;
+use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
+use App\Models\CreditMemo;
+use App\Models\CustomerReceipt;
+use App\Models\Deposit;
+use App\Models\Invoice;
 use App\Models\Item;
+use App\Models\JournalEntry;
 use App\Models\PaymentMethod;
 use App\Models\PaymentTerm;
+use App\Models\SalesOrder;
+use App\Models\SalesReceipt;
+use App\Models\StockAdjustment;
 use App\Models\TaxAgency;
 use App\Models\TaxCode;
+use App\Models\TaxReturn;
+use App\Models\TaxReturnPayment;
+use App\Models\Transfer;
 use Illuminate\Support\Carbon;
 
 /*
@@ -46,6 +60,41 @@ beforeEach(function () {
     };
 
     $this->names = fn (string $uri, string $field = 'display_name'): array => $this->getJson($uri, $this->h)->assertOk()->json("data.*.{$field}");
+
+    // A draft on any of the numbered lists, straight through Eloquent: its id.
+    $this->draft = fn (string $resource, array $own): int => ($this->inCompany)(function () use ($resource, $own): int {
+        $contact = fn (): int => Contact::query()->firstOrCreate(['display_name' => 'Acme'], ['is_customer' => true, 'is_vendor' => true])->id;
+        $agency = fn (): int => TaxAgency::query()->firstOrFail()->id;
+        $card = fn (): int => Account::query()->where('subtype', AccountSubtype::CreditCard->value)->firstOrFail()->id;
+        $period = ['period_start' => '2026-04-01', 'period_end' => '2026-05-20'];
+        $day = '2026-05-20';
+
+        [$model, $attributes] = match ($resource) {
+            'invoices' => [Invoice::class, ['contact_id' => $contact(), 'invoice_date' => $day, 'due_date' => $day]],
+            'sales-orders' => [SalesOrder::class, ['contact_id' => $contact(), 'order_date' => $day]],
+            'receipts' => [CustomerReceipt::class, ['contact_id' => $contact(), 'receipt_date' => $day, 'deposit_to_account_id' => $this->bank->id]],
+            'sales-receipts' => [SalesReceipt::class, ['receipt_date' => $day, 'deposit_to_account_id' => $this->bank->id]],
+            'credit-memos' => [CreditMemo::class, ['contact_id' => $contact(), 'credit_memo_date' => $day]],
+            'bills' => [Bill::class, ['contact_id' => $contact(), 'bill_date' => $day, 'due_date' => $day]],
+            'bill-payments' => [BillPayment::class, ['contact_id' => $contact(), 'payment_date' => $day, 'paid_from_account_id' => $this->bank->id]],
+            'cheques' => [Cheque::class, ['bank_account_id' => $this->bank->id, 'cheque_date' => $day, 'payee_name' => 'Acme']],
+            'deposits' => [Deposit::class, ['bank_account_id' => $this->bank->id, 'deposit_date' => $day]],
+            'transfers' => [Transfer::class, ['from_account_id' => $this->bank->id, 'to_account_id' => $card(), 'transfer_date' => $day]],
+            'journal-entries' => [JournalEntry::class, ['entry_date' => $day]],
+            'assets' => [Asset::class, Asset::factory()->make()->getAttributes()],
+            'stock-adjustments' => [StockAdjustment::class, ['adjustment_date' => $day, 'reason' => 'recount']],
+            'tax-returns' => [TaxReturn::class, ['tax_agency_id' => $agency()] + $period],
+            'tax-return-payments' => [TaxReturnPayment::class, [
+                'tax_return_id' => TaxReturn::query()->firstOrCreate(['tax_return_no' => 'TR-1'], ['tax_agency_id' => $agency()] + $period)->id,
+                'payment_date' => $day, 'direction' => 'outgoing', 'bank_account_id' => $this->bank->id,
+            ]],
+        };
+
+        $record = (new $model)->forceFill($own + $attributes);
+        $record->saveOrFail();
+
+        return (int) $record->getKey();
+    });
 });
 
 afterEach(function () {
@@ -287,6 +336,119 @@ it('combines contact_id with status, a date range and search', function () {
         ->assertJsonPath('data.*.id', [$wanted]);
 });
 
+// ---- document numbers and references -------------------------------------------
+
+it('filters every numbered list by its own number, on the whole value', function (string $resource, string $field) {
+    $wanted = ($this->draft)($resource, [$field => 'WC-1042']);
+    ($this->draft)($resource, [$field => 'WC-10421']);
+    ($this->draft)($resource, [$field => 'OLD-WC-1042']);
+
+    $ids = fn (string $value): array => ($this->names)("/api/v1/{$resource}?{$field}=".urlencode($value), 'id');
+
+    expect($ids('WC-1042'))->toBe([$wanted])
+        // Whatever the letter case, and ignoring spaces around the value.
+        ->and($ids('wc-1042'))->toBe([$wanted])
+        ->and($ids(' WC-1042 '))->toBe([$wanted])
+        // Never a part of a number, and never a wildcard.
+        ->and($ids('WC-104'))->toBe([])
+        ->and($ids('1042'))->toBe([])
+        ->and($ids('WC-1042%'))->toBe([])
+        ->and($ids('WC_1042'))->toBe([])
+        // Longer than the column: no record can have it.
+        ->and($ids('WC-1042'.str_repeat('0', 300)))->toBe([]);
+
+    $this->getJson("/api/v1/{$resource}?{$field}=", $this->h)->assertStatus(422)
+        ->assertJsonPath("errors.{$field}.0", "The {$field} filter needs a value to match. Leave it out to list everything.");
+    $this->getJson("/api/v1/{$resource}?{$field}[]=WC-1042", $this->h)->assertStatus(422)
+        ->assertJsonPath("errors.{$field}.0", "The {$field} filter takes a single value.");
+})->with([
+    'invoices' => ['invoices', 'invoice_no'],
+    'sales orders' => ['sales-orders', 'order_no'],
+    'receipts' => ['receipts', 'receipt_no'],
+    'sales receipts' => ['sales-receipts', 'sales_receipt_no'],
+    'credit memos' => ['credit-memos', 'credit_memo_no'],
+    'bills' => ['bills', 'bill_no'],
+    'bill payments' => ['bill-payments', 'payment_no'],
+    'cheques' => ['cheques', 'cheque_no'],
+    'deposits' => ['deposits', 'deposit_no'],
+    'transfers' => ['transfers', 'transfer_no'],
+    'journal entries' => ['journal-entries', 'entry_no'],
+    'assets' => ['assets', 'asset_no'],
+    'stock adjustments' => ['stock-adjustments', 'adjustment_no'],
+    'tax returns' => ['tax-returns', 'tax_return_no'],
+    'tax return payments' => ['tax-return-payments', 'payment_no'],
+]);
+
+it('filters by a reference, returning every record that carries it', function (string $resource, string $field, string $number) {
+    $first = ($this->draft)($resource, [$number => 'A-1', $field => 'ch_3PQ']);
+    $second = ($this->draft)($resource, [$number => 'A-2', $field => 'CH_3PQ']);
+    ($this->draft)($resource, [$number => 'A-3', $field => 'ch_3PQ7']);
+    ($this->draft)($resource, [$number => 'A-4', $field => null]);
+
+    $ids = fn (string $value): array => ($this->names)("/api/v1/{$resource}?sort=id&direction=asc&{$field}=".urlencode($value), 'id');
+
+    // A reference isn't unique, so more than one record can come back.
+    expect($ids('ch_3PQ'))->toBe([$first, $second])
+        ->and($ids('ch_3P'))->toBe([])
+        ->and($ids('ch%3PQ'))->toBe([])
+        ->and($ids(str_repeat('9', 300)))->toBe([]);
+
+    $this->getJson("/api/v1/{$resource}?{$field}=", $this->h)->assertStatus(422)->assertJsonValidationErrors([$field]);
+    $this->getJson("/api/v1/{$resource}?{$field}[]=ch_3PQ", $this->h)->assertStatus(422)->assertJsonValidationErrors([$field]);
+})->with([
+    'receipts' => ['receipts', 'reference', 'receipt_no'],
+    'sales receipts' => ['sales-receipts', 'reference', 'sales_receipt_no'],
+    'bill payments' => ['bill-payments', 'reference', 'payment_no'],
+    'tax return payments' => ['tax-return-payments', 'reference', 'payment_no'],
+    'bills, by the vendor\'s number' => ['bills', 'vendor_reference', 'bill_no'],
+]);
+
+it('returns every cheque that shares a cheque number', function () {
+    $cheques = [($this->draft)('cheques', ['cheque_no' => 'EFT']), ($this->draft)('cheques', ['cheque_no' => 'EFT'])];
+    ($this->draft)('cheques', ['cheque_no' => '1001']);
+
+    expect(($this->names)('/api/v1/cheques?cheque_no=EFT&sort=id&direction=asc', 'id'))->toBe($cheques);
+});
+
+it('combines a reference with a number, the other filters, search, sort and paging', function () {
+    $sale = fn (string $no, array $own = []): int => ($this->draft)('sales-receipts', $own + ['sales_receipt_no' => $no, 'reference' => 'batch-7', 'memo' => 'web']);
+
+    $customer = ($this->inCompany)(fn () => Contact::create(['display_name' => 'Ada', 'is_customer' => true])->id);
+    $a = $sale('WC-1', ['contact_id' => $customer]);
+    $b = $sale('WC-2', ['receipt_date' => '2026-06-20']);
+    $c = $sale('WC-3', ['memo' => 'phone']);
+    $sale('WC-4', ['reference' => 'batch-8', 'contact_id' => $customer]);
+
+    $ids = fn (string $query): array => ($this->names)("/api/v1/sales-receipts?reference=batch-7&{$query}", 'id');
+
+    expect($ids('sort=sales_receipt_no&direction=desc'))->toBe([$c, $b, $a])
+        ->and($ids('sales_receipt_no=WC-2'))->toBe([$b])
+        ->and($ids('sales_receipt_no=WC-4'))->toBe([])
+        ->and($ids("contact_id={$customer}"))->toBe([$a])
+        ->and($ids('status=posted'))->toBe([])
+        ->and($ids('status=draft&to=2026-05-31&search=phone'))->toBe([$c]);
+
+    $page = $this->getJson('/api/v1/sales-receipts?reference=batch-7&sort=id&direction=asc&per_page=2', $this->h)->assertOk()
+        ->assertJsonPath('meta.total', 3)
+        ->assertJsonPath('data.*.id', [$a, $b]);
+    expect($page->json('links.next'))->toContain('reference=batch-7');
+});
+
+it('keeps a reference filter on every page of an updated_since feed', function () {
+    Carbon::setTestNow('2026-04-01 10:00:00');
+    ($this->draft)('sales-receipts', ['sales_receipt_no' => 'WC-0', 'reference' => 'batch-7']);
+    Carbon::setTestNow('2026-05-01 10:00:00');
+    $ids = array_map(fn (int $n): int => ($this->draft)('sales-receipts', ['sales_receipt_no' => "WC-{$n}", 'reference' => $n === 2 ? 'batch-8' : 'batch-7']), [1, 2, 3, 4]);
+
+    $feed = '/api/v1/sales-receipts?updated_since=2026-05-01T00:00:00Z&reference=batch-7&per_page=2';
+    $first = $this->getJson($feed, $this->h)->assertOk()->assertJsonPath('data.*.id', [$ids[0], $ids[2]]);
+    expect($first->json('meta.next_cursor'))->toBeString();
+
+    $this->getJson("{$feed}&cursor=".$first->json('meta.next_cursor'), $this->h)->assertOk()
+        ->assertJsonPath('data.*.id', [$ids[3]])
+        ->assertJsonPath('meta.next_cursor', null);
+});
+
 // ---- list records with is_active ----------------------------------------------
 
 it('filters the other list records by whether they are active', function (string $resource, string $model, Closure $attributes) {
@@ -367,6 +529,8 @@ it('answers 422 validation-failed, naming the parameter, for a value a filter ca
     'an empty account number' => ['vendors?account_no=', 'account_no', 'The account_no filter needs a value to match. Leave it out to list everything.'],
     'an account number sent as an array' => ['customers?account_no[]=1', 'account_no', 'The account_no filter takes a single value.'],
     'an empty SKU' => ['items?sku=', 'sku', 'The sku filter needs a value to match. Leave it out to list everything.'],
+    'an empty invoice number' => ['invoices?invoice_no=', 'invoice_no', 'The invoice_no filter needs a value to match. Leave it out to list everything.'],
+    'a blank reference' => ['receipts?reference=%20', 'reference', 'The reference filter needs a value to match. Leave it out to list everything.'],
     'a contact id that is not a number' => ['invoices?contact_id=acme', 'contact_id', 'The contact_id filter must be a record id: a whole number above zero.'],
 ]);
 
@@ -451,7 +615,7 @@ it('applies a filter only on the lists that declare it', function () {
     $this->getJson('/api/v1/accounts?email=nobody@example.com', $this->h)->assertOk()->assertJsonPath('meta.total', $all);
     $this->getJson('/api/v1/customers?type=', $this->h)->assertOk();
 
-    expect(ListConfig::filters('journal-entries'))->toBe([])
+    expect(ListConfig::filters('bank-reconciliations'))->toBe([])
         ->and(ListConfig::filters('contacts')['email']['kind'])->toBe(ListFilter::Text);
 });
 
