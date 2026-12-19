@@ -52,6 +52,7 @@ class SalesReceiptPoster
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected DepositedReceipts $depositedReceipts,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     public function post(SalesReceipt $receipt): JournalEntry
@@ -133,11 +134,12 @@ class SalesReceiptPoster
      * Re-post a posted sales receipt in place after the user edits it. Mutates the
      * existing journal entry: reverses the original stock movements, deletes the
      * lines, rebuilds them, and recomputes balances on every touched account.
+     * Works from the receipt's locked row, so a void that got there first is seen.
      * Lock-date is enforced on both the original and the (possibly new) date.
      */
     public function repost(SalesReceipt $receipt): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($receipt) {
+        return $this->locks->transaction($receipt, fn () => AuditMute::silence(function () use ($receipt) {
             $receipt->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'lines.item', 'company', 'journalEntry.lines', 'contact');
 
             if (! $receipt->journal_entry_id) {
@@ -227,16 +229,17 @@ class SalesReceiptPoster
             );
 
             return $entry;
-        }));
+        }), rerun: true);
     }
 
     /**
      * Void: write a reversing JE and mark the receipt voided. Releases any stock
-     * issued back into inventory.
+     * issued back into inventory. Works from the receipt's locked row, the one a
+     * deposit locks before it takes the receipt.
      */
     public function void(SalesReceipt $receipt, ?CarbonImmutable $voidDate = null): void
     {
-        DB::transaction(fn () => AuditMute::silence(function () use ($receipt, $voidDate) {
+        $this->locks->transaction($receipt, fn () => AuditMute::silence(function () use ($receipt, $voidDate) {
             $receipt->loadMissing('journalEntry', 'company');
 
             if (! $receipt->journal_entry_id) {
@@ -273,7 +276,7 @@ class SalesReceiptPoster
                 ],
                 $receipt->journalEntry,
             );
-        }));
+        }), rerun: true);
     }
 
     protected function entryMemo(SalesReceipt $receipt): string

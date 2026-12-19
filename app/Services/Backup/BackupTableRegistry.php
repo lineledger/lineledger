@@ -504,6 +504,9 @@ final class BackupTableRegistry
             // A restored copy must not hand out a key for a connection approved
             // in the original.
             ['table' => 'api_connect_codes', 'reason' => 'ephemeral connect codes; each expires after 10 minutes'],
+            // The row an organization's API writes lock to take turns. No data in
+            // it; a restored organization's first API write makes its own.
+            ['table' => 'api_write_locks', 'reason' => 'lock row for API writes; holds no data and is made on first use'],
 
             // Deletion tombstones for API sync clients. They name record ids,
             // which change on restore, so a restored organization starts a

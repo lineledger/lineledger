@@ -8,20 +8,22 @@ use App\Exceptions\Api\ProblemException;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
+use App\Models\DepositLine;
 use App\Models\User;
 use App\Services\Deletion\DeletableDocuments;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\References\RecordReferences;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\Preconditions;
 use App\Support\Api\ProblemType;
 use Closure;
+use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -35,6 +37,8 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
  */
 abstract class ApiController extends Controller
 {
+    use DetectsConcurrencyErrors;
+
     protected function company(): Company
     {
         $company = app('current_company');
@@ -53,39 +57,73 @@ abstract class ApiController extends Controller
     }
 
     /**
+     * Run a write in one transaction, so that it takes its turn: the request's
+     * transaction begins with the organization's lock for API writes, one at a
+     * time (OrganizationWriteLock). Every write goes through this or posting(), but
+     * for the two that open a transaction themselves after checking the edit
+     * lock (deletePermanently() and deleteListRecord()). One statement needs it
+     * too: without a transaction there is no lock.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $fn
+     * @param  Model|null  $document  the document this writes, when rows of others are locked before its own (ReceiptRowLocks)
+     * @param  iterable<DepositLine|array<string, mixed>>  $lines  the lines a deposit is to have, whose receipts are locked with them
+     * @return T
+     */
+    protected function writing(callable $fn, ?Model $document = null, iterable $lines = []): mixed
+    {
+        // The document's locks come here, not in the poster: which rows are ahead
+        // of its own has to be read before the transaction, and the If-Match
+        // check locks its own (ReceiptRowLocks).
+        //
+        // Never run twice: $fn closes over the route's model, which a first run
+        // given up to a deadlock would leave looking already saved.
+        return app(ReceiptRowLocks::class)->transaction($document, function () use ($fn) {
+            // If-Match, again, with the record locked (CheckIfMatch made the
+            // first check before the write started).
+            Preconditions::recheck();
+
+            $result = $fn();
+
+            // Last step inside the transaction: an Idempotency-Key claim
+            // is stamped committed exactly when the write commits.
+            IdempotencyClaims::markCommitted();
+
+            return $result;
+        }, $lines);
+    }
+
+    /**
      * Run a posting closure, normalizing poster exceptions to HTTP responses.
      *
      * @template T
      *
      * @param  callable(): T  $fn
+     * @param  Model|null  $document  as for writing()
+     * @param  iterable<DepositLine|array<string, mixed>>  $lines  as for writing()
      * @return T
      */
-    protected function posting(callable $fn): mixed
+    protected function posting(callable $fn, ?Model $document = null, iterable $lines = []): mixed
     {
         try {
-            // Wrap in a transaction so a build-then-post sequence is atomic: if
+            // One transaction, so a build-then-post sequence is atomic: if
             // posting throws (locked period, unbalanced, etc.) the document the
             // Action just persisted is rolled back too. Posters that open their
             // own transaction simply nest as a savepoint.
-            return DB::transaction(function () use ($fn) {
-                // If-Match, again, with the record locked (CheckIfMatch made the
-                // first check before the write started).
-                Preconditions::recheck();
-
-                $result = $fn();
-
-                // Last step inside the transaction: an Idempotency-Key claim
-                // is stamped committed exactly when the write commits.
-                IdempotencyClaims::markCommitted();
-
-                return $result;
-            });
+            return $this->writing($fn, $document, $lines);
         } catch (ClientSafeException|HttpExceptionInterface $e) {
             // Re-throw so the renderers in bootstrap/app.php map it to the right
             // status with its client-safe message (or, for an HTTP exception such
             // as a 412 from the If-Match recheck, its own status).
             throw $e;
         } catch (RuntimeException $e) {
+            // The database gave the write up to another one: nothing is wrong
+            // with the document, and the request can be sent again.
+            if ($this->causedByConcurrencyError($e)) {
+                throw $e;
+            }
+
             // A poster failed for an internal/config reason (missing control
             // account, item misconfiguration, …). Log the detail; never surface
             // its message to the client.
@@ -129,7 +167,7 @@ abstract class ApiController extends Controller
         }
 
         if ($document->getAttribute('journal_entry_id') !== null) {
-            $this->posting($void);
+            $this->posting($void, $document);
 
             return $resource()->response()->setStatusCode(200)->withHeaders([
                 'Deprecation' => 'true',
@@ -157,7 +195,7 @@ abstract class ApiController extends Controller
             $this->conflict('A draft has nothing to reverse; delete it instead.');
         }
 
-        $this->posting($void);
+        $this->posting($void, $document);
 
         return $resource()->response()->setStatusCode(200);
     }

@@ -45,8 +45,10 @@ enum ProblemType: string
     case IdempotencyKeyReused = 'idempotency-key-reused';
     case IdempotencyRequestInProgress = 'idempotency-request-in-progress';
     case ConnectCodeInvalid = 'connect-code-invalid';
+    case ConnectLinkDisabled = 'connect-link-disabled';
     case RateLimited = 'rate-limited';
     case OperationNotRun = 'operation-not-run';
+    case ResponseTooLarge = 'response-too-large';
     case InternalError = 'internal-error';
     case HttpError = 'http-error';
 
@@ -56,7 +58,7 @@ enum ProblemType: string
             self::BadRequest, self::ConnectCodeInvalid => 400,
             self::Unauthenticated => 401,
             self::InsufficientScope, self::InsufficientPermission, self::OrganizationReadOnly => 403,
-            self::NotFound => 404,
+            self::NotFound, self::ConnectLinkDisabled => 404,
             self::PreconditionFailed => 412,
             self::MethodNotAllowed => 405,
             self::AlreadyPosted, self::AlreadyVoided, self::InvalidState, self::DeletionBlocked, self::IdempotencyRequestInProgress => 409,
@@ -106,8 +108,10 @@ enum ProblemType: string
             self::IdempotencyKeyReused => __('Idempotency key reused'),
             self::IdempotencyRequestInProgress => __('Request in progress'),
             self::ConnectCodeInvalid => __('Connect code not valid'),
+            self::ConnectLinkDisabled => __('Connect link turned off'),
             self::RateLimited => __('Rate limited'),
             self::OperationNotRun => __('Operation not run'),
+            self::ResponseTooLarge => __('Response too large'),
             self::InternalError => __('Internal error'),
             self::HttpError => __('Request failed'),
         };
@@ -149,8 +153,10 @@ enum ProblemType: string
             self::IdempotencyKeyReused => __('The Idempotency-Key was already sent with a different request (another path, query or body) in the last 24 hours. Nothing was run. Send a new key for a new request; reuse a key only to retry the exact same request.'),
             self::IdempotencyRequestInProgress => __('A request with this Idempotency-Key is still running, or ran into a failure after its write was saved. Nothing was run again. Wait Retry-After seconds and retry with the same key; if it keeps answering this, read the record to see whether the write happened before sending it with a new key.'),
             self::ConnectCodeInvalid => __('The code sent to POST /connect/token can\'t be swapped for an API key: it is unknown, older than 10 minutes or already used, or the redirect_uri or code_verifier isn\'t the one the connection was approved with. Which of these is never said. A code works once, and any attempt uses it up, a failed one included. If the same complete exchange arrives a second time within those 10 minutes, the key made by the first is revoked. Send the person through the connect link again.'),
+            self::ConnectLinkDisabled => __('The people who run this LineLedger installation have turned off connecting an app by link, so POST /connect/token exchanges nothing, not even a code handed out before that. No key was made. Starting the connection again won\'t help: ask the person to create an API key under Settings → Security → API keys and enter it in your app. Keys your app already has keep working.'),
             self::RateLimited => __('Too many requests: more than 60 a minute for this key, or 120 from this address (10 a minute from one address for POST /connect/token). A batch is refused the same way when it has more operations than the key has left of its allowance for the minute (600 unless the operator changed it), and then none of them ran. Wait Retry-After seconds before sending more.'),
-            self::OperationNotRun => __('Only inside a batch (POST /batch): the batch ran out of time before it reached this operation, so the operation was never started and changed nothing. The operations before it in the batch did run; read their entries. Send this one again in another batch.'),
+            self::OperationNotRun => __('Only inside a batch (POST /batch): the batch ran out of time, or its answers reached the most it can hold, before it got to this operation, so the operation was never started and changed nothing. The operations before it in the batch did run; read their entries. Send this one again in another batch, without the ones that ran.'),
+            self::ResponseTooLarge => __('Only inside a batch (POST /batch): this operation\'s answer is larger than a batch can hold (16 MB unless the operator changed it), so it was left out. A read answers 422: send it as a request of its own, or ask for fewer records at a time with per_page. An operation that was refused keeps its own status and changed nothing: send it as a request of its own to read why. A write that went through never answers this.'),
             self::InternalError => __('Something unexpected went wrong on the server. Details aren\'t exposed; retry later, and if it persists, tell the organization\'s administrator.'),
             self::HttpError => __('The request failed; the status code and detail say how.'),
         };

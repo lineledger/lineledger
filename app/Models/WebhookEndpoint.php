@@ -10,9 +10,11 @@ use App\Services\Webhooks\WebhookEventRecorder;
 use App\Support\Webhooks\WebhookEvents;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Str;
 
 /**
@@ -24,10 +26,13 @@ use Illuminate\Support\Str;
  * produces webhook events about itself ({@see WebhookEvents::SILENT}).
  *
  * created_by_* is who set it up: the member, and the API key when one did, who
- * made it or has since pointed it at another address or turned it back on.
- * They answer for it: it is sent only events they may read, and it is paused
- * when they lose their access or the key is revoked. updated_by_* is who last
- * changed anything about it.
+ * made it or has since pointed it at another address, added events to it or
+ * turned it back on. They answer for it: it is sent only events they may read,
+ * and it is paused when they lose their access or the key is revoked.
+ * updated_by_* is who last changed anything about it.
+ *
+ * Over the API a key reaches only the endpoints it registered itself
+ * ({@see self::scopeRegisteredBy()}); Settings → Webhooks shows them all.
  *
  * @property int $id
  * @property int $company_id
@@ -43,6 +48,8 @@ use Illuminate\Support\Str;
  * @property string|null $paused_reason
  * @property int $consecutive_failures
  * @property CarbonInterface|null $failing_since
+ * @property int $unanswered_attempts
+ * @property CarbonInterface|null $held_until
  * @property CarbonInterface|null $last_success_at
  * @property CarbonInterface|null $last_failure_at
  * @property string|null $last_failure_reason
@@ -66,6 +73,7 @@ class WebhookEndpoint extends Model
     protected $attributes = [
         'status' => 'active',
         'consecutive_failures' => 0,
+        'unanswered_attempts' => 0,
     ];
 
     protected static function booted(): void
@@ -92,7 +100,59 @@ class WebhookEndpoint extends Model
      */
     public function rowVersionIgnores(): array
     {
-        return ['consecutive_failures', 'failing_since', 'last_success_at', 'last_failure_at', 'last_failure_reason'];
+        return [
+            'consecutive_failures', 'failing_since', 'last_success_at', 'last_failure_at', 'last_failure_reason',
+            'unanswered_attempts', 'held_until',
+        ];
+    }
+
+    /**
+     * The endpoints an API key may reach: the ones it registered. An endpoint
+     * names where another app listens and holds the secret that app trusts, so
+     * one app's key neither sees nor changes another's.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeRegisteredBy(Builder $query, CompanyApiKey $key): void
+    {
+        $query->where($this->qualifyColumn('created_by_api_key_id'), $key->id);
+    }
+
+    /**
+     * {webhookEndpoint} in an API route finds only the calling key's own, so
+     * any other is a 404 before a middleware or controller has seen it.
+     *
+     * @param  Model|Builder<self>|Relation<self, Model, mixed>  $query
+     * @param  mixed  $value
+     * @param  string|null  $field
+     * @return Builder<self>|Relation<self, Model, mixed>
+     */
+    public function resolveRouteBindingQuery($query, $value, $field = null)
+    {
+        $query = parent::resolveRouteBindingQuery($query, $value, $field);
+        $key = app()->bound('current_api_key') ? app('current_api_key') : null;
+
+        return $key instanceof CompanyApiKey ? $query->where($this->qualifyColumn('created_by_api_key_id'), $key->id) : $query;
+    }
+
+    /**
+     * Nothing is sent to it for now: the last attempts got no answer at all.
+     */
+    public function isHeld(): bool
+    {
+        return $this->held_until !== null && $this->held_until->isFuture();
+    }
+
+    /**
+     * Back to a clean slate, as a new address, a pause or turning it on is:
+     * the run of failures, and any hold on it, is over.
+     */
+    public function forgetFailures(): void
+    {
+        $this->consecutive_failures = 0;
+        $this->failing_since = null;
+        $this->unanswered_attempts = 0;
+        $this->held_until = null;
     }
 
     public function isActive(): bool
@@ -140,6 +200,8 @@ class WebhookEndpoint extends Model
             'status' => WebhookEndpointStatus::class,
             'consecutive_failures' => 'integer',
             'failing_since' => 'datetime',
+            'unanswered_attempts' => 'integer',
+            'held_until' => 'datetime',
             'last_success_at' => 'datetime',
             'last_failure_at' => 'datetime',
             'disabled_at' => 'datetime',

@@ -42,23 +42,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the endpoint is created or its secret rotated.
   - **Who is told what.** An endpoint is sent only events about records that whoever set it
     up may view (and, when an API key registered it, that the key's scopes cover), and the
-    delivery log shows each person and key only the rows they could read. When that person is
-    removed from the organization, has their role changed or their account disabled, or the
-    key is revoked or rotated, the endpoint is paused and says why; whoever turns it back on
-    takes it over.
-  - **Retries and switching off.** A failed delivery is retried for about a day. An endpoint
+    delivery log shows each person and key only the rows they could read. This is asked when
+    the event happens and again at every attempt, so a retry is not sent once its reader may
+    no longer see the record or its key has expired. When that person is removed from the
+    organization, has their role changed or their account disabled, or the key is revoked or
+    rotated, the endpoint is paused and says why. Whoever turns it back on, points it at
+    another address or adds events to it takes it over: what was still waiting is dropped, and
+    from then on it is sent what they may view. If someone else changed the endpoint
+    meanwhile, the page says so instead of saving over it.
+  - **What an API key may do with them.** A key lists, reads, changes, rotates, tests and
+    deletes only the endpoints it registered itself; any other is a 404. Settings → Webhooks
+    shows them all. Registering them takes the `webhook-endpoints:write` scope by name:
+    `settings:write` doesn't include it, so a settings key you already have can't start
+    sending events anywhere. A key with full access can.
+  - **Retries and switching off.** A failed delivery is retried for about a day. After three
+    attempts in a row with no answer at all, an endpoint is left alone for 1, 5, then 15
+    minutes at a time and tried with one delivery after each, while the rest wait. An endpoint
     that has failed 20 times in a row *and* has been failing for 24 hours is switched off and
     whoever set it up and the organization's owners are emailed. Delivery is not guaranteed:
     receivers should keep a periodic `updated_since` sync.
   - **The page** shows each endpoint's status, last result and recent deliveries, with pause,
     resume, turn back on, rotate secret, send test event, send again and delete. Managing
-    endpoints needs the **API keys** permission; creating one, changing its address, turning
-    it on and rotating its secret follow `TWO_FACTOR_REQUIRED_FOR=api`.
+    endpoints needs the **API keys** permission; creating one, changing its address, adding
+    events to it, turning it on and rotating its secret follow `TWO_FACTOR_REQUIRED_FOR=api`.
   - **Where it may call.** Because these are addresses people type, LineLedger calls only
     `https://` addresses on the public internet: private, loopback, link-local, cloud-metadata
     and reserved addresses are refused when saved and again when called, the connection is
-    held to the address that was checked, and redirects are never followed. On a private
-    network, `WEBHOOKS_ALLOW_PRIVATE_ADDRESSES=true` allows private addresses.
+    held to the address that was checked, and redirects are never followed. They are called
+    directly, never through `HTTPS_PROXY` or `ALL_PROXY`, so the server must be able to reach
+    them without a proxy. On a private network, `WEBHOOKS_ALLOW_PRIVATE_ADDRESSES=true` allows
+    private addresses.
+  - **Other work goes first.** Only three of an organization's deliveries are on the queue at
+    once (`WEBHOOKS_MAX_QUEUED`) and the rest follow as those finish, so no organization's
+    backlog holds up another's webhooks, or mail and backups. `WEBHOOKS_QUEUE` names a queue
+    of their own for a worker to take last (`queue:work --queue=default,webhooks`). The Docker
+    and App Platform setups do that; with the setting empty, webhooks go on the default queue
+    and an upgraded server needs no change. On Forge, change the worker's command first and
+    set `WEBHOOKS_QUEUE=webhooks` second.
+  - **An off switch.** `WEBHOOKS_ENABLED=false` turns webhooks off for the whole
+    installation: nothing is sent any more, retries, test events and deliveries already on
+    the queue included; no event is recorded; Settings → Webhooks, its menu entry and
+    `/api/v1/webhook-endpoints` answer 404. Restart the queue worker after changing it.
+    Endpoints are kept and work again once it is back on. What happened in between is not
+    sent, and a delivery that was waiting goes only if its retry schedule (about a day) isn't
+    over; a receiver's `updated_since` sync covers the gap. In the same way, a delivery that
+    waited more than a day because no queue worker was running is dropped, not sent late.
   - **To run it.** Run the migration: two new tables, `webhook_endpoints` and
     `webhook_deliveries`, neither included in organization backups (a restored copy must not
     call the original's receivers). Two new scheduled commands: `webhooks:dispatch` every
@@ -118,29 +146,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   left is refused whole, before anything runs. A batch stops starting operations
   once it has run for 20 seconds and answers `503 operation-not-run` for the ones
   it didn't reach, so it always replies in full rather than being cut off by a
-  timeout. A batch only reaches endpoints that take the API key. To change the
-  limits set `API_BATCH_MAX_OPERATIONS` (50), `API_BATCH_OPERATIONS_PER_MINUTE`
-  (600) and `API_BATCH_TIME_BUDGET_SECONDS` (20, which must stay well below PHP's
-  `max_execution_time` and your proxy's timeout). No migration.
+  timeout. It stops the same way once its answers add up to 16 MB, so a batch of
+  large lists can't run the server out of memory after its writes were saved. An
+  operation whose own answer is over 16 MB is reported without it: a read gets
+  `422 response-too-large` (send it on its own), and a write keeps its status and
+  shows the record's id. A batch sent as more than 512 KB of JSON is refused whole,
+  before anything runs. A batch only reaches endpoints that take the API key. To
+  change the limits set `API_BATCH_MAX_OPERATIONS` (50), `API_BATCH_MAX_REQUEST_KB`
+  (512), `API_BATCH_OPERATIONS_PER_MINUTE` (600), `API_BATCH_TIME_BUDGET_SECONDS`
+  (20, which must stay well below PHP's `max_execution_time` and your proxy's
+  timeout) and `API_BATCH_RESPONSE_BUDGET_MB` (16, which must stay below a sixth of
+  PHP's `memory_limit`). The two sizes fit a `memory_limit` of 256M. No migration.
 
 - **Connect an app without copying an API key.** An app that supports it can now
   send someone to LineLedger to approve it, instead of asking them to create a key
   and paste it in. They log in, choose the organization and see what the app asks
   for: its name (marked as not verified), the whole address the key will be sent to,
-  and the scopes, with a warning where their own role allows less. Approving takes
-  what creating a key under Settings → Security takes: a role that can create API
-  keys, their password (or their identity provider), a fresh two-factor code if they
-  use two-factor authentication, and two-factor on their account and the owner's
+  and the scopes, with a warning where their own role allows less, and another where
+  the address is on their own computer, which only a developer testing an app needs.
+  Approving takes what creating a key under Settings → Security takes: a role that can
+  create API keys, their password (or their identity provider), a fresh two-factor code
+  if they use two-factor authentication, and two-factor on their account and the owner's
   where `TWO_FACTOR_REQUIRED_FOR` lists `api`. The app then swaps a one-time code
   for the key at the new `POST /api/v1/connect/token`, so the key never passes
   through the browser and LineLedger never calls an address the app supplied. The
   key is an ordinary one: limited to the approved scopes and to the approver's role,
   listed under API keys with a "Connected app" badge, and revoked there like any
-  other. A link must name its scopes, so it can't ask for a full-access key. A code
+  other. Its scopes can be reduced there but not added to: an app that needs more asks
+  again. A link must name its scopes, so it can't ask for a full-access key. A code
   lasts 10 minutes and works once; if the same complete exchange is made twice
   within those 10 minutes, the key is revoked, and a wrong attempt on a good code is
-  written to the security log. A new daily `connect:prune` job deletes expired
-  codes. Developers: see "Connect link" in `docs/api-v1.md`. Run the migration (a
+  written to the security log. If you run the installation, `CONNECT_LINK_ENABLED=false`
+  turns the link off for everyone, at whatever step they are; keys that apps already
+  received keep working until they are revoked. A new daily `connect:prune` job deletes
+  expired codes. Developers: see "Connect link" in `docs/api-v1.md`. Run the migration (a
   new `api_connect_codes` table, not included in organization backups, and a
   `connected_app_host` column on `company_api_keys`).
 
@@ -179,7 +218,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on customers, vendors and employees; `sku`, `type` and `is_active` on items;
   `contact_id` on invoices, receipts, sales receipts, credit memos, sales orders,
   bills and bill payments; and `is_active` on tax codes, tax agencies, payment
-  terms, payment methods, assets and asset categories. They combine with search,
+  terms, payment methods, assets and asset categories. Every numbered document can be
+  asked for by its own number (`GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042`),
+  payments and sales receipts by `reference` and bills by `vendor_reference`, so an
+  online store can check whether an order is already recorded. These match the whole
+  value, where `search` also matches part of it. They combine with search,
   sort, paging and `updated_since`. A value a filter can't use is a `422` naming the
   parameter. These parameter names were ignored until now, so an integration that
   already sends one gets the filtered list from this release on, or the `422` if its
@@ -210,6 +253,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sees more than its creator: the reports need the same report permissions as in
   the app, and the general ledger hides payroll memos from anyone who can't open
   pay runs. No migration.
+
+- **WooCommerce integration (beta).** The REST API gains what a plug-in needs to send a
+  WooCommerce store's sales to LineLedger; other entries in this release say what each
+  part does. LineLedger doesn't ship a plug-in: these are the parts for someone writing
+  one. The beta is using them together for a store, not the REST API as a whole, and not
+  anything you already use in the web app. The integration has been checked against
+  WooCommerce's documentation and source, but not yet against a live store, and details
+  may still change before it leaves beta. Try it on a test organization first, and check
+  the books for the first days of real sales. Tell us how it goes in
+  [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
 
 - **Sales receipts over the REST API (#411).** An online store or a point of sale can
   now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
@@ -430,7 +483,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lines. Where a Subtotal or a percentage Discount line follows the lines it works on,
   that could change its amount. No migration.
 
+- **A deposit and a void at the same moment can't both go through.** On MySQL, a payment
+  or sales receipt voided, or given another amount, in the instant a deposit took it could
+  end up gone or changed while the deposit still held its money, and two deposits made
+  together could bank the same receipt. Each now waits for the other, then works from
+  what it left and is refused if that no longer fits. The same goes for editing, voiding
+  or deleting a deposit while someone works on one of its receipts. No migration.
+
+- **REST API: two requests at the same moment for one organization no longer fail.** On
+  MySQL, two orders sent in the same second could both reach for the next document or
+  journal entry number, and one of them was lost with an error. An organization's API
+  writes now wait for each other and all go through. Other organizations' writes, and
+  people working in the web app, aren't part of that queue. If the record a request is
+  about changes while it waits (two requests posting the same invoice, or someone saving it
+  in the web app), it is stopped before anything is saved and can be sent again, instead of
+  working from what the record was before. Run the migration: a new `api_write_locks`
+  table, with one row for each organization that writes over the API (not included in
+  organization backups).
+
+- **A list over its limit is refused at once.** A document takes at most 1,000 lines,
+  but every line sent was checked before they were counted: 50,000 empty lines, a
+  150 KB request to the REST API, took up to 15 seconds and 600 MB of memory to be
+  refused, or ended in a server error where PHP may not use that much. The lines are
+  now counted first, for every list with a limit, in the REST API and the web app. The
+  message is the same, without an error for each line after it. Through the REST API,
+  a tax return's `adjustments`, a Flat Rate Scheme's `rates` and the `lines` of a sales
+  order fulfillment had no limit, and now take at most 1,000 as well. No migration.
+
 ### Security
+
+- **Only a key's creator or an owner can add scopes to it.** A key acts with the
+  permissions of the person who created it, so letting one do more, by adding scopes or
+  by clearing them for full access, is now for that person or an owner of the
+  organization. For a key with no recorded creator, it is for an owner. Anyone whose role
+  can manage API keys can still take scopes away, rename, rotate and revoke any key; a
+  rotated key belongs to whoever rotated it. Nobody can add scopes to a key that an app
+  received through the connect link. Existing keys keep the scopes they have. No migration.
+
+- **Password prompts allow six tries a minute.** Closing the books, changing a closed
+  period, signing out other sessions, deleting your account and approving an app now limit
+  tries the way the Confirm password page does: six a minute for each person, all of these
+  prompts together, then a message that says how long to wait. The right password, or a
+  confirmation from your identity provider, gives the tries back. No migration.
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
   from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):

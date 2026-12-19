@@ -40,14 +40,14 @@ class AssetController extends ApiController
 
     public function update(UpdateAssetRequest $request, Asset $asset): AssetResource
     {
-        $asset = app(SaveAsset::class)->handle($request->validated(), $asset);
+        $asset = $this->writing(fn (): Asset => app(SaveAsset::class)->handle($request->validated(), $asset));
 
         return new AssetResource($asset);
     }
 
     public function destroy(Asset $asset): JsonResponse
     {
-        $asset->delete();
+        $this->writing(fn () => $asset->delete());
 
         return response()->json(null, 204);
     }

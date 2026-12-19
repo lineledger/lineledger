@@ -70,7 +70,8 @@ class CompanyApiKey extends Model
      *  - an exact grant matches;
      *  - a `:write` grant satisfies the matching `:read` requirement;
      *  - a parent-domain grant satisfies any resource scope under it (so
-     *    `sales:write` covers `invoices:write`, `customers:read`, …).
+     *    `sales:write` covers `invoices:write`, `customers:read`, …). A resource
+     *    with no domain (ApiResource::domain()) is only ever granted by name.
      */
     public function hasAbility(string $required): bool
     {
@@ -105,6 +106,22 @@ class CompanyApiKey extends Model
         }
 
         return false;
+    }
+
+    /**
+     * Whether these scopes would let the key do something it can't do now. No
+     * scopes at all is full access, so clearing them widens every key that has
+     * any.
+     *
+     * @param  array<int, string>  $abilities
+     */
+    public function isWidenedBy(array $abilities): bool
+    {
+        if (empty($this->abilities)) {
+            return false;
+        }
+
+        return $abilities === [] || array_any($abilities, fn (string $ability): bool => ! $this->hasAbility($ability));
     }
 
     public function isActive(): bool

@@ -41,7 +41,7 @@ class PaymentMethodController extends ApiController
 
     public function update(UpdatePaymentMethodRequest $request, PaymentMethod $paymentMethod): PaymentMethodResource
     {
-        $method = app(SavePaymentMethod::class)->handle($request->validated(), $paymentMethod);
+        $method = $this->writing(fn (): PaymentMethod => app(SavePaymentMethod::class)->handle($request->validated(), $paymentMethod));
 
         return new PaymentMethodResource($method);
     }

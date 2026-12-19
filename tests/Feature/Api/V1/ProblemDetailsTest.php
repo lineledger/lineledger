@@ -261,6 +261,18 @@ it('answers connect-code-invalid for a connect code that can\'t be swapped for a
     assertProblemShape($response, ProblemType::ConnectCodeInvalid, 400);
 });
 
+it('answers connect-link-disabled where the connect link is turned off', function () {
+    config(['api.connect.enabled' => false]);
+
+    $response = $this->postJson('/api/v1/connect/token', [
+        'code' => 'never-issued',
+        'code_verifier' => str_repeat('a', 43),
+        'redirect_uri' => 'https://shop.example/callback',
+    ]);
+
+    assertProblemShape($response, ProblemType::ConnectLinkDisabled, 404);
+});
+
 it('answers rate-limited with Retry-After, X-RateLimit-* and the RateLimit fields', function () {
     for ($i = 0; $i < 60; $i++) {
         $this->getJson('/api/v1/payment-terms', $this->h)->assertOk();
@@ -280,8 +292,8 @@ it('answers rate-limited with Retry-After, X-RateLimit-* and the RateLimit field
 it('answers operation-not-run, in its place, for a batch operation there was no time to start', function () {
     skipOpenApiValidation('a throwaway route that is not in the spec');
 
-    // The only problem that never answers a request of its own: it stands in
-    // a batch's reply for an operation the batch ran out of time to start.
+    // Like response-too-large below, this never answers a request of its own:
+    // it stands in a batch's reply for an operation the batch didn't start.
     Route::post('api/v1/outlasts-the-batch', function () {
         CarbonImmutable::setTestNow(now()->addSeconds(config('api.batch.time_budget_seconds') + 1));
 
@@ -301,6 +313,28 @@ it('answers operation-not-run, in its place, for a batch operation there was no 
         ->and($problem['type'])->toBe(ProblemResponse::typeUri(ProblemType::OperationNotRun))
         ->and($problem['title'])->toBe(ProblemType::OperationNotRun->title())
         ->and($problem['status'])->toBe(503)
+        ->and($problem['message'])->toBe($problem['detail']);
+});
+
+it('answers response-too-large, in its place, for a batch operation whose answer is over the budget', function () {
+    skipOpenApiValidation('a throwaway route that is not in the spec');
+    config(['api.batch.response_budget_mb' => 1]);
+
+    Route::get('api/v1/outgrows-the-batch', fn () => response()->json(['data' => str_repeat('x', 1024 * 1024)]))->middleware(['api', 'auth.api_key']);
+
+    $response = $this->postJson('/api/v1/batch', ['operations' => [
+        ['method' => 'GET', 'path' => '/outgrows-the-batch'],
+        ['method' => 'GET', 'path' => '/payment-terms'],
+    ]], $this->h)->assertOk();
+
+    $problem = $response->json('data.0.body');
+
+    expect($response->json('data.*.status'))->toBe([ProblemType::ResponseTooLarge->status(), 200])
+        ->and($response->json('data.0.headers'))->toBe([])
+        ->and(array_keys($problem))->toBe(['type', 'title', 'status', 'detail', 'message'])
+        ->and($problem['type'])->toBe(ProblemResponse::typeUri(ProblemType::ResponseTooLarge))
+        ->and($problem['title'])->toBe(ProblemType::ResponseTooLarge->title())
+        ->and($problem['status'])->toBe(422)
         ->and($problem['message'])->toBe($problem['detail']);
 });
 

@@ -50,7 +50,7 @@ use Throwable;
  * which fails until it has one, and belongs in forgetRequestState() if that
  * decision is to reset it.
  *
- * Three limits keep a batch from doing what its operations could not do
+ * Four limits keep a batch from doing what its operations could not do
  * alone:
  *
  *  - It stays on routes that take the API key. An operation is refused when
@@ -65,6 +65,14 @@ use Throwable;
  *    operation-not-run in their places, so the batch still answers with an
  *    entry for every operation before a PHP or proxy timeout would cut it
  *    off and leave the client not knowing which of them ran.
+ *  - It stops the same way once the answers it has collected reach the
+ *    response budget (`api.batch.response_budget_mb`). They are all held until
+ *    the last operation ends and then joined, so fifty pages of large records
+ *    would run PHP out of memory with the writes before them already saved.
+ *    Whatever ran is reported: the answer that passes the budget goes in
+ *    whole, and one that is larger than the entire budget, wherever it comes
+ *    in the batch, is replaced by what it did (BatchResult::withoutItsAnswer())
+ *    and takes no room from the rest. So a reply stays under twice the budget.
  *
  * Two things the kernel does per request stay as they are: it fires
  * RequestHandled for each operation, and restarts the clock that request
@@ -92,6 +100,15 @@ final class BatchRunner
     }
 
     /**
+     * Megabytes of collected answers after which a batch starts no further
+     * operation, and the largest answer one operation may have in it.
+     */
+    public static function responseBudgetMegabytes(): int
+    {
+        return max(1, (int) config('api.batch.response_budget_mb', 16));
+    }
+
+    /**
      * @param  list<BatchOperation>  $operations
      * @param  string  $prefix  what each operation's path is relative to: `/api/v1`
      * @return list<BatchResult> one per operation, in order
@@ -112,14 +129,23 @@ final class BatchRunner
 
         // Carbon's clock, so a test can let time pass inside an operation.
         $stopAt = now()->getTimestampMs() + self::timeBudgetSeconds() * 1000;
+        $room = self::responseBudgetMegabytes() * 1024 * 1024;
+        $results = [];
 
         try {
-            return array_map(
-                fn (BatchOperation $operation): BatchResult => now()->getTimestampMs() < $stopAt
-                    ? $this->handle($batch, $operation, $prefix)
-                    : $this->notRun($batch),
-                $operations,
-            );
+            foreach ($operations as $operation) {
+                $results[] = $result = match (true) {
+                    now()->getTimestampMs() >= $stopAt => $this->outOfTime($batch),
+                    $room <= 0 => $this->outOfRoom($batch),
+                    default => $this->handle($batch, $operation, $prefix),
+                };
+
+                if ($result->ran) {
+                    $room -= strlen($result->content);
+                }
+            }
+
+            return $results;
         } finally {
             $this->forgetRequestState();
 
@@ -145,7 +171,12 @@ final class BatchRunner
             $request = BatchOperationRequest::make($batch, $operation, $prefix);
 
             // Reduced at once: the response, and the models it was built from, go here.
-            return BatchResult::of($this->refusal($batch, $request, $prefix) ?? $this->kernel->handle($request));
+            $result = BatchResult::of($this->refusal($batch, $request, $prefix) ?? $this->kernel->handle($request));
+            $megabytes = self::responseBudgetMegabytes();
+
+            return strlen($result->content) > $megabytes * 1024 * 1024
+                ? $result->withoutItsAnswer($operation->method === 'GET', $megabytes, $request)
+                : $result;
         } catch (Throwable $e) {
             // The kernel renders whatever an operation throws. This is for a
             // failure outside it (building the request, or the rendering
@@ -212,17 +243,36 @@ final class BatchRunner
     /**
      * The answer for an operation the batch ran out of time to start.
      */
-    private function notRun(Request $batch): BatchResult
+    private function outOfTime(Request $batch): BatchResult
     {
         $seconds = self::timeBudgetSeconds();
 
+        return $this->notRun($batch, sprintf(
+            'This operation was not run: the batch had been running for %d %s, and starts no more after that. Nothing was changed by it. Send it again in another batch.',
+            $seconds,
+            $seconds === 1 ? 'second' : 'seconds',
+        ));
+    }
+
+    /**
+     * The answer for an operation the batch had no room left to report.
+     *
+     * Sending the whole batch again would not reach it either: the operations
+     * before it would be replayed, as large as they were.
+     */
+    private function outOfRoom(Request $batch): BatchResult
+    {
+        return $this->notRun($batch, sprintf(
+            'This operation was not run: the answers to the operations before it had reached %d MB, and the batch starts no more after that. Nothing was changed by it. Send it again in another batch, without the operations that ran.',
+            self::responseBudgetMegabytes(),
+        ));
+    }
+
+    private function notRun(Request $batch, string $detail): BatchResult
+    {
         return BatchResult::of(ProblemResponse::make(
             ProblemType::OperationNotRun,
-            sprintf(
-                'This operation was not run: the batch had been running for %d %s, and starts no more after that. Nothing was changed by it. Send it again in another batch.',
-                $seconds,
-                $seconds === 1 ? 'second' : 'seconds',
-            ),
+            $detail,
             headers: ['Retry-After' => '1'],
             request: $batch,
         ), ran: false);

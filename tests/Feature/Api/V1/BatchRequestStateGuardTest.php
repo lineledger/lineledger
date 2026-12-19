@@ -66,6 +66,8 @@ const BATCH_REQUEST_STATE_DECISIONS = [
     'static TransactionDeleter::$running' => ['survives', 'Raised and lowered around one deletion in a try/finally.'],
     'static InvoicePaymentLineSync::$running' => ['survives', 'Raised and lowered around one sync in a try/finally.'],
     'static DocumentNumbers::$scopes' => ['survives', 'A stack pushed and popped around one document\'s rendering in a try/finally.'],
+    'static OrganizationWriteLock::$current' => ['survives', 'Set and put back around one request in a try/finally. Every operation that writes gets an instance of its own, so each takes the lock for itself and checks its own record; the batch\'s, put back in between, opens no transaction (OrganizationWriteLockTest).'],
+    'static WebhookDeliveries::$handingOut' => ['survives', 'Which organizations are being handed deliveries right now: set and cleared around one hand-out in a try/finally.'],
     'static PeriodLockOverride::$companyId' => ['survives', 'Set and put back around one confirmed web action in a try/finally; the API never opens one.'],
     'static PeriodLockOverride::$crossed' => ['survives', 'Set and put back with $companyId, in the same try/finally.'],
 

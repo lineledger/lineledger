@@ -12,9 +12,9 @@ use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\InvoicePaymentLineSync;
 use App\Services\Posting\ReceiptPoster;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Support\Accounting\PaymentExchangeRate;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Builds or updates a customer receipt header and its invoice applications.
@@ -63,6 +63,7 @@ final class SaveReceipt
         protected ReceiptPoster $poster,
         protected FixedExchangeRate $fixedRates,
         protected DepositedReceipts $depositedReceipts,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -72,7 +73,13 @@ final class SaveReceipt
      */
     public function handle(array $data, ?CustomerReceipt $receipt = null): CustomerReceipt
     {
-        return DB::transaction(function () use ($data, $receipt): CustomerReceipt {
+        $existing = $receipt && $receipt->exists ? $receipt : null;
+
+        // An edit begins by locking the payment's row, as a refund of it and a
+        // deposit taking it do, so an edit and a new refund can't both spend the
+        // same unapplied credit, and no deposit takes it halfway through. What
+        // $existing holds from there on is what the locked row holds.
+        return $this->locks->transaction($existing, function () use ($data, $existing): CustomerReceipt {
             $company = app('current_company');
 
             $header = [
@@ -94,16 +101,15 @@ final class SaveReceipt
 
             $previousInvoiceIds = [];
             $previousContactId = null;
-            $existing = $receipt && $receipt->exists ? $receipt : null;
             $amountBefore = (int) $existing?->amount_cents;
             $accountBefore = (int) $existing?->deposit_to_account_id;
 
             if ($existing) {
-                // Lock the row a refund of this payment locks first, so an edit and
-                // a new refund can't both spend the same unapplied credit.
-                CustomerReceipt::query()->lockForUpdate()->find($existing->id);
-
                 InvoicePaymentLineSync::ensureChangedThroughInvoice($existing);
+
+                if ($existing->status === ReceiptStatus::Void) {
+                    throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+                }
 
                 if ($existing->isRefund()) {
                     throw new PostingValidationException(__('A refund can\'t be edited. Remove it and record it again.'));
@@ -133,7 +139,8 @@ final class SaveReceipt
                 $this->fixedRates->reason($existing),
             );
 
-            if ($receipt && $receipt->exists) {
+            if ($existing) {
+                $receipt = $existing;
                 $previousInvoiceIds = $receipt->applications()->pluck('invoice_id')->map(fn ($id) => (int) $id)->all();
                 $previousContactId = (int) $receipt->contact_id;
                 $receipt->update($header);
@@ -170,7 +177,7 @@ final class SaveReceipt
             $this->poster->ensureAmountCoversRefunds($saved);
 
             return $saved->rememberPreviousApplications($previousInvoiceIds, $previousContactId);
-        });
+        }, rerun: true);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Services\Posting;
 
+use App\Enums\DepositStatus;
 use App\Exceptions\Posting\ReceiptOnDepositException;
 use App\Models\CustomerReceipt;
 use App\Models\Deposit;
@@ -23,14 +24,18 @@ use Illuminate\Support\Facades\DB;
  * that still stands (a draft or posted one, not voided or deleted) holds the
  * receipt; anything else about the receipt can still be edited.
  *
- * Both checks lock the receipt's row first, the row
- * DepositPoster::ensureReceiptLinesDepositable() locks, so a deposit taking
- * the receipt at the same moment waits and then sees it as it now is.
+ * Both checks are made with the receipt's row locked, the row a deposit locks
+ * before it takes the receipt ({@see ReceiptRowLocks}). So one of the two goes
+ * first, and the other then finds what it left: the deposit, a receipt that is
+ * void or has another total; the check, a deposit that holds the receipt. The
+ * check looks for that deposit with a locking read, because a plain one would
+ * look in its transaction's snapshot, which can be older than the deposit.
  */
 final class DepositedReceipts
 {
     /**
-     * The deposit that holds the receipt, or null when none does.
+     * The deposit that holds the receipt, or null when none does. For showing
+     * it: the checks below read it again with {@see self::holdingNow()}.
      */
     public function holding(CustomerReceipt|SalesReceipt $receipt): ?Deposit
     {
@@ -38,29 +43,49 @@ final class DepositedReceipts
     }
 
     /**
-     * Before a void: refuse while a deposit holds the receipt.
+     * The number of the deposit that holds the receipt as the database now is:
+     * a locking read, inside the write's transaction. One join, not the
+     * relation's subquery, because FOR UPDATE reaches only the tables named
+     * beside it: a subquery on deposits would still read the snapshot.
+     */
+    private function holdingNow(CustomerReceipt|SalesReceipt $receipt): ?string
+    {
+        $no = DB::table('deposit_lines as l')
+            ->join('deposits as d', 'd.id', '=', 'l.deposit_id')
+            ->where($receipt instanceof SalesReceipt ? 'l.sales_receipt_id' : 'l.customer_receipt_id', $receipt->getKey())
+            ->where('d.status', '!=', DepositStatus::Void->value)
+            ->whereNull('d.deleted_at')
+            ->orderBy('d.id')
+            ->lockForUpdate()
+            ->value('d.deposit_no');
+
+        return $no !== null ? (string) $no : null;
+    }
+
+    /**
+     * Before a void, with the receipt's row locked: refuse while a deposit
+     * holds the receipt.
      *
      * @throws ReceiptOnDepositException
      */
     public function ensureNotHeld(CustomerReceipt|SalesReceipt $receipt): void
     {
-        $this->lock($receipt);
+        $depositNo = $this->holdingNow($receipt);
 
-        $deposit = $this->holding($receipt);
-
-        if ($deposit === null) {
+        if ($depositNo === null) {
             return;
         }
 
         throw new ReceiptOnDepositException($receipt instanceof SalesReceipt
-            ? __('This sales receipt is on deposit :no. Remove it from the deposit, or delete the deposit, first, then void the sales receipt.', ['no' => $deposit->deposit_no])
-            : __('This payment is on deposit :no. Remove it from the deposit, or delete the deposit, first, then void the payment.', ['no' => $deposit->deposit_no]));
+            ? __('This sales receipt is on deposit :no. Remove it from the deposit, or delete the deposit, first, then void the sales receipt.', ['no' => $depositNo])
+            : __('This payment is on deposit :no. Remove it from the deposit, or delete the deposit, first, then void the payment.', ['no' => $depositNo]));
     }
 
     /**
-     * During an edit: refuse a new amount, or a new account to receive it
-     * into, while a deposit holds the receipt. $amountCents and $accountId are
-     * what the receipt had before the edit; the receipt carries what it has now.
+     * During an edit, with the receipt's row locked: refuse a new amount, or a
+     * new account to receive it into, while a deposit holds the receipt.
+     * $amountCents and $accountId are what the locked row had before the edit;
+     * the receipt carries what it has now.
      *
      * @throws ReceiptOnDepositException
      */
@@ -72,23 +97,15 @@ final class DepositedReceipts
             return;
         }
 
-        $deposit = $this->holding($receipt);
+        $depositNo = $this->holdingNow($receipt);
 
-        if ($deposit === null) {
+        if ($depositNo === null) {
             return;
         }
 
         throw new ReceiptOnDepositException($receipt instanceof SalesReceipt
-            ? __('This sales receipt is on deposit :no, so its total and the account it was received into can\'t change. Remove it from the deposit, or delete the deposit, first.', ['no' => $deposit->deposit_no])
-            : __('This payment is on deposit :no, so its amount and the account it was received into can\'t change. Remove it from the deposit, or delete the deposit, first.', ['no' => $deposit->deposit_no]));
-    }
-
-    /**
-     * Take the row lock a deposit takes before it puts the receipt on a line.
-     */
-    public function lock(CustomerReceipt|SalesReceipt $receipt): void
-    {
-        $receipt->newQueryWithoutScopes()->whereKey($receipt->getKey())->lockForUpdate()->value($receipt->getKeyName());
+            ? __('This sales receipt is on deposit :no, so its total and the account it was received into can\'t change. Remove it from the deposit, or delete the deposit, first.', ['no' => $depositNo])
+            : __('This payment is on deposit :no, so its amount and the account it was received into can\'t change. Remove it from the deposit, or delete the deposit, first.', ['no' => $depositNo]));
     }
 
     /**
@@ -123,7 +140,8 @@ final class DepositedReceipts
      */
     public function markChanged(array $ids, int $companyId): void
     {
-        foreach ([CustomerReceipt::class => $ids['customer'], SalesReceipt::class => $ids['sales']] as $model => $keys) {
+        // In the order ReceiptRowLocks locks their rows.
+        foreach ([SalesReceipt::class => $ids['sales'], CustomerReceipt::class => $ids['customer']] as $model => $keys) {
             if ($keys === []) {
                 continue;
             }

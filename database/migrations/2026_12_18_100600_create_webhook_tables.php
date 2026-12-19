@@ -13,9 +13,10 @@ return new class extends Migration
         // delivery; `events` is the list it subscribed to (["*"] for all).
         //
         // created_by_* is who set it up: the member, and the API key when one
-        // did, who made it or has since pointed it at another address or turned
-        // it back on. They answer for it: it is sent only what they may read,
-        // and it is paused when they lose their access or the key is revoked.
+        // did, who made it or has since pointed it at another address, added
+        // events to it or turned it back on. They answer for it: it is sent
+        // only what they may read, and it is paused when they lose their access
+        // or the key is revoked.
         // updated_by_* is who last changed anything about it.
         //
         // Both tables are excluded from company backups (BackupTableRegistry):
@@ -40,6 +41,11 @@ return new class extends Migration
             // them back to zero and null.
             $table->unsignedInteger('consecutive_failures')->default(0);
             $table->timestamp('failing_since')->nullable();
+            // Attempts in a row that got no HTTP answer at all (a timeout, a
+            // refused connection). After a few of them nothing more is sent to
+            // the address until held_until; any answer clears both.
+            $table->unsignedInteger('unanswered_attempts')->default(0);
+            $table->timestamp('held_until')->nullable();
             $table->timestamp('last_success_at')->nullable();
             $table->timestamp('last_failure_at')->nullable();
             $table->string('last_failure_reason')->nullable();
@@ -55,10 +61,12 @@ return new class extends Migration
 
         // One row per event per endpoint: the log of what was sent, and the
         // queue of what is still to send. `payload` is the exact body, so every
-        // retry signs the same bytes; `next_attempt_at` is when webhooks:dispatch
-        // next hands a pending delivery to the queue. `resource` is the API
-        // resource the event is about (null for a ping), so the log can be
-        // shown to each reader by what they may read.
+        // retry signs the same bytes; `next_attempt_at` is when a pending
+        // delivery is next due. `queued_at` is when it was handed to the queue,
+        // null while it waits its turn: only a few of one organization's are
+        // queued at a time. `resource` is the API resource the event is about
+        // (null for a ping), so the log can be shown to each reader by what they
+        // may read.
         Schema::create('webhook_deliveries', function (Blueprint $table) {
             $table->id();
             $table->foreignId('company_id')->constrained()->cascadeOnDelete();
@@ -70,6 +78,7 @@ return new class extends Migration
             $table->string('status', 20)->default('pending');
             $table->unsignedSmallInteger('attempts')->default(0);
             $table->timestamp('next_attempt_at')->nullable();
+            $table->timestamp('queued_at')->nullable();
             $table->timestamp('last_attempt_at')->nullable();
             $table->unsignedSmallInteger('response_status')->nullable();
             $table->string('error')->nullable();
@@ -78,6 +87,8 @@ return new class extends Migration
             $table->timestamps();
 
             $table->index(['status', 'next_attempt_at']);
+            $table->index(['company_id', 'status', 'next_attempt_at']);
+            $table->index(['company_id', 'queued_at']);
             $table->index(['webhook_endpoint_id', 'id']);
             $table->index('created_at');
         });

@@ -23,8 +23,9 @@ use Illuminate\Testing\TestResponse;
 | of test sends. These tests hold what each does across operations.
 |
 | The delivery job is faked: nothing is sent, and the tests read the
-| deliveries queued. The key and the endpoints are the owner's, since an
-| endpoint is sent only what whoever set it up may read.
+| deliveries queued. The key is the owner's, since an endpoint is sent only
+| what whoever set it up may read, and it registered the endpoints itself,
+| since a key reaches no others.
 */
 
 beforeEach(function () {
@@ -33,7 +34,7 @@ beforeEach(function () {
 
     $this->company = Company::factory()->create();
     $this->owner = actAsCompanyOwner($this->company);
-    ['plaintext' => $plain] = CompanyApiKey::mint($this->company, 'Storefront sync', $this->owner->id);
+    ['plaintext' => $plain, 'key' => $this->key] = CompanyApiKey::mint($this->company, 'Storefront sync', $this->owner->id);
     $this->h = ['Authorization' => "Bearer {$plain}"];
 
     app()->instance('current_company', $this->company);
@@ -66,7 +67,7 @@ afterEach(function () {
 });
 
 it('gives a record touched by several operations one event, sent after the batch has answered', function () {
-    $endpoint = makeWebhookEndpoint($this->company);
+    $endpoint = makeWebhookEndpoint($this->company, ['created_by_api_key_id' => $this->key->id]);
 
     // Made before the batch, so its "created" has gone and only "updated" is left to send.
     $invoice = $this->postJson('/api/v1/invoices', ($this->invoiceBody)('As ordered'), $this->h)->assertCreated()->json('data');
@@ -170,7 +171,7 @@ it('shows a new endpoint\'s secret once in a batch, replays it for the same key,
 
 it('holds the test sends of a batch to the organization\'s allowance, as it does outside one', function () {
     config(['webhooks.manual_sends_per_minute' => 3]);
-    $endpoint = makeWebhookEndpoint($this->company);
+    $endpoint = makeWebhookEndpoint($this->company, ['created_by_api_key_id' => $this->key->id]);
     $ping = ['method' => 'POST', 'path' => "/webhook-endpoints/{$endpoint->id}/ping"];
 
     $response = ($this->batch)([$ping, $ping, $ping, $ping, $ping])->assertOk();
