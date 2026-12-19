@@ -331,6 +331,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **REST API: two writes at the same moment no longer look like a bad request.** When
+  two requests wanted the same records at once and the database stopped one of them (a
+  deadlock, or a lock it waited for too long), creating, updating or posting a document
+  answered `422 posting-failed`, as if the document were at fault. It is now a `503` with
+  `Retry-After`: nothing was saved, and the same request can be sent again, under the
+  same `Idempotency-Key`.
+
 - **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
   each Yukon employee had $98.56 a year too much territorial tax withheld. Pay dates before
   2027 calculate as before.

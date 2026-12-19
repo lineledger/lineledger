@@ -8,6 +8,7 @@ use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
 use App\Support\Api\RecordMetadata;
+use App\Support\Api\WriteCollision;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * `Idempotency-Key` on API POSTs (creates and actions): a retry of a request
@@ -81,7 +83,15 @@ class HandleIdempotencyKey
 
         $request->attributes->set(IdempotencyClaims::CLAIM, $claim->id);
 
-        $response = $this->run($request, $next);
+        try {
+            $response = $this->run($request, $next);
+        } catch (Throwable $e) {
+            // The routing pipeline answers for whatever the request throws, so
+            // this is the transaction around it failing to open or to commit.
+            $this->release($claim);
+
+            throw $e;
+        }
 
         $this->finish($claim, $response, $request->attributes->get(IdempotencyClaims::SEALED) === true);
 
@@ -99,15 +109,7 @@ class HandleIdempotencyKey
     private function run(Request $request, Closure $next): Response
     {
         $response = $request->route()?->getActionMethod() === 'store'
-            ? DB::transaction(function () use ($request, $next): Response {
-                $response = $next($request);
-
-                if ($response->isSuccessful()) {
-                    IdempotencyClaims::markCommitted($request);
-                }
-
-                return $response;
-            })
+            ? $this->runInTransaction($request, $next)
             : $next($request);
 
         if ($response->isSuccessful() && ! $request->attributes->get(IdempotencyClaims::COMMITTED, false)) {
@@ -115,6 +117,44 @@ class HandleIdempotencyKey
         }
 
         return $response;
+    }
+
+    /**
+     * A failed create is answered, not thrown: the routing pipeline has made a
+     * response of its exception by the time it gets here. Whatever it wrote is
+     * gone already, rolled back by the transaction inside this one, so there
+     * is usually nothing left to undo and this one just ends. Not after a
+     * deadlock: the database has then thrown away this transaction with the
+     * other, and ending it as if it still stood could itself fail. So the
+     * collision is thrown again here, to roll it back.
+     *
+     * @param  Closure(Request): (Response)  $next
+     */
+    private function runInTransaction(Request $request, Closure $next): Response
+    {
+        $collided = null;
+
+        try {
+            return DB::transaction(function () use ($request, $next, &$collided): Response {
+                $response = $next($request);
+
+                if ($response->isSuccessful()) {
+                    IdempotencyClaims::markCommitted($request);
+                }
+
+                $cause = $response->exception ?? null;
+
+                if ($cause instanceof Throwable && WriteCollision::caused($cause)) {
+                    $collided = $response;
+
+                    throw $cause;
+                }
+
+                return $response;
+            });
+        } catch (Throwable $e) {
+            return $collided ?? throw $e;
+        }
     }
 
     /**
@@ -208,11 +248,7 @@ class HandleIdempotencyKey
         $replayable = ! $response instanceof StreamedResponse && ! $response instanceof BinaryFileResponse;
 
         if ($transient || ! $replayable) {
-            // A write that committed is never run twice: its claim stays in
-            // progress (409) until it expires.
-            if ($claim->committed_at === null) {
-                $claim->delete();
-            }
+            $this->release($claim);
 
             return;
         }
@@ -234,6 +270,15 @@ class HandleIdempotencyKey
                 ? self::SEALED_PREFIX.Crypt::encryptString((string) $response->getContent())
                 : (string) $response->getContent(),
         ])->save();
+    }
+
+    /**
+     * Let the key be used again. A write that committed is never run twice:
+     * its claim stays in progress (409) until it expires.
+     */
+    private function release(ApiIdempotencyKey $claim): void
+    {
+        ApiIdempotencyKey::query()->whereKey($claim->id)->whereNull('committed_at')->delete();
     }
 
     private function replay(ApiIdempotencyKey $claim): Response

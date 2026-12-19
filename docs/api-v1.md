@@ -72,8 +72,9 @@ below). The spec got stricter and more complete:
   `validation-failed` problem naming the parameter, and so is an array `per_page`
   on a list, which was read as 1. A single value behaves as before.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
-  `500` everywhere, `404` wherever there's an id in the path, `422` on every write
-  (including a delete refused by a closed period) and `423` where edit locks apply.
+  `500` everywhere, `404` wherever there's an id in the path, `422` and `503` on every
+  write (a delete refused by a closed period is a `422`) and `423` where edit locks
+  apply.
   The new `TooManyRequests` response documents `Retry-After` and `X-RateLimit-*`.
 - **Examples** on every request body, response and error, taken from a sample
   Canadian company's real output.
@@ -148,6 +149,11 @@ below). The spec got stricter and more complete:
   returns it. An update that leaves it out keeps it. The web app's pages, documents
   and emails don't show it, and lists can't be filtered by it. See
   [§2.8](#28-metadata).
+- **Two writes at once get a `503`, not a `422`.** When the database stops a write
+  because another one wanted the same records at the same moment, the answer is now a
+  `503` with `Retry-After`: nothing was saved, so send the same request again, with the
+  same `Idempotency-Key`. On a document this used to be a `422` `posting-failed`, as if
+  the document were at fault. See [§6](#6-error-reference).
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
   `sales-tax` return the organization's reports as JSON, in integer cents of the
@@ -2378,6 +2384,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `423` | `record-being-edited` | Someone is editing the record in the web app. Wait `Retry-After` seconds. |
 | `429` | `rate-limited` | Rate limit exceeded, or a batch with more operations than the key has left for the minute. Wait `Retry-After` seconds. |
 | `503` | `operation-not-run` | Only inside a batch's reply: the batch ran out of time before starting this operation. Nothing was changed; send it again in another batch. |
+| `503` | `http-error` | Another write wanted the same records at the same moment and the database stopped this one. Nothing is wrong with the request and nothing was saved. Wait `Retry-After` seconds and send the same request again, with the same `Idempotency-Key`: a `503` is never kept under it. |
 | `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
 
 Another status not listed here (a `413` from a proxy-sized body, say) comes as

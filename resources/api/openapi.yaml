@@ -18,7 +18,10 @@ info:
     Every operation documents the answers it can give: **401** (missing or
     invalid key), **403** (key lacks the scope, or its creator the permission),
     **429** (rate limited) and **500**; **404** on every operation with a record
-    id in its path, and **422** on every write.
+    id in its path, and **422** and **503** on every write. The **503** means two
+    writes wanted the same records at once and this one was rolled back: wait
+    `Retry-After` seconds and send the same request again, with the same
+    `Idempotency-Key` if it had one.
 
     **Connect link** — an app can get its key without anyone copying one: it
     sends the person to `/connect/authorize` in the web app (an authorization
@@ -207,6 +210,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/ConnectTooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   # ---- Sales -------------------------------------------------------------
   /customers:
@@ -258,6 +262,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /sales-orders/{salesOrder}:
     parameters: [{ $ref: '#/components/parameters/salesOrder' }]
     get:
@@ -289,6 +294,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteSalesOrder
       tags: [Sales]
@@ -306,6 +312,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /sales-orders/{salesOrder}/fulfill:
     parameters: [{ $ref: '#/components/parameters/salesOrder' }]
     post:
@@ -328,6 +335,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /sales-orders/{salesOrder}/cancel:
     parameters: [{ $ref: '#/components/parameters/salesOrder' }]
     post:
@@ -348,6 +356,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /invoices:
     get:
@@ -389,6 +398,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /invoices/{invoice}:
     parameters: [{ $ref: '#/components/parameters/invoice' }]
     get:
@@ -420,6 +430,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteInvoice
       tags: [Sales]
@@ -437,6 +448,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /invoices/{invoice}/post:
     parameters: [{ $ref: '#/components/parameters/invoice' }]
     post:
@@ -457,6 +469,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /invoices/{invoice}/void:
     parameters: [{ $ref: '#/components/parameters/invoice' }]
     post:
@@ -477,6 +490,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /invoices/{invoice}/refund:
     parameters: [{ $ref: '#/components/parameters/invoice' }]
     post:
@@ -499,6 +513,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /receipts:
     get:
@@ -540,6 +555,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /receipts/{receipt}:
     parameters: [{ $ref: '#/components/parameters/receipt' }]
     get:
@@ -572,6 +588,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteReceipt
       tags: [Sales]
@@ -589,6 +606,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /receipts/{receipt}/post:
     parameters: [{ $ref: '#/components/parameters/receipt' }]
     post:
@@ -609,6 +627,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /receipts/{receipt}/void:
     parameters: [{ $ref: '#/components/parameters/receipt' }]
     post:
@@ -630,6 +649,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /sales-receipts:
     get:
@@ -672,6 +692,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /sales-receipts/{salesReceipt}:
     parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
     get:
@@ -704,6 +725,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteSalesReceipt
       tags: [Sales]
@@ -721,6 +743,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /sales-receipts/{salesReceipt}/post:
     parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
     post:
@@ -741,6 +764,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /sales-receipts/{salesReceipt}/void:
     parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
     post:
@@ -762,6 +786,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /credit-memos:
     get:
@@ -803,6 +828,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /credit-memos/{creditMemo}:
     parameters: [{ $ref: '#/components/parameters/creditMemo' }]
     get:
@@ -834,6 +860,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteCreditMemo
       tags: [Sales]
@@ -851,6 +878,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /credit-memos/{creditMemo}/post:
     parameters: [{ $ref: '#/components/parameters/creditMemo' }]
     post:
@@ -871,6 +899,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /credit-memos/{creditMemo}/void:
     parameters: [{ $ref: '#/components/parameters/creditMemo' }]
     post:
@@ -891,6 +920,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /credit-memos/{creditMemo}/refund:
     parameters: [{ $ref: '#/components/parameters/creditMemo' }]
     post:
@@ -913,6 +943,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   # ---- Purchasing --------------------------------------------------------
   /vendors:
@@ -974,6 +1005,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /bills/{bill}:
     parameters: [{ $ref: '#/components/parameters/bill' }]
     get:
@@ -1005,6 +1037,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteBill
       tags: [Purchasing]
@@ -1022,6 +1055,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /bills/{bill}/post:
     parameters: [{ $ref: '#/components/parameters/bill' }]
     post:
@@ -1042,6 +1076,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /bills/{bill}/void:
     parameters: [{ $ref: '#/components/parameters/bill' }]
     post:
@@ -1062,6 +1097,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /bill-payments:
     get:
@@ -1103,6 +1139,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /bill-payments/{billPayment}:
     parameters: [{ $ref: '#/components/parameters/billPayment' }]
     get:
@@ -1135,6 +1172,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteBillPayment
       tags: [Purchasing]
@@ -1152,6 +1190,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /bill-payments/{billPayment}/post:
     parameters: [{ $ref: '#/components/parameters/billPayment' }]
     post:
@@ -1172,6 +1211,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /bill-payments/{billPayment}/void:
     parameters: [{ $ref: '#/components/parameters/billPayment' }]
     post:
@@ -1192,6 +1232,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   # ---- Banking -----------------------------------------------------------
   /cheques:
@@ -1233,6 +1274,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /cheques/{cheque}:
     parameters: [{ $ref: '#/components/parameters/cheque' }]
     get:
@@ -1269,6 +1311,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteCheque
       tags: [Banking]
@@ -1286,6 +1329,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /cheques/{cheque}/post:
     parameters: [{ $ref: '#/components/parameters/cheque' }]
     post:
@@ -1306,6 +1350,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /cheques/{cheque}/void:
     parameters: [{ $ref: '#/components/parameters/cheque' }]
     post:
@@ -1326,6 +1371,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /deposits:
     get:
@@ -1366,6 +1412,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /deposits/{deposit}:
     parameters: [{ $ref: '#/components/parameters/deposit' }]
     get:
@@ -1397,6 +1444,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteDeposit
       tags: [Banking]
@@ -1414,6 +1462,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /deposits/{deposit}/post:
     parameters: [{ $ref: '#/components/parameters/deposit' }]
     post:
@@ -1434,6 +1483,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /deposits/{deposit}/void:
     parameters: [{ $ref: '#/components/parameters/deposit' }]
     post:
@@ -1454,6 +1504,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /transfers:
     get:
@@ -1494,6 +1545,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /transfers/{transfer}:
     parameters: [{ $ref: '#/components/parameters/transfer' }]
     get:
@@ -1525,6 +1577,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteTransfer
       tags: [Banking]
@@ -1542,6 +1595,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /transfers/{transfer}/post:
     parameters: [{ $ref: '#/components/parameters/transfer' }]
     post:
@@ -1562,6 +1616,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /transfers/{transfer}/void:
     parameters: [{ $ref: '#/components/parameters/transfer' }]
     post:
@@ -1582,6 +1637,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /bank-reconciliations:
     get:
@@ -1623,6 +1679,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /bank-reconciliations/{bankReconciliation}:
     parameters: [{ $ref: '#/components/parameters/bankReconciliation' }]
     get:
@@ -1654,6 +1711,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteBankReconciliation
       tags: [Banking]
@@ -1670,6 +1728,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /bank-reconciliations/{bankReconciliation}/complete:
     parameters: [{ $ref: '#/components/parameters/bankReconciliation' }]
     post:
@@ -1690,6 +1749,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   # ---- Accounting --------------------------------------------------------
   /accounts:
@@ -1731,6 +1791,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /accounts/{account}:
     parameters: [{ $ref: '#/components/parameters/account' }]
     get:
@@ -1761,6 +1822,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteAccount
       tags: [Accounting]
@@ -1778,6 +1840,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /journal-entries:
     get:
@@ -1817,6 +1880,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /journal-entries/{journalEntry}:
     parameters: [{ $ref: '#/components/parameters/journalEntry' }]
     get:
@@ -1848,6 +1912,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteJournalEntry
       tags: [Accounting]
@@ -1865,6 +1930,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /journal-entries/{journalEntry}/post:
     parameters: [{ $ref: '#/components/parameters/journalEntry' }]
     post:
@@ -1885,6 +1951,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /journal-entries/{journalEntry}/void:
     parameters: [{ $ref: '#/components/parameters/journalEntry' }]
     post:
@@ -1905,6 +1972,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /assets:
     get:
@@ -1946,6 +2014,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /assets/{asset}:
     parameters: [{ $ref: '#/components/parameters/asset' }]
     get:
@@ -1976,6 +2045,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deleteAsset, tags: [Accounting], summary: Delete an asset }
 
   /asset-categories:
@@ -2015,6 +2085,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /asset-categories/{assetCategory}:
     parameters: [{ $ref: '#/components/parameters/assetCategory' }]
     get:
@@ -2045,6 +2116,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deleteAssetCategory, tags: [Accounting], summary: Delete an asset category }
 
   # ---- Inventory ---------------------------------------------------------
@@ -2087,6 +2159,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /items/{item}:
     parameters: [{ $ref: '#/components/parameters/item' }]
     get:
@@ -2117,6 +2190,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deleteItem, tags: [Inventory], summary: Delete an item }
 
   /stock-adjustments:
@@ -2157,6 +2231,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /stock-adjustments/{stockAdjustment}:
     parameters: [{ $ref: '#/components/parameters/stockAdjustment' }]
     get:
@@ -2187,6 +2262,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteStockAdjustment
       tags: [Inventory]
@@ -2203,6 +2279,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /stock-adjustments/{stockAdjustment}/post:
     parameters: [{ $ref: '#/components/parameters/stockAdjustment' }]
     post:
@@ -2222,6 +2299,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /stock-adjustments/{stockAdjustment}/void:
     parameters: [{ $ref: '#/components/parameters/stockAdjustment' }]
     post:
@@ -2241,6 +2319,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   # ---- Tax ---------------------------------------------------------------
   /tax-codes:
@@ -2280,6 +2359,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /tax-codes/{taxCode}:
     parameters: [{ $ref: '#/components/parameters/taxCode' }]
     get:
@@ -2310,6 +2390,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deleteTaxCode, tags: [Tax], summary: "Delete an unused tax code (409 while a document line, ledger line or default uses it — deactivate instead)" }
 
   /tax-agencies:
@@ -2349,6 +2430,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /tax-agencies/{taxAgency}:
     parameters: [{ $ref: '#/components/parameters/taxAgency' }]
     get:
@@ -2379,6 +2461,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteTaxAgency
       tags: [Tax]
@@ -2396,6 +2479,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /tax-returns:
     get:
@@ -2436,6 +2520,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /tax-returns/{taxReturn}:
     parameters: [{ $ref: '#/components/parameters/taxReturn' }]
     get:
@@ -2467,6 +2552,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteTaxReturn
       tags: [Tax]
@@ -2484,6 +2570,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /tax-returns/{taxReturn}/file:
     parameters: [{ $ref: '#/components/parameters/taxReturn' }]
     post:
@@ -2505,6 +2592,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /tax-returns/{taxReturn}/void:
     parameters: [{ $ref: '#/components/parameters/taxReturn' }]
     post:
@@ -2526,6 +2614,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   /tax-return-payments:
     get:
@@ -2566,6 +2655,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /tax-return-payments/{taxReturnPayment}:
     parameters: [{ $ref: '#/components/parameters/taxReturnPayment' }]
     get:
@@ -2596,6 +2686,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteTaxReturnPayment
       tags: [Tax]
@@ -2612,6 +2703,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /tax-return-payments/{taxReturnPayment}/post:
     parameters: [{ $ref: '#/components/parameters/taxReturnPayment' }]
     post:
@@ -2631,6 +2723,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /tax-return-payments/{taxReturnPayment}/void:
     parameters: [{ $ref: '#/components/parameters/taxReturnPayment' }]
     post:
@@ -2650,6 +2743,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
   # ---- Settings ----------------------------------------------------------
   /payment-terms:
@@ -2689,6 +2783,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /payment-terms/{paymentTerm}:
     parameters: [{ $ref: '#/components/parameters/paymentTerm' }]
     get:
@@ -2719,6 +2814,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deletePaymentTerm, tags: [Settings], summary: "Delete unused payment terms (409 while a document or contact names them — deactivate instead)" }
 
   /payment-methods:
@@ -2758,6 +2854,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /payment-methods/{paymentMethod}:
     parameters: [{ $ref: '#/components/parameters/paymentMethod' }]
     get:
@@ -2788,6 +2885,7 @@ paths:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete: { $ref: '#/components/x-ops/resourceDelete', operationId: deletePaymentMethod, tags: [Settings], summary: "Delete an unused payment method (409 while a payment or contact names it — deactivate instead)" }
 
   /webhook-endpoints:
@@ -2828,6 +2926,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /webhook-endpoints/{webhookEndpoint}:
     parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
     get:
@@ -2858,6 +2957,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     delete:
       operationId: deleteWebhookEndpoint
       tags: [Webhooks]
@@ -2874,6 +2974,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /webhook-endpoints/{webhookEndpoint}/ping:
     parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
     post:
@@ -2894,6 +2995,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /webhook-endpoints/{webhookEndpoint}/rotate:
     parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
     post:
@@ -2914,6 +3016,7 @@ paths:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
   /webhook-endpoints/{webhookEndpoint}/deliveries:
     parameters: [{ $ref: '#/components/parameters/webhookEndpoint' }]
     get:
@@ -3012,6 +3115,7 @@ paths:
         '422': { $ref: '#/components/responses/BatchValidationError' }
         '429': { $ref: '#/components/responses/BatchTooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
 
 
   # ---- Reports -------------------------------------------------------------
@@ -5315,7 +5419,7 @@ components:
           additionalProperties: false
           properties:
             ETag: { type: string, description: "The record's current version, on a single record and on a 412." }
-            Retry-After: { type: string, description: 'Seconds to wait, on a 423, a 409 `idempotency-request-in-progress` or a 503 `operation-not-run`.' }
+            Retry-After: { type: string, description: 'Seconds to wait, on a 423, a 409 `idempotency-request-in-progress` or a 503.' }
             Idempotent-Replayed: { type: string, enum: ['true'], description: The stored response to an earlier request with the same idempotency key. }
             Deprecation: { type: string, description: 'On a DELETE that voided a posted document: use POST …/void.' }
             Link: { type: string, description: The successor of a deprecated call. }
@@ -5633,6 +5737,14 @@ components:
         status: 423
         detail: This invoice is being edited by someone else in LineLedger. Try again shortly.
         message: This invoice is being edited by someone else in LineLedger. Try again shortly.
+    WriteCollisionError:
+      summary: Another write reached the same records at the same moment, so this one was rolled back
+      value:
+        type: https://ledger.example.com/docs/api/problems/http-error
+        title: Request failed
+        status: 503
+        detail: Another write reached the same records at the same moment, so this one was stopped and nothing was saved. Send the same request again.
+        message: Another write reached the same records at the same moment, so this one was stopped and nothing was saved. Send the same request again.
     InternalError:
       summary: An unexpected server error
       value:
@@ -8637,6 +8749,21 @@ components:
           examples: { default: { $ref: '#/components/examples/LockedError' } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/LockedError' } } }
       x-problem-types: [record-being-edited]
+    WriteCollision:
+      description: >
+        Two writes wanted the same records at the same moment and the database
+        stopped this one (a deadlock, or a lock it waited for too long). Nothing
+        is wrong with the request and nothing was saved. Wait Retry-After seconds
+        and send the same request again. It isn't kept under an Idempotency-Key,
+        so use the same key.
+      headers:
+        Retry-After:
+          description: Seconds to wait before sending the request again.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/WriteCollisionError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/WriteCollisionError' } } }
+      x-problem-types: [http-error]
     InternalError:
       description: An unexpected server error. Details are not exposed; the request can be retried later.
       content:
@@ -8909,6 +9036,7 @@ components:
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     contactShow:
       summary: Get a contact
       responses:
@@ -8933,6 +9061,7 @@ components:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
     resourceDelete:
       summary: Delete the resource
       parameters:
@@ -8948,3 +9077,4 @@ components:
         '423': { $ref: '#/components/responses/Locked' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }

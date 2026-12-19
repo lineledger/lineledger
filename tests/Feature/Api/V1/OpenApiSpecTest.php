@@ -536,8 +536,12 @@ it('documents the standard responses on every operation', function () {
         if ($method !== 'get') {
             expect(in_array('422', $codes, true))->toBeTrue("{$label} should document 422");
         }
+
+        // Two writes can collide, whatever they write (WriteCollision).
+        expect(in_array('503', $codes, true))->toBe($method !== 'get', "{$label} 503");
     }
 
+    expect($spec['components']['responses']['WriteCollision']['headers'])->toHaveKey('Retry-After');
     expect($spec['components']['responses']['TooManyRequests']['headers'])->toHaveKeys(['Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'])
         ->and($spec['info']['description'])->not->toContain('shown on the list operations only');
 });

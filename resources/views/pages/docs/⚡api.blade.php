@@ -128,6 +128,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li><code>423</code> — {{ __('someone is editing the record in the web app right now. Nothing was written; wait the number of seconds in the Retry-After header (the time left on their lease, at most 120 by default), then try again. The message names the kind of record, never who is editing it. Bank reconciliations, stock adjustments, and tax-return payments never return 423, and a wrong-role contact (PATCH /vendors/{id} on a customer) still answers 404.') }}</li>
             <li><code>429</code> — {{ __('rate limit exceeded: 120 requests per minute per IP and 60 per minute per key, whichever is hit first. The 429 itself carries no Retry-After or X-RateLimit-* headers, so wait up to a minute before trying again. Requests that get through carry X-RateLimit-Limit and X-RateLimit-Remaining for whichever limit is closest to running out, so you can slow down before you reach it.') }}</li>
             <li><code>500</code> — {{ __('an internal error. The body is still a {"message": "..."} envelope so the same parser handles it.') }}</li>
+            <li><code>503</code> — {{ __('another write wanted the same records at the same moment, so this one was stopped. Nothing is wrong with the request and nothing was saved; wait the number of seconds in the Retry-After header and send it again, with the same Idempotency-Key if it had one.') }}</li>
         </ul>
 
         <x-docs.callout type="note">

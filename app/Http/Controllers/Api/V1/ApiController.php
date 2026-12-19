@@ -16,6 +16,7 @@ use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\Preconditions;
 use App\Support\Api\ProblemType;
 use App\Support\Api\RecordMetadata;
+use App\Support\Api\WriteCollision;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -108,6 +109,11 @@ abstract class ApiController extends Controller
             // as a 412 from the If-Match recheck, its own status).
             throw $e;
         } catch (RuntimeException $e) {
+            // Nothing is wrong with the document: it can be sent again (503).
+            if (WriteCollision::caused($e)) {
+                throw $e;
+            }
+
             // A poster failed for an internal/config reason (missing control
             // account, item misconfiguration, …). Log the detail; never surface
             // its message to the client.
