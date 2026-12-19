@@ -8822,6 +8822,8 @@
   "This estimate has expired, so the link will not open it. Change its expiry date first if you want an answer.": "Cette soumission est expirée; le lien ne l’ouvrira donc pas. Changez d’abord sa date d’expiration si vous voulez une réponse.",
   "This estimate is no longer pending, so the customer can view it but not accept or reject it.": "Cette soumission n’est plus en attente; le client peut donc la consulter, mais pas l’accepter ni la refuser.",
   "This estimate was opened or changed after you loaded this page. Reload it to see the latest version before answering.": "Cette soumission a été ouverte ou modifiée après le chargement de cette page. Rechargez-la pour voir la dernière version avant de répondre.",
+  "This has already been deleted.": "Cet élément a déjà été supprimé.",
+  "This has already been voided.": "Cet élément a déjà été annulé.",
   "This import can’t be undone yet": "Cette importation ne peut pas encore être annulée",
   "This invitation can’t be used": "Cette invitation ne peut pas être utilisée",
   "This invitation has already been accepted.": "Cette invitation a déjà été acceptée.",
