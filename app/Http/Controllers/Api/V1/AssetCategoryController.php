@@ -40,7 +40,7 @@ class AssetCategoryController extends ApiController
 
     public function update(UpdateAssetCategoryRequest $request, AssetCategory $assetCategory): AssetCategoryResource
     {
-        $category = app(SaveAssetCategory::class)->handle($request->validated(), $assetCategory);
+        $category = $this->writing(fn (): AssetCategory => app(SaveAssetCategory::class)->handle($request->validated(), $assetCategory));
 
         return new AssetCategoryResource($category);
     }

@@ -32,11 +32,10 @@ use App\Services\Posting\ReceiptPoster;
 use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptPoster;
 use Illuminate\Database\Events\TransactionBeginning;
-use Illuminate\Database\Query\Builder;
-use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Livewire\Livewire;
+use Tests\Support\ShowsLocks;
 
 /*
  * Voiding, editing and reposting a receipt, and everything a deposit does with
@@ -46,9 +45,7 @@ use Livewire\Livewire;
  * the order rows are locked in, and that what is decided comes from the locked
  * row, not from a model read earlier.
  *
- * SQLite has no FOR UPDATE and its grammar leaves it out. The one set here
- * writes it as a comment, so the query log shows which reads lock. On MySQL the
- * log has the real thing.
+ * SQLite has no FOR UPDATE; ShowsLocks has the query log show which reads lock.
  */
 
 beforeEach(function () {
@@ -107,17 +104,7 @@ beforeEach(function () {
      * begins, each as [verb, table, locks]. A write that changes a row locks it.
      */
     $this->statements = function (Closure $write): array {
-        $connection = DB::connection();
-
-        if ($connection->getDriverName() === 'sqlite') {
-            $connection->setQueryGrammar(new class($connection) extends SQLiteGrammar
-            {
-                protected function compileLock(Builder $query, $value): string
-                {
-                    return $value === true ? '/* for update */' : '';
-                }
-            });
-        }
+        ShowsLocks::inQueryLog();
 
         $base = DB::transactionLevel();
         $log = null;

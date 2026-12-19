@@ -8,6 +8,7 @@ use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\DepositLine;
 use App\Models\SalesReceipt;
+use App\Support\Api\OrganizationWriteLock;
 use App\Support\EditLocks\EditLockables;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
@@ -23,6 +24,9 @@ use Illuminate\Support\Facades\DB;
  *   2. credit memos, by id
  *   3. customer payments and refunds, by id
  *   4. the deposit
+ *
+ * An API write has locked the organization before any of them
+ * ({@see OrganizationWriteLock}); the web app's don't.
  *
  * A deposit therefore locks the receipts on it (and those being put on it)
  * before its own row, and a receipt's guard, which reads the deposit holding

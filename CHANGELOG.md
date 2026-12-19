@@ -313,6 +313,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   what it left and is refused if that no longer fits. The same goes for editing, voiding
   or deleting a deposit while someone works on one of its receipts. No migration.
 
+- **REST API: two requests at the same moment for one organization no longer fail.** On
+  MySQL, two orders sent in the same second could both reach for the next document or
+  journal entry number, and one of them was lost with an error. An organization's API
+  writes now wait for each other and all go through; other organizations' don't wait. If
+  the record a request is about changes while it waits (two requests posting the same
+  invoice), it is stopped before anything is saved and can be sent again, instead of
+  working from what the record was before. No migration.
+
 ### Security
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`

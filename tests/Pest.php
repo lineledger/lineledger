@@ -57,6 +57,7 @@ use Livewire\Mechanisms\HandleRequests\EndpointResolver;
 use PHPUnit\Framework\ExpectationFailedException;
 use Symfony\Component\Mailer\SentMessage;
 use Tests\Support\Access\ReadOnlyCompanies;
+use Tests\Support\Api\WatchApiWriteLocks;
 use Tests\Support\OpenApi\ValidateAgainstOpenApi;
 use Tests\Support\Sso\FakeOidcProvider;
 use Tests\TestCase;
@@ -86,6 +87,8 @@ pest()->beforeEach(function () {
     ValidateAgainstOpenApi::reset();
     IdempotencyClaims::$unstamped = [];
     app('router')->prependMiddlewareToGroup('api', ValidateAgainstOpenApi::class);
+    app('router')->prependMiddlewareToGroup('api', WatchApiWriteLocks::class);
+    WatchApiWriteLocks::watch();
 })->afterEach(function () {
     $violations = ValidateAgainstOpenApi::violations();
     ValidateAgainstOpenApi::reset();
@@ -102,6 +105,13 @@ pest()->beforeEach(function () {
 
     if ($unstamped !== []) {
         throw new ExpectationFailedException("API writes that succeeded outside a stamped transaction (use ApiController::posting()):\n- ".implode("\n- ", array_unique($unstamped)));
+    }
+
+    // An API write takes its turn: its transaction begins by locking the
+    // organization (OrganizationWriteLock). Two at once could otherwise
+    // deadlock, or number two documents alike.
+    if (WatchApiWriteLocks::violations() !== []) {
+        throw new ExpectationFailedException("API requests that didn't lock their organization as they should:\n- ".implode("\n- ", WatchApiWriteLocks::violations()));
     }
 })->in('Feature/Api/V1');
 

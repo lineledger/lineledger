@@ -79,9 +79,18 @@ final class Preconditions
             return;
         }
 
-        $current = (int) $model->newQueryWithoutScopes()->whereKey($model->getKey())->lockForUpdate()->value('row_version');
+        self::ensureMet($request, $model, (int) $model->newQueryWithoutScopes()->whereKey($model->getKey())->lockForUpdate()->value('row_version'));
+    }
 
-        if (! self::matches($accepted, $current)) {
+    /**
+     * Refuse (412) when the request's If-Match is for $model and doesn't accept
+     * the version it has now.
+     */
+    public static function ensureMet(Request $request, Model $model, int $current): void
+    {
+        [$expected, $accepted] = $request->attributes->get(self::EXPECTED) ?? [null, null];
+
+        if ($expected instanceof Model && $expected->is($model) && ! self::matches($accepted, $current)) {
             throw self::failed($current);
         }
     }
