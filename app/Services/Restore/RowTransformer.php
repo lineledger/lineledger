@@ -288,6 +288,8 @@ final class RowTransformer
         ],
         'credit_memos' => [
             'contact_id' => 'contacts',
+            // The sales receipt a refund's credit memo gives back.
+            'sales_receipt_id' => 'sales_receipts',
             'sales_rep_id' => 'contacts',
             'journal_entry_id' => 'journal_entries',
         ],
@@ -849,6 +851,9 @@ final class RowTransformer
      *    audit payload feeds the rebuilt hash chain; an MCP proposal's payload
      *    is history once the restore has expired every pending one.
      *
+     * `metadata` is the map an integration keeps on a record over the API: ids
+     * in it are another system's, restored as they are.
+     *
      * @var array<string, array<string, 'none'|'snapshot'>>
      */
     public const JSON_WITHOUT_IDS = [
@@ -860,8 +865,8 @@ final class RowTransformer
         'mcp_write_proposals' => ['payload' => 'snapshot'],
         'currency_revaluations' => ['rate_snapshot' => 'none'], // keyed by currency code
         'invoice_settings' => ['statement_columns' => 'none'],
-        'tax_agencies' => ['flat_rate_scheme' => 'none'], // rates by date; the two accounts are columns
-        'tax_returns' => ['reconciliation' => 'none', 'vat_boxes' => 'none', 'flat_rate' => 'none'], // amounts, dates and rates
+        'tax_agencies' => ['flat_rate_scheme' => 'none', 'metadata' => 'none'], // rates by date; the two accounts are columns
+        'tax_returns' => ['reconciliation' => 'none', 'vat_boxes' => 'none', 'flat_rate' => 'none', 'metadata' => 'none'], // amounts, dates and rates
         'payroll_remittances' => ['breakdown' => 'none'],
         'payroll_slip_filings' => ['summary' => 'none'],
         'deadlines' => ['annual_dates' => 'none', 'notify_days_before' => 'none'],
@@ -872,6 +877,28 @@ final class RowTransformer
         'bank_import_profiles' => ['mapping' => 'none'],
         'bank_statement_imports' => ['mapping' => 'none', 'parse_meta' => 'none'],
         'bank_statement_lines' => ['raw' => 'none'],
+        'accounts' => ['metadata' => 'none'],
+        'assets' => ['metadata' => 'none'],
+        'asset_categories' => ['metadata' => 'none'],
+        'bank_reconciliations' => ['metadata' => 'none'],
+        'bills' => ['metadata' => 'none'],
+        'bill_payments' => ['metadata' => 'none'],
+        'cheques' => ['metadata' => 'none'],
+        'contacts' => ['metadata' => 'none'],
+        'credit_memos' => ['metadata' => 'none'],
+        'customer_receipts' => ['metadata' => 'none'],
+        'deposits' => ['metadata' => 'none'],
+        'invoices' => ['metadata' => 'none'],
+        'items' => ['metadata' => 'none'],
+        'journal_entries' => ['metadata' => 'none'],
+        'payment_methods' => ['metadata' => 'none'],
+        'payment_terms' => ['metadata' => 'none'],
+        'sales_orders' => ['metadata' => 'none'],
+        'sales_receipts' => ['metadata' => 'none'],
+        'stock_adjustments' => ['metadata' => 'none'],
+        'tax_codes' => ['metadata' => 'none'],
+        'tax_return_payments' => ['metadata' => 'none'],
+        'transfers' => ['metadata' => 'none'],
     ];
 
     /**

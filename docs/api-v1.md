@@ -45,7 +45,8 @@ in these cases only:
 - **It sent something that used to be ignored and is now read**: the list filters
   ("Exact-match filters on lists" below) and `updated_since`; the discount, markup,
   date, class and location fields of a sales line and an invoice's own discount
-  ("Line discounts"); a stated tax, `prices_include_tax` or a discount amount on an
+  ("Line discounts"); `metadata` ("`metadata` on every record", also refused with a
+  `422` when it breaks the rules in [§2.8](#28-metadata)); a stated tax, `prices_include_tax` or a discount amount on an
   invoice or credit memo ("Tax as it was charged"); `qty_ordered` on a sales order
   line with no `quantity`; `class_id`, `location_id` and `sales_receipt_id` on a
   deposit line (a line that names a sales receipt is a receipt line, whatever
@@ -55,12 +56,14 @@ in these cases only:
 - **It sent more than 1,000 items in one of three lists that had no limit** (see "A
   list over its limit").
 - **The record it is about changed while it waited its turn.** The request is stopped
-  and nothing is saved: a `412` if it carried `If-Match`, otherwise a `5xx`. Before,
+  and nothing is saved: a `412` if it carried `If-Match`, otherwise a `503`. Before,
   whichever write came last won (see "One write at a time").
 - **It changed a payment that a deposit holds, or put a foreign-currency payment on a
   deposit.** A held payment can no longer be voided, re-amounted or moved to another
   account, and a foreign-currency payment can no longer go on a deposit. Both used to
   succeed and leave the books wrong (see "A receipt on a deposit").
+- **It moved a refunded credit memo to another customer.** A new `contact_id` is a
+  `422` until the refund is removed. It used to leave the refund with the old customer.
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
 
@@ -106,8 +109,9 @@ The spec also got stricter and more complete. Everything that changed:
   return's `adjustments`, a Flat Rate Scheme's `rates` and the `lines` of
   `POST /sales-orders/{id}/fulfill` had no limit; they take at most 1,000 now too.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
-  `500` everywhere, `404` wherever there's an id in the path, `422` on every write
-  (including a delete refused by a closed period) and `423` where edit locks apply.
+  `500` everywhere, `404` wherever there's an id in the path, `422` and `503` on every
+  write (a delete refused by a closed period is a `422`) and `423` where edit locks
+  apply.
   The new `TooManyRequests` response documents `Retry-After` and `X-RateLimit-*`.
 - **Examples** on every request body, response and error, taken from a sample
   Canadian company's real output.
@@ -162,7 +166,7 @@ The spec also got stricter and more complete. Everything that changed:
   the next number, and one of them was lost. If the record a request is about changes
   while it waits (someone saves it in LineLedger, or another request gets there
   first), nothing is saved: read the record again after a `412`, or send the same
-  request again after a `5xx`. See [§2.4](#24-versions-etag-and-if-match).
+  request again after a `503`. See [§2.4](#24-versions-etag-and-if-match).
 - **Incremental sync.** Every list takes `updated_since` (records changed since,
   oldest first, paged by `cursor`), and the new `GET /deletions` lists what was
   deleted. See [§2.5](#25-keeping-in-sync), which has a worked example for
@@ -189,6 +193,19 @@ The spec also got stricter and more complete. Everything that changed:
   `GET /customers?account_no=…`; `search` matches it too. The web app now shows it
   on the customer form and, as an optional column, in the customer list, and people
   can search by it. See [§5.2](#52-create-a-customer).
+- **`metadata` on every record.** A map of up to 50 keys with text values, for your
+  own facts about a record: the order id on a sales receipt, the customer's id in
+  your shop. Every create and update takes it, the refunds and
+  `POST /sales-orders/{id}/fulfill` take it for the record they make, and every record
+  returns it. An update that leaves it out keeps it. The web app's pages, documents
+  and emails don't show it, and lists can't be filtered by it. See
+  [§2.8](#28-metadata).
+- **Two writes at once get a `503`, not a `422`.** When the database stops a write
+  because another one wanted the same records at the same moment, the answer is now a
+  `503` with `Retry-After`: nothing was saved, so send the same request again, with the
+  same `Idempotency-Key`. A write stopped because its record changed while it waited is
+  answered the same way ("One write at a time" above). On a document this used to be a `422` `posting-failed`, as if
+  the document were at fault. See [§6](#6-error-reference).
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
   `sales-tax` return the organization's reports as JSON, in integer cents of the
@@ -210,6 +227,17 @@ The spec also got stricter and more complete. Everything that changed:
   the sales receipts it covers plus a negative line for the processor's fee. See
   [Card payouts](#card-payouts). Deposit lines on an account also accept and return
   `class_id` and `location_id`.
+- **Refund a sales receipt in one call.** `POST /sales-receipts/{id}/refund` gives a
+  paid sale back, whole or line by line. It writes and posts two documents in one
+  transaction: a credit memo for what is refunded, and the card refund that pays that
+  credit memo back (a receipt with a negative amount), and returns both. Leave `lines`
+  out to refund the whole sale; `null` or an empty list is a `422`. The sales
+  receipt then reports `refunded_cents` and its `refunds`, refuses a refund of more
+  than it has left, and can't be voided, deleted or edited below what was refunded
+  until the refund is undone; a credit memo made this way reports `sales_receipt_id`.
+  The key needs `sales-receipts:write` only, though its creator must be allowed to
+  create credit memos and receipts. See
+  [Refunding a sales receipt](#refunding-a-sales-receipt).
 - **Line discounts, and the rest of what a sales line stores.** Lines on invoices,
   credit memos, sales orders and sales receipts accept and return
   `line_discount_pct` / `line_discount_cents`, `service_date`, `class_id` and
@@ -525,8 +553,17 @@ Every read endpoint requires `{resource}:read`; every write and every action
 endpoint requires `{resource}:write`. For `webhook-endpoints`, the person who created
 the key must also be allowed to manage API keys in the organization. `reports` is a read-only resource under
 `accounting`: there is no `reports:write`. Each report also accepts the scope of
-its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
-`insufficient-scope` problem:
+its own domain ([§3.1](#31-reports)).
+
+A resource's `:write` covers its actions, and some actions write more than that
+resource. **A key with `sales-receipts:write` can refund**: `POST
+/sales-receipts/{id}/refund` posts a credit memo and pays the money out of the account
+it names, which can be a bank account, without `credit-memos:write` or
+`receipts:write`. In the same way `invoices:write` and `credit-memos:write` cover their
+own `refund`, and `sales-orders:write` covers `fulfill`, which creates an invoice. Give
+those scopes only to a key that should be able to.
+
+A key without the scope gets a `403` `insufficient-scope` problem:
 
 ```json
 {
@@ -685,9 +722,10 @@ here.
   was made by someone whose role can't delete invoices, so `invoices.delete` is
   `false` and a `DELETE` would get a `403` `insufficient-permission` problem. The
   actions follow these: `post`, `file` and `complete` need what `update` needs, and
-  `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
-  document, so the creator's role must also allow creating that one; `access` doesn't
-  answer for those two. For `webhook-endpoints` it means the endpoints this key
+  `void` and `cancel` what `delete` needs. `refund` and `fulfill` write other
+  documents as well (a [sales receipt's refund](#refunding-a-sales-receipt) writes two),
+  so the creator's role must also allow creating those; `access` doesn't answer for
+  those two actions. For `webhook-endpoints` it means the endpoints this key
   registered itself ([§2.6](#26-webhooks)), and all four are `false` while webhooks are
   turned off on the installation.
 - **`report_access`** lists the reports one by one, because each has its own scope
@@ -913,7 +951,7 @@ and ask them to revoke the old one.
 | Content type | `application/json` for both request and response |
 | Money | All money fields are **integer cents** (e.g. `total_cents: 10500` = $105.00). Never floats. |
 | Quantities | Strings, up to 4 decimal places (e.g. `"quantity": "1.5"`). |
-| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
+| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price, except when you edit the credit memo of a [refunded sales receipt](#refunding-a-sales-receipt), which has that sale's lines. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
 | Prices that include tax | On an invoice, sales receipt or credit memo, `prices_include_tax: true` makes every `unit_price_cents` a price **including** tax. A line's total is then exactly quantity × price (plus its markup, less its discount), the tax is taken out of that amount instead of added to it, and `amount_cents` is the gross amount. `line_subtotal_cents`, `subtotal_cents`, `tax_cents` and `total_cents` mean what they always do. Default `false`; an update that leaves it out keeps the document's setting. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
 | Tax as charged | On a line of those three documents, `tax_override_cents` and `secondary_tax_override_cents` are the tax for `tax_code_id` and `secondary_tax_code_id` exactly as another system charged it, used in place of the computed amount. A non-zero amount needs its tax code on the same line, and that tax code needs a tax agency to post to; it takes the line's sign. Zero is always allowed: on a line with no tax code it means nothing was stated, and reads back `null`. Left out, the tax is worked out from the rate, as it always was. |
@@ -1041,8 +1079,8 @@ field and the server assigns the next free number in the organization's own form
 |---|---|---|
 | `invoices` | `invoice_no` | ignored |
 | `bills` | `bill_no` | ignored |
-| `credit-memos` | `credit_memo_no` | ignored |
-| `receipts`, `POST /credit-memos/{id}/refund`, `POST /invoices/{id}/refund` | `receipt_no` | ignored |
+| `credit-memos`, `POST /sales-receipts/{id}/refund` | `credit_memo_no` | ignored |
+| `receipts`, `POST /credit-memos/{id}/refund`, `POST /invoices/{id}/refund`, `POST /sales-receipts/{id}/refund` | `receipt_no` | ignored |
 | `sales-receipts` | `sales_receipt_no` | ignored |
 | `sales-orders` | `order_no` | not accepted on create or update; always server-assigned |
 | `bill-payments`, `tax-return-payments` | `payment_no` | ignored |
@@ -1160,7 +1198,7 @@ curl -s -X PATCH "https://your-host/api/v1/invoices/901" \
 - An organization's writes are taken one at a time, so you can send several at once. If
   the record in the URL changes while your request waits its turn, or waits for someone
   saving it in the web app, the request is stopped and nothing is saved: a `412` when it
-  carried `If-Match`, otherwise a `5xx`. Send it again.
+  carried `If-Match`, otherwise a `503`. Send it again.
 - Posting in a foreign currency with no `fx_rate`, and no rate on file, looks the rate up
   first, and your other writes wait for that. Send `fx_rate` if you have it.
 - The check runs when the request starts and again inside the write's transaction
@@ -1280,6 +1318,7 @@ curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
     "last_failure_at": null,
     "last_failure_reason": null,
     "disabled_at": null,
+    "metadata": {},
     "row_version": 1,
     "created_at": "2026-12-18T15:20:00+00:00",
     "updated_at": "2026-12-18T15:20:00+00:00"
@@ -1359,7 +1398,9 @@ for list records such as customers and items.
 - **`updated` means `row_version` moved** ([§2.4](#24-versions-etag-and-if-match)).
   Posting, voiding, a payment applied to an invoice and a change to its lines all
   move it. So does a deposit taking or releasing a payment or a sales receipt, which
-  sends `receipts.updated` or `sales-receipts.updated`. A cached balance recomputed
+  sends `receipts.updated` or `sales-receipts.updated`, and so does a refund:
+  [refunding a sales receipt](#refunding-a-sales-receipt) sends `credit-memos.created`,
+  `receipts.created` and `sales-receipts.updated`. A cached balance recomputed
   from the ledger doesn't, so an invoice posted to a customer sends
   `invoices.created` and no `customers.updated`.
 - **One event per record per request.** Several changes to a record in one request
@@ -1573,7 +1614,9 @@ exist, and the void went through:
   problem by its place: `operations.3.path`, `operations.0.method`. A path can't be
   a full URL, contain `..` or name `/batch`, and an operation takes `method`,
   `path`, `body`, `idempotency_key` and `if_match` and nothing else, so a misspelt
-  `idempotencyKey` is refused rather than ignored.
+  `idempotencyKey` is refused rather than ignored. A name anywhere in the batch that
+  starts with a null character (`"\u0000…"`) makes the whole of it unreadable: that is a
+  `422` on `operations`.
 - **A batch is at most 512 KB of JSON.** A larger one is refused whole, a `422` on
   `operations`, before anything runs: split it into smaller batches. Fifty invoices
   of five lines each are about 40 KB.
@@ -1667,6 +1710,110 @@ with `if_match` and a repeat that already went through is refused with `412`
 instead of being applied twice. A `POST` sent without a key can only be checked by
 reading the records back.
 
+### 2.8 Metadata
+
+Every record takes and returns **`metadata`**: a map of your own keys and text values,
+for what your integration needs to remember about the record. LineLedger stores it,
+hands it back and does nothing else with it. Put the order's id on the sales receipt
+you made from it:
+
+```bash
+curl -s -X POST "https://your-host/api/v1/sales-receipts" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-10482" \
+  -d '{
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB1c",
+    "lines": [{"description": "Ceramic mug", "quantity": "2", "unit_price_cents": 2400, "account_id": 34}],
+    "metadata": {"woo_order_id": "10482", "woo_order_key": "wc_order_7Qm2x"}
+  }'
+```
+
+and the shop's id for a customer on the customer. The map can be set on an update too:
+
+```bash
+curl -s -X PATCH "https://your-host/api/v1/customers/42" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"display_name": "Acme Corp", "account_no": "WC-1042", "email": "billing@acme.com", "metadata": {"woo_customer_id": "1042"}}'
+```
+
+Four actions create a record, and take `metadata` for it: `POST /credit-memos/{id}/refund`
+and `POST /invoices/{id}/refund`, which return a refund receipt,
+`POST /sales-receipts/{id}/refund`, which returns a credit memo and a refund receipt and
+puts the map on **both**, and `POST /sales-orders/{id}/fulfill`, which returns an invoice.
+The map goes on what comes back, not on the record in the path. Send it then: a refund
+receipt can't be updated afterwards, and updating an invoice made from a sales order
+reopens the order.
+Other actions (`post`, `void` and so on) create nothing and ignore it.
+
+Every response that carries the record has it: a create, an update, a read, a list, an
+action, a batch entry. It is always an object, `{}` when there is nothing in it.
+
+| | Limit |
+|---|---|
+| Keys | At most 50. Each 1 to 40 characters: letters (A to Z, either case), digits, `_`, `-`, `.` and `:`. |
+| Values | Text in quotes, at most 500 characters. Not a number, `true`, `false`, `null`, an object or a list: send `"10482"`, not `10482`. |
+
+Anything else is a `422` `validation-failed` on `metadata`, or on `metadata.<key>` for a
+bad value, and nothing is saved. Values are kept exactly as sent, spaces at either end
+and empty text included, and never read as numbers or dates. The order of the keys
+isn't kept.
+
+- **Changing it.** An update that leaves `metadata` out **keeps the stored map**,
+  unlike other fields, so a client that doesn't know about it can't wipe it. An update
+  that sends it **replaces the whole map**: to change one key, read the record and send
+  every key back. `{}` or `null` clears it. So does an empty list (`[]`), which is how
+  PHP writes an empty object it has read.
+- **Shared by every integration.** There is one map per record, and any key that can
+  read or update the record can read or replace it. Start your keys with your app's
+  name (`woo_order_id`), keep the keys you don't recognize, and if two integrations
+  update the same records, send `If-Match`
+  ([§2.4](#24-versions-etag-and-if-match)).
+- **It's a change to the record.** A different map moves `row_version` and `updated_at`,
+  so the record comes back in an `updated_since` list and sends an `updated` event.
+  `If-Match` and an edit lock refuse it like any other change.
+- **The same map again is no change of its own, but the `PATCH` may be.** Updating a
+  customer, an account or another plain list record with what it already holds moves
+  nothing. Most documents, payments and items are written again by every update: their
+  `row_version` moves and an `updated` event is sent even when every value is the same.
+  **If you write a marker whenever you receive an `updated` event, compare first**:
+  read the record, and send nothing when the marker is already right. Otherwise your
+  own write sends the next event, and the two of you never stop.
+- **On a posted document it is a full update.** Sending only a new map isn't possible:
+  `PATCH` takes the whole document, and a posted one is reposted even if nothing but
+  `metadata` is different. So a document can't take new metadata once its period is
+  closed (`422` `period-locked`), or once its money has been reconciled (`422`
+  `reconciled-line`): after the month's bank reconciliation, that is every sale paid
+  straight into the bank account. Neither can a record that can't be updated at all: a
+  voided document, a posted transfer, stock adjustment or tax-return payment, a filed
+  tax return, a completed reconciliation, a refund receipt. **Send `metadata` when you
+  create the record**; don't plan on adding it later.
+- **It stays with the record.** Nothing copies it: not a duplicated bill, not the
+  invoice a sales order becomes, not a refund. When two contacts are merged, the one
+  that is kept keeps its own map and the other's is deleted with it. Edits in the web
+  app leave it alone, and organization backups include it.
+- **The audit trail keeps what it sees.** Where it records edits (invoices, bills,
+  payments, contacts, accounts and others, but not sales receipts or items), it records
+  the old map and the new one. Deleting a contact, an account, an item, a tax code, a
+  payment term, a payment method or an asset category records the map it had.
+- **You can't search by it.** `?metadata[…]=` isn't a filter and is ignored. To find a
+  record by your own id, put that id in a field with an exact lookup as well:
+  `account_no` or `email` on customers, vendors and employees, `sku` on items
+  ([§2.1](#21-listing-filtering-sorting-pagination)), or your order number as the
+  document's number (`sales_receipt_no`, `invoice_no`), which is unique and has a filter of
+  its own ([§2.2](#22-document-numbers)). Or store the `id` LineLedger returns on your
+  side.
+
+**What it isn't for.** No passwords, tokens or card data: it is stored as plain text and
+every key that can read the record sees it. No personal data: nobody can correct or
+remove it in the web app, and what the audit trail records stays for good. And nothing
+the organization's staff should know: the web app's pages, printed documents, emails,
+the portals and the AI assistant don't show it (only the details of an audit trail
+entry do). Use `memo` or `reference` for that.
+
 ---
 
 ## 3. The resource map
@@ -1691,7 +1838,7 @@ always requiring `{resource}:write`:
 | `sales` | `sales-orders` | `fulfill`, `cancel` |
 | `sales` | `invoices` | `post`, `refund`, `void` |
 | `sales` | `receipts` | `post`, `void` |
-| `sales` | `sales-receipts` | `post`, `void` |
+| `sales` | `sales-receipts` | `post`, `refund`, `void` |
 | `sales` | `credit-memos` | `post`, `refund`, `void` |
 | `purchases` | `vendors` | — |
 | `purchases` | `employees` | — |
@@ -1893,6 +2040,180 @@ receipt's line puts that receipt back in Undeposited Funds.
 Only home-currency receipts can be deposited this way. A sale or payment in a foreign
 currency on a deposit line is a `422`: receive it straight into the bank account
 (`deposit_to_account_id`) instead of Undeposited Funds.
+
+#### Refunding a sales receipt
+
+A sales receipt has no receivable, so there is nothing on it to credit. Its refund is
+the two documents LineLedger already uses for money given back, written and posted
+together by one call:
+
+1. a **credit memo** for what is refunded, tied to the sales receipt by its
+   `sales_receipt_id`. It takes the income and the sales tax back out and credits the
+   customer's receivable;
+2. a **card refund** that pays that credit memo back in full: a receipt (`/receipts`)
+   with a negative `amount_cents` and the credit memo's id in `credit_memo_id`. It
+   clears the receivable again and takes the money out of `deposit_to_account_id`.
+
+Between them the refunded income and tax are gone, the money has left the account,
+and the customer owes and is owed nothing. If either can't be posted (a closed
+period, a filed tax period), neither is written.
+
+**The whole sale.** Leave `lines` out. The credit memo takes the receipt's own lines,
+with their discounts, tax codes, stated taxes and `prices_include_tax`, so it comes
+to the receipt's `total_cents` to the cent. This works only while nothing has been
+refunded yet. Only a missing `lines` means the whole sale: `null`, `""` and `[]` are a
+`422`, so a client that lost its lines doesn't give everything back. The receipt below was a guest checkout, so the refund names the
+customer the credit memo is recorded against:
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts/1/refund \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1042-refund-1" \
+  -d '{
+    "refund_date": "2026-12-15",
+    "contact_id": 1,
+    "reference": "re_3QXk2eLkdIwHu7ix1mN4pQ7r"
+  }'
+```
+
+```json
+{
+  "data": {
+    "credit_memo": {
+      "id": 2,
+      "credit_memo_no": "CM-000002",
+      "contact_id": 1,
+      "sales_receipt_id": 1,
+      "credit_memo_date": "2026-12-15",
+      "status": "posted",
+      "subtotal_cents": 5520,
+      "tax_cents": 276,
+      "total_cents": 5796,
+      "memo": "Refund of sales receipt WEB-1042",
+      "journal_entry_id": 19
+    },
+    "receipt": {
+      "id": 2,
+      "receipt_no": "REC-000002",
+      "contact_id": 1,
+      "receipt_date": "2026-12-15",
+      "deposit_to_account_id": 4,
+      "payment_method_id": 6,
+      "reference": "re_3QXk2eLkdIwHu7ix1mN4pQ7r",
+      "amount_cents": -5796,
+      "credit_memo_id": 2,
+      "memo": "Refund of sales receipt WEB-1042",
+      "status": "posted",
+      "journal_entry_id": 20
+    }
+  }
+}
+```
+
+The response is `201` with both documents in full, as `GET /credit-memos/{id}` and
+`GET /receipts/{id}` return them; the example keeps the fields that matter here.
+
+**Part of a sale.** Send `lines`, shaped like a sales receipt's, for what is going
+back. Here one of the two mugs on a later order, `WEB-2001`, which has a customer:
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts/5/refund \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-2001-refund-1" \
+  -d '{
+    "refund_date": "2026-12-15",
+    "reference": "re_3QXm8fLkdIwHu7ix0c2VbN5t",
+    "lines": [
+      {"description":"Ceramic mug","quantity":"1","unit_price_cents":2400,"line_discount_pct":"10","account_id":34,"tax_code_id":1}
+    ]
+  }'
+```
+
+The sales receipt then shows what has gone back and which documents did it:
+
+<!-- openapi: GET /sales-receipts/5 response -->
+```json
+{
+  "data": {
+    "id": 5,
+    "sales_receipt_no": "WEB-2001",
+    "status": "posted",
+    "total_cents": 5796,
+    "refunded_cents": 2268,
+    "refunds": [
+      {"credit_memo_id": 5, "credit_memo_no": "CM-000005", "total_cents": 2268, "receipt_id": 5}
+    ]
+  }
+}
+```
+
+- **The lines are credited exactly as you send them.** Nothing is worked out from the
+  receipt's own lines, so a line's share of a coupon or of a stated tax is yours to
+  send: `line_discount_cents` for the part of an amount discount that goes back,
+  `tax_override_cents` for the tax the shop refunded. They are priced the way the
+  receipt is: where the receipt's `prices_include_tax` is true, `unit_price_cents`
+  here includes tax too.
+- **No more than the sale has left.** The lines may come to at most the receipt's
+  `total_cents` less its `refunded_cents`; more is a `422` on `lines`, and nothing is
+  written. Once part of a receipt has been refunded, a call with no `lines` is a
+  `422` too: name what is left.
+- **Refund a sale one way only.** What counts as refunded is what this call refunded. A
+  credit memo created with `POST /credit-memos` is never tied to a sales receipt, even
+  when it is for the same goods, so it isn't in `refunded_cents`, and the sale could
+  still be refunded whole on top of it.
+- **The customer.** A credit memo is recorded against a customer. A receipt that has
+  one is refunded to that customer: leave `contact_id` out, or send the same id
+  (another is a `422`). A receipt with none, such as a guest checkout, needs
+  `contact_id` (`422` without it); the receipt itself stays without a customer.
+- **Where the money leaves.** `deposit_to_account_id` is a home-currency bank account
+  or Undeposited Funds; left out, it is the account the sale was received into, and
+  `payment_method_id` likewise defaults to the receipt's. A sale received into
+  Undeposited Funds is then refunded out of Undeposited Funds, and the refund goes
+  on the next payout's deposit as a line with its `customer_receipt_id`, which takes
+  the refund's negative amount ([Card payouts](#card-payouts)). A deposit that
+  already holds the sale doesn't stop the refund.
+- **Its own numbers and references.** `reference` (the processor's refund id) is kept
+  on the refund receipt. `credit_memo_no` and `receipt_no` number the two documents;
+  left out, each takes the next number in its sequence. `memo` is kept on both, and
+  defaults to "Refund of sales receipt" and the receipt's number. `metadata`
+  ([§2.8](#28-metadata)) is stored on both too, so you can recognise your own refund from
+  the webhook of either; the sales receipt's own map is copied to neither. `refund_date` is
+  the date of both, and can't be before the sale. That holds afterwards too: moving the
+  credit memo to a day before the sale, or the sale to a day after its refund, is a `422`
+  on `credit_memo_date` or `receipt_date` that names the other document.
+- **Scopes and permissions.** The key needs `sales-receipts:write`, and nothing for
+  the credit memo and the receipt the call writes: any key that can create sales receipts
+  can also post a credit memo here and pay money out of a bank account
+  ([§1.1](#11-scopes)). (Reading the two documents back later needs
+  `credit-memos:read` and `receipts:read`, or `sales:read`.) The person who created
+  the key needs Modify on sales receipts, Create on credit memos and Create on
+  receipts; without all three the answer is `403` `insufficient-permission`.
+- **Retries and versions.** Send an `Idempotency-Key`: a retry returns the same two
+  documents and refunds nothing twice. `If-Match` and the edit lock (`423`) are
+  checked against the sales receipt, whose `row_version` and `updated_at` move
+  whenever one of its refunds is made, changed, voided or deleted.
+- **Afterwards.** While a refund stands (`refunds` is not empty), voiding the sales
+  receipt, or editing its total below `refunded_cents`, is a `422` that names the
+  credit memo, and `DELETE …?permanent=true` is a `409`. To undo a refund, void its
+  receipt (`POST /receipts/{id}/void`) and then its credit memo
+  (`POST /credit-memos/{id}/void`); the sales receipt is free again. Voiding the
+  receipt alone leaves the credit memo standing, as credit on the customer's
+  account: it still counts in `refunded_cents`, with `receipt_id` null, until you void
+  it too or pay it back again (`POST /credit-memos/{id}/refund`). To delete the sales
+  receipt for good, delete those two for good first.
+- **The credit memo is an ordinary one.** It can be read, printed and edited like any
+  other, except that its total can't be raised past what the sale has left to refund
+  (`422`), nor its date moved before the sale's. Like any refunded credit memo, it can't
+  move to another customer while its refund stands (`422` on `contact_id`). A sale with a
+  coupon or gift-card line gives it a line with a negative `unit_price_cents`, and unlike
+  other credit memos it accepts one back on `PUT`/`PATCH`.
+- **Stock is not moved.** A credit memo changes what is owed, not what is on the
+  shelf. When the goods come back too, record a stock adjustment
+  (`POST /stock-adjustments`) for the quantity at what it cost: that puts it back on
+  hand and takes its cost out of cost of goods sold.
+- **What can't be refunded this way.** A draft or voided sales receipt (`409`), and
+  one in a foreign currency (`422`): the card refund pays back in the home currency
+  only.
 
 ### What a sales line carries
 
@@ -2445,7 +2766,8 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 ```
 
 - **A retry with the same key and the same request** (method, path, query and
-  body; the order of object keys doesn't matter) gets the stored response back:
+  body; the order of object keys doesn't matter, and `metadata` counts exactly as
+  sent, spaces included) gets the stored response back:
   same status, same body, plus `Idempotent-Replayed: true`. Nothing runs again.
   That holds for a final refusal too — a `422` for a closed period is replayed even
   if the period has since been reopened. Send a new key to try again.
@@ -3411,10 +3733,11 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `429` | `rate-limited` | Rate limit exceeded, or a batch with more operations than the key has left for the minute. Wait `Retry-After` seconds. |
 | `503` | `operation-not-run` | Only inside a batch's reply: the batch ran out of time, or its answers reached 16 MB, before starting this operation. Nothing was changed; send it again in another batch, without the operations that ran. |
 | `422` | `response-too-large` | Only inside a batch's reply: this operation's own answer is over 16 MB, so it was left out. Send it as a request of its own. An operation that was refused keeps its own status here instead of `422`. |
+| `503` | `http-error` | Another write wanted the same records at the same moment, or changed the record in the URL while this one waited its turn ([§2.4](#24-versions-etag-and-if-match)), so this one was stopped. Nothing is wrong with the request and nothing was saved. Wait `Retry-After` seconds and send the same request again, with the same `Idempotency-Key`: a `503` is never kept under it. |
 | `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
 
 Another status not listed here (a `413` from a proxy-sized body, say) comes as
-`http-error`.
+`http-error` too.
 
 ### Validation (`422`)
 
@@ -3566,6 +3889,8 @@ others) are collected for an API v2 and won't arrive in v1.
   ([§2.6](#26-webhooks)). Events aren't replayed, and one can be lost outright, so
   what an endpoint missed you catch up on with `updated_since` and
   `GET /deletions` ([§2.5](#25-keeping-in-sync)).
+- **No searching by `metadata`.** It's returned with the record, not indexed: look
+  records up by a field that has a filter ([§2.8](#28-metadata)).
 - **No cross-company access.** One key, one company, always. To integrate with
   several organizations, mint a key per organization.
 - **No key rotation over the API.** Keys are created, given an optional expiry,

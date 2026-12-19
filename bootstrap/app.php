@@ -41,6 +41,7 @@ use App\Models\Company;
 use App\Services\Deletion\DeletionBlocker;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
+use App\Support\Api\WriteCollision;
 use App\Support\Http\TrustedHosts;
 use App\Support\Invitations\InvitationEntry;
 use Illuminate\Auth\AuthenticationException;
@@ -248,6 +249,15 @@ return Application::configure(basePath: dirname(__DIR__))
         // Every api/* error is an RFC 9457 problem object built by ProblemResponse
         // ({type, title, status, detail} plus v1's `message`, equal to detail),
         // so a client branches on `type`, not on English text.
+        //
+        // First, what is no fault of the request: a deadlock or a lock wait that
+        // ran out. 503 with Retry-After, whatever was being done at the time.
+        $exceptions->render(function (PDOException $e, Request $request) {
+            if ($request->is('api/*') && WriteCollision::caused($e)) {
+                return WriteCollision::response($request);
+            }
+        });
+
         $exceptions->render(function (AuthenticationException $e, Request $request) {
             if ($request->is('api/*')) {
                 return ProblemResponse::make(ProblemType::Unauthenticated, $e->getMessage() ?: 'Unauthenticated', request: $request);

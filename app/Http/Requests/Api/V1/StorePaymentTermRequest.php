@@ -6,6 +6,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StorePaymentTermRequest extends FormRequest
 {
+    use AcceptsMetadata;
+
     public function authorize(): bool
     {
         return app()->bound('current_api_key');

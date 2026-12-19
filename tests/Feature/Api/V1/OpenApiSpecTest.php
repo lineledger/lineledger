@@ -8,6 +8,9 @@ use App\Enums\SalesReceiptStatus;
 use App\Enums\TaxReturnStatus;
 use App\Http\Api\ListConfig;
 use App\Http\Api\ListFilter;
+use App\Support\Access\ApiRoutePermissionMap;
+use App\Support\Api\ApiTombstones;
+use App\Support\Api\RecordMetadata;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Tests\Support\OpenApi\SpecValidator;
@@ -345,6 +348,49 @@ it('documents a document\'s own exchange rate on invoices, sales receipts, bills
     'deposits' => ['Deposit', 'home_amount_cents'],
 ]);
 
+it('documents metadata on every record and on the body of everything that creates or updates one', function () {
+    $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
+    $schemas = $spec['components']['schemas'];
+
+    // A record is a schema with a row_version of its own.
+    $records = array_keys(array_filter($schemas, fn (array $schema): bool => ($schema['properties']['row_version']['type'] ?? null) === 'integer'));
+    expect($records)->toHaveCount(count(ApiTombstones::MODELS));
+
+    foreach ($records as $record) {
+        expect($schemas[$record]['properties']['metadata'] ?? null)->toBe(['$ref' => '#/components/schemas/Metadata'], $record);
+    }
+
+    $bodies = 0;
+
+    foreach ($spec['paths'] as $path => $item) {
+        // An update patches a record. A create posts to a list, or is an action
+        // that answers 201 with a record it made; the other actions take none.
+        foreach (['post', 'patch'] as $method) {
+            if (! isset($item[$method]['requestBody'])) {
+                continue;
+            }
+
+            $takesMetadata = $method === 'patch'
+                || (isset($item['post']['responses']['201']) && ! in_array("POST {$path}", specKeylessOperations(), true));
+
+            $body = $spec['components']['requestBodies'][basename($item[$method]['requestBody']['$ref'])];
+            $input = basename($body['content']['application/json']['schema']['$ref']);
+
+            expect($schemas[$input]['properties']['metadata'] ?? null)
+                ->toBe($takesMetadata ? ['$ref' => '#/components/schemas/MetadataInput'] : null, strtoupper($method)." {$path} ({$input})");
+            $bodies += (int) $takesMetadata;
+        }
+    }
+
+    expect($bodies)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES) + 4, 'a create and an update per resource, three refunds and a fulfilment');
+
+    // The limits are the ones RecordMetadata holds to.
+    expect($schemas['Metadata']['maxProperties'])->toBe(RecordMetadata::MAX_KEYS)
+        ->and($schemas['Metadata']['additionalProperties'])->toBe(['type' => 'string', 'maxLength' => RecordMetadata::MAX_VALUE_LENGTH])
+        ->and($schemas['Metadata']['propertyNames']['pattern'])->toContain('{1,'.RecordMetadata::MAX_KEY_LENGTH.'}')
+        ->and($schemas['MetadataInput']['anyOf'][0])->toBe(['$ref' => '#/components/schemas/Metadata']);
+});
+
 it('documents sales receipts, the deposit lines that take them, and what a sales line carries', function () {
     $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
     $schemas = $spec['components']['schemas'];
@@ -527,8 +573,12 @@ it('documents the standard responses on every operation', function () {
         if ($method !== 'get') {
             expect(in_array('422', $codes, true))->toBeTrue("{$label} should document 422");
         }
+
+        // Two writes can collide, whatever they write (WriteCollision).
+        expect(in_array('503', $codes, true))->toBe($method !== 'get', "{$label} 503");
     }
 
+    expect($spec['components']['responses']['WriteCollision']['headers'])->toHaveKey('Retry-After');
     expect($spec['components']['responses']['TooManyRequests']['headers'])->toHaveKeys(['Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'])
         ->and($spec['info']['description'])->not->toContain('shown on the list operations only');
 });

@@ -52,6 +52,7 @@ class SalesReceiptPoster
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected DepositedReceipts $depositedReceipts,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
         protected ReceiptRowLocks $locks,
     ) {}
 
@@ -178,6 +179,11 @@ class SalesReceiptPoster
                 throw PostingValidationException::zeroTotal('Sales receipt has no lines or zero total; cannot repost.');
             }
 
+            // SaveSalesReceipt refuses this before anything is written; here
+            // for a caller that reposts without going through the Action.
+            $this->salesReceiptRefunds->ensureTotalCoversRefunds($receipt);
+            $this->salesReceiptRefunds->ensureNotDatedAfterRefunds($receipt);
+
             // The rebuild deletes and rewrites every line, so refuse it if a
             // completed reconciliation has claimed one of them.
             $this->reconciliationLockGuard->ensureLinesNotReconciled((int) $receipt->company_id, $entry->lines);
@@ -254,6 +260,11 @@ class SalesReceiptPoster
             // Undeposited Funds to the bank. Voiding it now would leave the bank
             // holding money for a sale that no longer exists.
             $this->depositedReceipts->ensureNotHeld($receipt);
+
+            // A refund that stands pays back part of this sale. Voiding the
+            // sale now would reverse all of it and leave the refund paying
+            // back money the books no longer say came in.
+            $this->salesReceiptRefunds->ensureNotRefunded($receipt);
 
             $this->reverseStockMovements($receipt, $receipt->journalEntry);
 

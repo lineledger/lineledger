@@ -120,6 +120,18 @@ final class ApiRoutePermissionMap
             return [[new Requirement(Activity::Invoices, PermissionAction::View)]];
         }
 
+        // Refunding a sales receipt writes two more documents, and needs all
+        // three: the credit memo for what is given back, and the customer
+        // refund receipt that pays it back. (The 'refund' rule below is the
+        // invoice's and the credit memo's, whose refund is a cheque or a receipt.)
+        if ($routeName === 'api.v1.sales-receipts.refund') {
+            return [
+                [new Requirement(Activity::SalesReceipts, PermissionAction::Modify)],
+                [new Requirement(Activity::CreditMemos, PermissionAction::Create)],
+                [new Requirement(Activity::Receipts, PermissionAction::Create)],
+            ];
+        }
+
         if (count($parts) !== 2 || ! isset(self::RESOURCES[$parts[0]])) {
             return null;
         }

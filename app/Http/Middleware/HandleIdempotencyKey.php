@@ -7,6 +7,8 @@ use App\Models\CompanyApiKey;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
+use App\Support\Api\RecordMetadata;
+use App\Support\Api\WriteCollision;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -84,10 +86,11 @@ class HandleIdempotencyKey
         try {
             $response = $this->run($request, $next);
         } catch (Throwable $e) {
-            // The transaction around a create failed itself, to begin (it waits
-            // its turn there) or to commit, which no controller answers for.
-            // Like any 5xx: the retry runs, unless the write did commit.
-            ApiIdempotencyKey::query()->whereKey($claim->id)->whereNull('committed_at')->delete();
+            // The routing pipeline answers for whatever the request throws, so
+            // this is the transaction around a create failing to begin (it waits
+            // its turn there) or to commit. Like any 5xx: the retry runs, unless
+            // the write did commit.
+            $this->release($claim);
 
             throw $e;
         }
@@ -110,15 +113,7 @@ class HandleIdempotencyKey
     private function run(Request $request, Closure $next): Response
     {
         $response = $request->route()?->getActionMethod() === 'store'
-            ? DB::transaction(function () use ($request, $next): Response {
-                $response = $next($request);
-
-                if ($response->isSuccessful()) {
-                    IdempotencyClaims::markCommitted($request);
-                }
-
-                return $response;
-            })
+            ? $this->runInTransaction($request, $next)
             : $next($request);
 
         if ($response->isSuccessful() && ! $request->attributes->get(IdempotencyClaims::COMMITTED, false)) {
@@ -126,6 +121,44 @@ class HandleIdempotencyKey
         }
 
         return $response;
+    }
+
+    /**
+     * A failed create is answered, not thrown: the routing pipeline has made a
+     * response of its exception by the time it gets here. Whatever it wrote is
+     * gone already, rolled back by the transaction inside this one, so there
+     * is usually nothing left to undo and this one just ends. Not after a
+     * deadlock: the database has then thrown away this transaction with the
+     * other, and ending it as if it still stood could itself fail. So the
+     * collision is thrown again here, to roll it back.
+     *
+     * @param  Closure(Request): (Response)  $next
+     */
+    private function runInTransaction(Request $request, Closure $next): Response
+    {
+        $collided = null;
+
+        try {
+            return DB::transaction(function () use ($request, $next, &$collided): Response {
+                $response = $next($request);
+
+                if ($response->isSuccessful()) {
+                    IdempotencyClaims::markCommitted($request);
+                }
+
+                $cause = $response->exception ?? null;
+
+                if ($cause instanceof Throwable && WriteCollision::caused($cause)) {
+                    $collided = $response;
+
+                    throw $cause;
+                }
+
+                return $response;
+            });
+        } catch (Throwable $e) {
+            return $collided ?? throw $e;
+        }
     }
 
     /**
@@ -219,11 +252,7 @@ class HandleIdempotencyKey
         $replayable = ! $response instanceof StreamedResponse && ! $response instanceof BinaryFileResponse;
 
         if ($transient || ! $replayable) {
-            // A write that committed is never run twice: its claim stays in
-            // progress (409) until it expires.
-            if ($claim->committed_at === null) {
-                $claim->delete();
-            }
+            $this->release($claim);
 
             return;
         }
@@ -247,6 +276,15 @@ class HandleIdempotencyKey
         ])->save();
     }
 
+    /**
+     * Let the key be used again. A write that committed is never run twice:
+     * its claim stays in progress (409) until it expires.
+     */
+    private function release(ApiIdempotencyKey $claim): void
+    {
+        ApiIdempotencyKey::query()->whereKey($claim->id)->whereNull('committed_at')->delete();
+    }
+
     private function replay(ApiIdempotencyKey $claim): Response
     {
         $body = (string) $claim->response_body;
@@ -265,16 +303,25 @@ class HandleIdempotencyKey
     /**
      * What makes two requests "the same": method, path, query and body, with
      * object keys sorted so key order doesn't matter.
+     *
+     * The body is the parsed input, trimmed and with empty strings made null,
+     * which is also what the write is given. `metadata` alone is stored as it
+     * was sent, so it counts as it was sent too: otherwise a key used again
+     * with a different map would be answered with the first one's response. A
+     * body without it hashes as it did before metadata existed, so a claim
+     * made before an upgrade still matches its retry.
      */
     public static function fingerprint(Request $request): string
     {
         $body = $request->isJson() ? $request->json()->all() : $request->request->all();
+        $metadata = RecordMetadata::canonical($request);
 
         return hash('sha256', implode("\n", [
             strtoupper($request->method()),
             $request->getPathInfo(),
             json_encode(self::canonical($request->query->all()), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             json_encode(self::canonical($body), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            ...($metadata === null ? [] : [$metadata]),
         ]));
     }
 

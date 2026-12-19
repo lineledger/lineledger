@@ -3,12 +3,14 @@
 namespace App\Http\Requests\Api\V1;
 
 use App\Models\Company;
+use App\Models\CreditMemo;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class UpdateCreditMemoRequest extends FormRequest
 {
+    use AcceptsMetadata;
     use KeepsLineOrder;
 
     public function authorize(): bool
@@ -53,7 +55,8 @@ class UpdateCreditMemoRequest extends FormRequest
             // Negative allowed (a re-charge inside the credit), zero refused.
             'lines.*.quantity' => CreditMemoLineRules::quantity(),
             // 0 or more, except on a Discount item line, which is returned with a
-            // negative price (SalesLineRules::validatePricesNotNegative()).
+            // negative price (SalesLineRules::validatePricesNotNegative()), and on
+            // the credit memo of a sales receipt's refund (after() below).
             'lines.*.unit_price_cents' => ['required_without:lines.*.item_id', 'nullable', 'integer', 'min:-999999999999', 'max:999999999999'],
             'lines.*.account_id' => ['required_without:lines.*.item_id', 'nullable', 'integer', $inCompany('accounts')],
             'lines.*.item_id' => ['nullable', 'integer', $inCompany('items')],
@@ -70,8 +73,18 @@ class UpdateCreditMemoRequest extends FormRequest
      */
     public function after(): array
     {
+        $creditMemo = $this->route('creditMemo');
+        // The credit memo of a sales receipt's refund has that receipt's lines,
+        // and a coupon or a gift card on one is a line with a negative price. It
+        // has to be accepted back as it was read.
+        $refundsSale = $creditMemo instanceof CreditMemo && $creditMemo->sales_receipt_id !== null;
+
         return [
-            fn (Validator $validator) => SalesLineRules::validatePricesNotNegative($validator, (array) $this->input('lines', [])),
+            function (Validator $validator) use ($refundsSale): void {
+                if (! $refundsSale) {
+                    SalesLineRules::validatePricesNotNegative($validator, (array) $this->input('lines', []));
+                }
+            },
             fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', []), amountDiscounts: true),
             fn (Validator $validator) => SalesLineRules::validateAmountsFit($validator, (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesLineRules::validateExchangeRateGivesHomeValue($validator, $this->input('fx_rate'), (array) $this->input('lines', [])),

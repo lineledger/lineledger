@@ -40,7 +40,7 @@ class TaxReturnController extends ApiController
      */
     public function store(StoreTaxReturnRequest $request): JsonResponse
     {
-        $taxReturn = app(SaveTaxReturn::class)->handle($request->validated());
+        $taxReturn = $this->writing(fn (): TaxReturn => app(SaveTaxReturn::class)->handle($request->validated()));
 
         return (new TaxReturnResource($taxReturn->fresh(['lines', 'adjustments'])))->response()->setStatusCode(201);
     }

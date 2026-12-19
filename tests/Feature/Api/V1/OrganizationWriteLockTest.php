@@ -145,6 +145,9 @@ it('begins every write route of the API with the organization\'s lock', function
     $memo = $write('POST', 'credit-memos', ['contact_id' => $this->customer, 'credit_memo_date' => '2026-05-20', 'lines' => [$this->line]])['id'];
     $write('POST', "credit-memos/{$memo}/refund", $refund);
 
+    $sale = $write('POST', 'sales-receipts', ['receipt_date' => '2026-05-20', 'deposit_to_account_id' => $this->uf, 'lines' => [$this->line]])['id'];
+    $write('POST', "sales-receipts/{$sale}/refund", ['refund_date' => '2026-05-22', 'contact_id' => $this->customer]);
+
     $order = $write('POST', 'sales-orders', $walk['sales-orders'][0]);
     $write('POST', "sales-orders/{$order['id']}/fulfill", ['lines' => [(string) $order['lines'][0]['id'] => 1]]);
 
@@ -392,7 +395,7 @@ it('stops a write about a deposit that changed while it waited, once its receipt
 
     $response = $this->json($method, "/api/v1/deposits/{$id}{$path}", $method === 'PUT' ? $data : [], ($matching ? ['If-Match' => $etag] : []) + $this->headers);
 
-    $response->assertStatus($matching ? 412 : 500);
+    $response->assertStatus($matching ? 412 : 503);
     expect($now()?->status)->toBe($posted ? DepositStatus::Posted : DepositStatus::Draft);
 
     $this->json($method, "/api/v1/deposits/{$id}{$path}", $method === 'PUT' ? $data : [], $this->headers)->assertSuccessful();
@@ -403,6 +406,31 @@ it('stops a write about a deposit that changed while it waited, once its receipt
     'a delete that voids' => ['DELETE', '', true],
     'a delete of a draft' => ['DELETE', '', false],
     'a permanent delete' => ['DELETE', '?permanent=true', true],
+])->with(['without If-Match' => false, 'with If-Match' => true]);
+
+it('stops a write about a refund of a sale that changed while it waited, once the sale is locked', function (string $method, string $path, string $document, bool $matching) {
+    $sale = ($this->write)('POST', 'sales-receipts', ['contact_id' => $this->customer, 'receipt_date' => '2026-05-20', 'deposit_to_account_id' => $this->uf, 'lines' => [$this->line]])['id'];
+    $refund = ($this->write)('POST', "sales-receipts/{$sale}/refund", ['refund_date' => '2026-05-21']);
+    $uri = ($document === 'receipt' ? 'receipts/' : 'credit-memos/').$refund[$document]['id'];
+    $table = $document === 'receipt' ? 'customer_receipts' : 'credit_memos';
+
+    if ($document === 'credit_memo') {
+        ($this->write)('DELETE', "receipts/{$refund['receipt']['id']}?permanent=true");
+    }
+
+    $etag = $this->getJson("/api/v1/{$uri}", $this->headers)->assertOk()->headers->get('ETag');
+    whileWaitingForTheOrganization(fn () => DB::table($table)->where('id', $refund[$document]['id'])->increment('row_version'));
+    $send = fn (array $headers) => $this->json($method, "/api/v1/{$uri}{$path}", [], $headers + $this->headers);
+
+    $send($matching ? ['If-Match' => $etag] : [])->assertStatus($matching ? 412 : 503);
+    expect(DB::table($table)->where('id', $refund[$document]['id'])->value('voided_at'))->toBeNull();
+
+    $send([])->assertSuccessful();
+})->with([
+    'the credit memo, voided' => ['POST', '/void', 'credit_memo'],
+    'the credit memo, deleted' => ['DELETE', '?permanent=true', 'credit_memo'],
+    'the payment back, voided' => ['POST', '/void', 'receipt'],
+    'the payment back, deleted' => ['DELETE', '?permanent=true', 'receipt'],
 ])->with(['without If-Match' => false, 'with If-Match' => true]);
 
 it('leaves no transaction open when the lock itself is given up to a deadlock', function () {

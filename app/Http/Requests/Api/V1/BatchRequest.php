@@ -121,6 +121,13 @@ class BatchRequest extends FormRequest
                     $validator->errors()->add(HandleIdempotencyKey::HEADER, 'POST /batch doesn\'t take an Idempotency-Key header. Give each operation its own idempotency_key instead.');
                 }
 
+                // Nothing below can tell what was sent, so nothing may run.
+                if ($this->isUnreadable()) {
+                    $validator->errors()->add('operations', 'A name in this batch starts with a null character (\\u0000), so the batch can\'t be read. Nothing was run. Take that name out and send the batch again.');
+
+                    return;
+                }
+
                 $operations = $this->input('operations');
 
                 foreach (is_array($operations) ? $operations : [] as $index => $operation) {
@@ -197,6 +204,19 @@ class BatchRequest extends FormRequest
         $value = is_object($raw) && property_exists($raw, $field) ? $raw->{$field} : ($operation[$field] ?? null);
 
         return is_string($value) ? trim($value, " \t") : null;
+    }
+
+    /**
+     * Whether the body is JSON that PHP can read as arrays but not as objects:
+     * it can't make a property of a name that starts with a null character.
+     * One such name anywhere hides the whole body from sent(), and the parsed
+     * input is no substitute for it. Every other operation would lose the
+     * spaces and the empty values it sent, an empty if_match among them, and
+     * would run as some other request than the one it describes.
+     */
+    private function isUnreadable(): bool
+    {
+        return $this->isJson() && $this->json()->all() !== [] && json_decode((string) $this->getContent()) === null;
     }
 
     /**

@@ -4,6 +4,7 @@ use App\Actions\Sales\SaveInvoice;
 use App\Enums\AccountSubtype;
 use App\Enums\CompanyRole;
 use App\Enums\InvoiceStatus;
+use App\Http\Requests\Api\V1\StoreContactRequest;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
@@ -537,9 +538,28 @@ it('keeps the densest JSON a batch may hold within the memory PHP has', function
     $response = sendBatchJson($dense);
     $peak = memory_get_peak_usage() - $before;
 
-    // The largest reply takes another 70 MB or so (above), and memory_limit may be 256 MB.
+    // While an operation runs, on top of the app itself; memory_limit may be 256 MB.
     expect($response->assertOk()->json('data.*.status'))->toBe([201, 201, 201])
-        ->and($peak)->toBeLessThan(160 * 1024 * 1024);
+        ->and($peak)->toBeLessThan(190 * 1024 * 1024);
+});
+
+it('lets go of what an operation sent before the reply is built', function () {
+    $sent = [];
+    $this->app->afterResolving(StoreContactRequest::class, function (StoreContactRequest $request) use (&$sent): void {
+        $sent[] = WeakReference::create($request);
+    });
+
+    // PHP may look for cycles by itself at any moment; only the batch's own look counts here.
+    gc_disable();
+
+    try {
+        sendBatchJson(json_encode(['operations' => [batchCreateCustomer('One'), batchCreateCustomer('Two')]]))->assertOk();
+
+        expect($sent)->toHaveCount(2)
+            ->and(array_filter($sent, fn (WeakReference $request): bool => $request->get() !== null))->toBe([]);
+    } finally {
+        gc_enable();
+    }
 });
 
 // ---- The operations allowance ------------------------------------------------

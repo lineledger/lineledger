@@ -34,7 +34,7 @@ class PaymentTermController extends ApiController
 
     public function store(StorePaymentTermRequest $request): JsonResponse
     {
-        $term = app(SavePaymentTerm::class)->handle($request->validated());
+        $term = $this->writing(fn (): PaymentTerm => app(SavePaymentTerm::class)->handle($request->validated()));
 
         return (new PaymentTermResource($term))->response()->setStatusCode(201);
     }

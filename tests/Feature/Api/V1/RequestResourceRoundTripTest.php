@@ -4,6 +4,7 @@ use App\Enums\AccountType;
 use App\Enums\ItemType;
 use App\Enums\SalesReceiptStatus;
 use App\Enums\TaxReturnAdjustmentKind;
+use App\Http\Requests\Api\V1\AcceptsMetadata;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
@@ -117,6 +118,11 @@ function roundTripAccepted(string $resource): array
         $request->setRouteResolver(fn (): Route => $route);
 
         array_push($paths, ...array_keys($request->rules()));
+
+        // Accepted by a trait beside the rules, which keeps it out of validated().
+        if (in_array(AcceptsMetadata::class, class_uses_recursive($class), true)) {
+            $paths[] = 'metadata';
+        }
     }
 
     // A list of plain values (`marked_line_ids.*`) is its parent field.
@@ -231,7 +237,8 @@ it('covers every API resource, and reads real rules and real fields', function (
     foreach ($resources as $resource) {
         expect(class_exists("App\\Http\\Resources\\Api\\V1\\{$resource}Resource"))->toBeTrue("{$resource}Resource")
             ->and(roundTripAccepted($resource))->not->toBeEmpty()
-            ->and(roundTripReturned($resource))->toContain('id', 'row_version');
+            ->and(roundTripAccepted($resource))->toContain('metadata')
+            ->and(roundTripReturned($resource))->toContain('id', 'metadata', 'row_version');
     }
 
     // A sale as another system charged it (1.6.0): each of these is taken and
@@ -259,7 +266,7 @@ it('covers every API resource, and reads real rules and real fields', function (
         // A webhook endpoint returns all it accepts. Its signing secret is no
         // input: the server makes it and shows it on create and rotate only,
         // so there is nothing write-only to list for it.
-        ->and(roundTripAccepted('WebhookEndpoint'))->toEqualCanonicalizing(['url', 'description', 'events', 'status'])
+        ->and(roundTripAccepted('WebhookEndpoint'))->toEqualCanonicalizing(['url', 'description', 'events', 'status', 'metadata'])
         ->and(roundTripReturned('WebhookEndpoint'))->toContain('url', 'description', 'events', 'status', 'paused_reason', 'failing_since')
         ->and(roundTripReturned('WebhookEndpoint'))->not->toContain('secret')
         ->and(ROUND_TRIP_COMPARES_LINES)->toBeTrue();

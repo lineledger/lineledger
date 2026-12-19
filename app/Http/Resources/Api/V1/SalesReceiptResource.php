@@ -2,7 +2,10 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Enums\ReceiptStatus;
 use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
+use App\Models\CreditMemo;
+use App\Models\CustomerReceipt;
 use App\Models\SalesReceipt;
 use App\Support\Currency;
 use App\Support\Sales\DocumentLineSequence;
@@ -17,10 +20,12 @@ class SalesReceiptResource extends JsonResource
     use HasVersionFields;
 
     /**
-     * Eager-load these before building the resource: the lines, and the
-     * deposit line deposit_id is read from.
+     * Eager-load these before building the resource: the lines, the deposit
+     * line deposit_id is read from, and the refunds (each credit memo with
+     * the card refunds that pay it back) refunded_cents and refunds are read
+     * from.
      */
-    public const RELATIONS = ['lines', 'holdingDepositLine'];
+    public const RELATIONS = ['lines', 'holdingDepositLine', 'refundCreditMemos.refundReceipts'];
 
     /**
      * @return array<string, mixed>
@@ -48,6 +53,21 @@ class SalesReceiptResource extends JsonResource
             'subtotal_cents' => (int) $this->subtotal_cents,
             'tax_cents' => (int) $this->tax_cents,
             'total_cents' => (int) $this->total_cents,
+            // Read-only: what the refunds of this receipt that stand come to
+            // (POST …/refund), and each of them: its credit memo, and the card
+            // refund that paid it back (null once that refund is voided).
+            // Void credit memos are left out. While a refund stands the
+            // receipt can't be voided and its total can't go below it.
+            'refunded_cents' => $this->refundedCents(),
+            'refunds' => $this->refundCreditMemos->map(fn (CreditMemo $creditMemo): array => [
+                'credit_memo_id' => $creditMemo->id,
+                'credit_memo_no' => $creditMemo->credit_memo_no,
+                'total_cents' => (int) $creditMemo->total_cents,
+                'receipt_id' => $creditMemo->refundReceipts
+                    ->reject(fn (CustomerReceipt $refund): bool => $refund->status === ReceiptStatus::Void)
+                    ->sortBy('id')
+                    ->first()?->id,
+            ])->values()->all(),
             // The lines' prices are gross and the tax was taken out of them:
             // unit_price_cents and amount_cents then include tax, while
             // line_subtotal_cents stays the net.

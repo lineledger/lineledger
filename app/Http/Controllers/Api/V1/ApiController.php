@@ -17,8 +17,9 @@ use App\Services\References\RecordReferences;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\Preconditions;
 use App\Support\Api\ProblemType;
+use App\Support\Api\RecordMetadata;
+use App\Support\Api\WriteCollision;
 use Closure;
-use Illuminate\Database\DetectsConcurrencyErrors;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -37,8 +38,6 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
  */
 abstract class ApiController extends Controller
 {
-    use DetectsConcurrencyErrors;
-
     protected function company(): Company
     {
         $company = app('current_company');
@@ -59,10 +58,17 @@ abstract class ApiController extends Controller
     /**
      * Run a write in one transaction, so that it takes its turn: the request's
      * transaction begins with the organization's lock for API writes, one at a
-     * time (OrganizationWriteLock). Every write goes through this or posting(), but
-     * for the two that open a transaction themselves after checking the edit
-     * lock (deletePermanently() and deleteListRecord()). One statement needs it
-     * too: without a transaction there is no lock.
+     * time (OrganizationWriteLock). Every store() and update(), and every action,
+     * goes through this or posting(), but for the two that open a transaction
+     * themselves after checking the edit lock (deletePermanently() and
+     * deleteListRecord()). One statement needs it too: without a transaction
+     * there is no lock.
+     *
+     * It also carries what every API write does, in this order: the rows locked
+     * ahead of the document, the document's own, If-Match again, the write, the
+     * request's `metadata` and the Idempotency-Key stamp. The metadata is stored
+     * on what the closure returns, so one that creates or updates returns what it
+     * wrote (the record, or an array of them).
      *
      * @template T
      *
@@ -85,6 +91,9 @@ abstract class ApiController extends Controller
             Preconditions::recheck();
 
             $result = $fn();
+
+            // Nothing to store unless the body had `metadata` and the request takes it.
+            RecordMetadata::store($result);
 
             // Last step inside the transaction: an Idempotency-Key claim
             // is stamped committed exactly when the write commits.
@@ -118,9 +127,8 @@ abstract class ApiController extends Controller
             // as a 412 from the If-Match recheck, its own status).
             throw $e;
         } catch (RuntimeException $e) {
-            // The database gave the write up to another one: nothing is wrong
-            // with the document, and the request can be sent again.
-            if ($this->causedByConcurrencyError($e)) {
+            // Nothing is wrong with the document: it can be sent again (503).
+            if (WriteCollision::caused($e)) {
                 throw $e;
             }
 
