@@ -100,7 +100,7 @@ final class RefundSalesReceipt
             // must not give everything back.
             $whole = ! array_key_exists('lines', $data);
             $lines = $data['lines'] ?? null;
-            $remaining = $this->refunds->leftToRefundCents($receipt);
+            $remaining = max(0, (int) $receipt->total_cents - $receipt->refundedCents());
 
             if ($whole && $remaining !== (int) $receipt->total_cents) {
                 throw ValidationException::withMessages(['lines' => $remaining === 0
@@ -108,7 +108,7 @@ final class RefundSalesReceipt
                     : __(
                         ':amount of this sales receipt has already been refunded, so it can\'t be refunded whole. Send the lines to refund, up to the :remaining that is left.',
                         [
-                            'amount' => Money::fromCents((int) $receipt->total_cents - $remaining)->toDecimalString(),
+                            'amount' => Money::fromCents($receipt->refundedCents())->toDecimalString(),
                             'remaining' => Money::fromCents($remaining)->toDecimalString(),
                         ],
                     )]);
@@ -151,6 +151,11 @@ final class RefundSalesReceipt
             }
 
             $creditMemo->forceFill(['sales_receipt_id' => $receipt->id])->save();
+
+            // What is left was worked out above, before anything was written, from
+            // a plain read. This settles it with a locking one, which also sees a
+            // refund committed since a caller's own transaction began.
+            $this->refunds->ensureWithinReceipt($creditMemo);
 
             $this->creditMemoPoster->post($creditMemo);
 

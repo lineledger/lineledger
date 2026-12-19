@@ -462,14 +462,39 @@ it('locks the sale before its credit memo once the refund is off it', function (
     }],
 ]);
 
-it('locks the sale first when it is refunded, and reads what is already refunded with a locking read', function () {
+it('locks the sale first when it is refunded, and counts its refunds with a locking read once the new one is written', function () {
     $sale = ($this->sale)();
 
     $statements = ($this->statements)(fn () => ($this->refund)($sale));
+    $written = array_search(['insert', 'credit_memos', true], $statements, true);
+    $before = array_slice($statements, 0, $written);
+    $after = array_slice($statements, $written);
 
     expect($statements[0])->toBe(['select', 'sales_receipts', true])
-        ->and($statements)->toContain(['select', 'credit_memos', true])
+        // The one lock taken before it is on the newest credit memo, to number
+        // this one; a locking read of the sale's refunds would lock a gap.
+        ->and(count(array_keys($before, ['select', 'credit_memos', true], true)))->toBe(1)
+        ->and(count(array_keys($after, ['select', 'credit_memos', true], true)))->toBeGreaterThan(0)
         ->and(($this->lockOrder)($statements))->toBe(['sales_receipts', 'credit_memos', 'customer_receipts']);
+});
+
+it('refuses a refund overtaken by another that only the locking read sees', function () {
+    $sale = ($this->sale)();
+
+    // The other refund turns up once this one has read what is left, as it does
+    // when a plain read's snapshot is older than that refund.
+    $overtaken = false;
+    CreditMemo::created(function (CreditMemo $memo) use ($sale, &$overtaken): void {
+        if (! $overtaken) {
+            $overtaken = true;
+            CreditMemo::create(['contact_id' => $memo->contact_id, 'credit_memo_no' => 'CM-OTHER', 'credit_memo_date' => '2026-04-03', 'status' => CreditMemoStatus::Posted])
+                ->forceFill(['sales_receipt_id' => $sale->id, 'total_cents' => 5000])->save();
+        }
+    });
+
+    expect(fn () => ($this->refund)($sale))->toThrow(SalesReceiptRefundedException::class, '0.00 of that sale is left to refund')
+        ->and($overtaken)->toBeTrue()
+        ->and(CustomerReceipt::query()->count())->toBe(0);
 });
 
 it('keeps that order over the API when a credit memo or its refund carries If-Match', function (string $path, Closure $record) {

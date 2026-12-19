@@ -47,19 +47,16 @@ final class SalesReceiptRefunds
      * has them: the same credit memos the receipt reports as its refunds, read
      * with a locking read once the receipt's own row is locked.
      *
+     * Not before adding a credit memo in the same transaction: a locking read
+     * that finds nothing locks the gap, and the refunds of two sales that had
+     * each locked one gap would wait for each other to write in it. A new refund
+     * therefore asks {@see self::ensureWithinReceipt()} once it is written.
+     *
      * @return Collection<int, CreditMemo>
      */
     public function standing(SalesReceipt $receipt): Collection
     {
         return $receipt->refundCreditMemos()->lockForUpdate()->get();
-    }
-
-    /**
-     * What is left of the receipt to refund, with its row locked.
-     */
-    public function leftToRefundCents(SalesReceipt $receipt): int
-    {
-        return max(0, (int) $receipt->total_cents - (int) $this->standing($receipt)->sum('total_cents'));
     }
 
     /**
@@ -139,11 +136,12 @@ final class SalesReceiptRefunds
     }
 
     /**
-     * During an edit of a refund's credit memo, with the sale's row locked and
-     * then its own: refuse a date before the sale, and a total above the part of
-     * the sale its sibling refunds have left. A no-op for a credit memo that
-     * refunds no sales receipt, and for a void one. The credit memo carries its
-     * new date and total.
+     * For a new refund's credit memo, once it is tied to the sale, and during an
+     * edit of one, with the sale's row locked and then its own: refuse a date
+     * before the sale, and a total above the part of the sale its sibling
+     * refunds have left. A no-op for a credit memo that refunds no sales
+     * receipt, and for a void one. The credit memo carries its new date and
+     * total.
      *
      * @throws SalesReceiptRefundedException
      * @throws ValidationException
