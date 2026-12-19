@@ -629,31 +629,35 @@ it('takes a stated 0 on a line with no tax code as nothing stated', function () 
 });
 
 it('creates a sale and refunds it in one batch, and replays both to a retry, alone or in another batch', function () {
-    // The sale's id isn't known until it is made; here it is the first.
+    // The sale's id isn't known until it is made; here it is the one after this.
+    $id = ($this->sale)()['id'] + 1;
+    $before = ($this->written)();
+    $written = fn (): array => array_map(fn (int $now, int $then): int => $now - $then, ($this->written)(), $before);
+
     $batch = ['operations' => [
         ['method' => 'POST', 'path' => '/sales-receipts', 'body' => ($this->saleBody)(), 'idempotency_key' => 'order-1042'],
-        ['method' => 'POST', 'path' => '/sales-receipts/1/refund', 'body' => ['refund_date' => '2026-05-25'], 'idempotency_key' => 'refund-88'],
-        ['method' => 'GET', 'path' => '/sales-receipts/1'],
+        ['method' => 'POST', 'path' => "/sales-receipts/{$id}/refund", 'body' => ['refund_date' => '2026-05-25'], 'idempotency_key' => 'refund-88'],
+        ['method' => 'GET', 'path' => "/sales-receipts/{$id}"],
     ]];
 
     $first = $this->postJson('/api/v1/batch', $batch, $this->h)->assertOk()->assertJsonPath('data.*.status', [201, 201, 200]);
     $refund = $first->json('data.1.body');
 
-    expect($first->json('data.0.body.data.id'))->toBe(1)
-        ->and($refund['data']['credit_memo']['sales_receipt_id'])->toBe(1)
+    expect($first->json('data.0.body.data.id'))->toBe($id)
+        ->and($refund['data']['credit_memo']['sales_receipt_id'])->toBe($id)
         ->and($refund['data']['credit_memo']['total_cents'])->toBe(5040)
         ->and($refund['data']['receipt']['amount_cents'])->toBe(-5040)
         ->and($first->json('data.2.body.data.refunded_cents'))->toBe(5040)
-        ->and(($this->written)())->toBe([1, 1, 3]);
+        ->and($written())->toBe([1, 1, 3]);
 
     $again = $this->postJson('/api/v1/batch', $batch, $this->h)->assertOk()->assertJsonPath('data.*.status', [201, 201, 200]);
-    $alone = ($this->refund)(1, [], $this->h + ['Idempotency-Key' => 'refund-88'])->assertCreated();
+    $alone = ($this->refund)($id, [], $this->h + ['Idempotency-Key' => 'refund-88'])->assertCreated();
 
     expect($again->json('data.1.body'))->toBe($refund)
         ->and($again->json('data.1.headers.Idempotent-Replayed'))->toBe('true')
         ->and($alone->json())->toBe($refund)
         ->and($alone->headers->get('Idempotent-Replayed'))->toBe('true')
-        ->and(($this->written)())->toBe([1, 1, 3]);
+        ->and($written())->toBe([1, 1, 3]);
 });
 
 it('lists sales receipts and their refunds in as many queries for many as for a few, alone and in a batch', function () {
