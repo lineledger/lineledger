@@ -573,7 +573,8 @@ here.
   `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
   document, so the creator's role must also allow creating that one; `access` doesn't
   answer for those two. For `webhook-endpoints` it means the endpoints this key
-  registered itself ([§2.6](#26-webhooks)).
+  registered itself ([§2.6](#26-webhooks)), and all four are `false` while webhooks are
+  turned off on the installation.
 - **`report_access`** lists the reports one by one, because each has its own scope
   and permission ([§3.1](#31-reports)). `access.reports.read` is `true` when at least
   one of them is.
@@ -910,6 +911,12 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
 Polling tells you what changed when you ask. A webhook tells you when it happens:
 register an address, and LineLedger sends it a small signed `POST` each time a record
 is created, updated or deleted.
+
+Whoever runs the installation can turn webhooks off. Every `/webhook-endpoints` request
+is then a `404` whose `detail` is `Webhooks are turned off on this installation.`, and
+`GET /me` shows no access to them. Your endpoints are kept. Once webhooks are back on
+they work again, but what changed in between is not sent: your `updated_since` sync
+([§2.5](#25-keeping-in-sync)) picks it up.
 
 ```bash
 curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \

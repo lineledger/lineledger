@@ -79,6 +79,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and App Platform setups do that; with the setting empty, webhooks go on the default queue
     and an upgraded server needs no change. On Forge, change the worker's command first and
     set `WEBHOOKS_QUEUE=webhooks` second.
+  - **An off switch.** `WEBHOOKS_ENABLED=false` turns webhooks off for the whole
+    installation: nothing is sent any more, retries, test events and deliveries already on
+    the queue included; no event is recorded; Settings → Webhooks, its menu entry and
+    `/api/v1/webhook-endpoints` answer 404. Restart the queue worker after changing it.
+    Endpoints are kept and work again once it is back on. What happened in between is not
+    sent, and a delivery that was waiting goes only if its retry schedule (about a day) isn't
+    over; a receiver's `updated_since` sync covers the gap. In the same way, a delivery that
+    waited more than a day because no queue worker was running is dropped, not sent late.
   - **To run it.** Run the migration: two new tables, `webhook_endpoints` and
     `webhook_deliveries`, neither included in organization backups (a restored copy must not
     call the original's receivers). Two new scheduled commands: `webhooks:dispatch` every

@@ -11,7 +11,8 @@ use Illuminate\Console\Command;
  * is not re-queued with a delay; it is given a time for its next attempt and
  * waits for this command, so retries work the same on every queue driver
  * (the `sync` driver included). It also picks up a delivery whose first job
- * never ran. Across every organization: nothing is bound.
+ * never ran. Across every organization: nothing is bound. Does nothing while the
+ * operator has webhooks turned off.
  */
 class DispatchDueWebhooksCommand extends Command
 {
@@ -21,6 +22,12 @@ class DispatchDueWebhooksCommand extends Command
 
     public function handle(WebhookDeliveries $deliveries): int
     {
+        if (! config('webhooks.enabled')) {
+            $this->info('Webhooks are turned off (WEBHOOKS_ENABLED=false). Nothing was queued.');
+
+            return self::SUCCESS;
+        }
+
         $dispatched = $deliveries->dispatchDue(max(1, (int) $this->option('limit')));
 
         $this->info("Queued {$dispatched} webhook delivery(ies).");

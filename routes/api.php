@@ -124,10 +124,13 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         // is read-only. No domain scope covers it: a key is given
         // webhook-endpoints:* by name (ApiResource::domain()). Its address is
         // looked up before the write's transaction begins (CheckWebhookAddress).
-        $resource('webhook-endpoints', 'webhookEndpoint', WebhookEndpointController::class, 'webhook-endpoints', ['ping', 'rotate'], ['api.webhook_address']);
-        Route::get('webhook-endpoints/{webhookEndpoint}/deliveries', [WebhookEndpointController::class, 'deliveries'])
-            ->name('webhook-endpoints.deliveries')
-            ->middleware('api.ability:webhook-endpoints:read');
+        // With WEBHOOKS_ENABLED=false every one of these is a 404.
+        Route::middleware('webhooks.enabled')->group(function () use ($resource): void {
+            $resource('webhook-endpoints', 'webhookEndpoint', WebhookEndpointController::class, 'webhook-endpoints', ['ping', 'rotate'], ['api.webhook_address']);
+            Route::get('webhook-endpoints/{webhookEndpoint}/deliveries', [WebhookEndpointController::class, 'deliveries'])
+                ->name('webhook-endpoints.deliveries')
+                ->middleware('api.ability:webhook-endpoints:read');
+        });
 
         // ---- Tax / Assets / Inventory ----
         $resource('tax-returns', 'taxReturn', TaxReturnController::class, 'tax', ['file', 'void']);

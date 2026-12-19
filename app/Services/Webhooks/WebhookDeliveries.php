@@ -57,6 +57,12 @@ final class WebhookDeliveries
      */
     public const int CLAIM_SECONDS = 300;
 
+    /**
+     * Seconds past the end of the retry schedule a delivery may still go out:
+     * each retry waits for the every-minute command and its turn on the queue.
+     */
+    private const int LATENESS_ALLOWED_SECONDS = 3600;
+
     /** Seconds to wait for another process that is handing out for the same organization. */
     private const int LOCK_WAIT_SECONDS = 3;
 
@@ -188,6 +194,10 @@ final class WebhookDeliveries
      */
     public function refusal(WebhookEndpoint $endpoint, ?string $resource, Company $company): ?string
     {
+        if (! config('webhooks.enabled')) {
+            return __('Webhooks are turned off on this installation.');
+        }
+
         if ($endpoint->created_by_api_key_id !== null && $this->activeKey($endpoint) === null) {
             return __('The API key that registered this endpoint has expired or been revoked. Pause the endpoint and turn it back on to take it over.');
         }
@@ -208,6 +218,10 @@ final class WebhookDeliveries
      */
     public function dispatchDue(int $limit = 500): int
     {
+        if (! config('webhooks.enabled')) {
+            return 0;
+        }
+
         $this->warnOfUnservedQueue();
 
         $companies = $this->waiting()
@@ -232,10 +246,15 @@ final class WebhookDeliveries
     /**
      * Hand an organization's next due deliveries to the queue, oldest first, up
      * to the number it may have there at once. Called when events are written,
-     * when an attempt ends, and every minute. Returns how many were handed out.
+     * when an attempt ends, and every minute. Returns how many were handed out:
+     * none while the operator has webhooks turned off.
      */
     public function handOut(int $companyId, int $most = PHP_INT_MAX): int
     {
+        if (! config('webhooks.enabled')) {
+            return 0;
+        }
+
         if (isset(self::$handingOut[$companyId])) {
             self::$handingOut[$companyId] = true;
 
@@ -459,6 +478,19 @@ final class WebhookDeliveries
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Whether a delivery has outlived its retry schedule. One that is tried on
+     * time is finished by then; one still waiting was left lying, because no
+     * worker ran or the operator had webhooks turned off, and what it reports is
+     * old news that the receiver's own sync has picked up.
+     */
+    public static function isTooOld(WebhookDelivery $delivery): bool
+    {
+        $life = array_sum((array) config('webhooks.retry_delays')) + self::LATENESS_ALLOWED_SECONDS;
+
+        return $delivery->created_at !== null && $delivery->created_at->lt(now()->subSeconds($life));
     }
 
     /**

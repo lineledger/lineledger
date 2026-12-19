@@ -18,6 +18,7 @@ use App\Http\Middleware\EnsureSectionAccess;
 use App\Http\Middleware\EnsureSectionEnabled;
 use App\Http\Middleware\EnsureSiteAdmin;
 use App\Http\Middleware\EnsureSsoEnabled;
+use App\Http\Middleware\EnsureWebhooksEnabled;
 use App\Http\Middleware\RequireTwoFactorForFeature;
 use App\Http\Middleware\ResolvePortalCompany;
 use App\Listeners\Security\SecurityLogListener;
@@ -182,6 +183,7 @@ class AppServiceProvider extends ServiceProvider
             EnsureSiteAdmin::class,
             EnsureEmailIsVerified::class,
             EnsureSsoEnabled::class,
+            EnsureWebhooksEnabled::class,
         ]);
 
         // Mail views escape what they print for HTML only; this escapes it for

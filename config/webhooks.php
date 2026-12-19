@@ -11,7 +11,17 @@ return [
     | /api/v1/webhook-endpoints) that LineLedger calls when a record the REST
     | API serves is created, changed or deleted.
     |
+    | On by default. WEBHOOKS_ENABLED=false turns the whole feature off for the
+    | installation at once: nothing is sent any more (retries, test events and
+    | deliveries already on the queue included), no event is recorded, and the
+    | page and the API resource answer 404. Endpoints are kept. Turned back on,
+    | they work again: what happened meanwhile is not sent, and a delivery that
+    | was waiting still goes if it is within its retry schedule (retry_delays).
+    | A queue worker reads this when it starts, so restart it after a change.
+    |
     */
+
+    'enabled' => (bool) env('WEBHOOKS_ENABLED', true),
 
     // Most endpoints one organization may register.
     'max_endpoints' => (int) env('WEBHOOKS_MAX_ENDPOINTS', 10),
@@ -59,7 +69,8 @@ return [
     'timeout' => (int) env('WEBHOOKS_TIMEOUT', 10),
 
     // Seconds to wait before each retry of a failed delivery: the first
-    // attempt, then one more per entry (nine attempts over about 23 hours).
+    // attempt, then one more per entry (nine attempts over about 23 hours). An
+    // hour after that a delivery still waiting, for whatever reason, is given up.
     'retry_delays' => [60, 300, 900, 3600, 7200, 14400, 28800, 28800],
 
     // Most deliveries of one organization on the queue, or being sent, at once.

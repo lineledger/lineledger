@@ -109,7 +109,11 @@ new class extends Component {
      */
     public function getNamedResourcesProperty(): array
     {
-        return array_values(array_filter(ApiResource::cases(), fn (ApiResource $resource): bool => $resource->domain() === null));
+        return array_values(array_filter(
+            ApiResource::cases(),
+            fn (ApiResource $resource): bool => $resource->domain() === null
+                && ($resource !== ApiResource::WebhookEndpoints || config('webhooks.enabled')),
+        ));
     }
 
     protected function refreshPermissions(): void
@@ -513,7 +517,7 @@ new class extends Component {
                 @endforelse
             </div>
 
-            @if (auth()->user()->permissions($this->company())->canView(\App\Enums\Activity::ApiKeys))
+            @if (config('webhooks.enabled') && auth()->user()->permissions($this->company())->canView(\App\Enums\Activity::ApiKeys))
                 <div class="flex items-center justify-between gap-4 rounded-lg border border-border p-4" data-test="api-keys-webhooks">
                     <div class="space-y-1">
                         <p class="font-medium tracking-tight">{{ __('Webhooks') }}</p>

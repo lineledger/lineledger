@@ -7,8 +7,9 @@ use Illuminate\Console\Command;
 
 /**
  * Daily sweep of the webhook delivery log: rows older than
- * webhooks.retention_days (30). A delivery is finished within a day of being
- * made, so nothing still pending is that old. Across every organization:
+ * webhooks.retention_days (30). A delivery is given up about a day after it was
+ * made, so nothing that old is still to be sent. It runs while webhooks are
+ * turned off too. Across every organization:
  * nothing is bound, so the company scope is inert.
  */
 class PruneWebhookDeliveriesCommand extends Command

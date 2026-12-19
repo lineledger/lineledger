@@ -56,7 +56,8 @@ info:
     can read, asked again at every attempt. A key sees and changes only the
     endpoints it registered itself; any other is a 404. Delivery is retried but not
     guaranteed, so keep a periodic `updated_since` and `GET /deletions` sync as well.
-    The `recordChanged`
+    Where whoever runs the installation has turned webhooks off, every
+    `/webhook-endpoints` operation is a 404 that says so. The `recordChanged`
     webhook below documents the request your address receives, its
     `LineLedger-Signature` header and the retries.
 
@@ -2743,6 +2744,7 @@ paths:
         '200': { $ref: '#/components/responses/WebhookEndpointCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2758,6 +2760,7 @@ paths:
         '201': { $ref: '#/components/responses/WebhookEndpointWithSecret' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -5023,7 +5026,7 @@ components:
       required: [label, last_four, scopes, full_access, expires_at, created_at]
     ResourceAccess:
       type: object
-      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read). For `webhook-endpoints` it is about the endpoints this key registered itself.'
+      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read). For `webhook-endpoints` it is about the endpoints this key registered itself, and all false while webhooks are turned off on the installation.'
       properties:
         read: { type: boolean, description: 'List the resource and read one record (GET). For `reports`: read at least one report; `report_access` says which.' }
         create: { type: boolean, description: 'Create a record (POST). A document is posted as it is created unless the request says `"post": false`.' }

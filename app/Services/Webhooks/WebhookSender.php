@@ -50,6 +50,10 @@ use Throwable;
  * when the event was queued: a retry can come a day later, when the endpoint is
  * someone else's or its key has expired.
  *
+ * With WEBHOOKS_ENABLED=false nothing is sent at all. That is asked here, where
+ * every request starts, so a job queued before the switch was thrown finds it
+ * off too; its delivery is left waiting, in case webhooks are soon back on.
+ *
  * A failed attempt is retried on the schedule in webhooks.retry_delays. An
  * endpoint whose last few attempts got no answer at all is held: its other
  * deliveries wait, untried, and after a pause that grows to fifteen minutes one
@@ -98,6 +102,13 @@ final class WebhookSender
             return;
         }
 
+        // Turned off by the operator: put it back, its attempt unspent.
+        if (! config('webhooks.enabled')) {
+            $this->untried($delivery)->update(['queued_at' => null]);
+
+            return;
+        }
+
         $this->makeAttempt($delivery);
         $this->deliveries->handOut((int) $delivery->company_id);
     }
@@ -117,6 +128,7 @@ final class WebhookSender
         $refusal = match (true) {
             $endpoint === null || ! $endpoint->isActive() => __('The endpoint was paused or switched off before this could be sent.'),
             $company === null => __('The organization was deleted before this could be sent.'),
+            WebhookDeliveries::isTooOld($delivery) => __('This waited more than a day to be sent, so it was dropped.'),
             default => $this->deliveries->refusal($endpoint, $delivery->resource, $company),
         };
 
