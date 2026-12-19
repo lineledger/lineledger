@@ -28,6 +28,14 @@ drive documents through the general ledger, read-only reports, and a sync feed.
 
 ## What's new in 1.6.0 for integrators
 
+**The WooCommerce integration is in beta.** That means using the additions below together
+to send a WooCommerce store's sales to LineLedger, which takes a plug-in LineLedger
+doesn't ship, and not the REST API as a whole. It has been checked against WooCommerce's
+documentation and source but not yet against a live store, and details may still change,
+so try it on a test organization first, check the books for the first days of real sales,
+and tell us how it goes in
+[discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+
 Nothing was removed or renamed. A request that worked before gets a different answer
 in three cases only. Fields that used to be ignored are now read: the sales-line
 fields under "Line discounts" below, and on a deposit line `class_id`, `location_id`
