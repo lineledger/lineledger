@@ -96,6 +96,22 @@ it('lets a list over its cap through when another rule leaves the list out', fun
         ->and($validator->validated())->toBe(['kind' => 'simple']);
 });
 
+it('still checks the other lists when the one over its cap is left out', function (mixed $id) {
+    $data = ['orders' => [['type' => 'x', 'lines' => [['id' => 1], ['id' => 2]]], ['type' => 'y', 'lines' => [['id' => $id]]]]];
+    $rules = ['orders.*.type' => ['required'], 'orders.*.lines' => ['exclude_if:orders.*.type,x', 'array', 'max:1'], 'orders.*.lines.*.id' => ['integer']];
+
+    $ours = ValidatorFacade::make($data, $rules);
+    $theirs = frameworkValidator($data, $rules);
+
+    expect($ours->passes())->toBe($id === 3)
+        ->and($ours->errors()->toArray())->toBe($theirs->errors()->toArray())
+        ->and($ours->passes())->toBe($id === 3);
+
+    if ($id === 3) {
+        expect($ours->validated())->toEqual($theirs->validated());
+    }
+})->with(['valid' => [3], 'invalid' => ['text']]);
+
 it('looks again when the data or the rules change', function () {
     $validator = ValidatorFacade::make(['lines' => [1, 2, 3]], ['lines' => ['array', 'max:2'], 'lines.*' => ['integer']]);
     expect($validator->fails())->toBeTrue();
