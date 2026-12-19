@@ -6,6 +6,8 @@ use App\Enums\TaxReturnStatus;
 use App\Exceptions\Posting\TaxPeriodFiledException;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -16,6 +18,18 @@ use Illuminate\Support\Facades\DB;
  */
 class TaxPeriodLockGuard
 {
+    /**
+     * Every tax code on a document's lines. A line can take two (GST and QST,
+     * say), each filed with its own agency, so either one can be in a filed period.
+     *
+     * @param  Collection<int, covariant Model>  $lines
+     * @return Collection<int, int|null>
+     */
+    public static function codesOn(Collection $lines): Collection
+    {
+        return $lines->pluck('tax_code_id')->toBase()->merge($lines->pluck('secondary_tax_code_id'));
+    }
+
     /**
      * @param  iterable<int|null>  $taxCodeIds  Tax-code IDs touched by the transaction (nulls are ignored).
      */
