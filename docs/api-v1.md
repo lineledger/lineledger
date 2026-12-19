@@ -110,7 +110,8 @@ below). The spec got stricter and more complete:
   PKCE). The key is an ordinary one, limited to the scopes they approved and to
   their own role. Scopes are required: a full-access key can't be requested this
   way. `POST /connect/token` is the one operation that takes no API key, and its
-  refusals carry the new `connect-code-invalid` problem type. See
+  refusals carry the new `connect-code-invalid` problem type, or
+  `connect-link-disabled` where an installation has the link turned off. See
   [§1.4](#14-connect-link-a-key-without-copy-and-paste).
 - **Conditional writes: `ETag` and `If-Match`.** Every record now carries
   `row_version`, `created_at` and `updated_at`, and single-record responses send
@@ -661,6 +662,18 @@ LineLedger never calls an address you supply. The code travels in the person's
 browser; the key travels only in the answer to a request your own server makes, and
 the verifier proves that the server asking is the one that started.
 
+**An installation may have it turned off.** Whoever runs a LineLedger installation can
+switch the connect link off, so keep a field where someone can paste an API key they
+created themselves. Where it is off:
+
+- `/connect/authorize` answers `404` with a short page telling the person that
+  connecting an app by link is turned off and where to create a key. They aren't asked
+  to log in, and their browser never comes back to your `redirect_uri`, so you hear
+  nothing: offer the pasted key on the screen they left from.
+- `POST /connect/token` answers `404` `connect-link-disabled`, also for a code handed
+  out before it was turned off.
+- Keys your app already has keep working until somebody revokes them.
+
 #### The verifier, the challenge and the link
 
 ```php
@@ -786,6 +799,7 @@ expiry.
 | `400` | `connect-code-invalid` | The code is unknown, expired or already used, or the `redirect_uri` or `code_verifier` isn't the approved one. The answer never says which. A wrong `redirect_uri` or `code_verifier` on a good code is recorded in the organization's security log. Start again. |
 | `403` | `insufficient-permission` | The code was right, but the person who approved has since left the organization, been disabled, or lost the permission to create API keys. No key was made. |
 | `403` | `organization-read-only` | The organization became read-only. No key was made. |
+| `404` | `connect-link-disabled` | The connect link is turned off on this installation. No key was made and starting again won't help: ask the person for an API key. |
 | `422` | `validation-failed` | A field is missing or malformed; `errors` says which. The code is untouched, so fix the request and send it again. |
 | `422` | `two-factor-required` | The installation keeps API access behind two-factor authentication and the approver or the organization's owner no longer has it on, or the organization requires it of the approver and they have turned it off. |
 | `429` | `rate-limited` | More than 10 exchanges a minute from your address. Wait `Retry-After` seconds; the code keeps ageing meanwhile. |
@@ -2252,6 +2266,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `403` | `insufficient-scope` | The key is valid but lacks the required scope. |
 | `403` | `insufficient-permission` | The key's creator may not do this in the organization. |
 | `403` | `organization-read-only` | The organization is read-only; its keys can only read. |
+| `404` | `connect-link-disabled` | `POST /connect/token` only: the connect link is turned off on this installation ([§1.4](#14-connect-link-a-key-without-copy-and-paste)). |
 | `404` | `not-found` | No such record **in this company** (also returned for a wrong-role contact). |
 | `405` | `method-not-allowed` | The path doesn't take this method. |
 | `409` | `already-posted` | The document is already posted. |

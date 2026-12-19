@@ -261,6 +261,18 @@ it('answers connect-code-invalid for a connect code that can\'t be swapped for a
     assertProblemShape($response, ProblemType::ConnectCodeInvalid, 400);
 });
 
+it('answers connect-link-disabled where the connect link is turned off', function () {
+    config(['api.connect.enabled' => false]);
+
+    $response = $this->postJson('/api/v1/connect/token', [
+        'code' => 'never-issued',
+        'code_verifier' => str_repeat('a', 43),
+        'redirect_uri' => 'https://shop.example/callback',
+    ]);
+
+    assertProblemShape($response, ProblemType::ConnectLinkDisabled, 404);
+});
+
 it('answers rate-limited with Retry-After, X-RateLimit-* and the RateLimit fields', function () {
     for ($i = 0; $i < 60; $i++) {
         $this->getJson('/api/v1/payment-terms', $this->h)->assertOk();

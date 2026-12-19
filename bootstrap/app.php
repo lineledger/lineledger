@@ -16,6 +16,7 @@ use App\Http\Middleware\EnsureAiFeaturesEnabled;
 use App\Http\Middleware\EnsureApiAbility;
 use App\Http\Middleware\EnsureApiPermission;
 use App\Http\Middleware\EnsureCompanyMembership;
+use App\Http\Middleware\EnsureConnectLinkEnabled;
 use App\Http\Middleware\EnsureEmailIsVerified;
 use App\Http\Middleware\EnsureLegalAcceptance;
 use App\Http\Middleware\EnsurePortalAudience;
@@ -180,6 +181,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(
             AuthenticatesRequests::class,
             ResolvePortalCompany::class,
+        );
+
+        // With the connect link switched off, the page that says so comes before
+        // the login screen, not after it.
+        $middleware->prependToPriorityList(
+            AuthenticatesRequests::class,
+            EnsureConnectLinkEnabled::class,
         );
 
         $middleware->encryptCookies(except: [

@@ -191,6 +191,12 @@ paths:
         means they leaked. So don't retry this call. On anything but a `201`,
         send the person through the connect link again. It takes no
         `Idempotency-Key` for the same reason.
+
+
+        The people who run an installation can turn the connect link off.
+        `/connect/authorize` then shows the person a page that says so, and this
+        call answers `404` `connect-link-disabled` to any code, one handed out
+        before that included. Ask for an API key to paste instead.
       # No API key: the code and its verifier are what the caller has.
       security: []
       requestBody: { $ref: '#/components/requestBodies/ConnectToken' }
@@ -198,6 +204,7 @@ paths:
         '201': { $ref: '#/components/responses/ConnectToken' }
         '400': { $ref: '#/components/responses/ConnectCodeInvalid' }
         '403': { $ref: '#/components/responses/ConnectForbidden' }
+        '404': { $ref: '#/components/responses/ConnectLinkDisabled' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/ConnectTooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -5501,6 +5508,14 @@ components:
         status: 403
         detail: The person who approved this connection may no longer create API keys in the organization.
         message: The person who approved this connection may no longer create API keys in the organization.
+    ConnectLinkDisabledError:
+      summary: The connect link is turned off on this installation
+      value:
+        type: https://ledger.example.com/docs/api/problems/connect-link-disabled
+        title: Connect link turned off
+        status: 404
+        detail: Connecting an app by link is turned off on this LineLedger installation, so no code can be exchanged for a key. Ask the person for an API key they create under Settings → Security → API keys.
+        message: Connecting an app by link is turned off on this LineLedger installation, so no code can be exchanged for a key. Ask the person for an API key they create under Settings → Security → API keys.
     ConnectTooManyRequestsError:
       summary: 'Rate limited: more than 10 exchanges a minute from this address'
       value:
@@ -8487,6 +8502,12 @@ components:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectForbiddenError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectForbiddenError' } } }
       x-problem-types: [insufficient-permission, organization-read-only]
+    ConnectLinkDisabled:
+      description: The people who run this installation have turned the connect link off. Nothing is exchanged, the code is left as it was and no key was made. Sending the person through the link again won't help; ask them for an API key instead.
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectLinkDisabledError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectLinkDisabledError' } } }
+      x-problem-types: [connect-link-disabled]
     ConnectTooManyRequests:
       description: 'Rate limited: more than 10 exchanges a minute from this address. Wait Retry-After seconds.'
       headers:

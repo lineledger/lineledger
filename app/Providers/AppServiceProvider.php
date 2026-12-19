@@ -12,6 +12,7 @@ use App\Exceptions\Security\TwoFactorRequiredException;
 use App\Http\Middleware\AddRateLimitHeaders;
 use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\EnsureCompanyMembership;
+use App\Http\Middleware\EnsureConnectLinkEnabled;
 use App\Http\Middleware\EnsureEmailIsVerified;
 use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureSectionAccess;
@@ -186,6 +187,7 @@ class AppServiceProvider extends ServiceProvider
             EnsureSiteAdmin::class,
             EnsureEmailIsVerified::class,
             EnsureSsoEnabled::class,
+            EnsureConnectLinkEnabled::class,
         ]);
 
         // Mail views escape what they print for HTML only; this escapes it for

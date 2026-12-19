@@ -66,6 +66,10 @@ new #[Title('Documentation — API')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
+            {{ __('The people who run your LineLedger installation can turn the connect link off. The app’s link then shows a page that says so: create an API key as described above and paste it into the app instead. Apps you connected before that keep working.') }}
+        </flux:text>
+
+        <flux:text>
             {{ __('If you are building the app: send the browser to /connect/authorize with app_name, scopes, redirect_uri, state, code_challenge and code_challenge_method=S256, then swap the code your redirect address receives at POST /api/v1/connect/token, with your code_verifier. A code lasts 10 minutes and works once. Scopes are required, so a key with full access cannot be requested this way. The integration guide (docs/api-v1.md in the source, section 1.4) walks through it.') }}
         </flux:text>
 

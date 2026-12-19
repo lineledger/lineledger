@@ -41,6 +41,7 @@ use App\Http\Controllers\SwitchCompanyController;
 use App\Http\Controllers\VerificationDownloadController;
 use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\EnsureCompanyMembership;
+use App\Http\Middleware\EnsureConnectLinkEnabled;
 use App\Http\Middleware\EnsureSectionAccess;
 use App\Http\Middleware\EnsureSectionEnabled;
 use App\Http\Middleware\EnsureSupportEnabled;
@@ -123,8 +124,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 // hasn't chosen the organization yet; the controller validates what the app
 // sent, then hands over to that organization's consent screen
 // (settings.api-keys.connect, below), which is where anything is approved. A
-// guest is sent to sign in and comes back to the same address.
-Route::middleware(['auth', 'verified'])->group(function () {
+// guest is sent to sign in and comes back to the same address. With
+// CONNECT_LINK_ENABLED=false, EnsureConnectLinkEnabled answers first.
+Route::middleware([EnsureConnectLinkEnabled::class, 'auth', 'verified'])->group(function () {
     Route::get('connect/authorize', ConnectAuthorizeController::class)->name('connect.authorize');
 });
 
@@ -560,7 +562,9 @@ Route::prefix('{company}')
         // The consent screen of the connect link (connect.authorize, above):
         // approving creates an API key for this organization, so it takes
         // Create on API keys (RoutePermissionMap), as creating one by hand does.
-        Route::livewire('settings/api-keys/connect', 'pages::settings.api-key-connect')->name('settings.api-keys.connect');
+        Route::livewire('settings/api-keys/connect', 'pages::settings.api-key-connect')
+            ->middleware(EnsureConnectLinkEnabled::class)
+            ->name('settings.api-keys.connect');
 
         // Per-company settings
         Route::livewire('settings/inventory', 'pages::settings.inventory')->name('settings.inventory');

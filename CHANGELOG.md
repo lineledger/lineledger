@@ -141,8 +141,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again. A link must name its scopes, so it can't ask for a full-access key. A code
   lasts 10 minutes and works once; if the same complete exchange is made twice
   within those 10 minutes, the key is revoked, and a wrong attempt on a good code is
-  written to the security log. A new daily `connect:prune` job deletes expired
-  codes. Developers: see "Connect link" in `docs/api-v1.md`. Run the migration (a
+  written to the security log. If you run the installation, `CONNECT_LINK_ENABLED=false`
+  turns the link off for everyone, at whatever step they are; keys that apps already
+  received keep working until they are revoked. A new daily `connect:prune` job deletes
+  expired codes. Developers: see "Connect link" in `docs/api-v1.md`. Run the migration (a
   new `api_connect_codes` table, not included in organization backups, and a
   `connected_app_host` column on `company_api_keys`).
 
