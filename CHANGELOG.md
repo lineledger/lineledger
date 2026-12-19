@@ -156,6 +156,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tax withheld, recovered only on their tax return. The extra amount for dependants on Form
   TD1ON is not included yet. Pay dates before 2027 calculate as before.
 
+- **A second default tax for customers, vendors and membership levels.** Each takes up to two
+  **Default tax codes**, such as GST and QST, as items and accounts already did. Both fill in
+  when you pick the customer or vendor on any form, and on invoices made from time entries
+  and membership dues, on recurring documents and on imported bank transactions. The API
+  reads and writes it as `default_secondary_tax_code_id` on contacts; an update that sends
+  only `default_tax_code_id` keeps the second code unless the first one changes. One
+  migration.
+
+- **Send invoices as a PDF only, with no links.** Settings → Invoices → **What invoice emails
+  contain** chooses between the PDF with a link to view and pay online (the default, as
+  before) and the PDF only. With the PDF only, no sign-in link to the customer portal is
+  created. Payment reminders and recurring invoices emailed automatically follow it too.
+  Estimates keep their link, which customers need to accept or reject. One migration.
+
+- **Your logo on customer emails.** Invoice, reminder, estimate and statement emails show the
+  organization's logo at the top, embedded in the message, in place of its name. It is the
+  document logo, or the sidebar one when there is none. SVG logos are left out, since many
+  mail apps block them, and the name shows instead.
+
+- **CC my business email by default.** A switch in Settings → Invoices ticks the box on
+  invoice and estimate emails, and copies the organization on payment reminders and
+  recurring invoices emailed automatically.
+
+### Changed
+
+- **Tax pickers say a line can take two taxes.** The menu opens with "Pick up to two taxes"
+  and counts them, and once one is picked **+ Add a second tax** shows under it. This is on
+  every form with a tax picker, except for UK organizations, where VAT is a single code.
+
 ### Fixed
 
 - **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
@@ -187,8 +216,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fit. On MySQL a longer one was refused with "This document could not be posted." and no reason.
   It is now a `422` that names the field, and the OpenAPI spec gives the limit as 40. No migration.
 
+- **Voiding the same document twice at once reverses it once.** When two people voided the
+  same invoice, payment or other posted document at the same moment, both could go through
+  and reverse it twice. The second is now told it has already been voided.
+
+- **"CC my business email" copies the organization's address.** On invoices, estimates and
+  customer statements the copy went to the email the sender signs in with. It now goes to the
+  organization's Email address, or the reply-to address in Settings → Invoices when that is
+  blank, or the sender's when both are. The dialog shows the address under the box, and an
+  address already in To, CC or BCC isn't copied twice.
+
+- **A vendor's default expense account fills in on purchase forms.** The vendor form said it
+  pre-fills the account on new bills, but only the bank import and the receipt inbox used it.
+  Picking the vendor now fills it on every line with no account yet, on bills, expenses,
+  cheques, purchase orders, vendor credits and recurring bills, and brings the account's
+  default taxes and Business use %. An account already on a line is never replaced, and an
+  inactive default is skipped. Expenses and cheques now also take the vendor's default tax
+  code, as bills already did.
+
+- **The link under an email's button is a link again.** Invoice, reminder, estimate, statement
+  and pay portal sign-in emails showed the fallback address as raw `[address](address)` text.
+  It is now a link, and the plain-text part shows the address alone.
+
 ### Security
 
+- **API keys follow the payroll rule on journal entries.** Payroll detail in the ledger is
+  for people who can open pay runs, and an API key is now held to that like the person who
+  made it. For a key made by someone who can't open pay runs, `/api/v1/journal-entries` gives
+  the entries of pay runs, payroll cheques and remittances, and the entries that reverse them,
+  as "Payroll" with their number, date, status and totals. The memo, employees and lines are
+  withheld, and opening or changing such an entry answers `403`. Keys made by the Owner or by
+  anyone who can open pay runs, and keys with no recorded creator, work as before. An
+  integration that needs payroll lines needs one of those. No migration.
+- **Bank reconciliations follow the payroll rule too.** For someone who can't open pay runs,
+  payroll cheques and remittances read "Payroll" with their amount on the reconcile page, a
+  finished reconciliation and its CSV, Excel and PDF downloads, as they do in the bank
+  register. Reconciling them works as before.
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
   from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
   on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a

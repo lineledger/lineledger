@@ -113,7 +113,8 @@ new #[Title('Customers')] class extends Component {
 
     public ?int $f_default_terms_id = null;
 
-    public ?int $f_default_tax_code_id = null;
+    /** @var array<int, int|string> Up to two default taxes, first = primary */
+    public array $f_default_tax_code_ids = [];
 
     public ?int $f_preferred_payment_method_id = null;
 
@@ -232,7 +233,7 @@ new #[Title('Customers')] class extends Component {
         $this->f_shipping_postal_code = $c->shipping_postal_code ?? '';
         $this->f_shipping_country = $c->shipping_country ?? '';
         $this->f_default_terms_id = $c->default_terms_id;
-        $this->f_default_tax_code_id = $c->default_tax_code_id;
+        $this->f_default_tax_code_ids = array_values(array_filter([$c->default_tax_code_id, $c->default_secondary_tax_code_id]));
         $this->f_preferred_payment_method_id = $c->preferred_payment_method_id;
         $this->f_credit_limit = $c->credit_limit_cents !== null ? Money::fromCents((int) $c->credit_limit_cents)->toDecimalString() : '';
         $this->f_currency_code = $c->currency_code;
@@ -332,7 +333,8 @@ new #[Title('Customers')] class extends Component {
             'f_shipping_postal_code' => ['nullable', 'string', 'max:255'],
             'f_shipping_country' => ['nullable', 'string', 'max:2'],
             'f_default_terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $this->company->id)],
-            'f_default_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $this->company->id)],
+            'f_default_tax_code_ids' => ['array', 'max:2'],
+            'f_default_tax_code_ids.*' => ['integer', 'distinct', Rule::exists('tax_codes', 'id')->where('company_id', $this->company->id)],
             'f_preferred_payment_method_id' => ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $this->company->id)],
             'f_credit_limit' => ['nullable', 'string', new \App\Rules\MoneyString],
             'f_currency_code' => ['nullable', 'string', Rule::in(array_keys(\App\Support\Currency::selectable()))],
@@ -388,7 +390,8 @@ new #[Title('Customers')] class extends Component {
             'shipping_postal_code' => $validated['f_shipping_postal_code'] ?: null,
             'shipping_country' => mb_strtoupper($validated['f_shipping_country']) ?: null,
             'default_terms_id' => $validated['f_default_terms_id'] ?: null,
-            'default_tax_code_id' => $validated['f_default_tax_code_id'] ?: null,
+            'default_tax_code_id' => $validated['f_default_tax_code_ids'][0] ?? null,
+            'default_secondary_tax_code_id' => $validated['f_default_tax_code_ids'][1] ?? null,
             'preferred_payment_method_id' => $validated['f_preferred_payment_method_id'] ?: null,
             'credit_limit_cents' => trim($validated['f_credit_limit']) !== '' ? Money::fromString($validated['f_credit_limit'])->cents : null,
             'tax_number' => $validated['f_tax_number'] ?: null,
@@ -660,7 +663,7 @@ new #[Title('Customers')] class extends Component {
     #[Computed]
     public function taxCodeOptions()
     {
-        return TaxCode::query()->offeredForSales([$this->f_default_tax_code_id])->orderBy('code')->get(['id', 'code', 'name']);
+        return TaxCode::query()->offeredForSales($this->f_default_tax_code_ids)->orderBy('code')->get(['id', 'code', 'name']);
     }
 
     #[Computed]
@@ -690,7 +693,7 @@ new #[Title('Customers')] class extends Component {
             'f_email', 'f_phone', 'f_mobile',
             'f_billing_line1', 'f_billing_line2', 'f_billing_city', 'f_billing_region', 'f_billing_postal_code', 'f_billing_country',
             'f_shipping_line1', 'f_shipping_line2', 'f_shipping_city', 'f_shipping_region', 'f_shipping_postal_code', 'f_shipping_country',
-            'f_default_terms_id', 'f_default_tax_code_id', 'f_preferred_payment_method_id',
+            'f_default_terms_id', 'f_default_tax_code_ids', 'f_preferred_payment_method_id',
             'f_credit_limit', 'f_currency_code', 'f_locale', 'f_parent_id', 'f_tax_number', 'f_opening_balance', 'f_opening_balance_date',
             'f_notes', 'f_invoice_emails_enabled', 'f_invoice_email_message', 'f_estimate_email_message', 'f_reminder_emails_enabled', 'newAttachments',
         ]);
@@ -907,12 +910,11 @@ new #[Title('Customers')] class extends Component {
                             @endforeach
                         </flux:select>
 
-                        <flux:select wire:model="f_default_tax_code_id" :label="__('Default tax code')">
-                            <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
-                            @foreach ($this->taxCodeOptions as $code)
-                                <flux:select.option :value="$code->id">{{ $code->label() }} — {{ $code->displayName() }}</flux:select.option>
-                            @endforeach
-                        </flux:select>
+                        <flux:field>
+                            <flux:label>{{ __('Default tax codes') }}</flux:label>
+                            <x-tax-picker model="f_default_tax_code_ids" :options="$this->taxCodeOptions" :selected="$f_default_tax_code_ids" :empty="__('— None —')" named test="customer-default-tax" />
+                            <flux:error name="f_default_tax_code_ids" />
+                        </flux:field>
 
                         <flux:select wire:model="f_preferred_payment_method_id" :label="__('Preferred payment method')" data-test="customer-preferred-method">
                             <flux:select.option value="">{{ __('— None —') }}</flux:select.option>

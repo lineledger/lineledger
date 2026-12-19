@@ -14,6 +14,8 @@ info:
     (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`,
     `settings`). A `write` scope implies the matching `read`. A key with no
     scopes has full access. Read endpoints require `:read`; writes require `:write`.
+    Whatever its scopes, a key can do no more than the person who created it may
+    do in the organization.
     Every operation documents the answers it can give: **401** (missing or
     invalid key), **403** (key lacks the scope, or its creator the permission),
     **429** (rate limited) and **500**; **404** on every operation with a record
@@ -1543,7 +1545,7 @@ paths:
       operationId: listJournalEntries
       tags: [Accounting]
       summary: List journal entries
-      description: "Searches: entry_no, memo. from/to filter entry_date. Default order: entry_date descending. No status filter — read is_posted / status on each row."
+      description: "Searches: entry_no, memo. from/to filter entry_date. Default order: entry_date descending. No status filter — read is_posted / status on each row. A payroll entry (a pay run's, a payroll cheque's or a remittance's, or the void of one) is withheld from a key whose creator can't open pay runs: it is listed with its number, date, status and totals, memo reads \"Payroll\", lines is empty, reversed_by_entry_id and reverses_entry_id are null, and search matches its entry_no only."
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
@@ -1582,6 +1584,7 @@ paths:
       operationId: getJournalEntry
       tags: [Accounting]
       summary: Get a journal entry
+      description: "403 for a payroll entry when the key's creator can't open pay runs; updating, posting, voiding and deleting one answer the same."
       responses:
         '200': { $ref: '#/components/responses/JournalEntry' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -3059,6 +3062,7 @@ components:
         shipping_address: { $ref: '#/components/schemas/Address' }
         default_terms_id: { type: [integer, "null"] }
         default_tax_code_id: { type: [integer, "null"] }
+        default_secondary_tax_code_id: { type: [integer, "null"], description: "A second default tax (e.g. QST beside GST). Never set without default_tax_code_id." }
         default_income_account_id: { type: [integer, "null"] }
         notes: { type: [string, "null"] }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
@@ -3091,6 +3095,7 @@ components:
         shipping_address: { $ref: '#/components/schemas/Address' }
         default_terms_id: { type: [integer, "null"], description: "An active payment term." }
         default_tax_code_id: { type: [integer, "null"], description: "An active tax code." }
+        default_secondary_tax_code_id: { type: [integer, "null"], description: "A second active tax code pre-selected beside default_tax_code_id (e.g. QST beside GST); must differ from it. Leave it out of an update to keep the current one, unless default_tax_code_id changes, which clears it." }
         default_income_account_id: { type: [integer, "null"], description: "An active income account." }
         default_expense_account_id: { type: [integer, "null"], description: "An active expense account." }
 
@@ -3763,17 +3768,18 @@ components:
         id: { type: integer }
         entry_no: { type: [string, "null"] }
         entry_date: { type: string, format: date }
-        memo: { type: [string, "null"] }
+        memo: { type: [string, "null"], description: "Reads \"Payroll\", in the server's language, on a payroll entry withheld from the key." }
         is_posted: { type: boolean }
         status: { type: string, enum: [draft, posted, void] }
         total_debits_cents: { type: integer }
         total_credits_cents: { type: integer }
         posted_at: { type: [string, "null"], format: date-time }
         voided_at: { type: [string, "null"], format: date-time }
-        reversed_by_entry_id: { type: [integer, "null"], description: "The reversing entry written when this one was voided." }
-        reverses_entry_id: { type: [integer, "null"], description: "Set on a reversing entry, pointing at the entry it voids." }
+        reversed_by_entry_id: { type: [integer, "null"], description: "The reversing entry written when this one was voided. Null on a withheld payroll entry." }
+        reverses_entry_id: { type: [integer, "null"], description: "Set on a reversing entry, pointing at the entry it voids. Null on a withheld payroll entry." }
         lines:
           type: array
+          description: "Empty, with totals above zero, on a payroll entry withheld from the key: each line of a pay run is what one person was paid."
           items:
             type: object
             properties:

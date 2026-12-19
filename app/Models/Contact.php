@@ -29,7 +29,7 @@ use Illuminate\Support\Facades\DB;
     'is_customer', 'is_vendor', 'is_employee', 'is_donor', 'donor_type', 'is_member', 'is_other_name',
     'billing_line1', 'billing_line2', 'billing_city', 'billing_region', 'billing_postal_code', 'billing_country',
     'shipping_line1', 'shipping_line2', 'shipping_city', 'shipping_region', 'shipping_postal_code', 'shipping_country',
-    'default_terms_id', 'default_tax_code_id', 'default_income_account_id', 'default_expense_account_id',
+    'default_terms_id', 'default_tax_code_id', 'default_secondary_tax_code_id', 'default_income_account_id', 'default_expense_account_id',
     'preferred_payment_method_id', 'credit_limit_cents',
     'currency_code',
     'locale',
