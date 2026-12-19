@@ -133,6 +133,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   daily `idempotency:prune` job deletes expired keys. Run the migration (new
   `api_idempotency_keys` table, not included in organization backups).
 
+- **REST API: batch requests.** An integration can send up to 50 API operations in
+  one call with `POST /api/v1/batch`, so importing a shop's order history no longer
+  crawls along at 60 requests a minute. Each operation is a method, a path and a
+  body, and runs exactly as it would on its own: the same scopes, the same
+  permissions of whoever created the key, the same validation, idempotency,
+  `If-Match` and edit lock, the same audit trail, and the same answer. Each
+  succeeds or fails by itself and nothing is rolled back across operations; the
+  reply lists a status, headers and body for every one. A batch counts as one
+  request against the key's limit, and its operations count against a separate
+  allowance of 600 operations a minute per key; a batch that needs more than is
+  left is refused whole, before anything runs. A batch stops starting operations
+  once it has run for 20 seconds and answers `503 operation-not-run` for the ones
+  it didn't reach, so it always replies in full rather than being cut off by a
+  timeout. It stops the same way once its answers add up to 16 MB, so a batch of
+  large lists can't run the server out of memory after its writes were saved. An
+  operation whose own answer is over 16 MB is reported without it: a read gets
+  `422 response-too-large` (send it on its own), and a write keeps its status and
+  shows the record's id. A batch sent as more than 512 KB of JSON is refused whole,
+  before anything runs. A batch only reaches endpoints that take the API key. To
+  change the limits set `API_BATCH_MAX_OPERATIONS` (50), `API_BATCH_MAX_REQUEST_KB`
+  (512), `API_BATCH_OPERATIONS_PER_MINUTE` (600), `API_BATCH_TIME_BUDGET_SECONDS`
+  (20, which must stay well below PHP's `max_execution_time` and your proxy's
+  timeout) and `API_BATCH_RESPONSE_BUDGET_MB` (16, which must stay below a sixth of
+  PHP's `memory_limit`). The two sizes fit a `memory_limit` of 256M. No migration.
+
 - **REST API: conditional writes and incremental sync.** Every record the API
   serves now carries `row_version`, `created_at` and `updated_at`, and
   single-record responses send `ETag: "<row_version>"`. The version moves on any
@@ -429,6 +454,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   working from what the record was before. Run the migration: a new `api_write_locks`
   table, with one row for each organization that writes over the API (not included in
   organization backups).
+
+- **A list over its limit is refused at once.** A document takes at most 1,000 lines,
+  but every line sent was checked before they were counted: 50,000 empty lines, a
+  150 KB request to the REST API, took up to 15 seconds and 600 MB of memory to be
+  refused, or ended in a server error where PHP may not use that much. The lines are
+  now counted first, for every list with a limit, in the REST API and the web app. The
+  message is the same, without an error for each line after it. Through the REST API,
+  a tax return's `adjustments`, a Flat Rate Scheme's `rates` and the `lines` of a sales
+  order fulfillment had no limit, and now take at most 1,000 as well. No migration.
 
 - **The REST API names a document number that is too long.** Invoice, credit memo and receipt
   numbers, and the receipt number of a refund, were accepted up to 50 characters, but only 40

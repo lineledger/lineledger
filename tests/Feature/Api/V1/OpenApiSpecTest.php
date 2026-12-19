@@ -676,6 +676,19 @@ it('documents Idempotency-Key, its 409 and Idempotent-Replayed on every POST, an
             continue;
         }
 
+        // The one POST that refuses the header. A batch is never stored or
+        // replayed as a whole, so it has no 409 and no Idempotent-Replayed of
+        // its own: each operation carries its key in `idempotency_key`, and
+        // runs through the idempotent route it names.
+        if ($path === '/batch') {
+            expect(in_array($parameter, $refs, true))->toBeFalse("{$label} refuses Idempotency-Key")
+                ->and(array_key_exists('409', $operation['responses']))->toBeFalse("{$label} has no 409 of its own")
+                ->and($spec['components']['schemas']['BatchOperation']['properties'])->toHaveKey('idempotency_key')
+                ->and($spec['components']['schemas']['BatchResult']['properties']['headers']['properties'])->toHaveKey('Idempotent-Replayed');
+
+            continue;
+        }
+
         expect(in_array($parameter, $refs, true))->toBeTrue("{$label} should take Idempotency-Key")
             ->and(array_key_exists('409', $operation['responses']))->toBeTrue("{$label} should document 409");
 

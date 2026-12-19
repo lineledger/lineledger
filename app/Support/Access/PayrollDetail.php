@@ -90,6 +90,15 @@ final class PayrollDetail
     }
 
     /**
+     * Drop the memo sourceTypeOf() keeps for the request: for whatever runs
+     * several requests in one process (the operations of an API batch).
+     */
+    public static function forget(): void
+    {
+        app()->forgetInstance(self::REVERSED_SOURCES);
+    }
+
+    /**
      * Narrow a query on journal entries ($table, or its alias) to those that
      * aren't payroll: no payroll source of their own, and not the reversal of
      * an entry that has one, or of that reversal. The subqueries keep the

@@ -152,6 +152,8 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Generate a separate, narrowly-scoped key per integration, with an expiry, so you can revoke one without breaking the others.') }}</li>
             <li>{{ __('Handle 422 by surfacing the message to the operator; do not auto-retry.') }}</li>
             <li>{{ __('Handle 423 by waiting for Retry-After and retrying a few times — not in a tight loop. If the record is still being edited, queue the change and try again later.') }}</li>
+            <li>{{ __('Importing a backlog? Send it through POST /batch, up to 50 operations and 512 KB of JSON at a time, and give each operation an idempotency_key so a batch that was cut off can simply be sent again.') }}</li>
+            <li>{{ __('Read the status of every entry in a batch\'s reply. 503 operation-not-run means the batch had run for 20 seconds, or its answers had reached 16 MB, before it got to that operation: send it in another batch, without the ones that ran. 422 response-too-large means a list is too large for any batch: send it on its own, or ask for fewer records with per_page.') }}</li>
             <li>{{ __('Idempotency: posting the same invoice twice creates two invoices. Supply your own document number on create — a retried request that would duplicate it gets a 422 instead of a second document.') }}</li>
             <li>{{ __('Read balance_cents off an invoice and unapplied_cents off a receipt instead of doing the arithmetic yourself; the server\'s figures already account for credits and reconciled balances.') }}</li>
         </ul>
@@ -179,13 +181,14 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         {{-- ─────────────── What's new in 1.6.0 for integrators ─────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What\'s new in 1.6.0 for integrators') }}</flux:heading>
         <flux:text>
-            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields or list parameters that used to be ignored (see Line discounts and Exact-match filters below) or changes a receipt that a deposit holds (see deposit_id below). Everything else new is opt-in:') }}
+            {{ __('Nothing was removed or renamed. A request that worked before gets a different answer only if it sent fields or list parameters that used to be ignored (see Line discounts and Exact-match filters below), changes a receipt that a deposit holds (see deposit_id below), or sends more than 1,000 tax return adjustments, flat rates or fulfillment lines, which had no limit. Everything else new is opt-in:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('An enforced contract') }} — {{ __('the OpenAPI 3.2.1 spec is checked against every request and response in the test suite, and gives every operation an operationId, its error responses and examples.') }}</li>
             <li>{{ __('Problem details') }} — {{ __('every error carries type, title, status and detail (RFC 9457) next to message. The type ends in a stable name, such as period-locked, that opens a page explaining it.') }}</li>
             <li><code>Idempotency-Key</code> — {{ __('send one on any POST and a retry returns the stored response instead of creating or posting twice.') }}</li>
             <li><code>GET /me</code> — {{ __('tests a key: the organization it is for, its scopes and expiry, and what it can do with each resource once its scopes and its creator\'s role are both applied.') }}</li>
+            <li><code>POST /batch</code> — {{ __('up to 50 operations in one request, each checked and run as if it had been sent on its own, with a status and a body per operation. A batch counts as one request; its operations count against the key\'s own allowance of 600 a minute.') }}</li>
             <li><code>ETag</code> / <code>If-Match</code> — {{ __('every record carries row_version; send it back as If-Match and a write that would overwrite someone else\'s change is refused with 412.') }}</li>
             <li><code>updated_since</code> — {{ __('every list can return only what changed since your last sync, paged by cursor, and GET /deletions lists what was deleted.') }}</li>
             <li><code>is_active</code> — {{ __('customers, vendors and employees now return it, so a sync can tell when someone was made inactive. An invoice or payment posted to a customer doesn\'t count as a change to them.') }}</li>

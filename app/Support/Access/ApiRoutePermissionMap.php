@@ -96,6 +96,12 @@ final class ApiRoutePermissionMap
             return [];
         }
 
+        // Nor does a batch: each of its operations is dispatched to its own
+        // route and checked against that route's entry here.
+        if ($routeName === 'api.v1.batch') {
+            return [];
+        }
+
         $parts = explode('.', substr($routeName, strlen('api.v1.')));
 
         // Reports: the same activities the web reports and MCP tools ask for.

@@ -2,8 +2,9 @@
 
 A company-scoped REST API over a single organization's books: **full CRUD on 27
 resources**, plus the lifecycle actions (post, void, fulfill, file, complete) that
-drive documents through the general ledger, read-only reports, a sync feed, and
-webhooks that tell you when a record changes.
+drive documents through the general ledger, read-only reports, a sync feed, webhooks
+that tell you when a record changes, and a batch endpoint that takes up to 50 of
+those requests in one call.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
@@ -46,7 +47,8 @@ list filters under "Exact-match filters on lists" below, the sales-line fields u
 read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
 longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
 deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
-below). The spec got stricter and more complete:
+below). Three lists that had no limit take at most 1,000 items (see "A list over its
+limit"). The spec got stricter and more complete:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.
@@ -81,6 +83,12 @@ below). The spec got stricter and more complete:
   a `from` / `to` that isn't a date, used to end in a server error. Each is now a
   `validation-failed` problem naming the parameter, and so is an array `per_page`
   on a list, which was read as 1. A single value behaves as before.
+- **A list over its limit is refused at once.** `lines` and `applications` take at
+  most 1,000 items, and a longer list is a `422` on that field, as before. The items
+  are no longer checked as well, so `errors` has the one message instead of one or
+  more for every item, and the answer takes milliseconds instead of seconds. A tax
+  return's `adjustments`, a Flat Rate Scheme's `rates` and the `lines` of
+  `POST /sales-orders/{id}/fulfill` had no limit; they take at most 1,000 now too.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
   `500` everywhere, `404` wherever there's an id in the path, `422` on every write
   (including a delete refused by a closed period) and `423` where edit locks apply.
@@ -105,6 +113,18 @@ below). The spec got stricter and more complete:
   create or an action, and a retry returns the stored response (marked
   `Idempotent-Replayed: true`) instead of creating or posting twice. See
   [§5.4](#54-retries-and-idempotency).
+- **Batch: `POST /batch`.** Send up to 50 operations in one request. Each is a
+  method, a path and a body, and runs exactly as it would on its own: the same
+  scopes, permissions, validation, idempotency, `If-Match` and edit lock, and the
+  same answer. Each succeeds or fails by itself, and the response lists a status,
+  headers and body per operation. A batch counts as one request against the rate
+  limits; its operations count against the key's own allowance of 600 a minute.
+  A batch stops starting operations after 20 seconds, or once its answers add up
+  to 16 MB, and answers `503` `operation-not-run`, a new problem type, for each one
+  it didn't reach. A read whose own answer is over 16 MB gets `422`
+  `response-too-large`, another new one: send it on its own. The batch itself can be
+  at most 512 KB of JSON.
+  See [§2.7](#27-batch-many-operations-in-one-request).
 - **Conditional writes: `ETag` and `If-Match`.** Every record now carries
   `row_version`, `created_at` and `updated_at`, and single-record responses send
   `ETag: "<row_version>"`. Send it back as `If-Match` on an update, delete or action
@@ -494,6 +514,21 @@ Exceeding either returns `429` with `Retry-After` and `X-RateLimit-*` headers. T
 throttle runs *before* key authentication, so requests with bad keys are limited too
 — which is the point: it caps brute-forcing the key lookup.
 
+A `POST /batch` ([§2.7](#27-batch-many-operations-in-one-request)) counts as **one**
+request against both limits, however many operations it carries. Its operations
+count against a third limit instead:
+
+| Limit | Bucket |
+|---|---|
+| **600 operations / minute** | per API key, for the operations inside batches |
+
+The whole batch is weighed before anything runs. If it has more operations than the
+key has left for the minute, the batch gets `429` with `Retry-After`, and none of
+its operations ran. An operation the batch had no time or room left to start
+([§2.7](#27-batch-many-operations-in-one-request)) doesn't count. (The person who
+runs your LineLedger can change the 600, the 50 operations and the 512 KB of JSON a
+batch may hold, the 20 seconds it may run and the 16 MB it may answer with.)
+
 Every response also carries the IETF httpapi fields, so a client can pace itself
 before it hits the limit:
 
@@ -504,6 +539,15 @@ RateLimit: "key";r=57
 
 `r` is what's left of this key's minute. On a `429`, `RateLimit` adds `t`, the
 seconds until the window resets (the same as `Retry-After`).
+
+A batch's response reports the operations allowance next to the request limit:
+
+```http
+RateLimit-Policy: "key";q=60;w=60, "ip";q=120;w=60, "operations";q=600;w=60
+RateLimit: "key";r=57, "operations";r=550
+```
+
+When it is the operations allowance that refused a batch, `t` is on `"operations"`.
 
 ### 1.3 Check a key
 
@@ -1064,7 +1108,9 @@ for list records such as customers and items.
   `invoices.created` and no `customers.updated`.
 - **One event per record per request.** Several changes to a record in one request
   arrive as one event: `created` if the record was made in it, `deleted` if it was
-  deleted in it, otherwise `updated`.
+  deleted in it, otherwise `updated`. A batch
+  ([§2.7](#27-batch-many-operations-in-one-request)) is one request here: operations
+  that change the same record give one event, sent once the batch has answered.
 - **Only after the change is saved.** A write that is rolled back sends nothing.
 - **Not guaranteed.** The event waits in memory until the request that made the
   change ends; if that process is killed first, the event is never sent. See
@@ -1186,6 +1232,181 @@ record of what happened.
 - **After an organization is restored from a backup**, the copy has no webhook
   endpoints, so that it never calls the original's receivers: register them again.
 
+### 2.7 Batch: many operations in one request
+
+At 60 requests a minute, importing a shop's order history one record at a time is
+slow. **`POST /batch`** takes up to **50 operations** in one request and runs them
+in order, one after another:
+
+```bash
+curl -s -X POST "https://your-host/api/v1/batch" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"operations": [
+        {"method": "POST", "path": "/customers",
+         "body": {"display_name": "Northwind Traders", "email": "ap@northwind.example"},
+         "idempotency_key": "order-1042-customer"},
+        {"method": "POST", "path": "/invoices",
+         "body": {"contact_id": 12, "invoice_date": "2026-05-20", "memo": "Order 1041",
+                  "lines": [{"quantity": "1", "unit_price_cents": 5000, "account_id": 34}]},
+         "idempotency_key": "order-1041-invoice"},
+        {"method": "POST", "path": "/invoices/901/void", "if_match": "\"7\""}
+      ]}'
+```
+
+The answer is `200` with one entry per operation, in the order you sent them. Here
+the customer was created, the invoice was refused because customer 12 doesn't
+exist, and the void went through:
+
+```json
+{
+  "data": [
+    {
+      "status": 201,
+      "headers": { "ETag": "\"1\"" },
+      "body": { "data": { "id": 57, "display_name": "Northwind Traders", "…": "…" } }
+    },
+    {
+      "status": 422,
+      "headers": {},
+      "body": {
+        "type": "https://ledger.example.com/docs/api/problems/validation-failed",
+        "title": "Validation failed",
+        "status": 422,
+        "detail": "The selected contact id is invalid.",
+        "message": "The selected contact id is invalid.",
+        "errors": { "contact_id": ["The selected contact id is invalid."] }
+      }
+    },
+    {
+      "status": 200,
+      "headers": { "ETag": "\"8\"" },
+      "body": { "data": { "id": 901, "status": "void", "…": "…" } }
+    }
+  ]
+}
+```
+
+- **Each operation is the request it describes.** `method` is `GET`, `POST`, `PUT`,
+  `PATCH` or `DELETE`; `path` is what follows `/api/v1` in the request's address,
+  query string included and percent-encoded as in a URL
+  (`/customers?search=acme%20studios&per_page=100`); `body` is the JSON the request
+  would carry, left out when it has none. The operation passes the checks a request
+  of its own passes — the key's scopes, its creator's permissions, validation, the
+  edit lock — and gets the same status, the same body and the same problem
+  ([§6](#6-error-reference)). The batch itself needs no scope.
+- **`idempotency_key` and `if_match`** are that operation's `Idempotency-Key` and
+  `If-Match` headers ([§5.4](#54-retries-and-idempotency),
+  [§2.4](#24-versions-etag-and-if-match)). The keys are the same ones ordinary
+  requests use: an operation sent again on its own with its key is a replay too.
+- **Each operation succeeds or fails by itself.** A failure doesn't stop the ones
+  after it, and nothing is rolled back across operations. `200` only says the batch
+  ran: **read every entry's `status`**.
+- **An entry holds** the operation's `status`, its `headers` and its `body`. The
+  headers are the ones you act on, each present only when the operation sent it:
+  `ETag`, `Retry-After`, `Idempotent-Replayed`, `Deprecation` and `Link`. `body` is
+  `null` where a request of its own would have had none (a `204`).
+- **Operations can't refer to each other.** One can't use the id of a customer that
+  an earlier one created. Create the customers in one batch, then the invoices,
+  with the ids you got back, in the next.
+- **A malformed envelope runs nothing.** It's a `422` whose `errors` name each
+  problem by its place: `operations.3.path`, `operations.0.method`. A path can't be
+  a full URL, contain `..` or name `/batch`, and an operation takes `method`,
+  `path`, `body`, `idempotency_key` and `if_match` and nothing else, so a misspelt
+  `idempotencyKey` is refused rather than ignored.
+- **A batch is at most 512 KB of JSON.** A larger one is refused whole, a `422` on
+  `operations`, before anything runs: split it into smaller batches. Fifty invoices
+  of five lines each are about 40 KB.
+- **A batch stays on the endpoints that take your key.** An operation whose path
+  leads outside `/api/v1`, or to an endpoint that needs no key (`/openapi.json`),
+  is refused with a `422` of its own. The rest of the batch runs.
+- **To retry a batch, send it again.** The batch call takes no `Idempotency-Key`
+  header of its own (that's a `422`). Give every `POST` operation an
+  `idempotency_key` instead: if the connection drops, send the same batch again,
+  and the operations that already ran are replayed (`Idempotent-Replayed: true`)
+  while the rest run.
+- **Rate limits.** A batch is one request; its operations count against the key's
+  allowance of 600 operations a minute ([§1.2](#12-rate-limits)). A batch with more
+  operations than the key has left gets `429` before anything runs.
+- **A batch runs for 20 seconds at most.** The operations run one after another
+  inside the one request, so a batch of 50 invoices takes about as long as posting
+  50 invoices. Once a batch has run for 20 seconds it starts no more operations:
+  the one in progress is finished, and each one not reached is answered in its
+  place with a `503` `operation-not-run` problem and `Retry-After`. It was not run
+  and changed nothing, and it doesn't count against the allowance. Send those
+  again in another batch. Give your HTTP client a timeout of a minute or so.
+- **A batch stops once its answers add up to 16 MB.** Creates and updates answer
+  with a few kilobytes each, so only large reads come near it. From there the batch
+  starts no more operations, and each one not reached is a `503`
+  `operation-not-run` as above; its `detail` says which limit it was. The answer
+  that reached the limit is there in full, so a reply can be nearly 32 MB. Send the
+  operations that weren't run in another batch **without the ones that were**: sent
+  again whole, the batch would fill up at the same place. Very large pages belong
+  outside a batch: ask for each in a request of its own.
+
+#### An answer too large for any batch
+
+An operation whose own answer is over 16 MB has run, but its entry can't hold the
+answer. It says what happened instead, and takes no room from the operations after
+it, which run as usual:
+
+- **A `GET`** is a `422` `response-too-large` problem. Send it as a request of its
+  own, or ask for fewer records at a time (`per_page`).
+- **A write that went through** keeps its `status` and `headers`. Its `body` holds
+  the record's id and a note in `meta`, in place of the record:
+
+  ```json
+  {
+    "status": 201,
+    "headers": { "ETag": "\"1\"" },
+    "body": {
+      "data": { "id": 901 },
+      "meta": {
+        "response_too_large": true,
+        "message": "This operation went through, but its answer is over the 16 MB a batch can hold, so it is left out. Don't send the operation again as a new one: read the record in a request of its own."
+      }
+    }
+  }
+  ```
+
+  `data` is `null` when the answer named no id. The change is saved, so don't send
+  it again under a new key.
+- **A refused operation** (a `422` with a very long list of `errors`) keeps its
+  status, with a `response-too-large` problem in place of its own. Send it as a
+  request of its own to read why.
+
+This goes by the size of the operation's own answer, never by its place in the
+batch, so a replay by `idempotency_key` gives the same entry again, marked
+`Idempotent-Replayed`. The stored answer is complete: send the operation as a
+request of its own with the same `Idempotency-Key` and you get all of it, without
+running it twice.
+
+#### When the batch itself fails
+
+A `200` from `/batch` always carries one entry per operation, and each entry says
+what happened to its operation. Anything else from the batch falls in two groups:
+
+- **`401`, `422`, `429`: nothing ran.** The key, the envelope or the rate limit was
+  refused before the first operation.
+- **A `5xx`, a timeout or a dropped connection: you can't tell from the reply.**
+  The operations ran in order and each was saved as it finished, so the ones at
+  the front of the batch may be in the books and the ones at the back not. This
+  should be rare (the 20-second and 16 MB limits exist so that a slow or a large
+  batch still answers properly), but a server can be restarted halfway, or run out
+  of memory on a single operation that needs nearly all of it.
+
+To find out, and to finish the job, **send the same batch again with the same
+`idempotency_key` on each `POST` operation**. An operation that completed is
+replayed (`Idempotent-Replayed: true`, nothing runs twice) and the others run now,
+except any answered `operation-not-run`: send those in a batch of their own.
+One that was cut off in the middle of saving answers `409`
+`idempotency-request-in-progress` for a while: wait for its `Retry-After` and send
+it again, and if it keeps answering `409`, read the record
+([§5.4](#54-retries-and-idempotency)). An update or a delete has no key; send it
+with `if_match` and a repeat that already went through is refused with `412`
+instead of being applied twice. A `POST` sent without a key can only be checked by
+reading the records back.
+
 ---
 
 ## 3. The resource map
@@ -1238,11 +1459,13 @@ always requiring `{resource}:write`:
 payment against invoices; a sales receipt is a paid sale with no invoice at all
 ([Sales receipts](#sales-receipts)).
 
-Three endpoints sit outside that shape. **`GET /api/v1/me`** tests the key a request
+Four endpoints sit outside that shape. **`GET /api/v1/me`** tests the key a request
 carries: the organization it is for and what it can do ([§1.3](#13-check-a-key)).
 **`GET /api/v1/deletions`** is the feed of deleted records for sync clients
-([§2.5](#25-keeping-in-sync)); it shows only the resources the key can read. Any key
-may call either of those two.
+([§2.5](#25-keeping-in-sync)); it shows only the resources the key can read.
+**`POST /api/v1/batch`** runs up to 50 of the requests above in one call
+([§2.7](#27-batch-many-operations-in-one-request)); each operation needs the scope
+of its own route. Any key may call those three.
 **`GET /api/v1/webhook-endpoints/{id}/deliveries`** is a webhook endpoint's delivery
 log ([§2.6](#26-webhooks)), read with `webhook-endpoints:read`.
 
@@ -1888,6 +2111,9 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 - **Only `POST` takes it.** `PATCH`, `PUT` and `DELETE` ignore the header; send the
   full payload again (an update with the same payload is harmless), and see
   [§4](#4-document-lifecycle) for deletes.
+- **In a batch, the key goes on the operation.** `POST /batch` refuses the header
+  (`422`); each operation carries its own as `idempotency_key`
+  ([§2.7](#27-batch-many-operations-in-one-request)).
 
 **If the server fails after your write was saved** (the process dies between
 saving the document and storing its response), LineLedger knows the write
@@ -2009,7 +2235,9 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `412` | `precondition-failed` | `If-Match` names a version the record no longer has. The response's `ETag` is the current one. |
 | `422` | `idempotency-key-reused` | The `Idempotency-Key` was already used for a different request. |
 | `423` | `record-being-edited` | Someone is editing the record in the web app. Wait `Retry-After` seconds. |
-| `429` | `rate-limited` | Rate limit exceeded. Wait `Retry-After` seconds. |
+| `429` | `rate-limited` | Rate limit exceeded, or a batch with more operations than the key has left for the minute. Wait `Retry-After` seconds. |
+| `503` | `operation-not-run` | Only inside a batch's reply: the batch ran out of time, or its answers reached 16 MB, before starting this operation. Nothing was changed; send it again in another batch, without the operations that ran. |
+| `422` | `response-too-large` | Only inside a batch's reply: this operation's own answer is over 16 MB, so it was left out. Send it as a request of its own. An operation that was refused keeps its own status here instead of `422`. |
 | `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
 
 Another status not listed here (a `413` from a proxy-sized body, say) comes as
@@ -2035,6 +2263,8 @@ Laravel's `message` and `errors`, inside the problem:
 Common causes:
 
 - Missing required field.
+- A list longer than its limit (`maxItems` in the spec: 1,000 `lines` or
+  `applications`). `errors` then names the list and nothing inside it.
 - A foreign key from a **different company** (`contact_id`, `account_id`,
   `tax_code_id`, `terms_id`, `item_id`, `payment_method_id`,
   `deposit_to_account_id`). Every `*_id` is validated against the calling key's
@@ -2154,7 +2384,10 @@ Intentional omissions — call them out if a coder asks. Changes that would brea
 clients (a `DELETE` that deletes instead of voiding, true partial updates, and
 others) are collected for an API v2 and won't arrive in v1.
 
-- **No bulk endpoints.** One document per request.
+- **No all-or-nothing batches.** `POST /batch` sends many requests in one call
+  ([§2.7](#27-batch-many-operations-in-one-request)), but each operation succeeds
+  or fails by itself: nothing is rolled back across them, and one operation can't
+  use the result of another.
 - **No record contents in webhooks, and no guarantee.** An event says which record
   changed, never what it now holds: read the record with your key
   ([§2.6](#26-webhooks)). Events aren't replayed, and one can be lost outright, so

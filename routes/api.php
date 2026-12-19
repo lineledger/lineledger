@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AccountController;
 use App\Http\Controllers\Api\V1\AssetCategoryController;
 use App\Http\Controllers\Api\V1\AssetController;
 use App\Http\Controllers\Api\V1\BankReconciliationController;
+use App\Http\Controllers\Api\V1\BatchController;
 use App\Http\Controllers\Api\V1\BillController;
 use App\Http\Controllers\Api\V1\BillPaymentController;
 use App\Http\Controllers\Api\V1\ChequeController;
@@ -168,4 +169,13 @@ Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api
         // Deleted records, for clients syncing with updated_since. Open to any
         // key: each row is filtered to the resources the key can read.
         Route::get('deletions', [DeletionController::class, 'index'])->name('deletions.index');
+
+        // ---- Batch ----
+        // Up to fifty operations in one request, each dispatched to its own
+        // route above and checked there, so the batch needs no scope of its
+        // own. Operations carry their own idempotency keys; the batch refuses
+        // one, hence no api.idempotency here. And no api.etag: a batch is a
+        // list, which never has one, and looking for one would decode the
+        // whole answer, fifty bodies at once.
+        Route::post('batch', BatchController::class)->name('batch')->withoutMiddleware('api.etag');
     });

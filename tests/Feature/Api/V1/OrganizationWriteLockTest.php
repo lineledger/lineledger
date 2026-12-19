@@ -26,6 +26,7 @@ use App\Support\Api\OrganizationWriteLock;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -169,6 +170,8 @@ it('begins every write route of the API with the organization\'s lock', function
     $write('POST', "bank-reconciliations/{$reconciliation}/complete");
     $write('DELETE', "bank-reconciliations/{$reconciliation}");
 
+    $write('POST', 'batch', ['operations' => [['method' => 'POST', 'path' => '/customers', 'body' => ['display_name' => 'In a batch']]]]);
+
     $routes = collect(Route::getRoutes()->getRoutes())
         ->filter(fn ($route) => str_starts_with((string) $route->uri(), 'api/') && array_diff($route->methods(), ['GET', 'HEAD', 'OPTIONS']) !== []);
 
@@ -192,6 +195,39 @@ it('opens one transaction for a write, beginning with the lock', function (Closu
     'a permanent delete' => [fn () => ($this->write)('DELETE', 'invoices/'.($this->draftInvoice)().'?permanent=true')],
     'a list record deleted' => [fn () => ($this->write)('DELETE', "customers/{$this->customer}")],
 ]);
+
+it('takes the lock for each write of a batch by itself, never for the batch', function () {
+    $invoice = ($this->draftInvoice)();
+    $outside = DB::transactionLevel();
+    $order = [];
+    DB::listen(function (QueryExecuted $query) use (&$order): void {
+        if (WatchApiWriteLocks::isTheLock($query->sql)) {
+            $order[] = 'lock';
+        }
+    });
+    Event::listen(TransactionCommitted::class, function () use (&$order, $outside): void {
+        if (DB::transactionLevel() === $outside) {
+            $order[] = 'commit';
+        }
+    });
+
+    // The invoice is written twice: the second time it is at another version
+    // than when the batch began, and that is the one its own operation read.
+    $this->postJson('/api/v1/batch', ['operations' => [
+        ['method' => 'PATCH', 'path' => "/invoices/{$invoice}", 'body' => $this->invoice],
+        ['method' => 'GET', 'path' => "/invoices/{$invoice}"],
+        ['method' => 'POST', 'path' => "/invoices/{$invoice}/post"],
+        ['method' => 'POST', 'path' => '/invoices', 'body' => ['lines' => []]],
+        ['method' => 'DELETE', 'path' => "/customers/{$this->vendor}"],
+        ['method' => 'POST', 'path' => '/invoices', 'body' => $this->invoice, 'idempotency_key' => 'order-1'],
+    ]], $this->headers)->assertOk()->assertJsonPath('data.*.status', [200, 200, 200, 422, 404, 201]);
+
+    // One turn each, over before the next begins, so another request can have
+    // its own in between. A create takes one even when it is refused (its
+    // transaction is around the validation too); a read, and a record that
+    // isn't there, take none.
+    expect($order)->toBe(['lock', 'commit', 'lock', 'commit', 'lock', 'commit', 'lock', 'commit']);
+});
 
 it('locks only its own organization, and nothing for a read', function () {
     $other = Company::factory()->create();
