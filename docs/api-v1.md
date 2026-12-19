@@ -147,6 +147,14 @@ endpoint requires `{resource}:write`. A key without the scope gets `403`:
 { "message": "This API key is not permitted to perform the \"invoices:write\" action." }
 ```
 
+**A key can do no more than the person who created it.** Whatever its scopes, it is
+held to what that person may do in the organization today (**Settings → Users and
+roles**): an action they can't take answers `403`, and what they can't see is left out
+(`balance_cents` on accounts is `null` without View balance; see also
+[Payroll entries](#payroll-entries)). It stops working when they leave. A key with no
+recorded creator, such as one made from the server's console, has its scopes as its
+only limit.
+
 ### 1.2 Rate limits
 
 Two limits apply, whichever is hit first:
@@ -443,6 +451,35 @@ Posting is atomic with creation: if the post fails (locked period, unbalanced
 entry, zero total), the document the request just created is rolled back too.
 Nothing partial persists.
 
+### Payroll entries
+
+A pay run, a payroll cheque and a payroll remittance each post a journal entry, and so
+does voiding one. As in the web app, only people who can open pay runs see into them, so
+a key made by anyone else gets them **withheld**. `GET /journal-entries` still lists each
+one, and the totals are the real ones, so the debits and credits you add up across
+entries match the ledger:
+
+| Field | On a withheld entry |
+|---|---|
+| `id`, `entry_no`, `entry_date`, `is_posted`, `status`, `posted_at`, `voided_at` | As usual. |
+| `total_debits_cents`, `total_credits_cents` | As usual. |
+| `memo` | `"Payroll"`, in the server's language. |
+| `lines` | `[]` |
+| `reversed_by_entry_id`, `reverses_entry_id` | `null` |
+
+The lines are left out altogether, not just their names: a pay run has a wage line and a
+net-pay line for each employee, so the amounts alone are what people were paid.
+`search` finds a withheld entry by its `entry_no` only. Reading one by id answers `403`,
+and so do `PATCH`, `DELETE`, `post` and `void` on it:
+
+```json
+{ "message": "This is a payroll entry, and the person who created this API key can't open pay runs in the organization." }
+```
+
+An entry with no `lines` and totals above zero is a withheld one. Account balances added
+up from `lines` therefore miss payroll for such a key: read `balance_cents` from
+`GET /accounts` instead, or use a key made by someone who can open pay runs.
+
 ### 4.1 Drafts
 
 `"post": false` on any create leaves the document unposted:
@@ -729,7 +766,7 @@ that `422` tells you the first attempt went through.
 | Status | Meaning |
 |---|---|
 | `401` | Missing, unknown, or revoked API key. |
-| `403` | The key is valid but lacks the required scope. |
+| `403` | The key is valid but lacks the required scope, or the person who created it may not do this (which includes opening a [payroll entry](#payroll-entries) without access to pay runs). |
 | `404` | No such record **in this company** (also returned for a wrong-role contact). |
 | `409` | The operation conflicts with the document's state — already voided, an edit to a posted document that can't repost, a journal entry another document owns, or a delete something still depends on (the body lists `blockers`). |
 | `422` | Validation failed, or the post was rejected (locked period, unbalanced, zero total, filed tax period). |

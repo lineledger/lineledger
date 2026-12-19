@@ -17,6 +17,7 @@ use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureUserHasCompany;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\RecordRequestStart;
+use App\Http\Middleware\RefuseHiddenPayrollEntries;
 use App\Http\Middleware\RejectEditLockedRecords;
 use App\Http\Middleware\RequireTwoFactorConfirmation;
 use App\Http\Middleware\ResolvePortalCompany;
@@ -105,6 +106,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'auth.api_key' => AuthenticateApiKey::class,
             'api.ability' => EnsureApiAbility::class,
             'api.permission' => EnsureApiPermission::class,
+            'api.payroll_detail' => RefuseHiddenPayrollEntries::class,
             'portal.company' => ResolvePortalCompany::class,
             'portal.audience' => EnsurePortalAudience::class,
             'mcp.company' => BindMcpCompany::class,
