@@ -184,12 +184,13 @@ new #[Title('Expense')] class extends Component
     /**
      * Default the memo to the supplier's account number, mirroring the cheque
      * flow, and fill blank lines with their default account and tax. The user
-     * can still overwrite any of it.
+     * can still overwrite any of it. A payee who is only a customer has no
+     * such number (Contact::paymentMemoDefault()).
      */
     protected function afterPayeeSelected(Contact $contact): void
     {
-        if ($this->memo === '' && $contact->account_no) {
-            $this->memo = $contact->account_no;
+        if ($this->memo === '' && ($memo = $contact->paymentMemoDefault()) !== null) {
+            $this->memo = $memo;
         }
 
         $this->fillVendorLineDefaults($contact);

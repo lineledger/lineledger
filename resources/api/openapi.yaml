@@ -61,7 +61,20 @@ info:
     `enum` of sortable columns) and `direction` (`asc` or `desc`, default
     `desc`, applied only together with `sort`). Dated documents also accept
     `from` / `to` on the date named in the description, and documents with a
-    lifecycle accept `status` (each list's own `enum`).
+    lifecycle accept `status` (each list's own `enum`). Lists also take
+    exact-match filters, each its own parameter: a numbered document's own number
+    (`invoice_no`, `sales_receipt_no`, `payment_no`, …), `reference` where the
+    record has one and `vendor_reference` on bills, `contact_id` on a customer's or
+    vendor's documents, `type`, `subtype` and `is_active` on accounts, `email`,
+    `account_no` and `is_active` on contacts, `sku`, `type` and `is_active` on
+    items, and `is_active` on the other list records. `type` and `subtype` take
+    one value or several separated by commas. Filters combine with everything
+    else, `updated_since` included, and, unlike `status` and `sort`, a value a
+    filter can't use is a **422** naming the parameter. Don't filter a sync feed
+    on a field that can change (`is_active`, `status`): a record that stops
+    matching drops out of the feed unseen. No list parameter takes an array
+    (`status[]=posted`), and `from` / `to` must read as dates: either is a
+    **422** naming the parameter.
 
     **Document lifecycle** — `POST` creates and **posts** a document by default;
     send `"post": false` to leave it as a draft. `PATCH` (or `PUT`, an alias)
@@ -137,6 +150,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusSalesOrders' }
+        - { $ref: '#/components/parameters/filterOrderNo' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesOrders' }
         - { $ref: '#/components/parameters/direction' }
@@ -267,6 +282,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusInvoices' }
+        - { $ref: '#/components/parameters/filterInvoiceNo' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortInvoices' }
         - { $ref: '#/components/parameters/direction' }
@@ -417,6 +434,9 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusReceipts' }
+        - { $ref: '#/components/parameters/filterReceiptNo' }
+        - { $ref: '#/components/parameters/filterReference' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortReceipts' }
         - { $ref: '#/components/parameters/direction' }
@@ -547,6 +567,9 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusSalesReceipts' }
+        - { $ref: '#/components/parameters/filterSalesReceiptNo' }
+        - { $ref: '#/components/parameters/filterReference' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesReceipts' }
         - { $ref: '#/components/parameters/direction' }
@@ -678,6 +701,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusCreditMemos' }
+        - { $ref: '#/components/parameters/filterCreditMemoNo' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCreditMemos' }
         - { $ref: '#/components/parameters/direction' }
@@ -848,6 +873,9 @@ paths:
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBills' }
         - { $ref: '#/components/parameters/billType' }
+        - { $ref: '#/components/parameters/filterBillNo' }
+        - { $ref: '#/components/parameters/filterVendorReference' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBills' }
         - { $ref: '#/components/parameters/direction' }
@@ -976,6 +1004,9 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBillPayments' }
+        - { $ref: '#/components/parameters/filterPaymentNo' }
+        - { $ref: '#/components/parameters/filterReference' }
+        - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBillPayments' }
         - { $ref: '#/components/parameters/direction' }
@@ -1106,6 +1137,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusCheques' }
+        - { $ref: '#/components/parameters/filterChequeNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCheques' }
         - { $ref: '#/components/parameters/direction' }
@@ -1239,6 +1271,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusDeposits' }
+        - { $ref: '#/components/parameters/filterDepositNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortDeposits' }
         - { $ref: '#/components/parameters/direction' }
@@ -1367,6 +1400,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTransfers' }
+        - { $ref: '#/components/parameters/filterTransferNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTransfers' }
         - { $ref: '#/components/parameters/direction' }
@@ -1601,6 +1635,9 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterAccountType' }
+        - { $ref: '#/components/parameters/filterAccountSubtype' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAccounts' }
         - { $ref: '#/components/parameters/direction' }
@@ -1687,6 +1724,7 @@ paths:
         - { $ref: '#/components/parameters/perPage' }
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/filterEntryNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortJournalEntries' }
         - { $ref: '#/components/parameters/direction' }
@@ -1816,6 +1854,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusAssets' }
+        - { $ref: '#/components/parameters/filterAssetNo' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAssets' }
         - { $ref: '#/components/parameters/direction' }
@@ -1884,6 +1924,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAssetCategories' }
         - { $ref: '#/components/parameters/direction' }
@@ -1953,6 +1994,9 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterSku' }
+        - { $ref: '#/components/parameters/filterItemType' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortItems' }
         - { $ref: '#/components/parameters/direction' }
@@ -2023,6 +2067,7 @@ paths:
         - { $ref: '#/components/parameters/perPage' }
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/filterAdjustmentNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortStockAdjustments' }
         - { $ref: '#/components/parameters/direction' }
@@ -2145,6 +2190,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxCodes' }
         - { $ref: '#/components/parameters/direction' }
@@ -2213,6 +2259,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxAgencies' }
         - { $ref: '#/components/parameters/direction' }
@@ -2300,6 +2347,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTaxReturns' }
+        - { $ref: '#/components/parameters/filterTaxReturnNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturns' }
         - { $ref: '#/components/parameters/direction' }
@@ -2430,6 +2478,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTaxReturnPayments' }
+        - { $ref: '#/components/parameters/filterPaymentNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturnPayments' }
         - { $ref: '#/components/parameters/direction' }
@@ -2552,6 +2602,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortPaymentTerms' }
         - { $ref: '#/components/parameters/direction' }
@@ -2620,6 +2671,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortPaymentMethods' }
         - { $ref: '#/components/parameters/direction' }
@@ -2886,12 +2938,36 @@ components:
     permanent: { name: permanent, in: query, schema: { type: boolean, default: false }, description: "true deletes the document as if it was never entered, whether draft, posted or voided: it leaves the books and every report, and the audit log keeps the record (204). 409 lists what still depends on it; 422 for a closed period or a filed tax return. Optional `reason` (body or query) is kept with the record. Without it, DELETE voids a posted document (deprecated; use POST …/void)." }
     page: { name: page, in: query, schema: { type: integer, minimum: 1 }, description: "Page number." }
     perPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 }, description: "Items per page (capped at 100)." }
-    from: { name: from, in: query, schema: { type: string, format: date }, description: "Only rows whose document date (named in the list's description) is on or after this date." }
-    to: { name: to, in: query, schema: { type: string, format: date }, description: "Only rows whose document date (named in the list's description) is on or before this date." }
+    from: { name: from, in: query, schema: { type: string, format: date }, description: "Only rows whose document date (named in the list's description) is on or after this date. Text that isn't a date is a 422 on from." }
+    to: { name: to, in: query, schema: { type: string, format: date }, description: "Only rows whose document date (named in the list's description) is on or before this date. Text that isn't a date is a 422 on to." }
     search: { name: search, in: query, schema: { type: string }, description: "Case-insensitive substring match over the columns the list's description names after \"Searches:\"." }
     direction: { name: direction, in: query, schema: { type: string, enum: [asc, desc], default: desc }, description: "Sort direction. Only applied together with a valid sort; any value other than asc is treated as desc." }
     billType: { name: bill_type, in: query, schema: { type: string, enum: [vendor, reimbursement] }, description: "Only bills of this type." }
     accountId: { name: account_id, in: query, schema: { type: integer }, description: "Only reconciliations of this bank or credit-card account." }
+    filterInvoiceNo: { name: invoice_no, in: query, schema: { type: string, minLength: 1 }, description: "Only invoices whose invoice_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on invoice_no." }
+    filterOrderNo: { name: order_no, in: query, schema: { type: string, minLength: 1 }, description: "Only sales orders whose order_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on order_no." }
+    filterReceiptNo: { name: receipt_no, in: query, schema: { type: string, minLength: 1 }, description: "Only receipts whose receipt_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on receipt_no." }
+    filterSalesReceiptNo: { name: sales_receipt_no, in: query, schema: { type: string, minLength: 1 }, description: "Only sales receipts whose sales_receipt_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on sales_receipt_no." }
+    filterCreditMemoNo: { name: credit_memo_no, in: query, schema: { type: string, minLength: 1 }, description: "Only credit memos whose credit_memo_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on credit_memo_no." }
+    filterBillNo: { name: bill_no, in: query, schema: { type: string, minLength: 1 }, description: "Only bills whose bill_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on bill_no." }
+    filterPaymentNo: { name: payment_no, in: query, schema: { type: string, minLength: 1 }, description: "Only payments whose payment_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on payment_no." }
+    filterChequeNo: { name: cheque_no, in: query, schema: { type: string, minLength: 1 }, description: "Only cheques whose cheque_no is exactly this value. Several cheques may have the same one (EFT, DD). Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on cheque_no." }
+    filterDepositNo: { name: deposit_no, in: query, schema: { type: string, minLength: 1 }, description: "Only deposits whose deposit_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on deposit_no." }
+    filterTransferNo: { name: transfer_no, in: query, schema: { type: string, minLength: 1 }, description: "Only transfers whose transfer_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on transfer_no." }
+    filterEntryNo: { name: entry_no, in: query, schema: { type: string, minLength: 1 }, description: "Only journal entries whose entry_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on entry_no." }
+    filterAssetNo: { name: asset_no, in: query, schema: { type: string, minLength: 1 }, description: "Only assets whose asset_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on asset_no." }
+    filterAdjustmentNo: { name: adjustment_no, in: query, schema: { type: string, minLength: 1 }, description: "Only stock adjustments whose adjustment_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on adjustment_no." }
+    filterTaxReturnNo: { name: tax_return_no, in: query, schema: { type: string, minLength: 1 }, description: "Only tax returns whose tax_return_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on tax_return_no." }
+    filterReference: { name: reference, in: query, schema: { type: string, minLength: 1 }, description: "Only records whose reference is exactly this value. A reference is not unique, so several may come back. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on reference." }
+    filterVendorReference: { name: vendor_reference, in: query, schema: { type: string, minLength: 1 }, description: "Only bills whose vendor_reference is exactly this value. The vendor's own number is not unique, so several may come back. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on vendor_reference." }
+    filterContactId: { name: contact_id, in: query, schema: { type: integer, minimum: 1 }, description: "Only documents of this contact (the customer's or vendor's id). An id that matches nothing returns an empty list; a value that isn't a whole number above zero is a 422 on contact_id." }
+    filterIsActive: { name: is_active, in: query, schema: { type: boolean }, description: "Only active records (true) or only inactive ones (false). 1 and 0 are read the same way; anything else is a 422 on is_active." }
+    filterEmail: { name: email, in: query, schema: { type: string, minLength: 1 }, description: "Only contacts whose email is exactly this address. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on email." }
+    filterAccountNo: { name: account_no, in: query, schema: { type: string, minLength: 1 }, description: "Only contacts whose account_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on account_no." }
+    filterSku: { name: sku, in: query, schema: { type: string, minLength: 1 }, description: "Only items whose SKU is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on sku." }
+    filterAccountType: { name: type, in: query, style: form, explode: false, schema: { type: array, minItems: 1, items: { type: string, enum: [asset, liability, equity, income, expense] } }, description: "Only accounts of this type, or of any of several separated by commas (type=income,expense). A value outside the list is a 422 on type." }
+    filterAccountSubtype: { name: subtype, in: query, style: form, explode: false, schema: { type: array, minItems: 1, items: { $ref: '#/components/schemas/AccountSubtype' } }, description: "Only accounts of this subtype, or of any of several separated by commas (subtype=bank,credit_card). A value outside the list is a 422 on subtype." }
+    filterItemType: { name: type, in: query, style: form, explode: false, schema: { type: array, minItems: 1, items: { type: string, enum: [service, non_inventory, other_charge, inventory, bundle, subtotal, discount, payment] } }, description: "Only items of this type, or of any of several separated by commas (type=inventory,non_inventory). A value outside the list is a 422 on type." }
     contact: { name: contact, in: path, required: true, schema: { type: integer } }
     invoice: { name: invoice, in: path, required: true, schema: { type: integer } }
     salesOrder: { name: salesOrder, in: path, required: true, schema: { type: integer } }
@@ -3260,6 +3336,7 @@ components:
         id: { type: integer }
         display_name: { type: string }
         company_name: { type: [string, "null"] }
+        account_no: { type: [string, "null"], description: "Your own reference for the contact, such as its id in an online store; for a vendor, your account number with them. A contact who is both a customer and a vendor has one. The list filters on it exactly (account_no) and searches it." }
         first_name: { type: [string, "null"] }
         last_name: { type: [string, "null"] }
         email: { type: [string, "null"] }
@@ -3279,6 +3356,7 @@ components:
         default_tax_code_id: { type: [integer, "null"] }
         default_secondary_tax_code_id: { type: [integer, "null"], description: "A second default tax (e.g. QST beside GST). Never set without default_tax_code_id." }
         default_income_account_id: { type: [integer, "null"] }
+        default_expense_account_id: { type: [integer, "null"], description: "A vendor's default expense account: the one the app proposes when an imported bank statement line is matched to them." }
         notes: { type: [string, "null"] }
         row_version: { type: integer, minimum: 1, description: Moves on every change to the record or its lines. The ETag is this number in quotes; send it as If-Match to make a write conditional. }
         created_at: { type: [string, 'null'], format: date-time, description: When the record was created (UTC). }
@@ -3287,14 +3365,16 @@ components:
       type: object
       description: >
         The role (customer, vendor, employee) comes from the endpoint the contact
-        is created through, not from the body. account_no and
-        default_expense_account_id are accepted and stored but not echoed in the
-        response.
+        is created through, not from the body. An update replaces the whole
+        contact: a field left out is cleared (only is_active, the two email
+        switches and the two email messages are kept), so read the contact and
+        send it back whole. account_no and default_expense_account_id are
+        returned since 1.6.0; before that, a read-then-update cleared them.
       required: [display_name]
       properties:
         display_name: { type: string, maxLength: 255 }
         company_name: { type: [string, "null"], maxLength: 255 }
-        account_no: { type: [string, "null"], maxLength: 100, description: "Your reference number for this contact." }
+        account_no: { type: [string, "null"], maxLength: 100, description: "Your own reference for the contact, such as its id in an online store; for a vendor, your account number with them, which prefills payment memos. A contact who is both a customer and a vendor has one. Not required to be unique." }
         first_name: { type: [string, "null"], maxLength: 255 }
         last_name: { type: [string, "null"], maxLength: 255 }
         email: { type: [string, "null"], format: email, maxLength: 255 }
@@ -4390,6 +4470,10 @@ components:
             return_net_cents: { type: integer }
             difference_cents: { type: integer, description: "projected_cents less return_net_cents." }
             accepted_difference_cents: { type: integer }
+        excluded_journal_line_ids:
+          type: array
+          description: "The journal lines left off the return. Empty unless set."
+          items: { type: integer }
         outside_scheme_journal_line_ids:
           type: array
           description: "The journal lines accounted for outside the VAT Flat Rate Scheme. Empty unless set; ignored when the agency is not on the scheme. The void of a transaction that an earlier filed return accounted for outside the scheme is outside it without being listed."
@@ -4958,6 +5042,7 @@ components:
           id: 2
           display_name: Acme Studios
           company_name: Acme Studios Inc.
+          account_no: WC-1042
           first_name: null
           last_name: null
           email: billing@acme.example
@@ -4986,6 +5071,7 @@ components:
           default_terms_id: null
           default_tax_code_id: null
           default_income_account_id: null
+          default_expense_account_id: null
           notes: null
           row_version: 1
           created_at: '2026-12-13T14:38:25+00:00'
@@ -4997,6 +5083,7 @@ components:
           - id: 2
             display_name: Acme Studios
             company_name: Acme Studios Inc.
+            account_no: WC-1042
             first_name: null
             last_name: null
             email: billing@acme.example
@@ -5025,6 +5112,7 @@ components:
             default_terms_id: null
             default_tax_code_id: null
             default_income_account_id: null
+            default_expense_account_id: null
             notes: null
             row_version: 1
             created_at: '2026-12-13T14:38:25+00:00'
@@ -6729,6 +6817,7 @@ components:
           net_cents: 143040
           adjustment_journal_entry_id: 31
           reconciliation: null
+          excluded_journal_line_ids: []
           outside_scheme_journal_line_ids: []
           vat_boxes: null
           flat_rate: null
@@ -6758,6 +6847,7 @@ components:
             net_cents: 143040
             adjustment_journal_entry_id: 31
             reconciliation: null
+            excluded_journal_line_ids: []
             outside_scheme_journal_line_ids: []
             vat_boxes: null
             flat_rate: null
@@ -6990,6 +7080,7 @@ components:
       value:
         display_name: Acme Studios
         company_name: Acme Studios Inc.
+        account_no: WC-1042
         email: billing@acme.example
         phone: 604-555-0142
         invoice_emails_enabled: true
@@ -7758,10 +7849,13 @@ components:
   x-ops:
     contactIndex:
       summary: List contacts
-      description: "Searches: display_name, company_name, email. Default order: display_name ascending. No status or date filters."
+      description: "Searches: display_name, company_name, email, account_no. Default order: display_name ascending. No status or date filters."
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
+        - { $ref: '#/components/parameters/filterEmail' }
+        - { $ref: '#/components/parameters/filterAccountNo' }
+        - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortContacts' }
         - { $ref: '#/components/parameters/direction' }

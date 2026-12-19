@@ -98,6 +98,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key gets the usual `401`, and nothing in the answer identifies who created the key.
   No migration.
 
+- **REST API: filter a list instead of downloading it (#287).** Lists take exact-match
+  filters: `type`, `subtype` and `is_active` on accounts
+  (`GET /api/v1/accounts?type=income,expense`); `email`, `account_no` and `is_active`
+  on customers, vendors and employees; `sku`, `type` and `is_active` on items;
+  `contact_id` on invoices, receipts, sales receipts, credit memos, sales orders,
+  bills and bill payments; and `is_active` on tax codes, tax agencies, payment
+  terms, payment methods, assets and asset categories. Every numbered document can be
+  asked for by its own number (`GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042`),
+  payments and sales receipts by `reference` and bills by `vendor_reference`, so an
+  online store can check whether an order is already recorded. These match the whole
+  value, where `search` also matches part of it. They combine with search,
+  sort, paging and `updated_since`. A value a filter can't use is a `422` naming the
+  parameter. These parameter names were ignored until now, so an integration that
+  already sends one gets the filtered list from this release on, or the `422` if its
+  value isn't valid. No migration.
+
+- **A customer number of your own (#346).** A customer's **Account no.** holds your
+  reference for them, such as their ID in an online store. It is on the customer
+  form's Profile tab, in a new optional column of the customer list (the list's new
+  Columns menu also switches Email and Phone on and off), and both the list's search
+  and global search find a customer by it. Over the API it is `account_no`:
+  `GET /api/v1/customers?account_no=…` finds the customer, and `search` matches it.
+  It reuses the field vendors already have, so a contact who is both a customer and
+  a vendor has one account number, and that number still prefills the memo on
+  payments to them. The memo of a cheque, expense or bill payment is prefilled only
+  from a vendor's number, never from the number of someone who is only a customer.
+  No migration.
+
 - **Reports over the REST API.** `GET /api/v1/reports/trial-balance`,
   `profit-and-loss`, `balance-sheet`, `cash-flow`, `general-ledger` (one account,
   paged, with a running balance), `ar-aging`, `ap-aging` and `sales-tax` return
@@ -268,6 +296,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   maximum pensionable earnings, and CPP2 has no exemption. Such a pay also counts as
   pensionable earnings now, for the year to date and for T4 box 26. Pay runs already
   calculated keep their figures.
+
+- **REST API: contacts return `account_no` and `default_expense_account_id`.** Customers,
+  vendors and employees accepted both fields but never sent them back, so an
+  integration that read a contact, changed it and returned the whole record, as the
+  guide says to, cleared them. Both are in every contact response now, and a new test
+  compares what each API request accepts with what its resource returns so it can't
+  recur. The same check found that tax returns never returned
+  `excluded_journal_line_ids`; they do now. No migration.
+
+- **REST API: a malformed list parameter is a `422`, not a server error.** A list
+  called with an array where one value belongs (`?status[]=posted`, and the same for
+  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`, for
+  `bill_type` on bills and for `since` on the deletions feed), or with a `from` or
+  `to` that isn't a date, answered `500`. It now answers `422 validation-failed`
+  naming the parameter. A single value behaves as before. No migration.
 
 - **The interactive API reference on Documentation → API renders again.** It loaded
   Redoc's `latest` bundle, which became Redoc 3. Redoc 3 ships as an ES module, so the

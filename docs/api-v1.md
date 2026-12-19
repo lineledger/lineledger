@@ -37,13 +37,15 @@ and tell us how it goes in
 [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
 
 Nothing was removed or renamed. A request that worked before gets a different answer
-in three cases only. Fields that used to be ignored are now read: the sales-line
-fields under "Line discounts" below, and on a deposit line `class_id`, `location_id`
-and `sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
-`account_id` it also carries). A payment that a deposit holds can no longer be voided
-or re-amounted, and a foreign-currency payment can no longer go on a deposit; both
-used to succeed and leave the books wrong (see "A receipt on a deposit" below). The
-spec got stricter and more complete:
+in these cases only. Parameters and fields that used to be ignored are now read: the
+list filters under "Exact-match filters on lists" below, the sales-line fields under
+"Line discounts", and on a deposit line `class_id`, `location_id` and
+`sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
+`account_id` it also carries). An array sent as `per_page` is refused where it was
+read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
+longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
+deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
+below). The spec got stricter and more complete:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.
@@ -54,6 +56,30 @@ spec got stricter and more complete:
   and, where it has one, its own `status` values. The searched columns follow
   "Searches:" in each list's description. Behaviour is unchanged: an unknown
   `sort` is still ignored, and an unknown `status` still matches nothing.
+- **Exact-match filters on lists.** Ask for what you need instead of paging through
+  everything: `GET /accounts?type=income,expense`, `GET /customers?email=…`,
+  `GET /items?sku=…`, `GET /invoices?contact_id=…`,
+  `GET /sales-receipts?sales_receipt_no=…`. Every numbered document takes its own
+  number (`invoice_no`, `bill_no`, `entry_no`, …); receipts, sales receipts, bill
+  payments and tax return payments take `reference`, and bills `vendor_reference`, so
+  "is this order already recorded?" no longer needs `search`, which also matches part
+  of a number. Accounts take `type`, `subtype`
+  and `is_active`; customers, vendors and employees take `email`, `account_no` and
+  `is_active`; items take `sku`, `type` and `is_active`; invoices, receipts, sales
+  receipts, credit memos, sales orders, bills and bill payments take `contact_id`;
+  tax codes, tax agencies, payment terms, payment methods, assets and asset
+  categories take `is_active`. They combine with `search`, `sort`, paging and
+  `updated_since`. A value a filter can't use is a `422` naming the parameter,
+  where `status` and `sort` stay lenient. **Check this if you upgrade:** these
+  parameter names were ignored before 1.6.0, so a request that already sent one
+  (`?is_active=1`, say) now gets the filtered list, or a `422` if the value isn't
+  valid. See [§2.1](#21-listing-filtering-sorting-pagination).
+- **A malformed list parameter is a `422`, not a `500`.** An array for `status`,
+  `search`, `sort`, `direction`, `from`, `to` or `updated_since`
+  (`?status[]=posted`), for `bill_type` on bills or for `since` on `/deletions`, or
+  a `from` / `to` that isn't a date, used to end in a server error. Each is now a
+  `validation-failed` problem naming the parameter, and so is an array `per_page`
+  on a list, which was read as 1. A single value behaves as before.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
   `500` everywhere, `404` wherever there's an id in the path, `422` on every write
   (including a delete refused by a closed period) and `423` where edit locks apply.
@@ -89,6 +115,17 @@ spec got stricter and more complete:
   [customers](#keeping-customers-in-step-with-another-system).
 - **Contacts return `is_active`.** Customers, vendors and employees always accepted
   it; now they report it too, so a sync can tell when someone was made inactive.
+- **Fixed: contacts return `account_no` and `default_expense_account_id`.** Both
+  were accepted but never returned, so the read-then-update this guide recommends
+  cleared them: you couldn't send back what you were never shown. They are in every
+  contact response now. If you update contacts with 1.5.x or earlier, send both
+  fields yourself. Tax returns likewise now return `excluded_journal_line_ids`
+  (nothing was lost there: an update that leaves it out keeps the saved list).
+- **`account_no` is your number for a customer.** Put the customer's ID in your own
+  system there (a shop's customer number, a CRM id) and look them up with
+  `GET /customers?account_no=…`; `search` matches it too. The web app now shows it
+  on the customer form and, as an optional column, in the customer list, and people
+  can search by it. See [§5.2](#52-create-a-customer).
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
   `sales-tax` return the organization's reports as JSON, in integer cents of the
@@ -590,6 +627,7 @@ description names the searched columns after "Searches:".
 | `search` | Case-insensitive `LIKE` across that resource's text columns (e.g. `invoice_no`, `memo`). |
 | `status` | Exact match on the status column, where the resource has one. |
 | `from` / `to` | Inclusive date range on the resource's document date, where it has one. |
+| Exact-match filters | A parameter named after the field it matches: `contact_id`, `invoice_no`, `type`, `is_active`, … Which list takes which is in the table below. |
 | `sort` + `direction` | Sort by a **whitelisted** column, `asc` or `desc`. An unrecognized `sort` is silently ignored and the resource's default ordering applies. |
 | `updated_since` | Sync feed: only records changed at or after this moment, oldest change first, paged by `cursor` — see [§2.5](#25-keeping-in-sync). `sort` and `direction` are ignored with it. |
 | `cursor` | With `updated_since`: the previous page's `meta.next_cursor`. |
@@ -603,6 +641,75 @@ GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_da
   "data": [ { "id": 901, "invoice_no": "INV-000123", "…": "…" } ],
   "meta": { "current_page": 1, "from": 1, "to": 50, "per_page": 50, "total": 214, "last_page": 5, "path": "…", "links": [ … ] },
   "links": { "first": "…", "last": "…", "prev": null, "next": "…" }
+}
+```
+
+**Exact-match filters** narrow a list to the records whose field is exactly the
+value you send. Each is documented as its own parameter on the list in the spec. A
+list in more than one row takes the filters of each.
+
+| List | Filters |
+|---|---|
+| `accounts` | `type` (`asset`, `liability`, `equity`, `income`, `expense`), `subtype` (`bank`, `accounts_receivable`, … the same values the record returns), `is_active` |
+| `customers`, `vendors`, `employees` | `email`, `account_no`, `is_active` |
+| `items` | `sku`, `type` (`service`, `non_inventory`, `other_charge`, `inventory`, `bundle`, `subtotal`, `discount`, `payment`), `is_active` |
+| `invoices`, `receipts`, `sales-receipts`, `credit-memos`, `sales-orders`, `bills`, `bill-payments` | `contact_id` |
+| every numbered document, `assets` included | its own number, under the name the record returns it: `invoice_no`, `order_no`, `receipt_no`, `sales_receipt_no`, `credit_memo_no`, `bill_no`, `payment_no`, `cheque_no`, `deposit_no`, `transfer_no`, `entry_no`, `asset_no`, `adjustment_no`, `tax_return_no` ([§2.2](#22-document-numbers) says which list has which) |
+| `receipts`, `sales-receipts`, `bill-payments`, `tax-return-payments` | `reference` |
+| `bills` | `vendor_reference` |
+| `tax-codes`, `tax-agencies`, `payment-terms`, `payment-methods`, `assets`, `asset-categories` | `is_active` |
+
+```http
+GET /api/v1/accounts?type=income,expense&is_active=true&sort=code&direction=asc
+GET /api/v1/customers?email=billing@acme.com
+GET /api/v1/invoices?contact_id=42&status=posted&from=2026-01-01
+GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042
+```
+
+- **`type` and `subtype`** take one value or several separated by commas, and
+  return the records matching any of them.
+- **`email`, `account_no`, `sku`, document numbers and references** match the whole
+  value: `?account_no=WC-104` does not match `WC-1042`. Spaces around the value you
+  send are ignored. Unaccented letters match whatever their case. Accented
+  letters follow the database: MySQL ignores their case and accents (`?sku=CAFE`
+  matches `CAFÉ`), SQLite compares them exactly. Use `search` for a partial match.
+- **A text filter can return several records**, so read all that come back. Nothing
+  keeps an `email`, `account_no`, `sku`, `reference` or `vendor_reference` from being
+  used twice, and `cheque_no` often is ("EFT"). The other document numbers are unique
+  in the organization, but on SQLite `INV-1` and `inv-1` count as two numbers, and the
+  filter returns both. Drafts and voided documents are returned too: check `status`,
+  or on a list without one `is_posted`, `posted_at` and `voided_at`.
+- **`is_active`** is `true` or `false` (`1` and `0` work too). Left out, a list
+  returns active and inactive records alike, as it always has.
+- **`contact_id`** is the customer's or vendor's id. An id nobody has returns an
+  empty list. A sales receipt recorded with no customer has no `contact_id`, so no
+  value of the filter returns it.
+- **Filters combine** with each other and with `search`, `status`, `from`/`to`,
+  `sort`, paging and `updated_since` (every condition must hold). Don't filter a
+  sync feed on a field that can change (`is_active`, `status`): a record that
+  stops matching drops out of the feed unseen, so read it whole and filter what
+  you read.
+- **A value a filter can't use is a `422`**, a `validation-failed` problem whose
+  `errors` names the parameter: an unknown `type`, an `is_active` that is neither
+  true nor false, a `contact_id` that isn't a whole number above zero, or an empty
+  value (`?email=`). `status` and `sort` are older and stay lenient: an unknown
+  `status` matches nothing and an unknown `sort` is ignored. A list ignores a
+  filter it doesn't have (`?type=` on customers).
+- **No list parameter takes an array.** `?status[]=posted`, and the same for
+  `search`, `sort`, `direction`, `from`, `to`, `per_page` and `updated_since`, for
+  `bill_type` on bills and for `since` on the deletions feed, is a `422` naming the
+  parameter. So is a `from` or `to` that doesn't read as a date.
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/validation-failed",
+  "title": "Validation failed",
+  "status": 422,
+  "detail": "The type filter must be one of: asset, liability, equity, income, expense. Separate several with commas.",
+  "message": "The type filter must be one of: asset, liability, equity, income, expense. Separate several with commas.",
+  "errors": {
+    "type": ["The type filter must be one of: asset, liability, equity, income, expense. Separate several with commas."]
+  }
 }
 ```
 
@@ -648,7 +755,9 @@ transfers, assets, stock adjustments, tax returns and tax-return payments keep t
 number they were created with. Because a number you supply is unique, it also works
 as a retry guard: create with your own number, and a retried request that would
 duplicate it gets a `422` instead of a second document (see
-[§5.4](#54-retries-and-idempotency)).
+[§5.4](#54-retries-and-idempotency)). To ask whether a number is taken before you
+send it, filter the list by it: `GET /invoices?invoice_no=WEB-1042`
+([§2.1](#21-listing-filtering-sorting-pagination)).
 
 ### 2.3 Journal lines on foreign-currency accounts
 
@@ -770,7 +879,10 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
   [§2.4](#24-versions-etag-and-if-match)).
 - A sync page carries `meta.next_cursor` (and `prev_cursor`) instead of page counts,
   and the order is fixed (`updated_at`, then `id`), so rows can't shift between
-  pages while you read. Other filters (`status`, `from`/`to`, `search`) still apply.
+  pages while you read. Other filters (`status`, `from`/`to`, `search`) still apply,
+  but don't filter a sync feed on a field that can change: a customer made inactive
+  never appears in `?updated_since=…&is_active=true`, so read the feed unfiltered
+  and filter what you read.
 - **`GET /deletions`** lists `{resource, id, document_number, deleted_at}` for every
   record deleted at or after `since`, oldest first, paged by `cursor` (`per_page` up
   to 500). Deleting a posted document lists the journal entries it posted too, and
@@ -800,6 +912,11 @@ curl -s "https://your-host/api/v1/deletions?since=2026-05-21T09:30:00Z" -H "Auth
 
 - **Match on `id`.** Store it with your own record when you create or first match the
   customer. Names and emails change.
+- **To find a customer you haven't matched yet**, filter instead of downloading the
+  list: `GET /customers?account_no=WC-1042` if you stored your own number in
+  `account_no` when you created them ([§5.2](#52-create-a-customer)), or
+  `GET /customers?email=billing@acme.com`. Neither is unique: if more than one
+  comes back, don't guess.
 - **Only real changes appear.** An edit to the customer's details does; an invoice or
   payment posted to them doesn't.
 - **Your own writes appear too.** After you `PATCH` a customer it's in the next run's
@@ -961,8 +1078,9 @@ curl -X POST https://your-host/api/v1/sales-receipts \
 - **`sales_receipt_no` and `reference`.** The number (up to 40 characters, unique in
   the organization) is a good place for the order number of the system the sale came
   from; omit it for the next number in sequence. `reference` (up to 100 characters)
-  takes the payment's own reference, such as the processor's transaction id. Both
-  are searched by `?search=`.
+  takes the payment's own reference, such as the processor's transaction id. To see
+  whether an order is already recorded, filter by either one
+  (`GET /sales-receipts?sales_receipt_no=WEB-1042`); `?search=` finds part of one.
 - **`deposit_to_account_id`** is where the money landed: a bank account, or
   Undeposited Funds when it reaches the bank later as part of a batch (see
   [Card payouts](#card-payouts)). It takes the accounts the web form offers, and a
@@ -1341,11 +1459,32 @@ curl -X POST https://your-host/api/v1/customers \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "Acme Corp",
+    "account_no": "WC-1042",
     "email": "billing@acme.com",
     "invoice_emails_enabled": true,
     "reminder_emails_enabled": true
   }'
 ```
+
+**`account_no` is your own reference for the customer** (up to 100 characters): its
+ID in your shop or CRM. LineLedger stores it, returns it, shows it on the customer
+form and in the customer list's optional Account no. column, and finds the customer
+by it: `GET /customers?account_no=WC-1042` for the exact number, `search` for part
+of one.
+
+```bash
+curl -s "https://your-host/api/v1/customers?account_no=WC-1042" -H "Authorization: Bearer $KEY"
+```
+
+- **It isn't unique.** Nothing stops two customers from having the same number, so
+  check that the filter returned exactly one.
+- **A contact who is both a customer and a vendor has one account number.** On the
+  vendor side the same field is your account number with that supplier, and it
+  prefills the memo on a payment to them. Setting it through `/customers` changes
+  what `/vendors` returns for that contact, and the other way round. The number of
+  a customer who isn't a vendor is never put on a payment.
+- **Send it back on every update.** An update replaces the contact, so leaving
+  `account_no` out clears it, like any other field.
 
 > **Customer emails are opt-in.** `invoice_emails_enabled` and
 > `reminder_emails_enabled` both default to **false**, and LineLedger will not email
@@ -1487,19 +1626,26 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 **If the server fails after your write was saved** (the process dies between
 saving the document and storing its response), LineLedger knows the write
 committed and never runs the request again: the key keeps answering `409`
-until it expires. Read the record — search by your reference or document number,
+until it expires. Read the record — filter by your document number or reference,
 below — to see what was saved before sending it again under a new key.
 
-**Without a key**, a retry may create a duplicate. The fallbacks still work:
-put your own reference in `memo` and search for it before retrying,
+**Without a key**, a retry may create a duplicate. The fallback still works: supply
+the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
+[§2.2](#22-document-numbers)) and filter the list by it before retrying
+([§2.1](#21-listing-filtering-sorting-pagination)). `0` means it isn't there:
 
 ```bash
-curl -s "https://your-host/api/v1/invoices?search=YOUR-REF-123" \
+curl -s "https://your-host/api/v1/invoices?invoice_no=WEB-1042" \
   -H "Authorization: Bearer $KEY" | jq '.meta.total'
 ```
 
-or supply the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
-[§2.2](#22-document-numbers)). Numbers are unique per organization, so a retry
+If you leave the number to the server, filter by your own `reference` on a receipt,
+sales receipt, bill payment or tax return payment, or by `vendor_reference` on a
+bill. A record with neither, such as a sales order, has only `memo`: put your
+reference there and `search` for it, then compare the whole memo, because `search`
+also matches part of a longer one.
+
+Numbers are unique per organization (`cheque_no` is not), so a retry
 that would create the document a second time fails with `422` on that field, and
 that `422` tells you the first attempt went through.
 
@@ -1767,7 +1913,7 @@ When validating `*_id` fields you'll see referenced in payloads:
 
 | Field | Table | Where it comes from |
 |---|---|---|
-| `account_id`, `default_income_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
+| `account_id`, `default_income_account_id`, `default_expense_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
 | `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. |
 | `terms_id`, `default_terms_id` | `payment_terms` | **Settings → Lists → Payment terms**, or `/api/v1/payment-terms`. |
 | `item_id` | `items` | **Settings → Lists → Items**, or `/api/v1/items`. The MCP `items-catalog-tool` reports the id as `API id`. |
@@ -1779,3 +1925,10 @@ When validating `*_id` fields you'll see referenced in payloads:
 
 All of these are scoped per company; an ID is only valid for the
 company that owns the API key making the call.
+
+To find an id without paging through a whole list, filter it
+([§2.1](#21-listing-filtering-sorting-pagination)): `GET /accounts?type=income`,
+`GET /accounts?subtype=bank`, `GET /items?sku=WID-1`,
+`GET /customers?email=billing@acme.com`. And once you have a contact's id,
+`contact_id` narrows that contact's invoices, receipts, sales receipts, credit memos,
+sales orders, bills or bill payments.

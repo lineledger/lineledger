@@ -23,6 +23,7 @@ class ContactResource extends JsonResource
             'id' => $this->id,
             'display_name' => $this->display_name,
             'company_name' => $this->company_name,
+            'account_no' => $this->account_no,
             'first_name' => $this->first_name,
             'last_name' => $this->last_name,
             'email' => $this->email,
@@ -56,6 +57,7 @@ class ContactResource extends JsonResource
             'default_tax_code_id' => $this->default_tax_code_id,
             'default_secondary_tax_code_id' => $this->default_secondary_tax_code_id,
             'default_income_account_id' => $this->default_income_account_id,
+            'default_expense_account_id' => $this->default_expense_account_id,
             'notes' => $this->notes,
             ...$this->versionFields(),
         ];

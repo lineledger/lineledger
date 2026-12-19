@@ -8,6 +8,7 @@ use App\Models\CompanyApiKey;
 use App\Services\Access\PermissionResolver;
 use App\Support\Access\ApiRoutePermissionMap;
 use App\Support\Api\IsoTimestamp;
+use App\Support\Api\SingleValueParameters;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -26,6 +27,9 @@ class DeletionController extends ApiController
             ->whereIn('resource', $this->readableResources())
             ->orderBy('deleted_at')
             ->orderBy('id');
+
+        // `?since[]=…` can't be read as a timestamp: a 422 on since.
+        SingleValueParameters::refuseArrays($request, 'since');
 
         if ($request->has('since')) {
             $query->where('deleted_at', '>=', IsoTimestamp::toDatabase((string) $request->query('since', ''), 'since'));

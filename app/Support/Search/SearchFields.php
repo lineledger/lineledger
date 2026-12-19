@@ -11,6 +11,10 @@ use Illuminate\Database\Eloquent\Builder;
  * Numbers are always searched. Everything else is the record's "detail" —
  * which a $detailScope can narrow (e.g. to journal entries a viewer may read
  * the memo of), leaving the number searchable either way.
+ *
+ * Where it is the number a viewer may not see on every record (a contact's
+ * account number), a $numberScope narrows which records' numbers are searched
+ * and leaves the detail searchable either way.
  */
 final readonly class SearchFields
 {
@@ -22,6 +26,7 @@ final readonly class SearchFields
      * @param  array<string, list<string>>  $relationAmounts  relation => its cents columns
      * @param  string|null  $date  the record's date column
      * @param  (Closure(Builder<*>): mixed)|null  $detailScope  narrows which records' detail is searched
+     * @param  (Closure(Builder<*>): mixed)|null  $numberScope  narrows which records' numbers are searched
      */
     public function __construct(
         public array $numbers = [],
@@ -31,6 +36,7 @@ final readonly class SearchFields
         public array $relationAmounts = [],
         public ?string $date = null,
         public ?Closure $detailScope = null,
+        public ?Closure $numberScope = null,
     ) {}
 
     /**
@@ -48,6 +54,7 @@ final readonly class SearchFields
             relationAmounts: $this->relationAmounts,
             date: $this->date,
             detailScope: $scope,
+            numberScope: $this->numberScope,
         );
     }
 }
