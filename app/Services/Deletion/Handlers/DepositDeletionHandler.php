@@ -47,6 +47,9 @@ final class DepositDeletionHandler extends DocumentDeletionHandler
 
         $lines = DB::table('deposit_lines')->where('deposit_id', $document->getKey())->get(['customer_receipt_id', 'sales_receipt_id']);
 
-        app(DepositedReceipts::class)->markChanged(DepositedReceipts::idsOn($lines->map(fn (object $line): array => (array) $line)));
+        app(DepositedReceipts::class)->markChanged(
+            DepositedReceipts::idsOn($lines->map(fn (object $line): array => (array) $line)),
+            (int) $document->getAttribute('company_id'),
+        );
     }
 }

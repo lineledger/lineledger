@@ -42,7 +42,7 @@ class WebhookEndpointController extends ApiController
 
     public function index(Request $request): AnonymousResourceCollection
     {
-        $query = $this->endpoints();
+        $query = WebhookEndpoint::query();
 
         $this->applyApiListFilters($query, $request, ListConfig::for('webhook-endpoints'));
 
@@ -120,27 +120,11 @@ class WebhookEndpointController extends ApiController
     {
         $readable = ApiReadableResources::forKey($this->apiKey() ?? abort(401), $this->company());
 
-        $query = $this->deliveriesOf($webhookEndpoint)
+        $query = $webhookEndpoint->deliveries()->getQuery()
+            ->orderByDesc('id')
             ->where(fn (Builder $visible) => $visible->whereNull('resource')->orWhereIn('resource', $readable));
 
         return WebhookDeliveryResource::collection($this->paginateApi($query, $request));
-    }
-
-    /**
-     * This organization's endpoints, as the plain model query the shared list
-     * filters take.
-     */
-    private function endpoints(): Builder
-    {
-        return WebhookEndpoint::query();
-    }
-
-    /**
-     * An endpoint's deliveries, newest first, as the query the pager takes.
-     */
-    private function deliveriesOf(WebhookEndpoint $endpoint): Builder
-    {
-        return $endpoint->deliveries()->getQuery()->orderByDesc('id');
     }
 
     private function apiKey(): ?CompanyApiKey

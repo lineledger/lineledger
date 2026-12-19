@@ -161,7 +161,7 @@ below). The spec got stricter and more complete:
   the deposit (or delete the deposit) first. Its other fields can still change.
   Before, those requests succeeded and left the bank holding money for a sale that
   was gone or another size. `row_version` and `updated_at` now move when a deposit
-  takes or releases a receipt, so `If-Match` and `updated_since` see it.
+  takes or releases a receipt, so `If-Match`, `updated_since` and webhooks see it.
 - **Foreign-currency receipts don't go through Undeposited Funds.** Putting a
   foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
   could only clear the foreign figure, not the home value Undeposited Funds holds, and
@@ -995,8 +995,10 @@ for list records such as customers and items.
   import, a recurring document: the event is the same.
 - **`updated` means `row_version` moved** ([§2.4](#24-versions-etag-and-if-match)).
   Posting, voiding, a payment applied to an invoice and a change to its lines all
-  move it. A cached balance recomputed from the ledger doesn't, so an invoice posted
-  to a customer sends `invoices.created` and no `customers.updated`.
+  move it. So does a deposit taking or releasing a payment or a sales receipt, which
+  sends `receipts.updated` or `sales-receipts.updated`. A cached balance recomputed
+  from the ledger doesn't, so an invoice posted to a customer sends
+  `invoices.created` and no `customers.updated`.
 - **One event per record per request.** Several changes to a record in one request
   arrive as one event: `created` if the record was made in it, `deleted` if it was
   deleted in it, otherwise `updated`.

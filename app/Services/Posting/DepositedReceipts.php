@@ -7,6 +7,7 @@ use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\DepositLine;
 use App\Models\SalesReceipt;
+use App\Services\Webhooks\WebhookEventRecorder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -118,8 +119,9 @@ final class DepositedReceipts
      * through after it, and a sync has to see the receipt again.
      *
      * @param  array{customer: list<int>, sales: list<int>}  $ids
+     * @param  int  $companyId  the deposit's organization, which is the receipts' too
      */
-    public function markChanged(array $ids): void
+    public function markChanged(array $ids, int $companyId): void
     {
         foreach ([CustomerReceipt::class => $ids['customer'], SalesReceipt::class => $ids['sales']] as $model => $keys) {
             if ($keys === []) {
@@ -133,6 +135,11 @@ final class DepositedReceipts
                 'row_version' => DB::raw('row_version + 1'),
                 $instance->getUpdatedAtColumn() => $instance->freshTimestampString(),
             ]);
+
+            // …and tell webhooks, which hear of a version move from the model.
+            foreach ($keys as $key) {
+                WebhookEventRecorder::captureUpdatedById($model, $companyId, $key);
+            }
         }
     }
 

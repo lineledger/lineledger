@@ -225,8 +225,8 @@ it('covers every API resource, and reads real rules and real fields', function (
 
     // Each request file has a resource and a model behind it; a rename that
     // stopped the scan from finding them mustn't read as a pass.
-    expect(count($resources))->toBeGreaterThanOrEqual(24)
-        ->and($resources)->toContain('SalesReceipt');
+    expect(count($resources))->toBeGreaterThanOrEqual(25)
+        ->and($resources)->toContain('SalesReceipt', 'WebhookEndpoint');
 
     foreach ($resources as $resource) {
         expect(class_exists("App\\Http\\Resources\\Api\\V1\\{$resource}Resource"))->toBeTrue("{$resource}Resource")
@@ -247,6 +247,12 @@ it('covers every API resource, and reads real rules and real fields', function (
         ->and(roundTripAccepted('Deposit'))->toContain('lines.*.sales_receipt_id', 'lines.*.class_id')
         ->and(roundTripReturned('Deposit'))->toContain('lines.*.sales_receipt_id', 'lines.*.customer_receipt_id')
         ->and(roundTripReturned('TaxReturn'))->toContain('adjustments.*.kind')
+        // A webhook endpoint returns all it accepts. Its signing secret is no
+        // input: the server makes it and shows it on create and rotate only,
+        // so there is nothing write-only to list for it.
+        ->and(roundTripAccepted('WebhookEndpoint'))->toEqualCanonicalizing(['url', 'description', 'events', 'status'])
+        ->and(roundTripReturned('WebhookEndpoint'))->toContain('url', 'description', 'events', 'status', 'paused_reason', 'failing_since')
+        ->and(roundTripReturned('WebhookEndpoint'))->not->toContain('secret')
         ->and(ROUND_TRIP_COMPARES_LINES)->toBeTrue();
 });
 

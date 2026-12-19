@@ -7936,6 +7936,7 @@ components:
             tax-return-payments: { read: false, create: false, update: false, delete: false }
             payment-terms: { read: false, create: false, update: false, delete: false }
             payment-methods: { read: false, create: false, update: false, delete: false }
+            webhook-endpoints: { read: false, create: false, update: false, delete: false }
             reports: { read: true, create: false, update: false, delete: false }
           report_access:
             trial-balance: false
