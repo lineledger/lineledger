@@ -270,7 +270,7 @@ it('refuses a whole refund it can no longer copy line for line, and takes the li
     $written = ($this->written)();
 
     expect(fn () => ($this->refund)($receipt))
-        ->toThrow(ValidationException::class, 'This sales receipt can no longer be copied line for line: an item or tax code on it has changed since the sale. Send the lines to refund, or record a credit memo and refund that.')
+        ->toThrow(ValidationException::class, 'This sales receipt can no longer be refunded whole: an item or tax code on it has changed since the sale, so its lines can\'t be copied as they were. Send the lines to refund instead, through the API.')
         ->and(($this->written)())->toBe($written);
 
     ['credit_memo' => $creditMemo] = ($this->refund)($receipt, ['lines' => [['description' => 'Teapot and gift wrap', 'quantity' => '1', 'unit_price_cents' => 8500, 'account_id' => $this->sales->id]]]);
@@ -425,6 +425,9 @@ it('refuses lines that come to nothing, or none at all', function () {
     $receipt = ($this->mugs)();
 
     expect(fn () => ($this->refund)($receipt, ['lines' => []]))
+        ->toThrow(ValidationException::class, 'Send at least one line to refund, or leave the lines out to refund the whole sales receipt.')
+        // A caller whose lines went missing must not give the whole sale back.
+        ->and(fn () => ($this->refund)($receipt, ['lines' => null]))
         ->toThrow(ValidationException::class, 'Send at least one line to refund, or leave the lines out to refund the whole sales receipt.')
         ->and(fn () => ($this->refund)($receipt, ['lines' => [['description' => 'Nothing', 'quantity' => '1', 'unit_price_cents' => 0, 'account_id' => $this->sales->id]]]))
         ->toThrow(ValidationException::class, 'The lines to refund must come to more than zero.');
@@ -675,6 +678,52 @@ it('keeps the credit memo of a refund within the sale it gives back', function (
 
     expect($plain->sales_receipt_id)->toBeNull()
         ->and((int) $plain->total_cents)->toBe(1_000_000);
+});
+
+it('keeps a refund dated on or after its sale, whichever of them is redated', function () {
+    $receipt = ($this->mugs)();
+    ['credit_memo' => $creditMemo, 'receipt' => $refund] = ($this->refund)($receipt);
+
+    $lines = [['description' => 'Ceramic mug', 'quantity' => '2', 'unit_price_cents' => 2400, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id]];
+    $dateMemo = function (string $date) use ($creditMemo, $lines): void {
+        app(CreditMemoPoster::class)->repost(app(SaveCreditMemo::class)->handle(['contact_id' => $this->customer->id, 'credit_memo_date' => $date, 'lines' => $lines], $creditMemo->fresh()));
+    };
+    $dateSale = function (string $date) use ($receipt, $lines): void {
+        app(SalesReceiptPoster::class)->repost(app(SaveSalesReceipt::class)->handle(['contact_id' => $this->customer->id, 'receipt_date' => $date, 'deposit_to_account_id' => $this->uf->id, 'lines' => $lines], $receipt->fresh()));
+    };
+
+    // The sale is dated 2026-05-20 and its refund 2026-05-25.
+    expect(fn () => $dateMemo('2026-05-19'))
+        ->toThrow(ValidationException::class, "This credit memo refunds sales receipt {$receipt->sales_receipt_no}, dated 2026-05-20, so it can't be dated before that.")
+        ->and(fn () => $dateSale('2026-05-26'))
+        ->toThrow(ValidationException::class, "Credit memo {$creditMemo->credit_memo_no}, dated 2026-05-25, refunds this sales receipt, so the sale can't be dated after that.")
+        ->and($creditMemo->fresh()->credit_memo_date->toDateString())->toBe('2026-05-25')
+        ->and($receipt->fresh()->receipt_date->toDateString())->toBe('2026-05-20');
+
+    // The same day is fine, from either side.
+    $dateMemo('2026-05-20');
+    expect($creditMemo->fresh()->credit_memo_date->toDateString())->toBe('2026-05-20');
+
+    // With the credit memo moved on, the card refund still holds the sale.
+    $dateMemo('2026-06-30');
+
+    expect(fn () => $dateSale('2026-05-26'))
+        ->toThrow(ValidationException::class, "Refund {$refund->receipt_no}, dated 2026-05-25, pays this sales receipt back, so the sale can't be dated after that.");
+
+    $dateSale('2026-05-25');
+
+    // The poster holds the line for a caller that skips the Action.
+    $receipt->fresh()->forceFill(['receipt_date' => '2026-07-01'])->save();
+    expect(fn () => app(SalesReceiptPoster::class)->repost($receipt->fresh()))->toThrow(ValidationException::class);
+    $receipt->fresh()->forceFill(['receipt_date' => '2026-05-25'])->save();
+
+    // Once the refund is undone, nothing ties the two dates together.
+    app(ReceiptPoster::class)->void($refund->fresh());
+    app(CreditMemoPoster::class)->void($creditMemo->fresh());
+    $dateSale('2026-07-01');
+
+    expect($receipt->fresh()->receipt_date->toDateString())->toBe('2026-07-01')
+        ->and(($this->sound)())->toBe(0);
 });
 
 it('moves the sales receipt\'s version whenever one of its refunds is made, voided or deleted', function () {

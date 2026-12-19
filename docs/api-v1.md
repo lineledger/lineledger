@@ -101,7 +101,8 @@ used to succeed and leave the books wrong. The spec got stricter and more comple
 - **Refund a sales receipt in one call.** `POST /sales-receipts/{id}/refund` gives a
   paid sale back, whole or line by line. It writes and posts two documents in one
   transaction: a credit memo for what is refunded, and the card refund that pays that
-  credit memo back (a receipt with a negative amount), and returns both. The sales
+  credit memo back (a receipt with a negative amount), and returns both. Leave `lines`
+  out to refund the whole sale; `null` or an empty list is a `422`. The sales
   receipt then reports `refunded_cents` and its `refunds`, refuses a refund of more
   than it has left, and can't be voided, deleted or edited below what was refunded
   until the refund is undone; a credit memo made this way reports `sales_receipt_id`.
@@ -465,7 +466,7 @@ seconds until the window resets (the same as `Retry-After`).
 | Content type | `application/json` for both request and response |
 | Money | All money fields are **integer cents** (e.g. `total_cents: 10500` = $105.00). Never floats. |
 | Quantities | Strings, up to 4 decimal places (e.g. `"quantity": "1.5"`). |
-| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
+| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price, except when you edit the credit memo of a [refunded sales receipt](#refunding-a-sales-receipt), which has that sale's lines. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
 | Prices that include tax | On an invoice, sales receipt or credit memo, `prices_include_tax: true` makes every `unit_price_cents` a price **including** tax. A line's total is then exactly quantity × price (plus its markup, less its discount), the tax is taken out of that amount instead of added to it, and `amount_cents` is the gross amount. `line_subtotal_cents`, `subtotal_cents`, `tax_cents` and `total_cents` mean what they always do. Default `false`; an update that leaves it out keeps the document's setting. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
 | Tax as charged | On a line of those three documents, `tax_override_cents` and `secondary_tax_override_cents` are the tax for `tax_code_id` and `secondary_tax_code_id` exactly as another system charged it, used in place of the computed amount. Each needs its tax code on the same line and takes the line's sign (zero is always allowed). Left out, the tax is worked out from the rate, as it always was. |
@@ -942,10 +943,11 @@ Between them the refunded income and tax are gone, the money has left the accoun
 and the customer owes and is owed nothing. If either can't be posted (a closed
 period, a filed tax period), neither is written.
 
-**The whole sale.** Send no `lines`. The credit memo takes the receipt's own lines,
+**The whole sale.** Leave `lines` out. The credit memo takes the receipt's own lines,
 with their discounts, tax codes, stated taxes and `prices_include_tax`, so it comes
 to the receipt's `total_cents` to the cent. This works only while nothing has been
-refunded yet. The receipt below was a guest checkout, so the refund names the
+refunded yet. Only a missing `lines` means the whole sale: `null`, `""` and `[]` are a
+`422`, so a client that lost its lines doesn't give everything back. The receipt below was a guest checkout, so the refund names the
 customer the credit memo is recorded against:
 
 ```bash
@@ -1040,6 +1042,10 @@ The sales receipt then shows what has gone back and which documents did it:
   `total_cents` less its `refunded_cents`; more is a `422` on `lines`, and nothing is
   written. Once part of a receipt has been refunded, a call with no `lines` is a
   `422` too: name what is left.
+- **Refund a sale one way only.** What counts as refunded is what this call refunded. A
+  credit memo created with `POST /credit-memos` is never tied to a sales receipt, even
+  when it is for the same goods, so it isn't in `refunded_cents`, and the sale could
+  still be refunded whole on top of it.
 - **The customer.** A credit memo is recorded against a customer. A receipt that has
   one is refunded to that customer: leave `contact_id` out, or send the same id
   (another is a `422`). A receipt with none, such as a guest checkout, needs
@@ -1055,7 +1061,9 @@ The sales receipt then shows what has gone back and which documents did it:
   on the refund receipt. `credit_memo_no` and `receipt_no` number the two documents;
   left out, each takes the next number in its sequence. `memo` is kept on both, and
   defaults to "Refund of sales receipt" and the receipt's number. `refund_date` is
-  the date of both, and can't be before the sale.
+  the date of both, and can't be before the sale. That holds afterwards too: moving the
+  credit memo to a day before the sale, or the sale to a day after its refund, is a `422`
+  on `credit_memo_date` or `receipt_date` that names the other document.
 - **Scopes and permissions.** The key needs `sales-receipts:write`, and nothing for
   the credit memo and the receipt the call writes (reading them back later needs
   `credit-memos:read` and `receipts:read`, or `sales:read`). The person who created
@@ -1076,7 +1084,10 @@ The sales receipt then shows what has gone back and which documents did it:
   receipt for good, delete those two for good first.
 - **The credit memo is an ordinary one.** It can be read, printed and edited like any
   other, except that its total can't be raised past what the sale has left to refund
-  (`422`).
+  (`422`), nor its date moved before the sale's. Like any refunded credit memo, it can't
+  move to another customer while its refund stands (`422` on `contact_id`). A sale with a
+  coupon or gift-card line gives it a line with a negative `unit_price_cents`, and unlike
+  other credit memos it accepts one back on `PUT`/`PATCH`.
 - **Stock is not moved.** A credit memo changes what is owed, not what is on the
   shelf. When the goods come back too, record a stock adjustment
   (`POST /stock-adjustments`) for the quantity at what it cost: that puts it back on

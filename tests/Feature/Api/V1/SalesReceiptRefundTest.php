@@ -249,7 +249,6 @@ it('refuses a second whole refund', function () {
 it('checks the lines of a part refund as it checks a sales receipt\'s', function () {
     $sale = ($this->sale)();
 
-    ($this->refund)($sale['id'], ['lines' => []])->assertStatus(422)->assertJsonValidationErrors('lines');
     ($this->refund)($sale['id'], ['lines' => [['description' => 'No price or account', 'quantity' => '1']]])
         ->assertStatus(422)->assertJsonValidationErrors(['lines.0.unit_price_cents', 'lines.0.account_id']);
     ($this->refund)($sale['id'], ['lines' => [['description' => 'Returned', 'quantity' => '0', 'unit_price_cents' => 2400, 'account_id' => $this->income->id]]])
@@ -266,6 +265,32 @@ it('checks the lines of a part refund as it checks a sales receipt\'s', function
 
     expect(($this->written)())->toBe([0, 0, 1]);
 });
+
+it('takes only a missing lines for the whole sale', function (mixed $lines) {
+    $sale = ($this->sale)();
+
+    // null and an empty string used to refund the whole sale.
+    ($this->refund)($sale['id'], ['lines' => $lines])
+        ->assertStatus(422)
+        ->assertJsonPath('errors.lines.0', 'Send at least one line to refund, or leave the lines out to refund the whole sales receipt.');
+
+    expect(($this->written)())->toBe([0, 0, 1]);
+
+    ($this->refund)($sale['id'])->assertCreated()->assertJsonPath('data.credit_memo.total_cents', 5040);
+})->with([
+    'null' => [null],
+    'an empty string' => [''],
+    'an empty list' => [[]],
+    'an empty object' => [new stdClass],
+]);
+
+it('refuses lines that are no list at all', function (mixed $lines) {
+    $sale = ($this->sale)();
+
+    ($this->refund)($sale['id'], ['lines' => $lines])->assertStatus(422)->assertJsonValidationErrors('lines');
+
+    expect(($this->written)())->toBe([0, 0, 1]);
+})->with(['text' => ['all'], 'zero' => [0], 'false' => [false]]);
 
 // ---- the customer, the date and the receipt's state --------------------------------
 
@@ -441,6 +466,51 @@ it('keeps the credit memo of a refund from growing past the sale', function () {
     $this->getJson("/api/v1/sales-receipts/{$sale['id']}", $this->h)->assertJsonPath('data.refunded_cents', 5040);
 });
 
+it('takes the credit memo of a sale with a coupon line back as it was read', function () {
+    $coupon = ['description' => 'Coupon WELCOME10', 'quantity' => '1', 'unit_price_cents' => -1000, 'account_id' => $this->income->id, 'tax_code_id' => $this->gst->id];
+    $sale = ($this->sale)(['lines' => [($this->mug)(), $coupon]]);
+    $id = ($this->refund)($sale['id'])->assertCreated()->json('data.credit_memo.id');
+
+    $read = $this->getJson("/api/v1/credit-memos/{$id}", $this->h)->assertOk()->json('data');
+
+    expect($read['lines'][1]['unit_price_cents'])->toBe(-1000)
+        ->and($read['total_cents'])->toBe(3990);
+
+    $saved = $this->putJson("/api/v1/credit-memos/{$id}", ['memo' => 'Returned unopened'] + $read, $this->h)->assertOk()->json('data');
+
+    expect($saved['memo'])->toBe('Returned unopened');
+
+    foreach (['subtotal_cents', 'tax_cents', 'total_cents', 'sales_receipt_id', 'contact_id', 'credit_memo_date'] as $field) {
+        expect($saved[$field])->toBe($read[$field]);
+    }
+
+    $amounts = fn (array $lines): array => array_map(fn (array $line): array => [$line['description'], $line['quantity'], $line['unit_price_cents'], $line['line_tax_cents'], $line['line_total_cents']], $lines);
+
+    expect($amounts($saved['lines']))->toBe($amounts($read['lines']));
+
+    // A credit memo that refunds no sale still takes no negative price.
+    $plain = $this->postJson('/api/v1/credit-memos', ['contact_id' => $this->customer->id, 'credit_memo_date' => '2026-05-25', 'lines' => [($this->mug)()]], $this->h)->assertCreated()->json('data.id');
+
+    $this->putJson("/api/v1/credit-memos/{$plain}", ['contact_id' => $this->customer->id, 'credit_memo_date' => '2026-05-25', 'lines' => [($this->mug)(), $coupon]], $this->h)
+        ->assertStatus(422)->assertJsonValidationErrors('lines.1.unit_price_cents');
+});
+
+it('refuses to date the credit memo before the sale, or the sale after the credit memo, naming the field', function () {
+    $sale = ($this->sale)();
+    $memo = ($this->refund)($sale['id'])->assertCreated()->json('data.credit_memo');
+
+    $this->putJson("/api/v1/credit-memos/{$memo['id']}", ['credit_memo_date' => '2026-05-19'] + $memo, $this->h)
+        ->assertStatus(422)
+        ->assertJsonPath('errors.credit_memo_date.0', "This credit memo refunds sales receipt {$sale['sales_receipt_no']}, dated 2026-05-20, so it can't be dated before that.");
+
+    $this->putJson("/api/v1/sales-receipts/{$sale['id']}", ($this->saleBody)(['receipt_date' => '2026-05-26']), $this->h)
+        ->assertStatus(422)
+        ->assertJsonPath('errors.receipt_date.0', "Credit memo {$memo['credit_memo_no']}, dated 2026-05-25, refunds this sales receipt, so the sale can't be dated after that.");
+
+    $this->putJson("/api/v1/sales-receipts/{$sale['id']}", ($this->saleBody)(['receipt_date' => '2026-05-25']), $this->h)->assertOk();
+    $this->putJson("/api/v1/credit-memos/{$memo['id']}", ['credit_memo_date' => '2026-05-25'] + $memo, $this->h)->assertOk();
+});
+
 // ---- scopes and roles ----------------------------------------------------------
 
 it('needs sales-receipts:write, and no scope for the documents it writes', function (array $abilities, int $status) {
@@ -613,6 +683,9 @@ it('documents the refund, what it writes and what the two resources gained', fun
         ->and($schemas['SalesReceiptRefundInput']['required'])->toBe(['refund_date'])
         ->and(array_keys($schemas['SalesReceiptRefundInput']['properties']))->toBe(['refund_date', 'lines', 'contact_id', 'deposit_to_account_id', 'payment_method_id', 'reference', 'memo', 'credit_memo_no', 'receipt_no'])
         ->and($schemas['SalesReceiptRefundInput']['properties']['lines']['items']['$ref'])->toBe('#/components/schemas/SalesReceiptLineInput')
+        // Not nullable: only a missing lines is the whole sale.
+        ->and($schemas['SalesReceiptRefundInput']['properties']['lines']['type'])->toBe('array')
+        ->and($schemas['SalesReceiptRefundInput']['properties']['lines']['minItems'])->toBe(1)
         ->and(array_keys($schemas['SalesReceiptRefund']['properties']))->toBe(['credit_memo', 'receipt'])
         ->and($schemas['SalesReceipt']['properties'])->toHaveKeys(['refunded_cents', 'refunds'])
         ->and($schemas['SalesReceipt']['properties']['refunds']['items']['$ref'])->toBe('#/components/schemas/SalesReceiptRefundSummary')

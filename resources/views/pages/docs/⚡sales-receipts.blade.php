@@ -155,7 +155,11 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
         </ul>
 
         <x-docs.callout type="note" heading="{{ __('Who can refund, and what the button covers') }}">
-            {{ __('Refund needs a role that can modify sales receipts and create both credit memos and customer receipts. The button gives the whole sale back, in the home currency. To give back part of a sale, record a credit memo for that part and use Refund to client on it; an integration can refund a sales receipt line by line through the API.') }}
+            {{ __('Refund needs a role that can modify sales receipts and create both credit memos and customer receipts. The button refunds the whole sale, in the home currency. Part of a sale can be refunded through the REST API, and is then counted: the receipt lists it, and only what is left can still be refunded.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="warning" heading="{{ __('Refund a sale one way only') }}">
+            {{ __('A credit memo you record by hand is not counted against the sale, even when it is for the same goods. Don\'t use the Refund button on a sale you have already given money back for that way, or the customer is paid back twice.') }}
         </x-docs.callout>
 
         <flux:text>

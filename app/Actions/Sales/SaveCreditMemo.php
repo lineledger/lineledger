@@ -155,7 +155,7 @@ final class SaveCreditMemo
             }
 
             // Nor can the credit memo of a sales receipt's refund grow past
-            // what that sale has left to give back.
+            // what that sale has left to give back, or be dated before it.
             $this->salesReceiptRefunds->ensureWithinReceipt($memo);
 
             return $memo;

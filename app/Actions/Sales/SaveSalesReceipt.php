@@ -153,8 +153,10 @@ final class SaveSalesReceipt
                 $this->depositedReceipts->ensureUnchangedWhileHeld($receipt, $totalBefore, $accountBefore);
 
                 // Nor may it shrink below what has been refunded from it: the
-                // refunds would pay back more than the sale took in.
+                // refunds would pay back more than the sale took in. Nor move
+                // past the day it was refunded.
                 $this->salesReceiptRefunds->ensureTotalCoversRefunds($receipt);
+                $this->salesReceiptRefunds->ensureNotDatedAfterRefunds($receipt);
             }
 
             return $receipt;

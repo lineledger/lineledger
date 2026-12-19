@@ -516,7 +516,7 @@ new #[Title('Sales receipt')] class extends Component {
             </flux:select>
 
             <flux:text class="text-sm text-muted-foreground">
-                {{ __('The whole sale is refunded: a credit memo for :amount is posted and paid back from this account in one step. Stock is not changed; record a stock adjustment for goods that come back. To give back only part of a sale, record a credit memo for that part and refund it from there.', ['amount' => number_format($receipt->total_cents / 100, 2)]) }}
+                {{ __('The whole sale is refunded: a credit memo for :amount is posted and paid back from this account in one step. Stock is not changed; record a stock adjustment for goods that come back.', ['amount' => number_format($receipt->total_cents / 100, 2)]) }}
             </flux:text>
 
             <div class="flex justify-end gap-2">

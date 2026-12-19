@@ -4,11 +4,14 @@ namespace App\Services\Posting;
 
 use App\Actions\Sales\RefundSalesReceipt;
 use App\Enums\CreditMemoStatus;
+use App\Enums\ReceiptStatus;
 use App\Exceptions\Posting\SalesReceiptRefundedException;
 use App\Models\CreditMemo;
 use App\Models\SalesReceipt;
 use App\Support\Money;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Validation\ValidationException;
 
 /**
  * What its refunds mean for a sales receipt.
@@ -20,9 +23,10 @@ use Illuminate\Database\Eloquent\Collection;
  *
  *  - the receipt can't be voided: the void would reverse the whole sale and
  *    leave the refund paying back money the books no longer say came in;
- *  - its total can't be edited below what the refunds come to;
+ *  - its total can't be edited below what the refunds come to, nor its date
+ *    past the date of one;
  *  - and the credit memo itself can't be edited up past the part of the sale
- *    its sibling refunds have left.
+ *    its sibling refunds have left, nor dated before the sale.
  *
  * Voiding the refund's receipt and then its credit memo frees the sales
  * receipt again. (Deleting the sales receipt is refused by its deletion
@@ -104,13 +108,45 @@ final class SalesReceiptRefunds
     }
 
     /**
+     * During an edit of the receipt, with its row locked: refuse a date after
+     * that of a refund, which would then give the sale back before it was made.
+     * Asked of the credit memo and of the card refund that pays it back, as the
+     * two can come to differ. The receipt carries its new date.
+     *
+     * @throws ValidationException
+     */
+    public function ensureNotDatedAfterRefunds(SalesReceipt $receipt): void
+    {
+        $soldOn = $this->day($receipt->receipt_date);
+
+        foreach ($this->standing($receipt) as $memo) {
+            if ($this->day($memo->credit_memo_date) < $soldOn) {
+                throw ValidationException::withMessages(['receipt_date' => __(
+                    'Credit memo :no, dated :date, refunds this sales receipt, so the sale can\'t be dated after that.',
+                    ['no' => $memo->credit_memo_no, 'date' => $this->day($memo->credit_memo_date)],
+                )]);
+            }
+
+            foreach ($memo->refundReceipts()->where('status', '!=', ReceiptStatus::Void->value)->orderBy('id')->get() as $refund) {
+                if ($this->day($refund->receipt_date) < $soldOn) {
+                    throw ValidationException::withMessages(['receipt_date' => __(
+                        'Refund :no, dated :date, pays this sales receipt back, so the sale can\'t be dated after that.',
+                        ['no' => $refund->receipt_no, 'date' => $this->day($refund->receipt_date)],
+                    )]);
+                }
+            }
+        }
+    }
+
+    /**
      * During an edit of a refund's credit memo, with the sale's row locked and
-     * then its own: refuse a total above the part of the sale its sibling
-     * refunds have left. A no-op for a credit memo
-     * that refunds no sales receipt, and for a void one. The credit memo
-     * carries its new total.
+     * then its own: refuse a date before the sale, and a total above the part of
+     * the sale its sibling refunds have left. A no-op for a credit memo that
+     * refunds no sales receipt, and for a void one. The credit memo carries its
+     * new date and total.
      *
      * @throws SalesReceiptRefundedException
+     * @throws ValidationException
      */
     public function ensureWithinReceipt(CreditMemo $memo): void
     {
@@ -122,6 +158,15 @@ final class SalesReceiptRefunds
 
         if ($receipt === null) {
             return;
+        }
+
+        $soldOn = $this->day($receipt->receipt_date);
+
+        if ($this->day($memo->credit_memo_date) < $soldOn) {
+            throw ValidationException::withMessages(['credit_memo_date' => __(
+                'This credit memo refunds sales receipt :no, dated :date, so it can\'t be dated before that.',
+                ['no' => $receipt->sales_receipt_no, 'date' => $soldOn],
+            )]);
         }
 
         $others = (int) $this->standing($receipt)->reject(fn (CreditMemo $other): bool => $other->is($memo))->sum('total_cents');
@@ -151,5 +196,10 @@ final class SalesReceiptRefunds
         }
 
         $this->depositedReceipts->markChanged(['customer' => [], 'sales' => [(int) $salesReceiptId]]);
+    }
+
+    private function day(mixed $date): string
+    {
+        return CarbonImmutable::parse($date)->toDateString();
     }
 }

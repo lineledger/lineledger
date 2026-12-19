@@ -97,6 +97,10 @@ it('refunds the whole sale from the page, then lists the refund in place of Void
         ->assertSet('refundDepositToAccountId', $this->uf->id)
         ->assertSee("Refund sales receipt {$receipt->sales_receipt_no}")
         ->assertSee('The whole sale is refunded: a credit memo for 100.00 is posted and paid back from this account in one step.')
+        // A credit memo made by hand isn't counted against the sale, so the
+        // dialog no longer sends anyone to record one for a part.
+        ->assertDontSee('To give back only part of a sale')
+        ->assertDontSee('record a credit memo')
         // The sale has a customer, so the dialog doesn't ask for one.
         ->assertDontSeeHtml('data-test="refund-customer-select"');
 
@@ -358,4 +362,37 @@ it('refuses on the edit form a total below what was refunded, saying why, and ta
         ->assertNoRedirect();
 
     expect((int) $creditMemo->fresh()->total_cents)->toBe(2500);
+});
+
+it('shows on either edit form that a refund can\'t be dated before its sale', function () {
+    Carbon::setTestNow();
+
+    $receipt = ($this->sale)();
+    ['credit_memo' => $creditMemo] = app(RefundSalesReceipt::class)->handle($receipt, ['refund_date' => '2026-06-05']);
+
+    Livewire::test('pages::sales-receipts.form', ['company' => $this->company, 'receipt' => $receipt->fresh()])
+        ->set('receipt_date', '2026-06-06')
+        ->call('post')
+        ->assertHasErrors(['receipt_date' => $reason = "Credit memo {$creditMemo->credit_memo_no}, dated 2026-06-05, refunds this sales receipt, so the sale can't be dated after that."])
+        ->assertSee($reason)
+        ->assertNoRedirect();
+
+    Livewire::test('pages::credit-memos.form', ['company' => $this->company, 'credit_memo' => $creditMemo->fresh()])
+        ->set('credit_memo_date', '2026-05-31')
+        ->call('postCreditMemo')
+        ->assertHasErrors(['credit_memo_date' => $reason = "This credit memo refunds sales receipt {$receipt->sales_receipt_no}, dated 2026-06-01, so it can't be dated before that."])
+        ->assertSee($reason)
+        ->assertNoRedirect();
+
+    expect($receipt->fresh()->receipt_date->toDateString())->toBe('2026-06-01')
+        ->and($creditMemo->fresh()->credit_memo_date->toDateString())->toBe('2026-06-05');
+});
+
+it('says in the documentation what the button covers and that a credit memo made by hand isn\'t counted', function () {
+    $this->get(route('docs.sales-receipts'))
+        ->assertOk()
+        ->assertSee('The button refunds the whole sale, in the home currency.')
+        ->assertSee('Part of a sale can be refunded through the REST API, and is then counted')
+        ->assertSee('A credit memo you record by hand is not counted against the sale')
+        ->assertDontSee('record a credit memo for that part');
 });

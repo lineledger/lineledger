@@ -182,6 +182,7 @@ class SalesReceiptPoster
             // SaveSalesReceipt refuses this before anything is written; here
             // for a caller that reposts without going through the Action.
             $this->salesReceiptRefunds->ensureTotalCoversRefunds($receipt);
+            $this->salesReceiptRefunds->ensureNotDatedAfterRefunds($receipt);
 
             // The rebuild deletes and rewrites every line, so refuse it if a
             // completed reconciliation has claimed one of them.

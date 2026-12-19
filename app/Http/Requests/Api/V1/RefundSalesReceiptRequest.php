@@ -53,9 +53,20 @@ class RefundSalesReceiptRequest extends FormRequest
             'credit_memo_no' => ['nullable', 'string', 'max:40', Rule::unique('credit_memos', 'credit_memo_no')->where('company_id', $company->id)],
             'receipt_no' => ['nullable', 'string', 'max:40', Rule::unique('customer_receipts', 'receipt_no')->where('company_id', $company->id)],
 
-            // Left out (or null), the whole receipt is refunded.
+            // Only left out altogether is the whole receipt refunded: sent as
+            // null, "" or [], they are refused rather than taken to mean it.
             ...SalesReceiptLineRules::rules($company),
-            'lines' => ['nullable', 'array', 'min:1', 'max:1000'],
+            'lines' => ['sometimes', 'required', 'array', 'min:1', 'max:1000'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'lines.required' => __('Send at least one line to refund, or leave the lines out to refund the whole sales receipt.'),
         ];
     }
 

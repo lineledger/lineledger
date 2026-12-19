@@ -57,7 +57,7 @@ use Throwable;
  *
  * Expected $data shape (cents-based, framework-agnostic):
  *   refund_date:           string
- *   lines:                 ?array  (null or absent → the whole receipt; else as SaveSalesReceipt takes them)
+ *   lines:                 array   (absent → the whole receipt; else as SaveSalesReceipt takes them, never null or empty)
  *   contact_id:            ?int    (required when the receipt has no customer; otherwise must be the receipt's)
  *   deposit_to_account_id: ?int    (Undeposited Funds or a bank; null → the account the sale was received into)
  *   payment_method_id:     ?int    (null → the receipt's)
@@ -95,8 +95,11 @@ final class RefundSalesReceipt
             $contactId = $this->customerFor($receipt, $data);
             $account = $this->accountToRefundFrom($receipt, $data);
 
+            // Only lines left out altogether mean the whole sale. A null or an
+            // empty list is more likely a caller whose lines went missing, and
+            // must not give everything back.
+            $whole = ! array_key_exists('lines', $data);
             $lines = $data['lines'] ?? null;
-            $whole = $lines === null;
             $remaining = $this->refunds->leftToRefundCents($receipt);
 
             if ($whole && $remaining !== (int) $receipt->total_cents) {
@@ -293,7 +296,7 @@ final class RefundSalesReceipt
             return $asCharged;
         }
 
-        throw ValidationException::withMessages(['lines' => __('This sales receipt can no longer be copied line for line: an item or tax code on it has changed since the sale. Send the lines to refund, or record a credit memo and refund that.')]);
+        throw ValidationException::withMessages(['lines' => __('This sales receipt can no longer be refunded whole: an item or tax code on it has changed since the sale, so its lines can\'t be copied as they were. Send the lines to refund instead, through the API.')]);
     }
 
     /**
