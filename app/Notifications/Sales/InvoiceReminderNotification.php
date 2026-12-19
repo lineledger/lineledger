@@ -38,7 +38,7 @@ class InvoiceReminderNotification extends Notification implements CustomerFacing
     public function __construct(
         public Invoice $invoice,
         public Company $company,
-        public string $payUrl,
+        public ?string $payUrl,
         public string $subject,
         public string $body,
         public ?string $replyToAddress = null,
@@ -103,6 +103,7 @@ class InvoiceReminderNotification extends Notification implements CustomerFacing
         return $mail
             ->markdown('emails.invoice-shared', [
                 'companyName' => $companyName,
+                'companyLogo' => $this->company->emailLogo(),
                 'introMessage' => $this->body,
                 'detailLine' => __('Invoice :no — :amount outstanding, due :due.', [
                     'no' => $this->invoice->invoice_no,

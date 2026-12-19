@@ -396,6 +396,22 @@ class Company extends Model
     }
 
     /**
+     * Where "CC my business email" sends the copy of a customer email: the
+     * organization's own address, else the one customer replies go to, else the
+     * sender's, so a ticked box always copies someone.
+     */
+    public function businessEmailFor(?User $sender): ?string
+    {
+        foreach ([$this->email, $this->invoiceSettingsOrNew()->email_from_address, $sender?->email] as $email) {
+            if (filled($email)) {
+                return trim((string) $email);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The message an invoice email to this customer starts from: the customer's
      * own, else the organization's, else the built-in text in the language the
      * rest of the email is written in. A typed message is never translated.
@@ -405,7 +421,9 @@ class Company extends Model
         return $this->firstEmailMessage(
             $contact,
             [$contact?->invoice_email_message, $this->invoiceSettingsOrNew()->email_default_message],
-            fn (): string => __('Please find your invoice attached. You can view and pay it online using the button below.'),
+            fn (): string => $this->invoiceSettingsOrNew()->email_include_link
+                ? __('Please find your invoice attached. You can view and pay it online using the button below.')
+                : __('Please find your invoice attached.'),
         );
     }
 
@@ -1032,6 +1050,15 @@ class Company extends Model
     }
 
     /**
+     * Whether tax pickers point out that a line can take a second tax. UK VAT is
+     * a single code, so the hint would only mislead there.
+     */
+    public function suggestsSecondTax(): bool
+    {
+        return $this->jurisdiction !== Country::UnitedKingdom;
+    }
+
+    /**
      * The provincial sales tax levied by the company's province, or null if
      * in an HST province, a GST-only province/territory, or outside Canada.
      */
@@ -1362,6 +1389,47 @@ class Company extends Model
         $mime = $disk->mimeType($path) ?: 'image/png';
 
         return $this->documentLogoDataUriMemo = 'data:'.$mime.';base64,'.base64_encode($disk->get($path));
+    }
+
+    /**
+     * The logo for the top of an email, at the size it shows, or null when there is
+     * none an email can carry: many mail apps block SVG, so only PNG, JPEG and GIF
+     * count. The document logo comes first, as on the PDF, then the sidebar one.
+     *
+     * @return array{data: string, name: string, mime: string, width: int, height: int}|null
+     */
+    public function emailLogo(): ?array
+    {
+        $disk = Storage::disk(StorageDisks::logos());
+
+        foreach (array_filter([$this->document_logo_path, $this->logo_path]) as $path) {
+            $data = $disk->exists($path) ? (string) $disk->get($path) : '';
+            $size = $data !== '' ? @getimagesizefromstring($data) : false;
+            $extension = match ($size[2] ?? null) {
+                IMAGETYPE_PNG => 'png',
+                IMAGETYPE_JPEG => 'jpg',
+                IMAGETYPE_GIF => 'gif',
+                default => null,
+            };
+
+            if ($size === false || $extension === null || $size[0] < 1 || $size[1] < 1) {
+                continue;
+            }
+
+            // Sized in the markup, since Outlook ignores max-height: no taller than
+            // on documents, no wider than the message, and never enlarged.
+            $scale = min(1, $this->documentLogoMaxHeight() / $size[1], 500 / $size[0]);
+
+            return [
+                'data' => $data,
+                'name' => 'logo.'.$extension,
+                'mime' => $size['mime'],
+                'width' => max(1, (int) round($size[0] * $scale)),
+                'height' => max(1, (int) round($size[1] * $scale)),
+            ];
+        }
+
+        return null;
     }
 
     public function documentLogoMaxHeight(): int
