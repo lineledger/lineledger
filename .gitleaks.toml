@@ -30,4 +30,10 @@ regexes = [
   # "… passwords off." and its French starts with this, which the generic-api-key
   # rule misreads as a password.
   '''^SSO_ENABLED=true$''',
+  # Made-up values in the API guide's examples (docs/api-v1.md, openapi.yaml): an
+  # Idempotency-Key, a webhook signing secret and a WooCommerce order key. The scan
+  # reads every branch, so each needs these, whichever of them has the example.
+  '''^order-1041-invoice$''',
+  '''^whsec_Zx81mKq4Tn6Vb0Yp2Rf7Lc5Hd3Wj9Sg1Ua4Ei8Oo$''',
+  '''^wc_order_7Qm2x$''',
 ]
