@@ -4,27 +4,31 @@ namespace App\Support\Api;
 
 use App\Concerns\HasMetadata;
 use App\Http\Controllers\Api\V1\ApiController;
+use App\Http\Middleware\HandleIdempotencyKey;
 use App\Http\Requests\Api\V1\AcceptsMetadata;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use LogicException;
 use stdClass;
 
 /**
- * `metadata` on API creates and updates: a flat map of an integration's own
- * facts about a record, string keys to string values.
+ * `metadata` on API requests that create or update a record: a flat map of an
+ * integration's own facts about it, string keys to string values.
  *
  * The one place that checks it and the one place that writes it. Each Store
- * and Update request calls validate() ({@see AcceptsMetadata}), which leaves
- * the map on the request; {@see ApiController::writing()} calls store() inside
- * the write's transaction, once the action has saved the record. The map never
+ * and Update request, and that of each action that creates a record (a refund,
+ * a fulfilment), calls validate() ({@see AcceptsMetadata}), which leaves the
+ * map on the request; {@see ApiController::writing()} calls store() inside the
+ * write's transaction, once the action has saved the record. The map never
  * reaches validated(), so no action is ever handed it.
  *
  * It is read from the JSON as it was sent, not from the parsed input, which
  * the global middleware has trimmed, with empty strings turned to null, and
- * which can't tell `{"0": "a"}` from `["a"]`.
+ * which can't tell `{"0": "a"}` from `["a"]`. Whatever compares two requests
+ * has to read it the same way: canonical().
  */
 final class RecordMetadata
 {
@@ -66,13 +70,15 @@ final class RecordMetadata
     }
 
     /**
-     * Put the request's map on the record it wrote, in place of the one it
-     * has. Nothing happens when the request sent none, or the same one.
+     * Put the request's map on what it wrote, in place of the one already
+     * there: the record its write returned, or each of them when one request
+     * makes several (a list or a keyed array of records). Nothing happens when
+     * the request sent none, or the same one.
      *
      * A save of its own, after the action's: it moves row_version and
      * updated_at, and webhooks and the audit trail see it, like any change.
      */
-    public static function store(mixed $record): void
+    public static function store(mixed $written): void
     {
         $map = request()->attributes->get(self::ATTRIBUTE);
 
@@ -80,15 +86,36 @@ final class RecordMetadata
             return;
         }
 
-        if (! $record instanceof Model || ! in_array(HasMetadata::class, class_uses_recursive($record), true)) {
-            throw new LogicException('This request accepts metadata, so its write must return the record to store it on.');
+        $records = new Collection(is_iterable($written) ? $written : [$written]);
+        $takes = fn (mixed $record): bool => $record instanceof Model && in_array(HasMetadata::class, class_uses_recursive($record), true);
+
+        if ($records->isEmpty() || ! $records->every($takes)) {
+            throw new LogicException('This request accepts metadata, so its write must return the record, or the records, to store it on.');
         }
 
-        // Compared without regard to key order: MySQL keeps a JSON object's
-        // keys in an order of its own.
-        if (self::sorted($map) !== self::sorted($record->getAttribute('metadata') ?? [])) {
-            $record->forceFill(['metadata' => $map === [] ? null : $map])->save();
+        foreach ($records as $record) {
+            // Compared without regard to key order: MySQL keeps a JSON
+            // object's keys in an order of its own.
+            if (self::sorted($map) !== self::sorted($record->getAttribute('metadata') ?? [])) {
+                $record->forceFill(['metadata' => $map === [] ? null : $map])->save();
+            }
         }
+    }
+
+    /**
+     * The body's `metadata` written one way whatever order its keys came in,
+     * and otherwise as sent: `" 7 "`, `""`, null, `{}` and `[]` all differ.
+     * Null when the body has none. For telling two requests apart
+     * ({@see HandleIdempotencyKey::fingerprint()}): the parsed input makes
+     * requests that store different maps look the same.
+     */
+    public static function canonical(Request $request): ?string
+    {
+        $sent = self::sent($request);
+
+        return $sent === null
+            ? null
+            : (string) json_encode(self::ordered($sent[0]), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
     }
 
     /**
@@ -161,6 +188,18 @@ final class RecordMetadata
         }
 
         return $errors;
+    }
+
+    /**
+     * The value with the keys of every object in it sorted, objects still objects.
+     */
+    private static function ordered(mixed $value): mixed
+    {
+        if ($value instanceof stdClass) {
+            return (object) self::sorted(array_map(self::ordered(...), (array) $value));
+        }
+
+        return is_array($value) ? array_map(self::ordered(...), $value) : $value;
     }
 
     /**

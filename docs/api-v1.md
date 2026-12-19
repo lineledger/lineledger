@@ -35,9 +35,9 @@ in these cases only. Parameters and fields that used to be ignored are now read:
 list filters under "Exact-match filters on lists" below, the sales-line fields under
 "Line discounts", and on a deposit line `class_id`, `location_id` and
 `sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
-`account_id` it also carries). `metadata` in the body of a create or an update is now
-stored, and refused with a `422` if it breaks the rules in
-[§2.8](#28-metadata). An array sent as `per_page` is refused where it was
+`account_id` it also carries). `metadata` in the body of a create or an update, or of
+an action that creates a record, is now stored, and refused with a `422` if it breaks
+the rules in [§2.8](#28-metadata). An array sent as `per_page` is refused where it was
 read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
 longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
 deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
@@ -143,9 +143,11 @@ below). The spec got stricter and more complete:
   can search by it. See [§5.2](#52-create-a-customer).
 - **`metadata` on every record.** A map of up to 50 keys with text values, for your
   own facts about a record: the order id on a sales receipt, the customer's id in
-  your shop. Every create and update takes it and every record returns it. An update
-  that leaves it out keeps it. The web app's pages, documents and emails don't show
-  it, and lists can't be filtered by it. See [§2.8](#28-metadata).
+  your shop. Every create and update takes it, the refunds and
+  `POST /sales-orders/{id}/fulfill` take it for the record they make, and every record
+  returns it. An update that leaves it out keeps it. The web app's pages, documents
+  and emails don't show it, and lists can't be filtered by it. See
+  [§2.8](#28-metadata).
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
   `sales-tax` return the organization's reports as JSON, in integer cents of the
@@ -1437,7 +1439,9 @@ exist, and the void went through:
   problem by its place: `operations.3.path`, `operations.0.method`. A path can't be
   a full URL, contain `..` or name `/batch`, and an operation takes `method`,
   `path`, `body`, `idempotency_key` and `if_match` and nothing else, so a misspelt
-  `idempotencyKey` is refused rather than ignored.
+  `idempotencyKey` is refused rather than ignored. A name anywhere in the batch that
+  starts with a null character (`"\u0000…"`) makes the whole of it unreadable: that is a
+  `422` on `operations`.
 - **A batch stays on the endpoints that take your key.** An operation whose path
   leads outside `/api/v1`, or to an endpoint that needs no key (`/openapi.json`),
   is refused with a `422` of its own. The rest of the batch runs.
@@ -1511,6 +1515,13 @@ curl -s -X PATCH "https://your-host/api/v1/customers/42" \
   -d '{"display_name": "Acme Corp", "account_no": "WC-1042", "email": "billing@acme.com", "metadata": {"woo_customer_id": "1042"}}'
 ```
 
+Three actions create a record, and take `metadata` for it: `POST /credit-memos/{id}/refund`
+and `POST /invoices/{id}/refund`, which return a refund receipt, and
+`POST /sales-orders/{id}/fulfill`, which returns an invoice. The map goes on the record
+that comes back, not on the one in the path. Send it then: a refund receipt can't be
+updated afterwards, and updating an invoice made from a sales order reopens the order.
+Other actions (`post`, `void` and so on) create nothing and ignore it.
+
 Every response that carries the record has it: a create, an update, a read, a list, an
 action, a batch entry. It is always an object, `{}` when there is nothing in it.
 
@@ -1536,20 +1547,31 @@ isn't kept.
   ([§2.4](#24-versions-etag-and-if-match)).
 - **It's a change to the record.** A different map moves `row_version` and `updated_at`,
   so the record comes back in an `updated_since` list and sends an `updated` event.
-  The same map sent again moves nothing. `If-Match` and an edit lock refuse it like any
-  other change. On a record whose edits the audit trail covers (invoices, bills,
-  payments, contacts, accounts and others, but not sales receipts or items), it
-  records the old map and the new one.
+  `If-Match` and an edit lock refuse it like any other change.
+- **The same map again is no change of its own, but the `PATCH` may be.** Updating a
+  customer, an account or another plain list record with what it already holds moves
+  nothing. Most documents, payments and items are written again by every update: their
+  `row_version` moves and an `updated` event is sent even when every value is the same.
+  **If you write a marker whenever you receive an `updated` event, compare first**:
+  read the record, and send nothing when the marker is already right. Otherwise your
+  own write sends the next event, and the two of you never stop.
 - **On a posted document it is a full update.** Sending only a new map isn't possible:
   `PATCH` takes the whole document, and a posted one is reposted even if nothing but
-  `metadata` is different. So a document in a closed period can't take new metadata
-  (`422` `period-locked`), and neither can a record that can't be updated at all: a
+  `metadata` is different. So a document can't take new metadata once its period is
+  closed (`422` `period-locked`), or once its money has been reconciled (`422`
+  `reconciled-line`): after the month's bank reconciliation, that is every sale paid
+  straight into the bank account. Neither can a record that can't be updated at all: a
   voided document, a posted transfer, stock adjustment or tax-return payment, a filed
-  tax return, a completed reconciliation. Send `metadata` when you create the record.
+  tax return, a completed reconciliation, a refund receipt. **Send `metadata` when you
+  create the record**; don't plan on adding it later.
 - **It stays with the record.** Nothing copies it: not a duplicated bill, not the
   invoice a sales order becomes, not a refund. When two contacts are merged, the one
   that is kept keeps its own map and the other's is deleted with it. Edits in the web
   app leave it alone, and organization backups include it.
+- **The audit trail keeps what it sees.** Where it records edits (invoices, bills,
+  payments, contacts, accounts and others, but not sales receipts or items), it records
+  the old map and the new one. Deleting a contact, an account, an item, a tax code, a
+  payment term, a payment method or an asset category records the map it had.
 - **You can't search by it.** `?metadata[…]=` isn't a filter and is ignored. To find a
   record by your own id, put that id in a field with an exact lookup as well:
   `account_no` or `email` on customers, vendors and employees, `sku` on items
@@ -2217,7 +2239,8 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 ```
 
 - **A retry with the same key and the same request** (method, path, query and
-  body; the order of object keys doesn't matter) gets the stored response back:
+  body; the order of object keys doesn't matter, and `metadata` counts exactly as
+  sent, spaces included) gets the stored response back:
   same status, same body, plus `Idempotent-Replayed: true`. Nothing runs again.
   That holds for a final refusal too — a `422` for a closed period is replayed even
   if the period has since been reopened. Send a new key to try again.
@@ -2358,7 +2381,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
 
 Another status not listed here (a `413` from a proxy-sized body, say) comes as
-`http-error`.
+`http-error` too.
 
 ### Validation (`422`)
 

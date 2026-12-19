@@ -3,6 +3,7 @@
 use App\Actions\Contacts\MergeContacts;
 use App\Enums\AccountSubtype;
 use App\Enums\AuditAction;
+use App\Http\Middleware\HandleIdempotencyKey;
 use App\Jobs\DeliverWebhook;
 use App\Models\Account;
 use App\Models\AccountingAuditLog;
@@ -10,6 +11,7 @@ use App\Models\Bill;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
+use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\JournalLine;
 use App\Models\WebhookDelivery;
@@ -17,6 +19,9 @@ use App\Services\EditLocks\EditLockManager;
 use App\Support\Api\ProblemType;
 use App\Support\Api\RecordMetadata;
 use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -57,16 +62,26 @@ afterEach(function () {
 });
 
 /**
- * Create a customer with `metadata` exactly as this JSON, which an array
- * can't say (`{}` against `[]`, `{"0": …}` against a list).
+ * POST this JSON exactly as it is, which an array can't always say (`{}`
+ * against `[]`, `{"0": …}` against a list, a null character in a name).
+ *
+ * @param  array<string, string>  $server
  */
-function metadataCustomerFromJson(string $metadata, string $extra = ''): TestResponse
+function metadataRequestFromJson(string $uri, string $json, array $server = []): TestResponse
 {
-    return test()->call('POST', '/api/v1/customers', server: [
+    return test()->call('POST', $uri, server: $server + [
         'HTTP_AUTHORIZATION' => 'Bearer '.test()->plain,
         'HTTP_ACCEPT' => 'application/json',
         'CONTENT_TYPE' => 'application/json',
-    ], content: '{"display_name": "From JSON", '.$extra.'"metadata": '.$metadata.'}');
+    ], content: $json);
+}
+
+/**
+ * @param  array<string, string>  $server
+ */
+function metadataCustomerFromJson(string $metadata, array $server = []): TestResponse
+{
+    return metadataRequestFromJson('/api/v1/customers', '{"display_name": "From JSON", "metadata": '.$metadata.'}', $server);
 }
 
 // ---- what it takes ----------------------------------------------------------
@@ -92,7 +107,7 @@ it('takes the most it allows, and returns every value exactly as sent', function
 });
 
 it('returns an object whatever the keys are, and reads {}, [] and null as none', function () {
-    skipOpenApiValidation('The validator decodes JSON to PHP arrays, where {"0": "a", "1": "b"} is a list.');
+    skipOpenApiValidation('The validator decodes JSON to PHP arrays, where {"0": "a"} is a list.');
 
     $digits = metadataCustomerFromJson('{"0": "a", "1": "b"}')->assertCreated();
     expect($digits->getContent())->toContain('"metadata":{"0":"a","1":"b"}')
@@ -202,6 +217,44 @@ it('reposts a posted document for a metadata-only change, and refuses it where t
     $this->patchJson("/api/v1/invoices/{$invoice['id']}", ($this->invoiceBody)(['metadata' => []]), $this->h)->assertConflict();
 });
 
+it('can\'t change on a sale whose money has been reconciled', function () {
+    app()->instance('current_company', $this->company);
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+    app()->forgetInstance('current_company');
+
+    $body = [
+        'receipt_date' => '2026-05-20',
+        'deposit_to_account_id' => $bank->id,
+        'lines' => [['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->income->id]],
+    ];
+    $sale = $this->postJson('/api/v1/sales-receipts', $body + ['metadata' => ['id' => '7']], $this->h)->assertCreated()->json('data');
+    $line = JournalLine::query()->where('journal_entry_id', $sale['journal_entry_id'])->where('account_id', $bank->id)->sole()->id;
+
+    $statement = $this->postJson('/api/v1/bank-reconciliations', ['account_id' => $bank->id, 'statement_date' => '2026-05-31', 'ending_balance_cents' => 5000], $this->h)->assertCreated()->json('data.id');
+    $this->patchJson("/api/v1/bank-reconciliations/{$statement}", ['marked_line_ids' => [$line]], $this->h)->assertOk();
+    $this->postJson("/api/v1/bank-reconciliations/{$statement}/complete", [], $this->h)->assertOk();
+
+    $refused = $this->patchJson("/api/v1/sales-receipts/{$sale['id']}", $body + ['metadata' => ['id' => '8']], $this->h)->assertUnprocessable();
+    expect($refused->json('type'))->toEndWith(ProblemType::ReconciledLine->value);
+    $this->getJson("/api/v1/sales-receipts/{$sale['id']}", $this->h)->assertJsonPath('data.metadata', ['id' => '7']);
+});
+
+it('adds no change of its own to an update with the same map, though a document or an item is written again', function () {
+    $customer = ['display_name' => 'Acme', 'metadata' => ['id' => '7']];
+    $item = ['name' => 'Widget', 'income_account_id' => $this->income->id, 'default_price_cents' => 1500];
+
+    foreach ([['customers', $customer, 0], ['invoices', ($this->invoiceBody)(), 1], ['items', $item, 1]] as [$resource, $body, $moves]) {
+        $record = $this->postJson("/api/v1/{$resource}", ['metadata' => ['id' => '7']] + $body, $this->h)->assertCreated()->json('data');
+        $same = $this->patchJson("/api/v1/{$resource}/{$record['id']}", ['metadata' => ['id' => '7']] + $body, $this->h)->assertOk()->json('data');
+
+        // What the same update moves without any metadata in it.
+        $without = $this->patchJson("/api/v1/{$resource}/{$record['id']}", Arr::except($body, 'metadata'), $this->h)->assertOk()->json('data');
+
+        expect($same['row_version'] - $record['row_version'])->toBe($moves, $resource)
+            ->and($without['row_version'] - $same['row_version'])->toBe($moves, $resource);
+    }
+});
+
 it('creates nothing when the document can\'t be posted', function () {
     $this->company->update(['lock_date' => '2026-05-31']);
 
@@ -259,6 +312,47 @@ it('replays a create with its metadata, and takes the key for another map as ano
     expect($other->json('type'))->toEndWith(ProblemType::IdempotencyKeyReused->value);
 });
 
+it('takes a key used again with :dataset as another request, though both look alike once trimmed', function (string $first, string $second) {
+    skipOpenApiValidation('The validator decodes JSON to PHP arrays, where {"0": "a"} is a list.');
+
+    $headers = ['HTTP_IDEMPOTENCY_KEY' => 'customer-7'];
+    $answer = metadataCustomerFromJson($first, server: $headers);
+    $again = metadataCustomerFromJson($second, server: $headers)->assertUnprocessable()->assertHeaderMissing('Idempotent-Replayed');
+
+    expect($again->json('type'))->toEndWith(ProblemType::IdempotencyKeyReused->value);
+
+    // Inside a batch, where each operation has a body of its own.
+    $operation = fn (string $metadata): string => '{"method": "POST", "path": "/customers", "idempotency_key": "customer-8", "body": {"display_name": "From a batch", "metadata": '.$metadata.'}}';
+    $batch = metadataRequestFromJson('/api/v1/batch', '{"operations": ['.$operation($first).', '.$operation($second).', '.$operation($first).']}')->assertOk();
+
+    expect($batch->json('data.0.status'))->toBe($answer->getStatusCode())
+        ->and($batch->json('data.1.body.type'))->toEndWith(ProblemType::IdempotencyKeyReused->value)
+        ->and($batch->json('data.2.headers'))->toHaveKey('Idempotent-Replayed')
+        ->and($batch->json('data.2.body'))->toBe($batch->json('data.0.body'));
+})->with([
+    'the spaces gone from a value' => ['{"id": " 7 "}', '{"id": "7"}'],
+    'a null for an empty text' => ['{"id": ""}', '{"id": null}'],
+    'an empty text for a null, which was refused' => ['{"id": null}', '{"id": ""}'],
+    'a list for an object' => ['{"0": "a"}', '["a"]'],
+    'an object for a list, which was refused' => ['["a"]', '{"0": "a"}'],
+    'null for an empty object' => ['{}', 'null'],
+]);
+
+it('takes the same map in another order as the same request', function () {
+    $headers = ['HTTP_IDEMPOTENCY_KEY' => 'customer-7'];
+    $first = metadataCustomerFromJson('{"id": " 7 ", "synced": ""}', server: $headers)->assertCreated();
+    $again = metadataCustomerFromJson('{"synced": "", "id": " 7 "}', server: $headers)->assertCreated()->assertHeader('Idempotent-Replayed', 'true');
+
+    expect($again->getContent())->toBe($first->getContent());
+});
+
+it('leaves the fingerprint of a body without metadata as it was, so a claim made before an upgrade still matches', function () {
+    $request = Request::create('/api/v1/customers', 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: '{"phone": "604-555-0142", "display_name": "Acme"}');
+
+    expect(HandleIdempotencyKey::fingerprint($request))
+        ->toBe(hash('sha256', "POST\n/api/v1/customers\n[]\n".'{"display_name":"Acme","phone":"604-555-0142"}'));
+});
+
 it('tells webhooks the version the metadata was saved at', function () {
     Queue::fake([DeliverWebhook::class]);
     makeWebhookEndpoint($this->company);
@@ -298,6 +392,19 @@ it('records a change in the audit trail, and nothing when the map is the same', 
     $this->artisan('audit:verify', ['company' => $this->company->id])->assertSuccessful();
 });
 
+it('is kept by the audit trail when a list record is deleted, even one whose edits it doesn\'t cover', function () {
+    $kept = fn (): array => AccountingAuditLog::query()->withoutGlobalScopes()
+        ->where('company_id', $this->company->id)
+        ->where('payload', 'like', '%zz-7431%')
+        ->orderBy('sequence')->pluck('action')->map(fn (AuditAction $action): string => $action->value)->all();
+
+    $item = $this->postJson('/api/v1/items', ['name' => 'Widget', 'income_account_id' => $this->income->id, 'default_price_cents' => 1500, 'metadata' => ['id' => 'zz-7431']], $this->h)->assertCreated()->json('data');
+    expect($kept())->toBe([]);
+
+    $this->deleteJson("/api/v1/items/{$item['id']}", [], $this->h)->assertNoContent();
+    expect($kept())->toBe([AuditAction::ItemDeleted->value]);
+});
+
 // ---- batch ---------------------------------------------------------------------
 
 it('works in a batch, and one operation\'s map never reaches the next', function () {
@@ -320,6 +427,127 @@ it('works in a batch, and one operation\'s map never reaches the next', function
         ->and($response->json('data.4.body.data.metadata'))->toBe([])
         ->and($response->json('data.5.body.data.metadata'))->toBe([])
         ->and($response->getContent())->toContain('"metadata":{}');
+});
+
+it('refuses a batch it can\'t read as it was sent, rather than run other requests than those', function () {
+    $customer = $this->postJson('/api/v1/customers', ['display_name' => 'Acme', 'metadata' => ['id' => '7']], $this->h)->assertCreated()->json('data');
+
+    // On its own the second operation is refused 412: an empty If-Match matches nothing.
+    $operations = [
+        '{"method": "POST", "path": "/customers", "body": {"display_name": "Spaces", "metadata": {"id": " 7 ", "empty": ""}}}',
+        '{"method": "PATCH", "path": "/customers/'.$customer['id'].'", "if_match": "", "body": {"display_name": "Changed"}}',
+    ];
+    $send = fn (string ...$more): TestResponse => metadataRequestFromJson('/api/v1/batch', '{"operations": ['.implode(', ', [...$operations, ...$more]).']}');
+
+    // A name PHP can't make a property of, in an operation after them.
+    $refused = $send('{"method": "POST", "path": "/customers", "body": {"display_name": "Odd", "metadata": {"\\u0000id": "x"}}}');
+
+    assertApiProblem($refused, ProblemType::ValidationFailed, 422, $message = 'A name in this batch starts with a null character (\\u0000), so the batch can\'t be read. Nothing was run. Take that name out and send the batch again.', [
+        'errors' => ['operations' => [$message]],
+    ]);
+    expect(Contact::query()->withoutGlobalScopes()->whereIn('display_name', ['Spaces', 'Changed', 'Odd'])->exists())->toBeFalse();
+
+    $response = $send()->assertOk();
+    expect($response->json('data.*.status'))->toBe([201, 412])
+        ->and($response->json('data.0.body.data.metadata'))->toBe(['id' => ' 7 ', 'empty' => '']);
+});
+
+// ---- actions that create a record --------------------------------------------------
+
+it('goes on the refund receipt an action creates, which can\'t be changed afterwards', function () {
+    Queue::fake([DeliverWebhook::class]);
+    app()->instance('current_company', $this->company);
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+    app()->forgetInstance('current_company');
+
+    // A credit memo's refund.
+    $memo = $this->postJson('/api/v1/credit-memos', [
+        'contact_id' => $this->customer->id,
+        'credit_memo_date' => '2026-05-20',
+        'lines' => [['description' => 'Returned', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->income->id]],
+        'metadata' => ['id' => '7'],
+    ], $this->h)->assertCreated()->json('data');
+
+    // An overpaid invoice's refund.
+    $invoice = $this->postJson('/api/v1/invoices', ($this->invoiceBody)(['metadata' => ['id' => '7']]), $this->h)->assertCreated()->json('data');
+    $payment = $this->postJson('/api/v1/receipts', [
+        'contact_id' => $this->customer->id,
+        'receipt_date' => '2026-05-21',
+        'deposit_to_account_id' => $bank->id,
+        'amount_cents' => 8000,
+        'applications' => [['invoice_id' => $invoice['id'], 'amount_cents' => 5000]],
+    ], $this->h)->assertCreated()->json('data');
+
+    makeWebhookEndpoint($this->company);
+    $refund = ['refund_date' => '2026-05-22', 'amount_cents' => 1000, 'deposit_to_account_id' => $bank->id];
+    $receipts = fn (): int => CustomerReceipt::query()->withoutGlobalScopes()->where('company_id', $this->company->id)->count();
+
+    foreach ([
+        "/api/v1/credit-memos/{$memo['id']}" => $refund,
+        "/api/v1/invoices/{$invoice['id']}" => $refund + ['refunded_receipt_id' => $payment['id']],
+    ] as $source => $body) {
+        $before = $receipts();
+        $this->postJson("{$source}/refund", $body + ['metadata' => ['woo_refund_id' => 91]], $this->h)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['metadata.woo_refund_id']);
+        expect($receipts())->toBe($before);
+
+        $made = $this->postJson("{$source}/refund", $body + ['metadata' => ['woo_refund_id' => '91']], $this->h)->assertCreated()->json('data');
+        expect($made['amount_cents'])->toBe(-1000)
+            ->and($made['metadata'])->toBe(['woo_refund_id' => '91'])
+            ->and($this->getJson("/api/v1/receipts/{$made['id']}", $this->h)->assertOk()->json('data'))->toBe($made);
+
+        $event = WebhookDelivery::query()->withoutGlobalScopes()->get()
+            ->map(fn (WebhookDelivery $delivery): array => $delivery->payloadData())
+            ->firstWhere('type', 'receipts.created')['data'];
+        expect([$event['id'], $event['row_version']])->toBe([$made['id'], $made['row_version']]);
+        WebhookDelivery::query()->withoutGlobalScopes()->delete();
+
+        // The record it was made from keeps its own.
+        $this->getJson($source, $this->h)->assertJsonPath('data.metadata', ['id' => '7']);
+    }
+
+    $this->postJson("/api/v1/credit-memos/{$memo['id']}/refund", $refund, $this->h)->assertCreated()->assertJsonPath('data.metadata', []);
+});
+
+it('goes on the invoice a sales order becomes, with no update that would reopen the order', function () {
+    $order = $this->postJson('/api/v1/sales-orders', [
+        'contact_id' => $this->customer->id,
+        'order_date' => '2026-05-20',
+        'lines' => [['description' => 'Consulting', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->income->id]],
+        'metadata' => ['id' => '7'],
+    ], $this->h)->assertCreated()->json('data');
+    $body = ['lines' => [$order['lines'][0]['id'] => 1]];
+
+    $this->postJson("/api/v1/sales-orders/{$order['id']}/fulfill", $body + ['metadata' => 'x'], $this->h)->assertUnprocessable()->assertJsonValidationErrors(['metadata']);
+
+    $invoice = $this->postJson("/api/v1/sales-orders/{$order['id']}/fulfill", $body + ['metadata' => ['woo_order_id' => '10482']], $this->h)
+        ->assertCreated()
+        ->assertJsonPath('data.metadata', ['woo_order_id' => '10482'])
+        ->json('data');
+
+    $this->getJson("/api/v1/invoices/{$invoice['id']}", $this->h)->assertJsonPath('data.metadata', ['woo_order_id' => '10482'])->assertJsonPath('data.row_version', $invoice['row_version']);
+    $this->getJson("/api/v1/sales-orders/{$order['id']}", $this->h)->assertJsonPath('data.status', 'closed')->assertJsonPath('data.metadata', ['id' => '7']);
+});
+
+it('goes on every record a write returns, and won\'t be dropped for want of one', function () {
+    app()->instance('current_company', $this->company);
+    $make = fn (): array => ['credit_memo' => Contact::create(['display_name' => 'A', 'is_customer' => true]), 'receipt' => Contact::create(['display_name' => 'B', 'is_customer' => true])];
+    request()->attributes->set(RecordMetadata::ATTRIBUTE, ['id' => '7']);
+
+    foreach ([$keyed = $make(), $collection = new Collection($make())] as $written) {
+        RecordMetadata::store($written);
+
+        foreach ($written as $record) {
+            expect($record->fresh()->metadata)->toBe(['id' => '7']);
+        }
+    }
+
+    foreach ([null, [], true, new Collection, [...$make(), 'not a record']] as $nothingToStoreItOn) {
+        expect(fn () => RecordMetadata::store($nothingToStoreItOn))->toThrow(LogicException::class);
+    }
+
+    expect($keyed)->toHaveCount(2)->and($collection)->toHaveCount(2);
 });
 
 // ---- what must leave it alone ------------------------------------------------------
@@ -411,7 +639,7 @@ it('keeps the kept contact\'s map when two are merged', function () {
     $this->getJson("/api/v1/customers/{$bare['id']}", $this->h)->assertOk()->assertJsonPath('data.is_vendor', true)->assertJsonPath('data.metadata', []);
 });
 
-it('is ignored on an action, which takes none', function () {
+it('is ignored on an action that creates nothing', function () {
     $invoice = $this->postJson('/api/v1/invoices', ($this->invoiceBody)(['post' => false, 'metadata' => ['id' => '7']]), $this->h)->assertCreated()->json('data');
 
     $this->postJson("/api/v1/invoices/{$invoice['id']}/post", ['metadata' => ['id' => '8']], $this->h)

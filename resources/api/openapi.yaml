@@ -64,7 +64,8 @@ info:
     **Metadata** — every record takes and returns `metadata`, a map of up to 50
     keys with text values for your own facts about it, such as the id it has in
     your system. An update that leaves it out keeps it; one that sends it replaces
-    the whole map. Lists can't be filtered by it.
+    the whole map. An action that creates a record (a refund, fulfilling a sales
+    order) takes it for that record. Lists can't be filtered by it.
 
     **Webhooks** — instead of polling, register an address under
     `/webhook-endpoints` and LineLedger POSTs a small signed event to it whenever
@@ -3512,7 +3513,9 @@ components:
       description: >
         On an update, the map sent replaces the whole stored map, so send every key
         you want to keep. Left out, the stored map stays as it is; `{}` or null
-        clears it. An empty list is read as `{}`. At most 50 keys, each 1 to 40
+        clears it. An empty list is read as `{}`. On an action that creates a record
+        (a refund, fulfilling a sales order), the map goes on the record the action
+        returns, not on the one in the path. At most 50 keys, each 1 to 40
         characters (letters A to Z, digits, `_`, `-`, `.` and `:`), with text values
         of at most 500 characters; anything else is a 422 on `metadata` or
         `metadata.<key>`.
@@ -3820,6 +3823,7 @@ components:
           type: object
           minProperties: 1
           additionalProperties: { type: number, exclusiveMinimum: 0, maximum: 1000000, description: "Quantity to invoice for this line." }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Invoices -------------------------------------------------------
     Invoice:
@@ -4035,6 +4039,7 @@ components:
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"], maxLength: 100 }
         memo: { type: [string, "null"] }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
     InvoiceRefundInput:
       type: object
       required: [refunded_receipt_id, refund_date, amount_cents, deposit_to_account_id]
@@ -4047,6 +4052,7 @@ components:
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"], maxLength: 100 }
         memo: { type: [string, "null"], description: "Omit for \"Refund of overpayment on <receipt_no>\"." }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
 
     # ---- Bills ----------------------------------------------------------
     Bill:

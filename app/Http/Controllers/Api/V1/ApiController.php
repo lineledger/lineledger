@@ -56,9 +56,10 @@ abstract class ApiController extends Controller
     /**
      * Run a write in one transaction, with what every API write carries: the
      * If-Match recheck before it, the request's `metadata` and the
-     * Idempotency-Key stamp after it. Every store() and update() goes through
-     * this, or through posting(), and returns the record it wrote from the
-     * closure: that is what the metadata is stored on.
+     * Idempotency-Key stamp after it. Every store() and update(), and every
+     * action that creates a record, goes through this, or through posting(),
+     * and returns what it wrote from the closure (the record, or an array of
+     * them): that is what the metadata is stored on.
      *
      * @template T
      *
@@ -74,7 +75,7 @@ abstract class ApiController extends Controller
 
             $result = $fn();
 
-            // Only a create or an update whose body had `metadata` has any.
+            // Nothing to store unless the body had `metadata` and the request takes it.
             RecordMetadata::store($result);
 
             // Last step inside the transaction: an Idempotency-Key claim

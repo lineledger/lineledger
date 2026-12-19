@@ -19,9 +19,12 @@ use App\Models\TaxReturn;
 use App\Models\WebhookDelivery;
 use App\Support\Access\ApiRoutePermissionMap;
 use App\Support\Api\ApiTombstones;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Routing\Route as RoutedTo;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /*
 |--------------------------------------------------------------------------
@@ -166,6 +169,18 @@ function metadataCoverageFiledReturn(): int
     return (int) $return->id;
 }
 
+/** Whether the request a route's controller method is given accepts metadata. */
+function metadataCoverageAccepts(RoutedTo $route): bool
+{
+    foreach ($route->signatureParameters(['subClass' => FormRequest::class]) as $parameter) {
+        if (isset(class_uses_recursive($parameter->getType()->getName())[AcceptsMetadata::class])) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 /**
  * @param  array<string, mixed>  $body
  * @return array<string, mixed>
@@ -259,23 +274,56 @@ it('gives every Store and Update request and every record resource their part in
     }
 });
 
-it('stores metadata in every store() and update(), by writing through writing() or posting()', function () {
+it('takes metadata on every action that creates a record, and on no other', function () {
+    // Answers 201 with something that isn't a record.
+    $notARecord = ['/connect/token' => 'an API key, in exchange for a code'];
+
+    $spec = $this->getJson('/api/v1/openapi.json')->assertOk()->json('paths');
+    $creating = [];
+
+    foreach (Route::getRoutes() as $route) {
+        $path = '/'.Str::after($route->uri(), 'api/v1/');
+        $action = $route->getActionMethod();
+
+        if (! str_starts_with($route->uri(), 'api/v1/') || ! in_array('POST', $route->methods(), true) || $action === 'store') {
+            continue;
+        }
+
+        // The contract suite holds each route to the statuses its operation documents.
+        $creates = isset($spec[$path]['post']['responses']['201']) && ! isset($notARecord[$path]);
+
+        expect(metadataCoverageAccepts($route))->toBe($creates, "POST {$path}: an action that creates a record takes metadata for it (use AcceptsMetadata in its request, return the record from posting(), and add MetadataInput to its body in the spec); one that creates nothing doesn't");
+
+        if ($creates) {
+            $creating[] = $path;
+        }
+    }
+
+    expect($creating)->toEqualCanonicalizing([
+        '/credit-memos/{creditMemo}/refund',
+        '/invoices/{invoice}/refund',
+        '/sales-orders/{salesOrder}/fulfill',
+    ]);
+});
+
+it('stores metadata in every method that accepts it, by writing through writing() or posting()', function () {
     $checked = 0;
 
     foreach (Route::getRoutes() as $route) {
         $controller = $route->getControllerClass();
 
         if (! str_starts_with($route->uri(), 'api/v1/') || $controller === null || ! is_subclass_of($controller, ApiController::class)
-            || ! in_array($route->getActionMethod(), ['store', 'update'], true)) {
+            || (! in_array($route->getActionMethod(), ['store', 'update'], true) && ! metadataCoverageAccepts($route))) {
             continue;
         }
 
         $method = new ReflectionMethod($controller, $route->getActionMethod());
         $lines = array_slice(file((string) $method->getFileName()), $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1);
 
-        expect(preg_match('/\$this->(writing|posting)\(/', implode('', $lines)))->toBe(1, "{$controller}::{$route->getActionMethod()}() must save through writing() or posting(), or the metadata it accepts is dropped");
+        expect(metadataCoverageAccepts($route))->toBeTrue("{$controller}::{$route->getActionMethod()}() takes no metadata")
+            ->and(preg_match('/\$this->(writing|posting)\(/', implode('', $lines)))->toBe(1, "{$controller}::{$route->getActionMethod()}() must save through writing() or posting(), or the metadata it accepts is dropped");
         $checked++;
     }
 
-    expect($checked)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES));
+    expect($checked)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES) + 3);
 });

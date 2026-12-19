@@ -348,7 +348,7 @@ it('documents a document\'s own exchange rate on invoices, sales receipts, bills
     'deposits' => ['Deposit', 'home_amount_cents'],
 ]);
 
-it('documents metadata on every record and on every create and update body', function () {
+it('documents metadata on every record and on the body of everything that creates or updates one', function () {
     $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
     $schemas = $spec['components']['schemas'];
 
@@ -363,11 +363,15 @@ it('documents metadata on every record and on every create and update body', fun
     $bodies = 0;
 
     foreach ($spec['paths'] as $path => $item) {
-        // A create posts to a list; an update patches one record. Actions take none.
-        foreach (['post' => specIsResourceList($path) && isset($item['get']), 'patch' => isset($item['patch'])] as $method => $takesMetadata) {
+        // An update patches a record. A create posts to a list, or is an action
+        // that answers 201 with a record it made; the other actions take none.
+        foreach (['post', 'patch'] as $method) {
             if (! isset($item[$method]['requestBody'])) {
                 continue;
             }
+
+            $takesMetadata = $method === 'patch'
+                || (isset($item['post']['responses']['201']) && ! in_array("POST {$path}", specKeylessOperations(), true));
 
             $body = $spec['components']['requestBodies'][basename($item[$method]['requestBody']['$ref'])];
             $input = basename($body['content']['application/json']['schema']['$ref']);
@@ -378,7 +382,7 @@ it('documents metadata on every record and on every create and update body', fun
         }
     }
 
-    expect($bodies)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES));
+    expect($bodies)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES) + 3, 'a create and an update per resource, two refunds and a fulfilment');
 
     // The limits are the ones RecordMetadata holds to.
     expect($schemas['Metadata']['maxProperties'])->toBe(RecordMetadata::MAX_KEYS)

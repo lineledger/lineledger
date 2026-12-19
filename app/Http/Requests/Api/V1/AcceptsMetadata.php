@@ -10,7 +10,8 @@ use Illuminate\Validation\Validator;
 
 /**
  * Accepts `metadata` on a create or an update ({@see RecordMetadata}). Every
- * Store and Update request uses it; MetadataCoverageTest fails on one that
+ * Store and Update request uses it, and so does that of an action that creates
+ * a record (a refund, a fulfilment); MetadataCoverageTest fails on one that
  * doesn't.
  *
  * Checked after the request's own rules, so its errors come back with theirs.

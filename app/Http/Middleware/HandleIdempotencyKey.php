@@ -7,6 +7,7 @@ use App\Models\CompanyApiKey;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\ProblemResponse;
 use App\Support\Api\ProblemType;
+use App\Support\Api\RecordMetadata;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -253,16 +254,25 @@ class HandleIdempotencyKey
     /**
      * What makes two requests "the same": method, path, query and body, with
      * object keys sorted so key order doesn't matter.
+     *
+     * The body is the parsed input, trimmed and with empty strings made null,
+     * which is also what the write is given. `metadata` alone is stored as it
+     * was sent, so it counts as it was sent too: otherwise a key used again
+     * with a different map would be answered with the first one's response. A
+     * body without it hashes as it did before metadata existed, so a claim
+     * made before an upgrade still matches its retry.
      */
     public static function fingerprint(Request $request): string
     {
         $body = $request->isJson() ? $request->json()->all() : $request->request->all();
+        $metadata = RecordMetadata::canonical($request);
 
         return hash('sha256', implode("\n", [
             strtoupper($request->method()),
             $request->getPathInfo(),
             json_encode(self::canonical($request->query->all()), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             json_encode(self::canonical($body), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            ...($metadata === null ? [] : [$metadata]),
         ]));
     }
 
