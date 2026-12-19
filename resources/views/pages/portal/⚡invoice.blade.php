@@ -92,6 +92,9 @@ new #[Layout('layouts.portal')] #[Title('Invoice')] class extends Component
             </tfoot>
         </table>
     </div>
+    @if ($invoice->prices_include_tax)
+        <flux:text class="text-sm text-muted-foreground" data-test="portal-prices-include-tax">{{ __('Prices include tax.') }}</flux:text>
+    @endif
 
     @php($schedule = $invoice->paymentRequests->isNotEmpty() ? app(\App\Services\Sales\PaymentRequestScheduleStatus::class)->for($invoice) : collect())
     @if ($company->invoiceSettingsOrNew()->show_payment_schedule && $schedule->isNotEmpty())

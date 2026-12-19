@@ -39,16 +39,31 @@ and tell us how it goes in
 [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
 
 Nothing was removed or renamed. A request that worked before gets a different answer
-in these cases only. Parameters and fields that used to be ignored are now read: the
-list filters under "Exact-match filters on lists" below, the sales-line fields under
-"Line discounts", and on a deposit line `class_id`, `location_id` and
-`sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
-`account_id` it also carries). An array sent as `per_page` is refused where it was
-read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
-longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
-deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
-below). Three lists that had no limit take at most 1,000 items (see "A list over its
-limit"). The spec got stricter and more complete:
+in these cases only:
+
+- **It sent something that used to be ignored and is now read**: the list filters
+  ("Exact-match filters on lists" below) and `updated_since`; the discount, markup,
+  date, class and location fields of a sales line and an invoice's own discount
+  ("Line discounts"); a stated tax, `prices_include_tax` or a discount amount on an
+  invoice or credit memo ("Tax as it was charged"); `qty_ordered` on a sales order
+  line with no `quantity`; `class_id`, `location_id` and `sales_receipt_id` on a
+  deposit line (a line that names a sales receipt is a receipt line, whatever
+  `account_id` it also carries); or an `If-Match` or `Idempotency-Key` header.
+- **It sent an array as `per_page`**, which is refused where it was read as 1 (see
+  "A malformed list parameter").
+- **It sent more than 1,000 items in one of three lists that had no limit** (see "A
+  list over its limit").
+- **The record it is about changed while it waited its turn.** The request is stopped
+  and nothing is saved: a `412` if it carried `If-Match`, otherwise a `5xx`. Before,
+  whichever write came last won (see "One write at a time").
+- **It changed a payment that a deposit holds, or put a foreign-currency payment on a
+  deposit.** A held payment can no longer be voided, re-amounted or moved to another
+  account, and a foreign-currency payment can no longer go on a deposit. Both used to
+  succeed and leave the books wrong (see "A receipt on a deposit").
+- **Its lines were saved in another order than it sent them** (see "Lines keep the
+  order you send them").
+
+The spec also got stricter and more complete. Everything that changed:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.
@@ -141,6 +156,12 @@ limit"). The spec got stricter and more complete:
   `ETag: "<row_version>"`. Send it back as `If-Match` on an update, delete or action
   and the write is refused with `412` if the record changed in between. See
   [§2.4](#24-versions-etag-and-if-match).
+- **One write at a time.** An organization's writes wait for each other, so you can
+  send several at once: two orders arriving in the same second could both reach for
+  the next number, and one of them was lost. If the record a request is about changes
+  while it waits (someone saves it in LineLedger, or another request gets there
+  first), nothing is saved: read the record again after a `412`, or send the same
+  request again after a `5xx`. See [§2.4](#24-versions-etag-and-if-match).
 - **Incremental sync.** Every list takes `updated_since` (records changed since,
   oldest first, paged by `cursor`), and the new `GET /deletions` lists what was
   deleted. See [§2.5](#25-keeping-in-sync), which has a worked example for
@@ -198,8 +219,19 @@ limit"). The spec got stricter and more complete:
   client read it and sent it back. A discount or markup is a percentage, and its
   `_cents` field the amount that works out to. **If you already send any of these
   fields**, they were ignored before: they take effect now, and a value out of range,
-  or an amount with no percentage, is a `422`. See
+  or an amount with no percentage where only a percentage is taken (see the next
+  item), is a `422`. See
   [What a sales line carries](#what-a-sales-line-carries).
+- **Tax as it was charged.** For a sale another system has already taxed, such as an
+  online order, invoices, sales receipts and credit memos take the tax as that system
+  worked it out. A line's `tax_override_cents` and `secondary_tax_override_cents` are
+  the tax for each of its tax codes, used in place of the computed amount.
+  `prices_include_tax` on the document makes its prices gross, with the tax taken out of
+  each line's amount, so a line's total is exactly quantity × price. And a line's
+  discount can be an amount, as a coupon is: `line_discount_cents` with no percentage.
+  All three are returned on every read. **If you already send any of these fields** on
+  an invoice or a credit memo, they were ignored before: they take effect now. See
+  [Recording tax as it was charged](#recording-tax-as-it-was-charged).
 - **A receipt on a deposit is protected.** Customer payments (`/receipts`) and sales
   receipts report a read-only `deposit_id`: the deposit that has moved them from
   Undeposited Funds to the bank. While it is set, voiding the receipt, or changing
@@ -888,6 +920,8 @@ and ask them to revoke the old one.
 | Quantities | Strings, up to 4 decimal places (e.g. `"quantity": "1.5"`). |
 | Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
+| Prices that include tax | On an invoice, sales receipt or credit memo, `prices_include_tax: true` makes every `unit_price_cents` a price **including** tax. A line's total is then exactly quantity × price (plus its markup, less its discount), the tax is taken out of that amount instead of added to it, and `amount_cents` is the gross amount. `line_subtotal_cents`, `subtotal_cents`, `tax_cents` and `total_cents` mean what they always do. Default `false`; an update that leaves it out keeps the document's setting. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
+| Tax as charged | On a line of those three documents, `tax_override_cents` and `secondary_tax_override_cents` are the tax for `tax_code_id` and `secondary_tax_code_id` exactly as another system charged it, used in place of the computed amount. A non-zero amount needs its tax code on the same line, and that tax code needs a tax agency to post to; it takes the line's sign. Zero is always allowed: on a line with no tax code it means nothing was stated, and reads back `null`. Left out, the tax is worked out from the rate, as it always was. |
 | Document numbers | Optional on create for every numbered document except sales orders (`invoice_no`, `bill_no`, `deposit_no`, …); omit the field and the server assigns the next free number. **Unique per organization** — a duplicate is a `422` naming the field. See [§2.2](#22-document-numbers). |
 | Dates | ISO `YYYY-MM-DD`. |
 | Timestamps | ISO 8601 in the response. |
@@ -1882,7 +1916,8 @@ and it is cleared, like any other optional field.
 | Field | On | Meaning |
 |---|---|---|
 | `line_discount_pct` | all four | A discount on this line: a percentage (0–100, up to 4 decimal places) of quantity × unit price, taken off before tax. On an invoice line with a markup it is taken on the marked-up amount. A line with a negative unit price takes no discount: the percentage is kept and returned, and `line_discount_cents` is 0. |
-| `line_discount_cents` | all four | The amount that percentage works out to. It is returned on every read, and accepted beside `line_discount_pct` so you can send a line back as you read it; the percentage is what is used. |
+| `line_discount_cents` | all four | The amount that percentage works out to. It is returned on every read, and accepted beside `line_discount_pct` so you can send a line back as you read it; the percentage is what is used. On its own, on an invoice, sales receipt or credit memo, it is a fixed amount off the line (see below). |
+| `tax_override_cents`, `secondary_tax_override_cents` | invoices, sales receipts, credit memos | The tax for the line's first and second tax code as it was charged, in place of the computed amount. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
 | `service_date` | all four | When the work or goods on the line were provided. |
 | `class_id`, `location_id` | all four | The class and location the line is tracked under. No endpoint lists classes or locations yet, so use ids read from lines that already have them. |
 | `line_markup_pct`, `line_markup_cents` | invoices | A markup added before the discount and tax: a percentage (up to 999.9999), and the amount it works out to, on the same terms as the discount. |
@@ -1894,12 +1929,22 @@ is worked out on that. An invoice also has a discount on the whole document:
 `document_discount_cents` the amount it works out to. It comes off `total_cents`,
 not `subtotal_cents`, and posts to Sales Discounts.
 
-**Discounts and markups are percentages.** That is how the web forms hold them, so
-an amount with no percentage (`line_discount_cents`, `line_markup_cents` or
-`document_discount_cents` above zero on its own) is a `422`: the web app could not
-show it, and saving the document there would drop it. For a fixed amount off, add a
-Discount item line (`item_id` of a Discount item, with `unit_price_cents`), or on an
-invoice or sales receipt a line with a negative `unit_price_cents`.
+**A discount as an amount.** An online shop's coupon is an amount off a line, and no
+percentage reproduces it to the cent. On an invoice, sales receipt or credit memo, send
+`line_discount_cents` with no `line_discount_pct` and that amount comes off the line
+before tax. It is never more than the line is worth, and a line that comes to zero or
+less takes none. It reads back with `line_discount_pct: null`, and the web forms show
+it under Disc % and keep it when the document is edited there. Send both and the
+percentage is the one used.
+
+**Where only a percentage is taken.** A sales order's line discount, an invoice line's
+markup and an invoice's own discount are percentages, because that is how their web
+forms hold them. An amount with no percentage there (`line_discount_cents` on a sales
+order, `line_markup_cents` or `document_discount_cents` above zero on its own) is a
+`422`: the web app could not show it, and saving the document there would drop it. For
+a fixed amount off, add a Discount item line (`item_id` of a Discount item, with
+`unit_price_cents`), or on an invoice or sales receipt a line with a negative
+`unit_price_cents`.
 
 A discount or markup applies to standard lines; a Subtotal, Discount or Payment item
 line ignores one sent with it.
@@ -1912,6 +1957,119 @@ sales order returns each line's quantity as `qty_ordered`, beside `qty_invoiced`
 Quantity × unit price can't come to more than 9,999,999,999.99 on one line, and a
 discount or markup percentage can't come to more than 21,474,836.47; either is a
 `422` naming the field.
+
+### Recording tax as it was charged
+
+An online shop has already charged its customer by the time the order reaches
+LineLedger. Worked out again from net prices, the tax can land a cent away from what
+the shop charged, and a price that includes tax may have no exact net price to send.
+Invoices, sales receipts and credit memos therefore take the shop's own figures, in
+three fields. Sales orders, and everything on the purchase side, are unchanged.
+
+- **`prices_include_tax`** on the document, default `false`. Each `unit_price_cents`
+  is the price the customer paid, tax included. A line's amount (quantity × price,
+  plus its markup, less its discount) is its `line_total_cents`, exactly. The tax is
+  taken out of it: the net is the amount ÷ (1 + the line's tax rates), rounded half up
+  to the cent, the tax is the rest, and two tax codes share it in proportion to their
+  rates: the second code's share is rounded to the cent, half up, and the first takes
+  what is left. (So where two equal rates split an odd number of cents, the extra cent
+  is the second's: 11.11 at 5% + 5% is 10.10 + 0.50 + 0.51.) To hold each tax to the
+  shop's own figure, state it. Subtotal and Discount item lines work on
+  the gross amounts, and so does an invoice's `document_discount_pct`. What is stored
+  and posted is what it always was: `line_subtotal_cents` is the net, and
+  `line_tax_cents` and `secondary_tax_cents` the tax. Reports and tax returns read
+  those, so they need nothing new. `amount_cents` is the gross amount, and the printed
+  document and the customer portal say "Prices include tax."
+- **`tax_override_cents`** and **`secondary_tax_override_cents`** on a line: the tax
+  for `tax_code_id` and for `secondary_tax_code_id`, to the cent, in place of the
+  computed amount. Where prices include tax, the net is then the line's amount less
+  the taxes. A stated tax needs its tax code on the same line, and that tax code needs
+  a tax agency, because the agency's payable account is where the tax is posted. It
+  takes the line's sign: zero or more on a line with a positive amount, zero or less
+  on a negative one (a Discount item line, a negative price, a credit memo's negative
+  quantity), and zero on a line that comes to nothing. Where prices include tax, the
+  two together can't be more than the line's amount. Anything else is a `422` on that
+  field. Zero is always allowed, so a connector can send the shop's tax for every line:
+  against a tax code it means the shop charged none, and on a line with no tax code it
+  is taken as nothing stated and reads back `null`.
+- **`line_discount_cents`** with no `line_discount_pct`: a coupon, as an amount off
+  the line ([above](#what-a-sales-line-carries)). Where prices include tax it includes
+  tax, like the price it comes off.
+
+All three come back on every read, so a document you read and send back stays as it
+was. On an update, a `prices_include_tax` you leave out keeps the document's setting,
+so a client written before the field existed can't flip a document and change every
+amount on it. A line's stated tax is a line field like any other: leave it out of an
+update and that line's tax is worked out from the rate again. In the web app, changing
+a line's quantity, price, discount or tax code has that line's tax worked out again;
+editing anything else keeps it, and so does ticking or clearing **Amounts include
+tax**, since what the shop charged is the same either way.
+
+A sales receipt that a deposit holds keeps its total (see
+[Sales receipts](#sales-receipts)), so a change to any of the three is a `422` when
+it would move the total and is accepted when it would not. A stated tax on a line
+whose price includes tax, for instance, only moves a cent between income and tax.
+
+An order for two mugs at 14.99 with a 3.00 coupon, plus 8.50 shipping, every price
+including 5% GST and 7% PST (tax code 19 here). The shop's own tax lines for the mugs
+are 1.21 and 1.68; it sent none for shipping:
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-2001" \
+  -d '{
+    "sales_receipt_no": "WEB-2001",
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB2d",
+    "memo": "Online order #2001",
+    "prices_include_tax": true,
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":1499,"line_discount_cents":300,"account_id":34,"tax_code_id":1,"secondary_tax_code_id":19,"tax_override_cents":121,"secondary_tax_override_cents":168},
+      {"description":"Shipping","quantity":"1","unit_price_cents":850,"account_id":34,"tax_code_id":1,"secondary_tax_code_id":19}
+    ]
+  }'
+```
+
+```json
+{
+  "data": {
+    "id": 1,
+    "sales_receipt_no": "WEB-2001",
+    "contact_id": null,
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "deposit_id": null,
+    "payment_method_id": null,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB2d",
+    "status": "posted",
+    "subtotal_cents": 3168,
+    "tax_cents": 380,
+    "total_cents": 3548,
+    "prices_include_tax": true,
+    "currency_code": null,
+    "fx_rate": null,
+    "home_total_cents": null,
+    "memo": "Online order #2001",
+    "posted_at": "2026-12-18T22:45:15+00:00",
+    "journal_entry_id": 46,
+    "lines": [
+      {"id":1,"line_type":"standard","description":"Ceramic mug","service_date":null,"quantity":"2.0000","unit_price_cents":1499,"rate_pct":null,"line_discount_cents":300,"line_discount_pct":null,"amount_cents":2698,"account_id":34,"item_id":null,"tax_code_id":1,"secondary_tax_code_id":19,"class_id":null,"location_id":null,"fund_id":null,"line_subtotal_cents":2409,"line_tax_cents":121,"secondary_tax_cents":168,"tax_override_cents":121,"secondary_tax_override_cents":168,"line_total_cents":2698},
+      {"id":2,"line_type":"standard","description":"Shipping","service_date":null,"quantity":"1.0000","unit_price_cents":850,"rate_pct":null,"line_discount_cents":0,"line_discount_pct":null,"amount_cents":850,"account_id":34,"item_id":null,"tax_code_id":1,"secondary_tax_code_id":19,"class_id":null,"location_id":null,"fund_id":null,"line_subtotal_cents":759,"line_tax_cents":38,"secondary_tax_cents":53,"tax_override_cents":null,"secondary_tax_override_cents":null,"line_total_cents":850}
+    ],
+    "row_version": 3,
+    "created_at": "2026-12-18T22:45:15+00:00",
+    "updated_at": "2026-12-18T22:45:15+00:00"
+  }
+}
+```
+
+`total_cents` is what the card was charged: (2 × 14.99 − 3.00) + 8.50 = 35.48. The
+mugs carry the shop's 1.21 and 1.68 of tax (worked out here, the same 2.89 would have
+split 1.20 and 1.69), which leaves 24.09 as income. Shipping stated no tax, so its
+0.91 was taken out of the 8.50 at the two rates: 0.38 and 0.53. A credit memo takes
+the same three fields, so a return can be recorded in the terms of the sale.
 
 ### Cheques
 

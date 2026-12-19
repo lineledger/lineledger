@@ -25,11 +25,12 @@ use Illuminate\Support\Carbon;
  * @property string|null $fx_rate
  * @property int|null $home_total_cents
  * @property InvoiceStatus|null $status
+ * @property bool $prices_include_tax
  */
 #[Fillable([
     'company_id', 'contact_id', 'sales_rep_id', 'sales_order_id', 'invoice_no', 'invoice_date', 'due_date',
     'terms_id', 'status', 'subtotal_cents', 'tax_cents', 'total_cents',
-    'document_discount_cents', 'document_discount_pct',
+    'document_discount_cents', 'document_discount_pct', 'prices_include_tax',
     'currency_code', 'fx_rate', 'home_total_cents',
     'amount_paid_cents', 'reconciled_cents', 'memo', 'is_opening_balance',
     'customer_po', 'contract_contact', 'ship_date', 'ship_via', 'fob', 'tracking_no', 'customer_message',
@@ -271,6 +272,7 @@ class Invoice extends Model
             'total_cents' => 'integer',
             'document_discount_cents' => 'integer',
             'document_discount_pct' => 'decimal:4',
+            'prices_include_tax' => 'boolean',
             'home_total_cents' => 'integer',
             'amount_paid_cents' => 'integer',
             'reconciled_cents' => 'integer',

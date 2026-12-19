@@ -284,6 +284,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the processor's fee, which leaves the amount on the bank statement. Deposit lines on an
   account also accept and return their class and location. No migration.
 
+- **Sales tax as an online shop charged it.** An invoice, sales receipt or credit memo
+  can now record the tax another system already charged, so an order synced from an
+  online shop matches what the customer paid to the cent.
+  - **Amounts include tax**, a new checkbox on the three forms (`prices_include_tax` in
+    the API), is for prices that already include tax. A line's amount is then exactly
+    its quantity times its price, the tax is taken out of it instead of added to it, and
+    the printed document and the customer portal say "Prices include tax."
+  - A line can state its own tax for each of its tax codes (`tax_override_cents` and
+    `secondary_tax_override_cents` in the API), as cheque and bill lines already could.
+    That is the tax that posts. It stays while the line is left alone; change the line's
+    quantity, price, discount or tax code in the web app and the tax is worked out from
+    the rate again. The document's page marks it "as charged".
+  - A line's discount can be an amount as well as a percentage (`line_discount_cents`
+    with no percentage), which is how a shop's coupon arrives. The forms show it under
+    Disc % and keep it; typing a percentage replaces it. The API used to ignore it.
+
+  A credit memo started from an invoice keeps the invoice's setting, stated tax and
+  amount discounts on the lines you leave as they are; credit part of a line's quantity
+  and that share of its amount discount is credited. Reports, tax returns and posting
+  read the same stored figures as before, and existing documents are unchanged. Run the
+  migration: `invoice_lines`, `sales_receipt_lines` and `credit_memo_lines` gain
+  `tax_override_cents` and `secondary_tax_override_cents`, and `invoices`,
+  `sales_receipts` and `credit_memos` gain `prices_include_tax`.
+
 - **The API guide catches up.** `docs/api-v1.md` now lists what changed for
   integrators in every release from 1.3.0 to 1.5.4 (saying so where nothing did), and
   Documentation → API gets a "What's new in 1.6.0" list. The guide's examples are
@@ -393,6 +417,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A credit memo started from an invoice keeps the invoice's tax codes.** **Actions →
+  Credit Memo** on an invoice put the customer's default tax code on every line the
+  invoice had left untaxed, so the credit came to more than the invoice: an invoice of
+  113.51 with untaxed shipping became a credit of 113.94. Lines brought in from an
+  invoice now keep their tax codes, none included; a line you add yourself still takes
+  the customer's default. No migration.
+
 - **Yukon's Canada employment credit (factor K4P) is applied from 2027.** It was missing, so
   each Yukon employee had $98.56 a year too much territorial tax withheld. Pay dates before
   2027 calculate as before.
@@ -438,8 +469,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   location; invoice lines their markup; and an invoice the discount on the whole
   document (`document_discount_pct`, `document_discount_cents`). The API used to leave
   all of these out, so an invoice discounted in the web app lost its discount, and its
-  total changed, when an integration read it and sent it back. A discount or markup is
-  a percentage, as on the web forms; an amount sent without one is refused. An
+  total changed, when an integration read it and sent it back. A markup, an invoice's
+  own discount and a sales order line's discount are percentages, as on the web forms;
+  an amount sent without one is refused. An
   integration that already sent these fields had them ignored: they take effect now.
   No migration.
 

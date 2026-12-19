@@ -132,7 +132,8 @@
             </tr>
         </thead>
         <tbody>
-            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($creditMemo->lines); @endphp
+            {{-- Where prices include tax, each amount is the gross one its price multiplies out to. --}}
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($creditMemo->lines, withTax: (bool) $creditMemo->prices_include_tax); @endphp
             @foreach ($creditMemo->lines as $line)
                 <tr @if (\App\Support\Sales\LineDisplay::isSubtotal($line)) style="font-weight: bold;" @endif>
                     @if ($settings->show_qty_column)
@@ -161,6 +162,10 @@
             @endforeach
         </tbody>
     </table>
+
+    @if ($creditMemo->prices_include_tax)
+        <div class="muted" style="font-size: 9px; margin-top: 4px;">{{ __('Prices include tax.') }}</div>
+    @endif
 
     <table class="totals">
         <tr>

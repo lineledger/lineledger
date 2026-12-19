@@ -1,9 +1,14 @@
 <?php
 
 use App\Actions\Sales\SaveInvoice;
+use App\Enums\AccountSubtype;
 use App\Mcp\Tools\InvoiceLinesTool;
+use App\Models\Account;
 use App\Models\Company;
+use App\Models\Contact;
 use App\Models\Invoice;
+use App\Models\TaxCode;
+use App\Services\Posting\InvoicePoster;
 use Laravel\Mcp\Request;
 use Tests\Support\Mcp\StatementOfAccountFixture;
 
@@ -105,4 +110,33 @@ it('InvoiceLines: rejects an unknown status and a key without the sales scope', 
 
     bindMcpTenant($company, ['reports:read']);
     expect((new InvoiceLinesTool)->handle(new Request([]))->isError())->toBeTrue();
+});
+
+it('InvoiceLines: marks a price that includes tax, beside the amount before tax', function () {
+    $company = Company::factory()->create();
+    app()->instance('current_company', $company);
+
+    $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
+    $gst = TaxCode::query()->where('code', 'GST')->firstOrFail();
+    $customer = Contact::create(['display_name' => 'Online Shopper', 'is_customer' => true]);
+
+    foreach ([['WEB-1', true], ['WEB-2', false]] as [$number, $inclusive]) {
+        $invoice = app(SaveInvoice::class)->handle([
+            'contact_id' => $customer->id,
+            'invoice_no' => $number,
+            'invoice_date' => '2026-03-10',
+            'due_date' => '2026-04-09',
+            'prices_include_tax' => $inclusive,
+            'lines' => [['account_id' => $income->id, 'description' => 'Loose tea', 'quantity' => '3', 'unit_price_cents' => 1050, 'tax_code_id' => $gst->id]],
+        ]);
+        app(InvoicePoster::class)->post($invoice);
+    }
+
+    bindMcpTenant($company);
+
+    expect(invoiceLines(['description' => 'loose tea']))
+        // 30.00 + 31.50 before tax.
+        ->toContain('CAD: 2 lines on 2 invoices, quantity 6, amount CA$61.50 (before tax)')
+        ->toContain('Loose tea | 3 × CA$10.50 incl. tax = CA$30.00 before tax | GST (G)')
+        ->toContain('Loose tea | 3 × CA$10.50 = CA$31.50 | GST (G)');
 });

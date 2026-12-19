@@ -21,6 +21,11 @@ use App\Services\Posting\TaxCalculator;
  *  - A Payment stores the amount received as its rate and nothing else; it never
  *    counts toward a subtotal, a percentage base or the document's totals.
  *
+ * In a document whose prices include tax, every amount above is the gross one: a
+ * Subtotal adds up the lines' totals, a percentage Discount takes its rate of the
+ * gross amount above it, and a fixed Discount is a gross amount. Each line's tax
+ * is then taken out of its gross amount (TaxCalculator::taxWithin()).
+ *
  * Pure: no database access. Tax codes are passed in already resolved.
  */
 final class DocumentLineSequence
@@ -36,6 +41,8 @@ final class DocumentLineSequence
      *   rate_pct:            ?string (Discount only: a percentage of the line above)
      *   tax_code:            ?TaxCode
      *   secondary_tax_code:  ?TaxCode
+     *   tax_override_cents, secondary_tax_override_cents:  ?int (Standard and Discount: the
+     *                        tax for that tax code as stated, in place of the computed amount)
      *   line_discount_cents, line_discount_pct, line_markup_cents, line_markup_pct (Standard only)
      *
      * Each output line (same keys as TaxCalculator::line, plus):
@@ -43,21 +50,27 @@ final class DocumentLineSequence
      *   quantity:          string (what to store)
      *   unit_price_cents:  int (what to store: a Discount's is negative)
      *   rate_pct:          ?string
-     *   amount_cents:      int, the amount shown in the line's Amount column
+     *   amount_cents:      int, the amount shown in the line's Amount column: the pre-tax
+     *                      amount, or with $pricesIncludeTax the gross one
      *
      * @param  array<int, array<string, mixed>>  $lines
+     * @param  bool  $pricesIncludeTax  the document's prices are gross (see the class comment)
      * @return list<array{line_type: DocumentLineType, quantity: string, unit_price_cents: int, rate_pct: ?string, subtotal_cents: int, tax_cents: int, secondary_tax_cents: int, total_cents: int, discount_cents: int, markup_cents: int, amount_cents: int}>
      */
-    public static function compute(array $lines, TaxCalculator $calculator): array
+    public static function compute(array $lines, TaxCalculator $calculator, bool $pricesIncludeTax = false): array
     {
         $out = [];
         $sinceSubtotal = 0;
         $previousAmount = null;
+        // What a line counts for toward a Subtotal or a percentage Discount.
+        $amountKey = $pricesIncludeTax ? 'total_cents' : 'subtotal_cents';
 
         foreach (array_values($lines) as $line) {
             $type = DocumentLineType::fromLine($line['line_type'] ?? null);
             $taxCode = ($line['tax_code'] ?? null) instanceof TaxCode ? $line['tax_code'] : null;
             $secondary = ($line['secondary_tax_code'] ?? null) instanceof TaxCode ? $line['secondary_tax_code'] : null;
+            $taxOverride = self::intOrNull($line['tax_override_cents'] ?? null);
+            $secondaryTaxOverride = self::intOrNull($line['secondary_tax_override_cents'] ?? null);
 
             switch ($type) {
                 case DocumentLineType::Subtotal:
@@ -72,17 +85,25 @@ final class DocumentLineSequence
                         ? self::percentOf($previousAmount ?? 0, $pct)
                         : abs((int) ($line['unit_price_cents'] ?? 0));
 
-                    $totals = $calculator->line('1', -$amount, $taxCode, secondaryTaxCode: $secondary);
+                    $totals = $calculator->line(
+                        '1',
+                        -$amount,
+                        $taxCode,
+                        secondaryTaxCode: $secondary,
+                        pricesIncludeTax: $pricesIncludeTax,
+                        taxOverrideCents: $taxOverride,
+                        secondaryTaxOverrideCents: $secondaryTaxOverride,
+                    );
                     $row = [
                         'line_type' => $type,
                         'quantity' => '1',
                         'unit_price_cents' => -$amount,
                         'rate_pct' => $pct,
                         ...$totals,
-                        'amount_cents' => $totals['subtotal_cents'],
+                        'amount_cents' => $totals[$amountKey],
                     ];
-                    $sinceSubtotal += $totals['subtotal_cents'];
-                    $previousAmount = $totals['subtotal_cents'];
+                    $sinceSubtotal += $totals[$amountKey];
+                    $previousAmount = $totals[$amountKey];
                     break;
 
                 case DocumentLineType::Payment:
@@ -101,6 +122,9 @@ final class DocumentLineSequence
                         (int) ($line['line_markup_cents'] ?? 0),
                         self::blankToNull($line['line_markup_pct'] ?? null),
                         $secondary,
+                        $pricesIncludeTax,
+                        $taxOverride,
+                        $secondaryTaxOverride,
                     );
                     $row = [
                         'line_type' => $type,
@@ -108,10 +132,10 @@ final class DocumentLineSequence
                         'unit_price_cents' => (int) ($line['unit_price_cents'] ?? 0),
                         'rate_pct' => null,
                         ...$totals,
-                        'amount_cents' => $totals['subtotal_cents'],
+                        'amount_cents' => $totals[$amountKey],
                     ];
-                    $sinceSubtotal += $totals['subtotal_cents'];
-                    $previousAmount = $totals['subtotal_cents'];
+                    $sinceSubtotal += $totals[$amountKey];
+                    $previousAmount = $totals[$amountKey];
             }
 
             $out[] = $row;
@@ -125,7 +149,10 @@ final class DocumentLineSequence
      * a Payment's amount received (negative), every other line's pre-tax amount.
      *
      * With $withTax, each line's amount includes its tax (line_total_cents), for
-     * documents that print lines with tax, and a Subtotal adds those up.
+     * documents that print lines with tax, and a Subtotal adds those up. That is
+     * also how to read a document whose prices include tax: pass its
+     * prices_include_tax and the amounts are the gross ones its prices multiply
+     * out to.
      *
      * @param  iterable<int, object|array<string, mixed>>  $lines  line models or arrays, in line order
      * @return list<int>
@@ -225,6 +252,11 @@ final class DocumentLineSequence
         }
 
         return (string) $value;
+    }
+
+    private static function intOrNull(mixed $value): ?int
+    {
+        return $value === null || $value === '' ? null : (int) $value;
     }
 
     /**

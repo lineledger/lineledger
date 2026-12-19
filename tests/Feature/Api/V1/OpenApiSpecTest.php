@@ -458,6 +458,43 @@ function specListParameter(array $spec, array $operation, string $name): ?array
     return null;
 }
 
+it('documents tax as it was charged on invoices, sales receipts and credit memos, and nowhere else', function () {
+    $schemas = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json('components.schemas');
+
+    // The three documents that post tax say whether their prices include it.
+    foreach (['Invoice', 'SalesReceipt', 'CreditMemo'] as $document) {
+        expect($schemas[$document]['properties']['prices_include_tax']['type'])->toBe('boolean', $document)
+            // Null on an input is "leave it as it is".
+            ->and($schemas["{$document}Input"]['properties']['prices_include_tax']['type'])->toBe(['boolean', 'null'], $document)
+            ->and($schemas["{$document}Input"]['required'])->not->toContain('prices_include_tax');
+    }
+
+    // Their lines take a stated tax per tax code, either sign, and return it.
+    foreach (['InvoiceLineInput', 'SalesReceiptLineInput', 'CreditMemoLineInput'] as $input) {
+        foreach (['tax_override_cents', 'secondary_tax_override_cents'] as $field) {
+            expect($schemas[$input]['properties'][$field]['type'])->toBe(['integer', 'null'], "{$input}.{$field}")
+                ->and($schemas[$input]['properties'][$field]['minimum'])->toBeLessThan(0);
+        }
+
+        // An amount with no percentage is a fixed amount off there, not a 422.
+        expect($schemas[$input]['properties']['line_discount_cents']['description'])->not->toContain('422', $input);
+    }
+
+    expect($schemas['DocumentLine']['properties'])->toHaveKeys(['tax_override_cents', 'secondary_tax_override_cents'])
+        ->and($schemas['DocumentLine']['properties']['tax_override_cents']['type'])->toBe(['integer', 'null']);
+
+    // Sales orders, and the purchase side, are as they were.
+    expect($schemas['SalesOrderInput']['properties'])->not->toHaveKey('prices_include_tax')
+        ->and($schemas['SalesOrderLineInput']['properties'])->not->toHaveKey('tax_override_cents')
+        ->and($schemas['SalesOrderLineInput']['properties']['line_discount_cents']['description'])->toContain('422')
+        ->and($schemas['SalesOrder']['properties']['lines']['items']['properties'])->not->toHaveKey('tax_override_cents')
+        ->and($schemas['BillInput']['properties'])->not->toHaveKey('prices_include_tax')
+        ->and($schemas['BillLineInput']['properties'])->not->toHaveKey('tax_override_cents');
+
+    // The invoice-lines search says when a line's price includes tax.
+    expect($schemas['InvoiceLineMatch']['properties']['invoice']['properties']['prices_include_tax']['type'])->toBe('boolean');
+});
+
 it('gives every operation a unique operationId', function () {
     $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
 

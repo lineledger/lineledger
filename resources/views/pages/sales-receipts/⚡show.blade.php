@@ -206,6 +206,9 @@ new #[Title('Sales receipt')] class extends Component {
                             @if ($line->secondaryTaxCode)
                                 <span class="block">{{ $line->secondaryTaxCode->label() }}</span>
                             @endif
+                            @if ($line->tax_override_cents !== null || $line->secondary_tax_override_cents !== null)
+                                <span class="block text-xs text-muted-foreground" data-test="line-tax-as-charged">{{ __('as charged') }}</span>
+                            @endif
                         </td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($lineTotals[$loop->index] / 100, 2) }}</td>
                     </tr>
@@ -237,6 +240,9 @@ new #[Title('Sales receipt')] class extends Component {
             </tfoot>
         </table>
     </div>
+    @if ($receipt->prices_include_tax)
+        <flux:text class="mt-2 text-sm text-muted-foreground" data-test="prices-include-tax-note">{{ __('Prices include tax.') }}</flux:text>
+    @endif
 
     @if ($receipt->memo)
         <flux:text class="mt-4 text-muted-foreground">{{ $receipt->memo }}</flux:text>

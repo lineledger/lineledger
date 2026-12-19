@@ -186,7 +186,8 @@
             </tr>
         </thead>
         <tbody>
-            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines); @endphp
+            {{-- Where prices include tax, each amount is the gross one its price multiplies out to. --}}
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines, withTax: (bool) $invoice->prices_include_tax); @endphp
             @foreach ($invoice->lines as $line)
                 {{-- The amount guard keeps any line that carries a value visible, so the
                      printed rows still visibly sum to the stored invoice totals. --}}
@@ -222,6 +223,10 @@
             @endforeach
         </tbody>
     </table>
+
+    @if ($invoice->prices_include_tax)
+        <div class="muted" style="font-size: 9px; margin-top: 4px;">{{ __('Prices include tax.') }}</div>
+    @endif
 
     <table class="totals">
         <tr>

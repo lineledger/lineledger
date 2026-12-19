@@ -48,6 +48,8 @@ class StoreSalesReceiptRequest extends FormRequest
             'currency_code' => ['nullable', 'string', Rule::in($this->currencyCodes($company))],
             // A foreign-currency receipt's own exchange rate (see SaveSalesReceipt).
             'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
+            // The lines' prices are gross, with the tax taken out of them.
+            'prices_include_tax' => SalesLineRules::pricesIncludeTax(),
 
             ...SalesReceiptLineRules::rules($company),
         ];
@@ -66,7 +68,7 @@ class StoreSalesReceiptRequest extends FormRequest
     public function after(): array
     {
         return [
-            fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', [])),
+            fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', []), amountDiscounts: true),
             fn (Validator $validator) => SalesLineRules::validateAmountsFit($validator, (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesLineRules::validateExchangeRateGivesHomeValue($validator, $this->input('fx_rate'), (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesReceiptLineRules::validatePositiveTotal(

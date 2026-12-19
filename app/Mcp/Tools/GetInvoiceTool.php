@@ -120,8 +120,10 @@ class GetInvoiceTool extends Tool
         ]);
 
         $currency = $invoice->currency_code ?: $this->company()->currency_code;
-        $lines = new DocumentLinePresenter($currency);
-        $amounts = DocumentLineSequence::amounts($invoice->lines->values());
+        $pricesIncludeTax = (bool) $invoice->prices_include_tax;
+        $lines = new DocumentLinePresenter($currency, $pricesIncludeTax);
+        // Where prices include tax, a line's amount is the gross one.
+        $amounts = DocumentLineSequence::amounts($invoice->lines->values(), withTax: $pricesIncludeTax);
 
         $payments = $this->postedApplications($invoice)
             ->map(fn (ReceiptApplication $a): array => [
@@ -150,6 +152,8 @@ class GetInvoiceTool extends Tool
                 'contract_contact' => $invoice->contract_contact,
                 'sales_order' => $invoice->salesOrder?->order_no,
                 'currency' => $currency,
+                // True when each line's unit_price and amount already include tax.
+                'prices_include_tax' => $pricesIncludeTax,
                 'fx_rate' => $foreign ? DocumentLinePresenter::trimDecimal($invoice->fx_rate) : null,
                 'home_total' => $foreign ? $this->decimalHome((int) $invoice->home_total_cents) : null,
             ],
@@ -190,7 +194,8 @@ class GetInvoiceTool extends Tool
     {
         $currency = $detail['invoice']['currency'];
         $money = fn (int $cents): string => $this->moneyIn($cents, $currency);
-        $presenter = new DocumentLinePresenter($currency);
+        $pricesIncludeTax = (bool) $invoice->prices_include_tax;
+        $presenter = new DocumentLinePresenter($currency, $pricesIncludeTax);
 
         $out = ["Invoice {$invoice->invoice_no} (API id {$invoice->id}) — {$invoice->status->label()}"];
 
@@ -215,8 +220,10 @@ class GetInvoiceTool extends Tool
             : 'Customer: unknown';
 
         $out[] = '';
-        $out[] = 'Lines:';
-        $amounts = DocumentLineSequence::amounts($invoice->lines->values());
+        $out[] = $pricesIncludeTax
+            ? 'Lines (prices include tax: each price and amount below is the gross one, and the subtotal further down is before tax):'
+            : 'Lines:';
+        $amounts = DocumentLineSequence::amounts($invoice->lines->values(), withTax: $pricesIncludeTax);
         foreach ($invoice->lines->values() as $i => $line) {
             $out[] = $presenter->toText($line, $i + 1, $amounts[$i]);
         }

@@ -3585,13 +3585,13 @@ components:
         id: { type: integer }
         line_type: { type: string, enum: [standard, subtotal, discount, payment], description: "Taken from the line's item: a Subtotal, Discount or Payment item makes that kind of line, anything else (or no item) a standard one." }
         rate_pct: { type: [string, "null"], description: "A percentage Discount line's rate, as a decimal string; null for every other line." }
-        amount_cents: { type: integer, description: "The line's amount as printed: a Subtotal's sum of the lines above it back to the previous subtotal, a Payment's amount received (negative), otherwise line_subtotal_cents." }
+        amount_cents: { type: integer, description: "The line's amount as printed: a Subtotal's sum of the lines above it back to the previous subtotal, a Payment's amount received (negative), otherwise line_subtotal_cents. On a document whose prices_include_tax is true it is the gross amount instead: line_total_cents, and a Subtotal adds those up." }
         description: { type: [string, "null"] }
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided, if the line records it." }
         quantity: { type: string, description: "Decimal quantity as a string." }
         unit_price_cents: { type: integer, description: "A Discount line's is negative (or 0 for a percentage); a Payment line's is the amount received." }
-        line_discount_cents: { type: integer, description: "The discount taken off this line before tax, already out of line_subtotal_cents: what line_discount_pct works out to (on an invoice line with a markup, of the marked-up amount). 0 when there is none, and always 0 on a line with a negative unit price, whatever its percentage." }
-        line_discount_pct: { type: [string, "null"], description: "The line's discount as a percentage, a decimal string such as \"10.0000\"; null when the line has none." }
+        line_discount_cents: { type: integer, description: "The discount taken off this line before tax, already out of line_subtotal_cents: what line_discount_pct works out to (on an invoice line with a markup, of the marked-up amount). 0 when there is none, and always 0 on a line with a negative unit price, whatever its percentage. With line_discount_pct null it is a fixed amount off. Where prices_include_tax is true it includes tax, like the price it comes off." }
+        line_discount_pct: { type: [string, "null"], description: "The line's discount as a percentage, a decimal string such as \"10.0000\"; null when the line has none. Also null when the discount is a fixed amount (line_discount_cents above zero)." }
         line_markup_cents: { type: integer, description: "Invoices only: the markup added to this line before its discount and tax, already in line_subtotal_cents: what line_markup_pct works out to. 0 when there is none." }
         line_markup_pct: { type: [string, "null"], description: "Invoices only: the line's markup as a percentage, a decimal string; null when the line has none." }
         account_id: { type: [integer, "null"], description: "Null only on a Subtotal line." }
@@ -3604,6 +3604,8 @@ components:
         line_subtotal_cents: { type: integer }
         line_tax_cents: { type: integer }
         secondary_tax_cents: { type: integer }
+        tax_override_cents: { type: [integer, "null"], description: "The tax for tax_code_id as it was stated when the line was saved, which line_tax_cents then equals. Null when the tax was worked out from the rate. Send it back with the line and the line keeps exactly this tax." }
+        secondary_tax_override_cents: { type: [integer, "null"], description: "The tax for secondary_tax_code_id as it was stated, which secondary_tax_cents then equals; null when it was worked out." }
         line_total_cents: { type: integer }
     DocumentLineInput:
       type: object
@@ -3662,13 +3664,15 @@ components:
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, not zero, between -1,000,000 and 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 either way (a 422 on quantity)." }
         unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "0 or more. A Discount item line is the exception: its amount off is returned as a negative price and may be sent back that way (either sign is taken as an amount off)." }
-        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
-        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         account_id: { type: [integer, "null"], description: "Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero. It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
+        secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     InvoiceLineInput:
@@ -3693,8 +3697,8 @@ components:
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
         unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be greater than zero. Required unless item_id is sent." }
-        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price plus the line's markup, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
-        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price plus the line's markup, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         line_markup_pct: { type: [string, number, "null"], description: "A markup on this line: a percentage (0-999.9999, at most 4 decimal places) of quantity × unit price, added before the line's discount and tax. Standard lines only." }
         line_markup_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_markup_pct works out to, as a read returns it. Accepted beside line_markup_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_markup_pct it is a 422." }
         account_id: { type: [integer, "null"], description: "Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
@@ -3702,6 +3706,8 @@ components:
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero. It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
+        secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     SalesReceiptLineInput:
@@ -3723,13 +3729,15 @@ components:
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
         unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (a coupon or fee line); the receipt total must still be greater than zero. Required unless item_id is sent." }
-        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
-        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         account_id: { type: [integer, "null"], description: "The income account the line is credited to. Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero. It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
+        secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
         fund_id: { type: [integer, "null"], description: "One of the organization's funds. Kept with the line and returned; the receipt's ledger entry is not split by fund." }
@@ -3884,8 +3892,9 @@ components:
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
         total_cents: { type: integer, description: "subtotal_cents plus tax_cents, less document_discount_cents." }
-        document_discount_cents: { type: integer, description: "A discount on the whole invoice, taken off total_cents and posted to Sales Discounts: what document_discount_pct works out to, never more than subtotal_cents. 0 when there is none." }
-        document_discount_pct: { type: [string, "null"], description: "The invoice's discount as a percentage of subtotal_cents, a decimal string such as \"5.0000\"; null when it has none." }
+        document_discount_cents: { type: integer, description: "A discount on the whole invoice, taken off total_cents and posted to Sales Discounts: what document_discount_pct works out to, never more than subtotal_cents. 0 when there is none. Where prices_include_tax is true the limit is subtotal_cents plus tax_cents. It changes no line's tax." }
+        document_discount_pct: { type: [string, "null"], description: "The invoice's discount as a percentage of subtotal_cents, a decimal string such as \"5.0000\"; null when it has none. Where prices_include_tax is true it is a percentage of the lines' gross amounts: subtotal_cents plus tax_cents." }
+        prices_include_tax: { type: boolean, description: "Whether the lines' prices include tax. When true, each line's unit_price_cents is the price including tax and its amount_cents the gross amount; the tax was taken out of the line's amount rather than added to it, so line_total_cents is exactly what the price multiplies out to. line_subtotal_cents (the net), the tax fields and the document's subtotal_cents, tax_cents and total_cents mean what they always do." }
         amount_paid_cents: { type: integer }
         balance_cents: { type: integer, description: "What is still owed: total less receipts applied less any balance reconciled away by a journal entry. Prefer this over computing total_cents minus amount_paid_cents." }
         currency_code: { type: [string, "null"], description: "The invoice's currency when it is a foreign one (the customer's, fixed when the invoice is created); null for the home currency." }
@@ -3915,8 +3924,9 @@ components:
         memo: { type: [string, "null"] }
         customer_po: { type: [string, "null"], maxLength: 100, description: "The customer's purchase-order number, shown as Customer PO # on the invoice. On update, leaving it out clears it." }
         contract_contact: { type: [string, "null"], maxLength: 100, description: "Who at the customer the contract was signed with, printed beside the P.O. number. On update, leaving it out clears it." }
-        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, leaving it out removes the discount." }
+        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, leaving it out removes the discount. Where prices_include_tax is true it is a percentage of the lines' gross amounts." }
         document_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount document_discount_pct works out to, as a read returns it. Accepted beside document_discount_pct so an invoice can be sent back as it was read; the percentage is what is used. Above zero with no document_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the invoice keeps the setting it has, so a client that doesn't know the field can't change it." }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the invoice's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this invoice alone and never changes the organization's exchange rates. Left out or null on create, the invoice takes the rate on file for invoice_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when invoice_date changes; sent on update, it replaces the saved rate and a posted invoice is reposted at it. 422 on a home-currency invoice, and 422 for a different rate while posted receipts are applied to the invoice (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/InvoiceLineInput' } }
 
@@ -4001,6 +4011,7 @@ components:
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
         total_cents: { type: integer, description: "What the customer paid, in the receipt's currency." }
+        prices_include_tax: { type: boolean, description: "Whether the lines' prices include tax. When true, each line's unit_price_cents is the price including tax and its amount_cents the gross amount; the tax was taken out of the line's amount rather than added to it, so line_total_cents is exactly what the price multiplies out to. line_subtotal_cents (the net), the tax fields and the document's subtotal_cents, tax_cents and total_cents mean what they always do." }
         currency_code: { type: [string, "null"], description: "The receipt's currency when it is a foreign one, fixed when the receipt is created; null for the home currency." }
         fx_rate: { type: [string, "null"], description: "On a foreign-currency receipt: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for receipt_date, locked the first time the receipt posts. Null on a home-currency receipt and on a draft with no rate yet." }
         home_total_cents: { type: [integer, "null"], description: "total_cents at fx_rate, in home-currency cents: what the deposit account receives. Set when a foreign receipt posts; null in the home currency." }
@@ -4023,6 +4034,7 @@ components:
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"], maxLength: 100, description: "The payment's own reference, such as a card processor's transaction id." }
         memo: { type: [string, "null"] }
+        prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the receipt keeps the setting it has, so a client that doesn't know the field can't change it." }
         currency_code: { type: [string, "null"], minLength: 3, maxLength: 3, description: "The receipt's currency: the home currency or a foreign currency the organization has turned on (422 otherwise). Left out, it is the customer's currency, or the home currency when there is no customer. Fixed once the receipt exists: an update may send the same code back, and another is a 422." }
         fx_rate: { type: [string, number, "null"], description: "Only for a receipt in a foreign currency: its own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this receipt alone and never changes the organization's exchange rates. Left out or null on create, the receipt takes the rate on file for receipt_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when receipt_date changes; sent on update, it replaces the saved rate and a posted receipt is reposted at it. 422 on a home-currency receipt, and 422 for a different rate while a deposit holds the receipt." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesReceiptLineInput' } }
@@ -4040,6 +4052,7 @@ components:
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
         total_cents: { type: integer }
+        prices_include_tax: { type: boolean, description: "Whether the lines' prices include tax. When true, each line's unit_price_cents is the price including tax and its amount_cents the gross amount; the tax was taken out of the line's amount rather than added to it, so line_total_cents is exactly what the price multiplies out to. line_subtotal_cents (the net), the tax fields and the document's subtotal_cents, tax_cents and total_cents mean what they always do." }
         currency_code: { type: [string, "null"], description: "The credit memo's currency when it is a foreign one (the customer's); null for the home currency." }
         fx_rate: { type: [string, "null"], description: "On a foreign-currency credit memo: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for credit_memo_date, locked the first time the memo posts. Null on a home-currency memo and on a draft with no rate yet." }
         home_total_cents: { type: [integer, "null"], description: "total_cents at fx_rate, in home-currency cents: what the receivable is credited. Null until a foreign memo posts, and on a home-currency memo." }
@@ -4060,6 +4073,7 @@ components:
         sales_rep_id: { type: [integer, "null"], description: "Employee contact credited with the sale. Must be a contact with is_employee set; reps only surface in the UI when the Employees feature is on." }
         credit_memo_date: { type: string, format: date }
         memo: { type: [string, "null"] }
+        prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the credit memo keeps the setting it has, so a client that doesn't know the field can't change it." }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the credit memo's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this memo alone; it never changes the organization's exchange rates. Left out or null on create, the memo takes the rate on file for credit_memo_date when it first posts. Left out or null on update, the saved rate is kept, even when credit_memo_date changes; sent on update, it replaces the saved rate and a posted memo is reposted at it. 422 on a home-currency memo." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/CreditMemoLineInput' } }
     CreditMemoRefundInput:
@@ -5481,12 +5495,13 @@ components:
             invoice_date: { type: [string, 'null'], format: date }
             status: { type: string }
             currency_code: { type: string }
+            prices_include_tax: { type: boolean, description: "Whether the invoice's prices include tax: the line's unit_price_cents is then the price including tax, while line_subtotal_cents stays the amount before tax." }
             contact: { type: object, properties: { id: { type: integer }, display_name: { type: [string, 'null'] } }, required: [id, display_name] }
           required: [id, invoice_no, invoice_date, status, currency_code, contact]
         line_order: { type: integer }
         description: { type: string }
         quantity: { type: string, description: "A decimal string without trailing zeros." }
-        unit_price_cents: { type: integer, description: "In the invoice's currency." }
+        unit_price_cents: { type: integer, description: "In the invoice's currency. Includes tax when invoice.prices_include_tax is true." }
         line_subtotal_cents: { type: integer, description: "Before tax, in the invoice's currency." }
         account_id: { type: integer }
         item_id: { type: [integer, 'null'] }
@@ -5863,6 +5878,7 @@ components:
           subtotal_cents: 120000
           tax_cents: 6000
           total_cents: 126000
+          prices_include_tax: false
           amount_paid_cents: 60000
           balance_cents: 66000
           currency_code: null
@@ -5905,6 +5921,7 @@ components:
             subtotal_cents: 120000
             tax_cents: 6000
             total_cents: 126000
+            prices_include_tax: false
             amount_paid_cents: 60000
             balance_cents: 66000
             currency_code: null
@@ -6060,6 +6077,7 @@ components:
           subtotal_cents: 5520
           tax_cents: 276
           total_cents: 5796
+          prices_include_tax: false
           currency_code: null
           fx_rate: null
           home_total_cents: null
@@ -6087,6 +6105,8 @@ components:
               line_subtotal_cents: 4320
               line_tax_cents: 216
               secondary_tax_cents: 0
+              tax_override_cents: null
+              secondary_tax_override_cents: null
               line_total_cents: 4536
             - id: 4
               line_type: standard
@@ -6108,6 +6128,8 @@ components:
               line_subtotal_cents: 1200
               line_tax_cents: 60
               secondary_tax_cents: 0
+              tax_override_cents: null
+              secondary_tax_override_cents: null
               line_total_cents: 1260
           row_version: 4
           created_at: '2026-12-18T20:50:42+00:00'
@@ -6128,6 +6150,7 @@ components:
             subtotal_cents: 5520
             tax_cents: 276
             total_cents: 5796
+            prices_include_tax: false
             currency_code: null
             fx_rate: null
             home_total_cents: null
@@ -6155,6 +6178,8 @@ components:
                 line_subtotal_cents: 4320
                 line_tax_cents: 216
                 secondary_tax_cents: 0
+                tax_override_cents: null
+                secondary_tax_override_cents: null
                 line_total_cents: 4536
               - id: 4
                 line_type: standard
@@ -6176,6 +6201,8 @@ components:
                 line_subtotal_cents: 1200
                 line_tax_cents: 60
                 secondary_tax_cents: 0
+                tax_override_cents: null
+                secondary_tax_override_cents: null
                 line_total_cents: 1260
             row_version: 4
             created_at: '2026-12-18T20:50:42+00:00'
@@ -6219,6 +6246,7 @@ components:
           subtotal_cents: 12000
           tax_cents: 600
           total_cents: 12600
+          prices_include_tax: false
           currency_code: null
           fx_rate: null
           home_total_cents: null
@@ -6254,6 +6282,7 @@ components:
             subtotal_cents: 12000
             tax_cents: 600
             total_cents: 12600
+            prices_include_tax: false
             currency_code: null
             fx_rate: null
             home_total_cents: null

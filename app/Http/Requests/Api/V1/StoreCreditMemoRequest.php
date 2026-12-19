@@ -47,6 +47,8 @@ class StoreCreditMemoRequest extends FormRequest
             'memo' => ['nullable', 'string'],
             // A foreign-currency credit memo's own exchange rate (see SaveCreditMemo).
             'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
+            // The lines' prices are gross, with the tax taken out of them.
+            'prices_include_tax' => SalesLineRules::pricesIncludeTax(),
 
             'lines' => ['required', 'array', 'min:1', 'max:1000'],
             'lines.*.description' => ['nullable', 'string', 'max:1000'],
@@ -61,6 +63,7 @@ class StoreCreditMemoRequest extends FormRequest
             'lines.*.tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             ...SalesLineRules::optionalFields($company),
+            ...SalesLineRules::statedTaxFields(),
         ];
     }
 
@@ -71,7 +74,7 @@ class StoreCreditMemoRequest extends FormRequest
     {
         return [
             fn (Validator $validator) => SalesLineRules::validatePricesNotNegative($validator, (array) $this->input('lines', [])),
-            fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', [])),
+            fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', []), amountDiscounts: true),
             fn (Validator $validator) => SalesLineRules::validateAmountsFit($validator, (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesLineRules::validateExchangeRateGivesHomeValue($validator, $this->input('fx_rate'), (array) $this->input('lines', [])),
             fn (Validator $validator) => CreditMemoLineRules::validatePositiveTotal(

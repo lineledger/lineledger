@@ -29,11 +29,12 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  *   DR  COGS / CR Inventory                     (tracked items)
  *
  * @property SalesReceiptStatus $status
+ * @property bool $prices_include_tax
  */
 #[Fillable([
     'company_id', 'contact_id', 'sales_receipt_no', 'receipt_date',
     'deposit_to_account_id', 'payment_method_id', 'reference',
-    'status', 'subtotal_cents', 'tax_cents', 'total_cents',
+    'status', 'subtotal_cents', 'tax_cents', 'total_cents', 'prices_include_tax',
     'currency_code', 'fx_rate', 'home_total_cents',
     'memo',
     'posted_at', 'posted_by_user_id',
@@ -142,6 +143,7 @@ class SalesReceipt extends Model
             'subtotal_cents' => 'integer',
             'tax_cents' => 'integer',
             'total_cents' => 'integer',
+            'prices_include_tax' => 'boolean',
             'home_total_cents' => 'integer',
             'posted_at' => 'datetime',
             'voided_at' => 'datetime',

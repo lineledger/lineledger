@@ -20,10 +20,11 @@ use Illuminate\Support\Carbon;
  * @property CreditMemoStatus|null $status
  * @property string|null $currency_code
  * @property Carbon|null $credit_memo_date
+ * @property bool $prices_include_tax
  */
 #[Fillable([
     'company_id', 'contact_id', 'sales_rep_id', 'credit_memo_no', 'credit_memo_date',
-    'status', 'subtotal_cents', 'tax_cents', 'total_cents',
+    'status', 'subtotal_cents', 'tax_cents', 'total_cents', 'prices_include_tax',
     'currency_code', 'fx_rate', 'home_total_cents',
     'memo', 'customer_message', 'is_opening_balance', 'posted_at', 'posted_by_user_id',
     'voided_at', 'voided_by_user_id', 'journal_entry_id',
@@ -152,6 +153,7 @@ class CreditMemo extends Model
             'subtotal_cents' => 'integer',
             'tax_cents' => 'integer',
             'total_cents' => 'integer',
+            'prices_include_tax' => 'boolean',
             'home_total_cents' => 'integer',
             'posted_at' => 'datetime',
             'voided_at' => 'datetime',
