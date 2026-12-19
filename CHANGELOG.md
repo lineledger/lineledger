@@ -182,6 +182,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
 
+- **The REST API names a document number that is too long.** Invoice, credit memo and receipt
+  numbers, and the receipt number of a refund, were accepted up to 50 characters, but only 40
+  fit. On MySQL a longer one was refused with "This document could not be posted." and no reason.
+  It is now a `422` that names the field, and the OpenAPI spec gives the limit as 40. No migration.
+
 ### Security
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`

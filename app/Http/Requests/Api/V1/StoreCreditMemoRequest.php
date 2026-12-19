@@ -26,7 +26,7 @@ class StoreCreditMemoRequest extends FormRequest
 
         return [
             'post' => ['sometimes', 'boolean'],
-            'credit_memo_no' => ['nullable', 'string', 'max:50', Rule::unique('credit_memos', 'credit_memo_no')->where('company_id', $company->id)],
+            'credit_memo_no' => ['nullable', 'string', 'max:40', Rule::unique('credit_memos', 'credit_memo_no')->where('company_id', $company->id)],
             'contact_id' => [
                 'required',
                 'integer',
