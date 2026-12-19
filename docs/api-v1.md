@@ -706,9 +706,10 @@ here.
   was made by someone whose role can't delete invoices, so `invoices.delete` is
   `false` and a `DELETE` would get a `403` `insufficient-permission` problem. The
   actions follow these: `post`, `file` and `complete` need what `update` needs, and
-  `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
-  document, so the creator's role must also allow creating that one; `access` doesn't
-  answer for those two. For `webhook-endpoints` it means the endpoints this key
+  `void` and `cancel` what `delete` needs. `refund` and `fulfill` write other
+  documents as well (a [sales receipt's refund](#refunding-a-sales-receipt) writes two),
+  so the creator's role must also allow creating those; `access` doesn't answer for
+  those two actions. For `webhook-endpoints` it means the endpoints this key
   registered itself ([§2.6](#26-webhooks)), and all four are `false` while webhooks are
   turned off on the installation.
 - **`report_access`** lists the reports one by one, because each has its own scope
@@ -1380,7 +1381,9 @@ for list records such as customers and items.
 - **`updated` means `row_version` moved** ([§2.4](#24-versions-etag-and-if-match)).
   Posting, voiding, a payment applied to an invoice and a change to its lines all
   move it. So does a deposit taking or releasing a payment or a sales receipt, which
-  sends `receipts.updated` or `sales-receipts.updated`. A cached balance recomputed
+  sends `receipts.updated` or `sales-receipts.updated`, and so does a refund:
+  [refunding a sales receipt](#refunding-a-sales-receipt) sends `credit-memos.created`,
+  `receipts.created` and `sales-receipts.updated`. A cached balance recomputed
   from the ledger doesn't, so an invoice posted to a customer sends
   `invoices.created` and no `customers.updated`.
 - **One event per record per request.** Several changes to a record in one request

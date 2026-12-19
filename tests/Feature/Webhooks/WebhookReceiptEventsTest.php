@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Queue;
 
 /*
 |--------------------------------------------------------------------------
-| Webhook events for sales receipts, and for receipts a deposit takes
+| Webhook events for sales receipts and their refunds, and for receipts a deposit takes
 |--------------------------------------------------------------------------
 | Sales receipts joined the API in the same release as webhooks. Nothing in the
 | webhook code names them: the resource comes from ApiTombstones::MODELS and
@@ -21,7 +21,8 @@ use Illuminate\Support\Facades\Queue;
 | A deposit that takes a receipt, or lets it go, moves the receipt's
 | row_version with a plain query (DepositedReceipts::markChanged()), which
 | fires no model event. It reports the move to webhooks itself, for sales
-| receipts and customer payments alike.
+| receipts and customer payments alike. A refund moves the refunded sale's
+| version the same way.
 |
 | The endpoint is set up by the owner, since an endpoint is sent only what
 | whoever set it up may read. The delivery job is faked: these tests look at
@@ -173,6 +174,50 @@ it('sends updated for a sales receipt and a customer payment when a deposit take
     'the deposit is voided' => [fn ($test, int $depositId) => $test->postJson("/api/v1/deposits/{$depositId}/void", [], $test->h)->assertOk()],
     'the deposit is deleted for good' => [fn ($test, int $depositId) => $test->deleteJson("/api/v1/deposits/{$depositId}?permanent=true", [], $test->h)->assertNoContent()],
 ]);
+
+it('sends one event each for a refund\'s credit memo, its receipt and the sale it refunds, and again as it is undone', function () {
+    $sale = $this->postJson('/api/v1/sales-receipts', ($this->saleBody)(['contact_id' => $this->customer->id]), $this->h)->assertCreated()->json('data');
+
+    $refund = $this->postJson("/api/v1/sales-receipts/{$sale['id']}/refund", ['refund_date' => '2026-04-03'], $this->h)->assertCreated()->json('data');
+    $refunded = $this->getJson("/api/v1/sales-receipts/{$sale['id']}", $this->h)->assertOk()->json('data');
+
+    $version = fn (string $type): array => array_map(fn (array $event): array => [$event['id'], $event['row_version']], ($this->events)($type));
+
+    // Four rows or more were written for the two documents, and the sale's
+    // version moved each time one changed. What goes out is one event a record,
+    // at the version a read now returns.
+    expect($refunded['row_version'])->toBeGreaterThan($sale['row_version'])
+        ->and($version('credit-memos.created'))->toBe([[$refund['credit_memo']['id'], $refund['credit_memo']['row_version']]])
+        ->and($version('receipts.created'))->toBe([[$refund['receipt']['id'], $refund['receipt']['row_version']]])
+        ->and($version('sales-receipts.updated'))->toBe([[$sale['id'], $refunded['row_version']]])
+        ->and($version('credit-memos.updated'))->toBe([])
+        ->and($version('receipts.updated'))->toBe([]);
+
+    // Undone: the refund's receipt, then its credit memo. The sale changed each time.
+    $this->postJson("/api/v1/receipts/{$refund['receipt']['id']}/void", [], $this->h)->assertOk();
+    expect($version('receipts.updated'))->toHaveCount(1)->and($version('sales-receipts.updated'))->toHaveCount(2);
+
+    $this->postJson("/api/v1/credit-memos/{$refund['credit_memo']['id']}/void", [], $this->h)->assertOk();
+    $free = $this->getJson("/api/v1/sales-receipts/{$sale['id']}", $this->h)->assertOk()->json('data');
+
+    expect($free['refunds'])->toBe([])
+        ->and($version('sales-receipts.updated'))->toHaveCount(3)
+        ->and($version('sales-receipts.updated')[2])->toBe([$sale['id'], $free['row_version']])
+        ->and($version('sales-receipts.created'))->toHaveCount(1);
+});
+
+it('sends nothing about a refund that is refused', function () {
+    $sale = $this->postJson('/api/v1/sales-receipts', ($this->saleBody)(['contact_id' => $this->customer->id]), $this->h)->assertCreated()->json('data');
+
+    // Refused after the credit memo was written: these lines come to more than the sale.
+    $this->postJson("/api/v1/sales-receipts/{$sale['id']}/refund", [
+        'refund_date' => '2026-04-03',
+        'lines' => [['description' => 'Online order', 'quantity' => '2', 'unit_price_cents' => 5000, 'account_id' => $this->income->id]],
+    ], $this->h)->assertStatus(422)->assertJsonValidationErrors('lines');
+
+    expect(($this->events)('credit-memos.created'))->toBe([])
+        ->and(($this->events)('sales-receipts.updated'))->toBe([]);
+});
 
 it('sends nothing about a receipt a deposit takes when the transaction rolls back', function () {
     $sale = $this->postJson('/api/v1/sales-receipts', ($this->saleBody)(), $this->h)->assertCreated()->json('data');

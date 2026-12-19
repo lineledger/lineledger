@@ -256,6 +256,18 @@ it('checks the lines of a part refund as it checks a sales receipt\'s', function
     ($this->refund)($sale['id'], ['lines' => [['description' => 'Nothing', 'quantity' => '1', 'unit_price_cents' => 0, 'account_id' => $this->income->id]]])
         ->assertStatus(422)->assertJsonPath('errors.lines.0', 'The lines to refund must come to more than zero.');
 
+    // A stated tax follows the rules a sale's does: it needs a tax code whose
+    // agency it can post to, and a 0 beside no tax code states nothing.
+    app()->instance('current_company', $this->company);
+    $noAgency = TaxCode::create(['code' => 'ODD', 'name' => 'No agency', 'rate_basis_points' => 500, 'agency_id' => null]);
+    app()->forgetInstance('current_company');
+    $mug = ['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 2400, 'account_id' => $this->income->id];
+
+    foreach ([['tax_override_cents' => 120], ['tax_code_id' => $noAgency->id, 'tax_override_cents' => 120]] as $tax) {
+        ($this->refund)($sale['id'], ['lines' => [$mug + $tax]])->assertStatus(422)->assertJsonValidationErrors('lines.0.tax_override_cents');
+        $this->postJson('/api/v1/sales-receipts', ($this->saleBody)(['lines' => [$mug + $tax]]), $this->h)->assertStatus(422)->assertJsonValidationErrors('lines.0.tax_override_cents');
+    }
+
     // Another organization's account is not this one's to credit.
     $elsewhere = Company::factory()->create();
     $theirs = Account::withoutGlobalScopes()->where('company_id', $elsewhere->id)->where('subtype', AccountSubtype::Income->value)->firstOrFail();
@@ -604,6 +616,74 @@ it('refunds once and replays the same two documents to a retry with the same Ide
         ->assertJsonPath('type', ProblemResponse::typeUri(ProblemType::IdempotencyKeyReused));
 
     expect(($this->written)())->toBe([1, 1, 3]);
+});
+
+it('takes a stated 0 on a line with no tax code as nothing stated', function () {
+    $sale = ($this->sale)(['lines' => [['tax_override_cents' => 0, 'tax_code_id' => null] + ($this->mug)()]]);
+    expect($sale['lines'][0]['tax_override_cents'])->toBeNull();
+
+    ($this->refund)($sale['id'], ['lines' => [['tax_override_cents' => 0, 'tax_code_id' => null] + ($this->mug)('1')]])
+        ->assertCreated()
+        ->assertJsonPath('data.credit_memo.lines.0.tax_override_cents', null)
+        ->assertJsonPath('data.credit_memo.total_cents', 2400);
+});
+
+it('creates a sale and refunds it in one batch, and replays both to a retry, alone or in another batch', function () {
+    // The sale's id isn't known until it is made; here it is the first.
+    $batch = ['operations' => [
+        ['method' => 'POST', 'path' => '/sales-receipts', 'body' => ($this->saleBody)(), 'idempotency_key' => 'order-1042'],
+        ['method' => 'POST', 'path' => '/sales-receipts/1/refund', 'body' => ['refund_date' => '2026-05-25'], 'idempotency_key' => 'refund-88'],
+        ['method' => 'GET', 'path' => '/sales-receipts/1'],
+    ]];
+
+    $first = $this->postJson('/api/v1/batch', $batch, $this->h)->assertOk()->assertJsonPath('data.*.status', [201, 201, 200]);
+    $refund = $first->json('data.1.body');
+
+    expect($first->json('data.0.body.data.id'))->toBe(1)
+        ->and($refund['data']['credit_memo']['sales_receipt_id'])->toBe(1)
+        ->and($refund['data']['credit_memo']['total_cents'])->toBe(5040)
+        ->and($refund['data']['receipt']['amount_cents'])->toBe(-5040)
+        ->and($first->json('data.2.body.data.refunded_cents'))->toBe(5040)
+        ->and(($this->written)())->toBe([1, 1, 3]);
+
+    $again = $this->postJson('/api/v1/batch', $batch, $this->h)->assertOk()->assertJsonPath('data.*.status', [201, 201, 200]);
+    $alone = ($this->refund)(1, [], $this->h + ['Idempotency-Key' => 'refund-88'])->assertCreated();
+
+    expect($again->json('data.1.body'))->toBe($refund)
+        ->and($again->json('data.1.headers.Idempotent-Replayed'))->toBe('true')
+        ->and($alone->json())->toBe($refund)
+        ->and($alone->headers->get('Idempotent-Replayed'))->toBe('true')
+        ->and(($this->written)())->toBe([1, 1, 3]);
+});
+
+it('lists sales receipts and their refunds in as many queries for many as for a few, alone and in a batch', function () {
+    $queries = function (Closure $read): int {
+        $count = 0;
+        DB::listen(function () use (&$count): void {
+            $count++;
+        });
+        $read();
+
+        return $count;
+    };
+    $refundedSale = function (): void {
+        $sale = ($this->sale)();
+        ($this->refund)($sale['id'], ['lines' => [($this->mug)('1')]])->assertCreated();
+        ($this->refund)($sale['id'], ['lines' => [($this->mug)('1')]])->assertCreated();
+    };
+    $alone = fn () => $this->getJson('/api/v1/sales-receipts', $this->h)->assertOk()->assertJsonPath('data.0.refunded_cents', 5040);
+    $inBatch = fn () => $this->postJson('/api/v1/batch', ['operations' => [['method' => 'GET', 'path' => '/sales-receipts']]], $this->h)
+        ->assertOk()->assertJsonPath('data.0.body.data.0.refunded_cents', 5040);
+
+    $refundedSale();
+    $alone();
+    $few = [$queries($alone), $queries($inBatch)];
+
+    foreach (range(1, 4) as $more) {
+        $refundedSale();
+    }
+
+    expect([$queries($alone), $queries($inBatch)])->toBe($few);
 });
 
 it('runs under If-Match on the sales receipt, whose version every refund moves', function () {
