@@ -1061,3 +1061,17 @@ function deliveredEmail(object $notification): Email
 
     return $transport->messages()->last()->getOriginalMessage();
 }
+
+/**
+ * A `metadata` map in the order of its keys, to compare two: the API doesn't
+ * promise an order, and MySQL keeps a JSON object's keys in one of its own.
+ *
+ * @param  array<string, string>  $map
+ * @return array<string, string>
+ */
+function byKey(array $map): array
+{
+    ksort($map, SORT_STRING);
+
+    return $map;
+}
