@@ -157,9 +157,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after its refund, or the credit memo before the sale. Only refunds made this way are
   counted: a credit memo recorded by hand isn't, so refund a sale one way or the other,
   not both. Refunding needs Modify on sales receipts and Create on credit memos and on
-  receipts. Stock is not changed, as for any credit memo: record a stock adjustment for
-  goods that come back. A sales receipt in a foreign currency can't be refunded this way
-  yet. Run the migration: `credit_memos` gains a `sales_receipt_id` column and an index.
+  receipts. An API key needs only the `sales-receipts:write` scope, so every key that has
+  it can refund, which posts a credit memo and pays money out of a bank account. Stock is
+  not changed, as for any credit memo: record a stock adjustment for goods that come back.
+  A sales receipt in a foreign currency can't be refunded this way yet. Run the migration:
+  `credit_memos` gains a `sales_receipt_id` column and an index.
 
 - **The API guide catches up.** `docs/api-v1.md` now lists what changed for
   integrators in every release from 1.3.0 to 1.5.4 (saying so where nothing did), and

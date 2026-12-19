@@ -216,10 +216,9 @@ final class RefundSalesReceipt
 
         if ($receipt->contact_id !== null) {
             if ($given !== null && $given !== (int) $receipt->contact_id) {
-                throw ValidationException::withMessages(['contact_id' => __(
-                    'This sales receipt belongs to :name, so its refund does too. Leave the customer out, or send that one.',
-                    ['name' => (string) $receipt->contact?->display_name],
-                )]);
+                // Not which customer that is: a key that may refund a sale may
+                // have no right to read customers.
+                throw ValidationException::withMessages(['contact_id' => __('The refund goes to the customer on the sales receipt. Leave the customer out, or send that one.')]);
             }
 
             return (int) $receipt->contact_id;

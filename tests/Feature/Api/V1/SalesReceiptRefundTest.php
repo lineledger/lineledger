@@ -321,7 +321,10 @@ it('needs a customer for a guest checkout, and refuses another customer for a sa
 
     ($this->refund)($theirs['id'], ['contact_id' => $other->id])
         ->assertStatus(422)
-        ->assertJsonPath('errors.contact_id.0', 'This sales receipt belongs to Acme, so its refund does too. Leave the customer out, or send that one.');
+        ->assertJsonPath('errors.contact_id.0', 'The refund goes to the customer on the sales receipt. Leave the customer out, or send that one.')
+        // The sales receipt gives the customer's id only, and this key may not
+        // be allowed to read customers: it doesn't learn the name here either.
+        ->assertDontSee('Acme');
     ($this->refund)($theirs['id'], ['contact_id' => $this->customer->id])->assertCreated();
 });
 

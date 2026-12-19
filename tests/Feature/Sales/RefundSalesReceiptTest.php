@@ -468,7 +468,7 @@ it('needs a customer for a sale that has none, and keeps to the customer of one 
     // A sale with a customer is refunded to that customer and no other.
     $theirs = ($this->mugs)();
 
-    expect($refused($theirs, ['contact_id' => $other->id]))->toBe(['contact_id' => ['This sales receipt belongs to Online Shopper, so its refund does too. Leave the customer out, or send that one.']]);
+    expect($refused($theirs, ['contact_id' => $other->id]))->toBe(['contact_id' => ['The refund goes to the customer on the sales receipt. Leave the customer out, or send that one.']]);
 
     ['credit_memo' => $same] = ($this->refund)($theirs, ['contact_id' => $this->customer->id]);
 

@@ -416,8 +416,17 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
 Every read endpoint requires `{resource}:read`; every write and every action
 endpoint requires `{resource}:write`. `reports` is a read-only resource under
 `accounting`: there is no `reports:write`. Each report also accepts the scope of
-its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
-`insufficient-scope` problem:
+its own domain ([§3.1](#31-reports)).
+
+A resource's `:write` covers its actions, and some actions write more than that
+resource. **A key with `sales-receipts:write` can refund**: `POST
+/sales-receipts/{id}/refund` posts a credit memo and pays the money out of the account
+it names, which can be a bank account, without `credit-memos:write` or
+`receipts:write`. In the same way `invoices:write` and `credit-memos:write` cover their
+own `refund`, and `sales-orders:write` covers `fulfill`, which creates an invoice. Give
+those scopes only to a key that should be able to.
+
+A key without the scope gets a `403` `insufficient-scope` problem:
 
 ```json
 {
@@ -1069,8 +1078,10 @@ The sales receipt then shows what has gone back and which documents did it:
   credit memo to a day before the sale, or the sale to a day after its refund, is a `422`
   on `credit_memo_date` or `receipt_date` that names the other document.
 - **Scopes and permissions.** The key needs `sales-receipts:write`, and nothing for
-  the credit memo and the receipt the call writes (reading them back later needs
-  `credit-memos:read` and `receipts:read`, or `sales:read`). The person who created
+  the credit memo and the receipt the call writes: any key that can create sales receipts
+  can also post a credit memo here and pay money out of a bank account
+  ([§1.1](#11-scopes)). (Reading the two documents back later needs
+  `credit-memos:read` and `receipts:read`, or `sales:read`.) The person who created
   the key needs Modify on sales receipts, Create on credit memos and Create on
   receipts; without all three the answer is `403` `insufficient-permission`.
 - **Retries and versions.** Send an `Idempotency-Key`: a retry returns the same two
