@@ -1,7 +1,10 @@
 <?php
 
 use App\Actions\Accounting\SaveAccount;
+use App\Actions\Companies\PurgeCompany;
 use App\Enums\AccountSubtype;
+use App\Enums\CompanyRole;
+use App\Enums\DepositStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\StockAdjustmentReason;
 use App\Enums\TaxReturnPaymentDirection;
@@ -10,26 +13,33 @@ use App\Models\ApiIdempotencyKey;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
+use App\Models\Deposit;
 use App\Models\Invoice;
 use App\Models\Item;
 use App\Models\JournalEntry;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
+use App\Models\User;
 use App\Services\Posting\InvoicePoster;
+use App\Support\Api\OrganizationWriteLock;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Tests\Support\Api\WatchApiWriteLocks;
+use Tests\Support\Backup\BackupRoundTrip;
 
 /*
  * API writes are taken one at a time per organization: each begins its
- * transaction by locking the organization's row (OrganizationWriteLock). Two
- * connections can't race on SQLite, so these pin what the race depends on:
- * that the lock is the first statement, on the right row, for every write
- * route, and what happens to a request that waited while its record changed.
+ * transaction by locking the organization's row in api_write_locks
+ * (OrganizationWriteLock). Two connections can't race on SQLite, so these pin
+ * what the race depends on: that the lock is the first statement, on the right
+ * row, for every write route; that nothing else touches that row; and what
+ * happens to a request that waited while its record changed.
  *
  * WatchApiWriteLocks checks the first part for every request of the whole
  * Feature/Api/V1 suite. The walk below makes sure each write route is in it.
@@ -71,7 +81,7 @@ afterEach(function () {
     app()->forgetInstance('current_api_key');
 });
 
-it('begins every write route of the API by locking the organization', function () {
+it('begins every write route of the API with the organization\'s lock', function () {
     RateLimiter::for('api', fn () => Limit::none());
     $write = $this->write;
     $payment = ['contact_id' => $this->customer, 'receipt_date' => '2026-05-21', 'deposit_to_account_id' => $this->uf, 'amount_cents' => 5000];
@@ -166,7 +176,7 @@ it('opens one transaction for a write, beginning with the lock', function (Closu
     $send->call($this);
 
     expect(WatchApiWriteLocks::firstStatements())->toHaveCount(1)
-        ->and(WatchApiWriteLocks::firstStatements()[0]['sql'])->toMatch('/^select .*from [`"]companies[`"] where [`"]id[`"] = \?.*for update/i')
+        ->and(WatchApiWriteLocks::isTheLock(WatchApiWriteLocks::firstStatements()[0]['sql']))->toBeTrue()
         ->and(WatchApiWriteLocks::firstStatements()[0]['bindings'])->toBe([$this->company->id]);
 })->with([
     'a create' => [fn () => ($this->write)('POST', 'invoices', $this->invoice)],
@@ -201,7 +211,70 @@ it('leaves transactions outside an API write alone', function () {
     $queries = [];
     DB::transaction(fn () => PaymentTerm::withoutGlobalScopes()->count());
 
-    expect($queries)->toHaveCount(1)->and($queries[0])->not->toContain('companies');
+    expect($queries)->toHaveCount(1)->and($queries[0])->not->toContain('api_write_locks');
+});
+
+it('makes the row to lock once, before any transaction of the request', function () {
+    $level = DB::transactionLevel();
+    $made = [];
+    Event::listen(QueryExecuted::class, function (QueryExecuted $query) use (&$made): void {
+        if (preg_match('/^insert .*[`"]api_write_locks[`"]/i', $query->sql) === 1) {
+            $made[] = ['transactions' => DB::transactionLevel(), 'sql' => $query->sql];
+        }
+    });
+
+    $this->getJson('/api/v1/invoices', $this->headers)->assertOk();
+    expect($made)->toBe([]);
+
+    ($this->write)('POST', 'invoices', $this->invoice, ['Idempotency-Key' => 'first']);
+    ($this->write)('PUT', "customers/{$this->customer}", ['display_name' => 'Renamed']);
+
+    // In no transaction, what the insert locks is let go as soon as it has run.
+    // Two first requests may both get here: the second insert has to do nothing.
+    expect($made)->toHaveCount(1)
+        ->and($made[0]['transactions'])->toBe($level)
+        ->and(strtolower($made[0]['sql']))->toContain('ignore')
+        ->and(DB::table('api_write_locks')->pluck('company_id')->all())->toBe([$this->company->id]);
+});
+
+it('writes nothing when there is no row to lock', function () {
+    $level = DB::transactionLevel();
+
+    expect(fn () => OrganizationWriteLock::during($this->company->id, request(), function (): void {
+        DB::table('api_write_locks')->delete();
+        DB::transaction(fn () => DB::table('contacts')->delete());
+    }))->toThrow(DeadlockException::class);
+
+    expect(DB::transactionLevel())->toBe($level)
+        ->and(DB::table('contacts')->count())->toBe(2);
+});
+
+it('locks a row that no foreign key points to', function () {
+    // An insert takes a shared lock on each row its foreign keys name. One that
+    // named this row would wait for an API write, and hold the next one up.
+    $pointing = collect(Schema::getTableListing(schemaQualified: false))
+        ->filter(fn (string $table): bool => collect(Schema::getForeignKeys($table))->contains('foreign_table', 'api_write_locks'));
+
+    expect($pointing->values()->all())->toBe([]);
+});
+
+it('is gone with a purged organization, and a restored one gets its own', function () {
+    $owner = User::factory()->create();
+    $this->company->members()->attach($owner, ['role' => CompanyRole::Owner->value]);
+    ($this->write)('POST', 'invoices', $this->invoice);
+
+    app()->instance('current_company', $this->company);
+    $copy = BackupRoundTrip::restore(BackupRoundTrip::bundle($this->company, $owner), $owner)->companyId;
+    app()->forgetInstance('current_company');
+    expect(DB::table('api_write_locks')->pluck('company_id')->all())->toBe([$this->company->id]);
+
+    $headers = ['Authorization' => 'Bearer '.CompanyApiKey::mint(Company::findOrFail($copy), 'Copy')['plaintext']];
+    $this->postJson('/api/v1/customers', ['display_name' => 'New there'], $headers)->assertCreated();
+    expect(WatchApiWriteLocks::firstStatements()[0]['bindings'])->toBe([$copy]);
+
+    $this->company->delete();
+    app(PurgeCompany::class)->handle(Company::withTrashed()->findOrFail($this->company->id));
+    expect(DB::table('api_write_locks')->pluck('company_id')->all())->toBe([$copy]);
 });
 
 /*
@@ -213,9 +286,9 @@ function whileWaitingForTheOrganization(Closure $other): void
     $waited = false;
 
     Event::listen(QueryExecuted::class, function (QueryExecuted $query) use ($other, &$waited): void {
-        if (! $waited && preg_match('/from [`"]companies[`"] where [`"]id[`"] = \?/', $query->sql) === 1 && str_contains($query->sql, 'for update')) {
+        if (! $waited && WatchApiWriteLocks::isTheLock($query->sql)) {
             $waited = true;
-            $other();
+            WatchApiWriteLocks::asSomeoneElse($other);
         }
     });
 }
@@ -261,6 +334,29 @@ it('answers 412 when the record moved past the If-Match version while it waited'
     $this->json($method, "/api/v1/invoices/{$id}{$query}", $method === 'PUT' ? $this->invoice : [], ['If-Match' => $etag] + $this->headers)->assertStatus(412);
     expect(Invoice::withoutGlobalScopes()->whereKey($id)->exists())->toBeTrue();
 })->with([['PUT', ''], ['DELETE', '?permanent=true']]);
+
+it('stops a write about a deposit that changed while it waited, once its receipts are locked', function (string $method, string $path, bool $posted, bool $matching) {
+    $payment = ($this->write)('POST', 'receipts', ['contact_id' => $this->customer, 'receipt_date' => '2026-05-21', 'deposit_to_account_id' => $this->uf, 'amount_cents' => 5000])['id'];
+    $data = ['bank_account_id' => $this->bank, 'deposit_date' => '2026-05-22', 'lines' => [['customer_receipt_id' => $payment, 'amount_cents' => 5000]]];
+    $id = ($this->write)('POST', 'deposits', ['post' => $posted] + $data)['id'];
+    $etag = $this->getJson("/api/v1/deposits/{$id}", $this->headers)->assertOk()->headers->get('ETag');
+    $now = fn (): ?Deposit => Deposit::withoutGlobalScopes()->find($id);
+    whileWaitingForTheOrganization(fn () => $now()->update(['memo' => 'Theirs']));
+
+    $response = $this->json($method, "/api/v1/deposits/{$id}{$path}", $method === 'PUT' ? $data : [], ($matching ? ['If-Match' => $etag] : []) + $this->headers);
+
+    $response->assertStatus($matching ? 412 : 500);
+    expect($now()?->status)->toBe($posted ? DepositStatus::Posted : DepositStatus::Draft);
+
+    $this->json($method, "/api/v1/deposits/{$id}{$path}", $method === 'PUT' ? $data : [], $this->headers)->assertSuccessful();
+})->with([
+    'an update' => ['PUT', '', true],
+    'a post' => ['POST', '/post', false],
+    'a void' => ['POST', '/void', true],
+    'a delete that voids' => ['DELETE', '', true],
+    'a delete of a draft' => ['DELETE', '', false],
+    'a permanent delete' => ['DELETE', '?permanent=true', true],
+])->with(['without If-Match' => false, 'with If-Match' => true]);
 
 it('leaves no transaction open when the lock itself is given up to a deadlock', function () {
     $level = DB::transactionLevel();

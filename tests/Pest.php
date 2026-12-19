@@ -107,8 +107,8 @@ pest()->beforeEach(function () {
         throw new ExpectationFailedException("API writes that succeeded outside a stamped transaction (use ApiController::posting()):\n- ".implode("\n- ", array_unique($unstamped)));
     }
 
-    // An API write takes its turn: its transaction begins by locking the
-    // organization (OrganizationWriteLock). Two at once could otherwise
+    // An API write takes its turn: its transaction begins with its
+    // organization's lock (OrganizationWriteLock). Two at once could otherwise
     // deadlock, or number two documents alike.
     if (WatchApiWriteLocks::violations() !== []) {
         throw new ExpectationFailedException("API requests that didn't lock their organization as they should:\n- ".implode("\n- ", WatchApiWriteLocks::violations()));

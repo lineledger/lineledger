@@ -214,8 +214,8 @@ class AppServiceProvider extends ServiceProvider
         // registered by discovery; an Event::listen() here would run it twice.
         Event::subscribe(SecurityLogListener::class);
 
-        // While an API request writes, its transactions begin by locking the
-        // organization. At any other time this does nothing.
+        // While an API request writes, its transactions begin with its
+        // organization's lock for API writes. At any other time this does nothing.
         Event::listen(TransactionBeginning::class, OrganizationWriteLock::begin(...));
 
         // Platform-level (cross-tenant) authorization for the site admin portal.
