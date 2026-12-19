@@ -1,16 +1,24 @@
 <?php
 
+use App\Jobs\DeliverWebhook;
 use App\Models\ApiIdempotencyKey;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
+use App\Models\Contact;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Services\Webhooks\WebhookDeliveries;
 use App\Support\Http\DnsHostResolver;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use Tests\Support\Api\WatchApiWriteLocks;
+use Tests\Support\ShowsLocks;
 
 /*
 |--------------------------------------------------------------------------
@@ -53,6 +61,39 @@ it('looks the address up before the write\'s transaction begins, over the API', 
 })->with([
     'as it comes' => [[]],
     'with an Idempotency-Key' => [['Idempotency-Key' => 'endpoint-1']],
+]);
+
+it('lets the organization\'s other API writes through while it waits for the name server', function (string $method, array $headers) {
+    ShowsLocks::inQueryLog();
+    Queue::fake([DeliverWebhook::class]);
+    $id = makeWebhookEndpoint($this->company, ['created_by_api_key_id' => $this->key->id])->id;
+
+    // What happened in order: the lookup, and each transaction, by the
+    // organization's lock it begins with and its commit.
+    $outside = DB::transactionLevel();
+    $order = new ArrayObject;
+    DB::listen(fn (QueryExecuted $query) => WatchApiWriteLocks::isTheLock($query->sql) ? $order->append('lock') : null);
+    Event::listen(TransactionCommitted::class, fn () => DB::transactionLevel() === $outside ? $order->append('commit') : null);
+
+    // While the name server takes its time, the same organization records a customer.
+    $this->dns->during = function () use ($order): void {
+        $order->append('lookup begins');
+        $waiting = request();
+        $this->postJson('/api/v1/customers', ['display_name' => 'Meanwhile'], $this->h)->assertCreated();
+        app()->instance('request', $waiting);
+        $order->append('lookup ends');
+    };
+
+    $this->json($method, '/api/v1/webhook-endpoints'.($method === 'PATCH' ? "/{$id}" : ''), ['url' => 'https://hooks.example.com/slow'], $this->h + $headers)->assertSuccessful();
+
+    // The other write took the lock and let it go again before this one asked for it.
+    expect($order->getArrayCopy())->toBe(['lookup begins', 'lock', 'commit', 'lookup ends', 'lock', 'commit'])
+        ->and(Contact::query()->withoutGlobalScopes()->where('display_name', 'Meanwhile')->exists())->toBeTrue()
+        ->and(WebhookEndpoint::query()->withoutGlobalScopes()->where('url', 'https://hooks.example.com/slow')->exists())->toBeTrue();
+})->with([
+    'a create' => ['POST', []],
+    'a create with an Idempotency-Key' => ['POST', ['Idempotency-Key' => 'endpoint-1']],
+    'an update' => ['PATCH', []],
 ]);
 
 it('looks it up before its own transaction in the web app', function () {

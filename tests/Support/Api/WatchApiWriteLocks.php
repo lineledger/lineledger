@@ -10,6 +10,9 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Http\Request;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use ReflectionProperty;
@@ -28,8 +31,12 @@ use Tests\Support\ShowsLocks;
  */
 final class WatchApiWriteLocks
 {
-    /** What a request writes outside its transaction on purpose, each in one statement of its own. */
-    private const array OUTSIDE = ['api_idempotency_keys', 'api_write_locks', 'company_api_keys', 'edit_locks'];
+    /**
+     * What a request writes outside its transaction on purpose, each in one
+     * statement of its own. `webhook_deliveries` is there because a delivery is
+     * marked as handed to the queue once the write that caused it has committed.
+     */
+    private const array OUTSIDE = ['api_idempotency_keys', 'api_write_locks', 'company_api_keys', 'edit_locks', 'webhook_deliveries'];
 
     /** @var list<string> */
     private static array $violations = [];
@@ -49,13 +56,24 @@ final class WatchApiWriteLocks
     /** The table of the record in the URL, until its row is locked. */
     private static ?string $unlocked = null;
 
+    /**
+     * Jobs running now. On the sync queue one runs inside the request that
+     * dispatched it, but what it writes is its own: a webhook's outcome, on the
+     * endpoint it went to, is written after an HTTP call that nothing may wait
+     * for with the organization locked.
+     */
+    private static int $jobs = 0;
+
     public static function watch(): void
     {
         self::$violations = self::$written = self::$first = [];
         self::$request = null;
+        self::$jobs = 0;
         ShowsLocks::inQueryLog();
 
         Event::listen(QueryExecuted::class, self::see(...));
+        Event::listen(JobProcessing::class, fn () => self::$jobs++);
+        Event::listen([JobProcessed::class, JobExceptionOccurred::class], fn () => self::$jobs--);
 
         foreach ([TransactionCommitted::class, TransactionRolledBack::class] as $end) {
             Event::listen($end, function (object $event): void {
@@ -103,7 +121,7 @@ final class WatchApiWriteLocks
 
     private static function see(QueryExecuted $query): void
     {
-        if (self::$request === null) {
+        if (self::$request === null || self::$jobs > 0) {
             return;
         }
 
