@@ -5,6 +5,7 @@ namespace App\Support\Access;
 use App\Enums\ApiResource;
 use App\Http\Middleware\EnsureApiAbility;
 use App\Http\Middleware\EnsureApiPermission;
+use App\Http\Middleware\EnsureWebhooksEnabled;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Services\Access\PermissionResolver;
@@ -133,6 +134,11 @@ final class ApiKeyAccess
         $gate = EnsureApiAbility::class.':';
 
         foreach ($this->router->gatherRouteMiddleware($route) as $middleware) {
+            // A resource the operator has turned off answers nobody.
+            if ($middleware === EnsureWebhooksEnabled::class && ! config('webhooks.enabled')) {
+                return false;
+            }
+
             if (is_string($middleware) && str_starts_with($middleware, $gate) && ! EnsureApiAbility::permits($this->key, substr($middleware, strlen($gate)))) {
                 return false;
             }

@@ -6,12 +6,14 @@ use App\Enums\DeletableDocumentType;
 use App\Enums\DeletedTransactionState;
 use App\Exceptions\Deletion\DeletionBlockedException;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\ReconciliationLockedException;
 use App\Exceptions\Posting\TaxPeriodFiledException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CurrencyRevaluation;
 use App\Models\DeletedTransaction;
+use App\Models\Deposit;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\OpeningBalanceState;
@@ -20,9 +22,11 @@ use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\EditLocks\EditLockManager;
 use App\Services\Posting\JournalPoster;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
 use App\Services\Tax\TaxPeriodLockGuard;
 use App\Support\Api\ApiTombstones;
+use App\Support\Api\OrganizationWriteLock;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -80,6 +84,7 @@ final class TransactionDeleter
         private readonly JournalPoster $journalPoster,
         private readonly StockUnwinder $stock,
         private readonly DeletionCleanup $cleanup,
+        private readonly ReceiptRowLocks $rowLocks,
     ) {}
 
     /**
@@ -128,8 +133,14 @@ final class TransactionDeleter
 
         $work = new DeletionWork;
 
+        // The receipts a deposit lets go of are locked before the deposit, as
+        // everywhere else (ReceiptRowLocks).
+        $ahead = $this->rowLocks->ahead($document);
+
         try {
-            $tombstone = DB::transaction(function () use ($document, $handler, $company, $reason, $actor, $via, $work): DeletedTransaction {
+            $tombstone = DB::transaction(function () use ($document, $handler, $company, $reason, $actor, $via, $work, $ahead): DeletedTransaction {
+                $this->rowLocks->receipts((int) $company->id, $ahead);
+
                 // withTrashed(): the upgrade's purge deletes what an earlier
                 // release only hid (soft delete).
                 $locked = $document->newQueryWithoutScope(SoftDeletingScope::class)
@@ -139,6 +150,16 @@ final class TransactionDeleter
 
                 if ($locked === null) {
                     throw new DeletionBlockedException([new DeletionBlocker(__('This :document has already been deleted.', ['document' => $handler->type()->noun()]))]);
+                }
+
+                OrganizationWriteLock::documentLocked($locked);
+
+                if ($locked instanceof Deposit) {
+                    try {
+                        $this->rowLocks->linesOf($locked, $ahead);
+                    } catch (PostingValidationException $e) {
+                        throw new DeletionBlockedException([new DeletionBlocker($e->getMessage())]);
+                    }
                 }
 
                 $entries = $this->journalEntries($locked, lock: true);

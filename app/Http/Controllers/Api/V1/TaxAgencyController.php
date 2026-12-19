@@ -52,7 +52,7 @@ class TaxAgencyController extends ApiController
             $this->conflict('Agency has tax codes; reassign or remove them first.', ProblemType::DeletionBlocked);
         }
 
-        $taxAgency->delete();
+        $this->writing(fn () => $taxAgency->delete());
 
         return response()->json(null, 204);
     }

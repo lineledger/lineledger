@@ -18,9 +18,9 @@ use App\Models\PaymentMethod;
 use App\Services\Posting\ControlAccountResolver;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -65,6 +65,7 @@ final class RecordCustomerRefund
         private ReceiptPoster $receiptPoster,
         private ControlAccountResolver $controlAccounts,
         private SaveCheque $saveCheque,
+        private ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -88,9 +89,10 @@ final class RecordCustomerRefund
 
         $refundDate = $this->refundDate($data['refund_date'] ?? null);
 
-        return DB::transaction(function () use ($source, $data, $fromInvoice, $method, $amountCents, $refundDate): Cheque|CustomerReceipt {
-            $source = $this->lockSource($source);
-
+        // Begins by locking the credit memo or payment refunded, as its void and
+        // an edit of it do, and before that the sales receipt a credit memo
+        // refunds: posting the refund writes to that receipt too.
+        return $this->locks->transaction($source, function () use ($source, $data, $fromInvoice, $method, $amountCents, $refundDate): Cheque|CustomerReceipt {
             $this->assertRefundable($source, $refundDate, $fromInvoice);
 
             $remaining = $source->remainingRefundableCents();
@@ -188,11 +190,6 @@ final class RecordCustomerRefund
         $this->receiptPoster->post($receipt);
 
         return $receipt->fresh(['applications']);
-    }
-
-    private function lockSource(CreditMemo|CustomerReceipt $source): CreditMemo|CustomerReceipt
-    {
-        return $source::query()->lockForUpdate()->findOrFail($source->getKey());
     }
 
     private function assertRefundable(CreditMemo|CustomerReceipt $source, string $refundDate, ?Invoice $fromInvoice): void

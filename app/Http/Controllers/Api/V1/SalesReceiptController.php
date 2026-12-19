@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Actions\Sales\RefundSalesReceipt;
 use App\Actions\Sales\SaveSalesReceipt;
 use App\Enums\SalesReceiptStatus;
 use App\Http\Api\ListConfig;
 use App\Http\Concerns\AppliesApiListFilters;
+use App\Http\Requests\Api\V1\RefundSalesReceiptRequest;
 use App\Http\Requests\Api\V1\StoreSalesReceiptRequest;
 use App\Http\Requests\Api\V1\UpdateSalesReceiptRequest;
+use App\Http\Resources\Api\V1\CreditMemoResource;
+use App\Http\Resources\Api\V1\ReceiptResource;
 use App\Http\Resources\Api\V1\SalesReceiptResource;
 use App\Models\SalesReceipt;
 use App\Services\Posting\SalesReceiptPoster;
@@ -63,12 +67,12 @@ class SalesReceiptController extends ApiController
             $this->conflict('A voided sales receipt cannot be edited.');
         }
 
-        $wasPosted = $salesReceipt->journal_entry_id !== null;
-
-        $salesReceipt = $this->posting(function () use ($request, $salesReceipt, $wasPosted): SalesReceipt {
+        $salesReceipt = $this->posting(function () use ($request, $salesReceipt): SalesReceipt {
             $salesReceipt = app(SaveSalesReceipt::class)->handle($request->validated(), $salesReceipt);
 
-            if ($wasPosted) {
+            // Asked of the receipt as its locked row has it, not as it was when
+            // the request began.
+            if ($salesReceipt->journal_entry_id !== null) {
                 $this->poster->repost($salesReceipt);
             }
 
@@ -112,6 +116,30 @@ class SalesReceiptController extends ApiController
             fn () => new SalesReceiptResource($salesReceipt->fresh(SalesReceiptResource::RELATIONS)),
             'Sales receipt is already voided.',
         );
+    }
+
+    /**
+     * POST …/refund: give back a posted sales receipt, whole (no lines) or in
+     * part (lines). One transaction writes a posted credit memo for what is
+     * refunded, linked to the receipt, and the card refund that pays it back
+     * at once (a negative customer receipt). Returns both.
+     */
+    public function refund(RefundSalesReceiptRequest $request, SalesReceipt $salesReceipt, RefundSalesReceipt $refund): JsonResponse
+    {
+        // Mirror the credit memo refund: a draft never reached the ledger and
+        // a voided sale has been reversed, so neither has money to give back.
+        if ($salesReceipt->status !== SalesReceiptStatus::Posted) {
+            $this->conflict('Only a posted sales receipt can be refunded.');
+        }
+
+        $data = $request->validated();
+
+        $documents = $this->posting(fn (): array => $refund->handle($salesReceipt, $data));
+
+        return response()->json(['data' => [
+            'credit_memo' => (new CreditMemoResource($documents['credit_memo']->load('lines')))->resolve($request),
+            'receipt' => (new ReceiptResource($documents['receipt']->load(ReceiptResource::RELATIONS)))->resolve($request),
+        ]], 201);
     }
 
     /**

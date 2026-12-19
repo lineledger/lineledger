@@ -13,8 +13,10 @@ info:
 
     **Scopes** — keys may be restricted to `{domain}:{read|write}` abilities
     (`sales`, `purchases`, `banking`, `accounting`, `inventory`, `tax`,
-    `settings`). A `write` scope implies the matching `read`. A key with no
-    scopes has full access. Read endpoints require `:read`; writes require `:write`.
+    `settings`), or to one resource (`invoices:write`), which its domain also
+    covers. `webhook-endpoints` is under no domain: a key needs
+    `webhook-endpoints:read` or `webhook-endpoints:write` by name. A `write`
+    scope implies the matching `read`. A key with no scopes has full access. Read endpoints require `:read`; writes require `:write`.
     Every operation documents the answers it can give: **401** (missing or
     invalid key), **403** (key lacks the scope, or its creator the permission),
     **429** (rate limited) and **500**; **404** on every operation with a record
@@ -54,8 +56,10 @@ info:
     validation, idempotency, `If-Match` and edit lock, and the same errors. Each
     succeeds or fails by itself, and the response lists a status, the headers
     that matter and the body for every operation. A batch stops starting
-    operations after 20 seconds; the ones it didn't reach are answered `503`
-    `operation-not-run` in their places, to be sent again.
+    operations after 20 seconds, or once its answers add up to 16 MB; the ones it
+    didn't reach are answered `503` `operation-not-run` in their places, to be sent
+    again. A read whose own answer is over 16 MB is answered `422`
+    `response-too-large`: send it on its own.
 
     **Versions & sync** — every record carries `row_version`, `created_at` and
     `updated_at`. Single-record responses send `ETag: "<row_version>"`; send it
@@ -76,8 +80,11 @@ info:
     (`invoices.updated`, `customers.created`, `bills.deleted`, …). The event names
     the record and its `row_version`, not its contents: read it with your key.
     An endpoint is only sent events about resources the key that registered it
-    could read. Delivery is retried but not guaranteed, so keep a periodic
-    `updated_since` and `GET /deletions` sync as well. The `recordChanged`
+    can read, asked again at every attempt. A key sees and changes only the
+    endpoints it registered itself; any other is a 404. Delivery is retried but not
+    guaranteed, so keep a periodic `updated_since` and `GET /deletions` sync as well.
+    Where whoever runs the installation has turned webhooks off, every
+    `/webhook-endpoints` operation is a 404 that says so. The `recordChanged`
     webhook below documents the request your address receives, its
     `LineLedger-Signature` header and the retries.
 
@@ -99,7 +106,9 @@ info:
     `desc`, applied only together with `sort`). Dated documents also accept
     `from` / `to` on the date named in the description, and documents with a
     lifecycle accept `status` (each list's own `enum`). Lists also take
-    exact-match filters, each its own parameter: `contact_id` on a customer's or
+    exact-match filters, each its own parameter: a numbered document's own number
+    (`invoice_no`, `sales_receipt_no`, `payment_no`, …), `reference` where the
+    record has one and `vendor_reference` on bills, `contact_id` on a customer's or
     vendor's documents, `type`, `subtype` and `is_active` on accounts, `email`,
     `account_no` and `is_active` on contacts, `sku`, `type` and `is_active` on
     items, and `is_active` on the other list records. `type` and `subtype` take
@@ -200,6 +209,12 @@ paths:
         means they leaked. So don't retry this call. On anything but a `201`,
         send the person through the connect link again. It takes no
         `Idempotency-Key` for the same reason.
+
+
+        The people who run an installation can turn the connect link off.
+        `/connect/authorize` then shows the person a page that says so, and this
+        call answers `404` `connect-link-disabled` to any code, one handed out
+        before that included. Ask for an API key to paste instead.
       # No API key: the code and its verifier are what the caller has.
       security: []
       requestBody: { $ref: '#/components/requestBodies/ConnectToken' }
@@ -207,6 +222,7 @@ paths:
         '201': { $ref: '#/components/responses/ConnectToken' }
         '400': { $ref: '#/components/responses/ConnectCodeInvalid' }
         '403': { $ref: '#/components/responses/ConnectForbidden' }
+        '404': { $ref: '#/components/responses/ConnectLinkDisabled' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/ConnectTooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -234,6 +250,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusSalesOrders' }
+        - { $ref: '#/components/parameters/filterOrderNo' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesOrders' }
@@ -370,6 +387,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusInvoices' }
+        - { $ref: '#/components/parameters/filterInvoiceNo' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortInvoices' }
@@ -527,6 +545,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusReceipts' }
+        - { $ref: '#/components/parameters/filterReceiptNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortReceipts' }
@@ -663,6 +683,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusSalesReceipts' }
+        - { $ref: '#/components/parameters/filterSalesReceiptNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortSalesReceipts' }
@@ -710,7 +732,7 @@ paths:
       operationId: updateSalesReceipt
       tags: [Sales]
       summary: Update a draft / repost a posted sales receipt
-      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored, and contact_id, payment_method_id, reference or memo left out is cleared. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another. While a deposit holds the receipt (deposit_id), a new total or another deposit_to_account_id is a 422 naming the deposit; anything else can still change."
+      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored, and contact_id, payment_method_id, reference or memo left out is cleared. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another. While a deposit holds the receipt (deposit_id), a new total or another deposit_to_account_id is a 422 naming the deposit; anything else can still change. Once part of the receipt has been refunded (refunded_cents), a total below that is a 422 naming the credit memo, and so is a receipt_date after the date of a refund."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/SalesReceipt' }
@@ -730,6 +752,7 @@ paths:
       operationId: deleteSalesReceipt
       tags: [Sales]
       summary: "Delete (?permanent=true) or void a posted sales receipt, or delete a draft"
+      description: "A receipt with a refund that stands (refunds is not empty) can't be voided: 422 naming the credit memo. With ?permanent=true the delete is refused (409, with the reasons) while any credit memo made by refunding the receipt still exists, void or not: delete its refund receipt, then the credit memo, first."
       parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/SalesReceipt' }
@@ -771,12 +794,35 @@ paths:
       operationId: voidSalesReceipt
       tags: [Sales]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
-      description: "While a deposit holds the receipt (deposit_id is set) the void is refused with a 422 naming the deposit: its entry has already moved the money to the bank. Remove the receipt from the deposit, or delete the deposit, first. The same applies to voiding it with DELETE."
+      description: "While a deposit holds the receipt (deposit_id is set) the void is refused with a 422 naming the deposit: its entry has already moved the money to the bank. Remove the receipt from the deposit, or delete the deposit, first. A receipt with a refund that stands (refunds is not empty) is refused the same way, with a 422 naming the credit memo: void the refund receipt (POST /receipts/{id}/void), then the credit memo (POST /credit-memos/{id}/void), and the sales receipt can be voided again. The same applies to voiding it with DELETE."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/WriteCollision' }
+  /sales-receipts/{salesReceipt}/refund:
+    parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
+    post:
+      operationId: refundSalesReceipt
+      tags: [Sales]
+      summary: Refund a posted sales receipt, whole or in part
+      description: "Gives money back for a posted sales receipt in one call. One transaction writes and posts two documents: a credit memo for what is refunded, tied to the receipt by its sales_receipt_id, and a card refund that pays that credit memo back in full (a customer receipt with a negative amount, out of deposit_to_account_id). Between them the refunded income and tax come back out, the money leaves the account, and the customer's receivable ends where it began. Leave lines out to refund the whole receipt (null or an empty list is a 422): the credit memo takes the receipt's own lines, so it comes to the receipt's total to the cent. That is allowed only while nothing has been refunded yet. Send lines to refund part of it: they are credited exactly as sent, priced the way the receipt's lines are, and may not come to more than total_cents less refunded_cents (a 422 on lines). A receipt with no customer needs contact_id, because a credit memo is recorded against a customer. Only a posted receipt can be refunded (409 for a draft or a voided one), and a foreign-currency receipt can't be refunded this way yet (422). A deposit that holds the receipt doesn't stop a refund. Only refunds made here count in refunded_cents: a credit memo created with POST /credit-memos is never tied to the receipt, so don't refund a sale both ways. Stock is not moved, as for any credit memo: record a stock adjustment for goods that come back. The key needs sales-receipts:write and no other scope, so any key with it can refund: post a credit memo and pay money out of a bank account. The person who created the key needs Modify on sales receipts, Create on credit memos and Create on receipts (403 otherwise). If-Match and the edit lock (423) are checked against the sales receipt, whose row_version moves with every refund. Returns the credit memo and the refund receipt."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody: { $ref: '#/components/requestBodies/SalesReceiptRefund' }
+      responses:
+        '201': { $ref: '#/components/responses/SalesReceiptRefund' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -800,6 +846,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusCreditMemos' }
+        - { $ref: '#/components/parameters/filterCreditMemoNo' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCreditMemos' }
@@ -846,6 +893,7 @@ paths:
       operationId: updateCreditMemo
       tags: [Sales]
       summary: Update / repost a credit memo
+      description: "A full update: send the whole header and every line, as you read them. A posted credit memo is reposted. While a refund of it stands (a draft refund cheque counts), a total below what was refunded is a 422, and so is another contact_id: the refund pays back this customer's credit. Remove the refund first. The credit memo of a refunded sales receipt (sales_receipt_id) also can't be raised past what that sale has left to refund, nor dated before the sale."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemo' }
@@ -977,6 +1025,8 @@ paths:
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBills' }
         - { $ref: '#/components/parameters/billType' }
+        - { $ref: '#/components/parameters/filterBillNo' }
+        - { $ref: '#/components/parameters/filterVendorReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBills' }
@@ -1111,6 +1161,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusBillPayments' }
+        - { $ref: '#/components/parameters/filterPaymentNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/filterContactId' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortBillPayments' }
@@ -1247,6 +1299,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusCheques' }
+        - { $ref: '#/components/parameters/filterChequeNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortCheques' }
         - { $ref: '#/components/parameters/direction' }
@@ -1385,6 +1438,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusDeposits' }
+        - { $ref: '#/components/parameters/filterDepositNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortDeposits' }
         - { $ref: '#/components/parameters/direction' }
@@ -1518,6 +1572,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTransfers' }
+        - { $ref: '#/components/parameters/filterTransferNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTransfers' }
         - { $ref: '#/components/parameters/direction' }
@@ -1853,6 +1908,7 @@ paths:
         - { $ref: '#/components/parameters/perPage' }
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/filterEntryNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortJournalEntries' }
         - { $ref: '#/components/parameters/direction' }
@@ -1986,6 +2042,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusAssets' }
+        - { $ref: '#/components/parameters/filterAssetNo' }
         - { $ref: '#/components/parameters/filterIsActive' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortAssets' }
@@ -2204,6 +2261,7 @@ paths:
         - { $ref: '#/components/parameters/perPage' }
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/filterAdjustmentNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortStockAdjustments' }
         - { $ref: '#/components/parameters/direction' }
@@ -2493,6 +2551,7 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTaxReturns' }
+        - { $ref: '#/components/parameters/filterTaxReturnNo' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturns' }
         - { $ref: '#/components/parameters/direction' }
@@ -2628,6 +2687,8 @@ paths:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
         - { $ref: '#/components/parameters/statusTaxReturnPayments' }
+        - { $ref: '#/components/parameters/filterPaymentNo' }
+        - { $ref: '#/components/parameters/filterReference' }
         - { $ref: '#/components/parameters/search' }
         - { $ref: '#/components/parameters/sortTaxReturnPayments' }
         - { $ref: '#/components/parameters/direction' }
@@ -2893,7 +2954,7 @@ paths:
       operationId: listWebhookEndpoints
       tags: [Webhooks]
       summary: List webhook endpoints
-      description: "Searches: url, description. Default order: id descending. A signing secret is never listed."
+      description: "The endpoints this key registered itself. The organization's others, registered with another key or set up in the web app, are not listed and are a `404` in every operation below; Settings → Webhooks shows them all. Searches: url, description. Default order: id descending. A signing secret is never listed."
       parameters:
         - { $ref: '#/components/parameters/page' }
         - { $ref: '#/components/parameters/perPage' }
@@ -2907,6 +2968,7 @@ paths:
         '200': { $ref: '#/components/responses/WebhookEndpointCollection' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/InternalError' }
@@ -2914,7 +2976,7 @@ paths:
       operationId: createWebhookEndpoint
       tags: [Webhooks]
       summary: Register a webhook endpoint
-      description: "Registers an address to be sent events, and returns its signing `secret`: this response is the only place it appears, so store it. The address must be `https://` and on the public internet: `422` otherwise (a host that doesn't resolve or that is on a private, loopback, link-local or cloud-metadata address, which get the same message; credentials in the URL; a host ending in a dot; or this site's own host), and again when the organization already has its limit of endpoints (10 by default). The address is stored and returned in the form it is called: scheme and host in lower case, nothing after a `#`. The endpoint is sent only events about resources this key can read (its scopes, and its creator's role), whatever `events` says, and it is paused if this key is revoked or its creator loses their access. Send `status: paused` to register it without starting deliveries."
+      description: "Registers an address to be sent events, and returns its signing `secret`: this response is the only place it appears, so store it. The address must be `https://` and on the public internet: `422` otherwise (a host that doesn't resolve or that is on a private, loopback, link-local or cloud-metadata address, which get the same message; credentials in the URL; a host ending in a dot; or this site's own host), and again when the organization already has its limit of endpoints (10 by default, counting those this key can't see). The address is stored and returned in the form it is called: scheme and host in lower case, nothing after a `#`. The endpoint is sent only events about resources this key can read (its scopes, and its creator's role), whatever `events` says, and it is paused if this key is revoked or its creator loses their access. Needs the `webhook-endpoints:write` scope by name: no domain scope covers it. Send `status: paused` to register it without starting deliveries."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody: { $ref: '#/components/requestBodies/WebhookEndpoint' }
@@ -2922,6 +2984,7 @@ paths:
         '201': { $ref: '#/components/responses/WebhookEndpointWithSecret' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -2944,7 +3007,7 @@ paths:
       operationId: updateWebhookEndpoint
       tags: [Webhooks]
       summary: Update, pause, resume or re-enable a webhook endpoint
-      description: "Unlike the documents, this is a true partial update: a field left out stays as it is. `status: paused` stops deliveries (what is still waiting to be sent is dropped) and `status: active` resumes them. `status: active` on a `disabled` endpoint turns it back on and starts its count of failures again. A new `url` is checked like a new endpoint's. Changing `url`, or setting `status: active` on an endpoint that isn't, counts as setting the endpoint up afresh: it needs what creating one needs (`422 two-factor-required` where the installation asks for it), and from then on the endpoint is sent what this key can read and is paused if this key is revoked. Never returns 423: webhook endpoints aren't covered by edit locks."
+      description: "Unlike the documents, this is a true partial update: a field left out stays as it is. `status: paused` stops deliveries (what is still waiting to be sent is dropped) and `status: active` resumes them. `status: active` on a `disabled` endpoint turns it back on and starts its count of failures again. A new `url` is checked like a new endpoint's. Changing `url`, adding to `events`, or setting `status: active` on an endpoint that isn't, counts as setting the endpoint up afresh: it needs what creating one needs (`422 two-factor-required` where the installation asks for it). Never returns 423: webhook endpoints aren't covered by edit locks."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/WebhookEndpointUpdate' }
@@ -3085,7 +3148,8 @@ paths:
         The answer is **200** with one entry per operation, in the same order,
         whatever each operation's own status: read every `status`. A malformed
         envelope is a **422** whose `errors` are keyed `operations.N.field`, and
-        then nothing runs.
+        then nothing runs. So is a batch of more than 512 KB of JSON, keyed
+        `operations`: split it into smaller batches.
 
 
         No scope of its own: any key may call it, and each operation needs the
@@ -3100,6 +3164,24 @@ paths:
         answered **503** `operation-not-run` in its place, with `Retry-After`,
         and doesn't count against the allowance. Send those again in another
         batch.
+
+
+        A batch stops the same way once the answers it has collected add up to
+        16 MB. Send the operations not reached in another batch without the ones
+        that ran: sent again whole, the batch would fill up at the same place.
+
+
+        An operation whose own answer is over 16 MB has run, but is reported
+        without it, and the operations after it run as usual. A GET is answered
+        **422** `response-too-large`: send it as a request of its own, or ask for
+        less with `per_page`. A write that went through keeps its status and
+        headers, and its body is `{"data": {"id": 901}, "meta":
+        {"response_too_large": true, "message": "…"}}`: the change is saved, so
+        read the record rather than sending the write again. An operation that was
+        refused keeps its status, with a `response-too-large` problem for a body.
+        A replay by `idempotency_key` gives the same entry, and the same operation
+        sent on its own with that key gets the complete stored answer. The
+        server's operator can change the 20 seconds, the 16 MB and the 512 KB.
 
 
         The batch itself takes no `Idempotency-Key` header (422). To retry a
@@ -3364,6 +3446,22 @@ components:
     direction: { name: direction, in: query, schema: { type: string, enum: [asc, desc], default: desc }, description: "Sort direction. Only applied together with a valid sort; any value other than asc is treated as desc." }
     billType: { name: bill_type, in: query, schema: { type: string, enum: [vendor, reimbursement] }, description: "Only bills of this type." }
     accountId: { name: account_id, in: query, schema: { type: integer }, description: "Only reconciliations of this bank or credit-card account." }
+    filterInvoiceNo: { name: invoice_no, in: query, schema: { type: string, minLength: 1 }, description: "Only invoices whose invoice_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on invoice_no." }
+    filterOrderNo: { name: order_no, in: query, schema: { type: string, minLength: 1 }, description: "Only sales orders whose order_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on order_no." }
+    filterReceiptNo: { name: receipt_no, in: query, schema: { type: string, minLength: 1 }, description: "Only receipts whose receipt_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on receipt_no." }
+    filterSalesReceiptNo: { name: sales_receipt_no, in: query, schema: { type: string, minLength: 1 }, description: "Only sales receipts whose sales_receipt_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on sales_receipt_no." }
+    filterCreditMemoNo: { name: credit_memo_no, in: query, schema: { type: string, minLength: 1 }, description: "Only credit memos whose credit_memo_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on credit_memo_no." }
+    filterBillNo: { name: bill_no, in: query, schema: { type: string, minLength: 1 }, description: "Only bills whose bill_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on bill_no." }
+    filterPaymentNo: { name: payment_no, in: query, schema: { type: string, minLength: 1 }, description: "Only payments whose payment_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on payment_no." }
+    filterChequeNo: { name: cheque_no, in: query, schema: { type: string, minLength: 1 }, description: "Only cheques whose cheque_no is exactly this value. Several cheques may have the same one (EFT, DD). Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on cheque_no." }
+    filterDepositNo: { name: deposit_no, in: query, schema: { type: string, minLength: 1 }, description: "Only deposits whose deposit_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on deposit_no." }
+    filterTransferNo: { name: transfer_no, in: query, schema: { type: string, minLength: 1 }, description: "Only transfers whose transfer_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on transfer_no." }
+    filterEntryNo: { name: entry_no, in: query, schema: { type: string, minLength: 1 }, description: "Only journal entries whose entry_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on entry_no." }
+    filterAssetNo: { name: asset_no, in: query, schema: { type: string, minLength: 1 }, description: "Only assets whose asset_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on asset_no." }
+    filterAdjustmentNo: { name: adjustment_no, in: query, schema: { type: string, minLength: 1 }, description: "Only stock adjustments whose adjustment_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on adjustment_no." }
+    filterTaxReturnNo: { name: tax_return_no, in: query, schema: { type: string, minLength: 1 }, description: "Only tax returns whose tax_return_no is exactly this value. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on tax_return_no." }
+    filterReference: { name: reference, in: query, schema: { type: string, minLength: 1 }, description: "Only records whose reference is exactly this value. A reference is not unique, so several may come back. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on reference." }
+    filterVendorReference: { name: vendor_reference, in: query, schema: { type: string, minLength: 1 }, description: "Only bills whose vendor_reference is exactly this value. The vendor's own number is not unique, so several may come back. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on vendor_reference." }
     filterContactId: { name: contact_id, in: query, schema: { type: integer, minimum: 1 }, description: "Only documents of this contact (the customer's or vendor's id). An id that matches nothing returns an empty list; a value that isn't a whole number above zero is a 422 on contact_id." }
     filterIsActive: { name: is_active, in: query, schema: { type: boolean }, description: "Only active records (true) or only inactive ones (false). 1 and 0 are read the same way; anything else is a 422 on is_active." }
     filterEmail: { name: email, in: query, schema: { type: string, minLength: 1 }, description: "Only contacts whose email is exactly this address. Unaccented letters match whatever their case. Accented letters follow the database: MySQL ignores their case and accents, SQLite compares them exactly. An empty value is a 422 on email." }
@@ -3619,7 +3717,8 @@ components:
         you want to keep. Left out, the stored map stays as it is; `{}` or null
         clears it. An empty list is read as `{}`. On an action that creates a record
         (a refund, fulfilling a sales order), the map goes on the record the action
-        returns, not on the one in the path. At most 50 keys, each 1 to 40
+        returns, not on the one in the path; on both documents, for the refund of a
+        sales receipt. At most 50 keys, each 1 to 40
         characters (letters A to Z, digits, `_`, `-`, `.` and `:`), with text values
         of at most 500 characters; anything else is a 422 on `metadata` or
         `metadata.<key>`.
@@ -3645,13 +3744,13 @@ components:
         id: { type: integer }
         line_type: { type: string, enum: [standard, subtotal, discount, payment], description: "Taken from the line's item: a Subtotal, Discount or Payment item makes that kind of line, anything else (or no item) a standard one." }
         rate_pct: { type: [string, "null"], description: "A percentage Discount line's rate, as a decimal string; null for every other line." }
-        amount_cents: { type: integer, description: "The line's amount as printed: a Subtotal's sum of the lines above it back to the previous subtotal, a Payment's amount received (negative), otherwise line_subtotal_cents." }
+        amount_cents: { type: integer, description: "The line's amount as printed: a Subtotal's sum of the lines above it back to the previous subtotal, a Payment's amount received (negative), otherwise line_subtotal_cents. On a document whose prices_include_tax is true it is the gross amount instead: line_total_cents, and a Subtotal adds those up." }
         description: { type: [string, "null"] }
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided, if the line records it." }
         quantity: { type: string, description: "Decimal quantity as a string." }
         unit_price_cents: { type: integer, description: "A Discount line's is negative (or 0 for a percentage); a Payment line's is the amount received." }
-        line_discount_cents: { type: integer, description: "The discount taken off this line before tax, already out of line_subtotal_cents: what line_discount_pct works out to (on an invoice line with a markup, of the marked-up amount). 0 when there is none, and always 0 on a line with a negative unit price, whatever its percentage." }
-        line_discount_pct: { type: [string, "null"], description: "The line's discount as a percentage, a decimal string such as \"10.0000\"; null when the line has none." }
+        line_discount_cents: { type: integer, description: "The discount taken off this line before tax, already out of line_subtotal_cents: what line_discount_pct works out to (on an invoice line with a markup, of the marked-up amount). 0 when there is none, and always 0 on a line with a negative unit price, whatever its percentage. With line_discount_pct null it is a fixed amount off. Where prices_include_tax is true it includes tax, like the price it comes off." }
+        line_discount_pct: { type: [string, "null"], description: "The line's discount as a percentage, a decimal string such as \"10.0000\"; null when the line has none. Also null when the discount is a fixed amount (line_discount_cents above zero)." }
         line_markup_cents: { type: integer, description: "Invoices only: the markup added to this line before its discount and tax, already in line_subtotal_cents: what line_markup_pct works out to. 0 when there is none." }
         line_markup_pct: { type: [string, "null"], description: "Invoices only: the line's markup as a percentage, a decimal string; null when the line has none." }
         account_id: { type: [integer, "null"], description: "Null only on a Subtotal line." }
@@ -3664,6 +3763,8 @@ components:
         line_subtotal_cents: { type: integer }
         line_tax_cents: { type: integer }
         secondary_tax_cents: { type: integer }
+        tax_override_cents: { type: [integer, "null"], description: "The tax for tax_code_id as it was stated when the line was saved, which line_tax_cents then equals. Null when the tax was worked out from the rate. Send it back with the line and the line keeps exactly this tax." }
+        secondary_tax_override_cents: { type: [integer, "null"], description: "The tax for secondary_tax_code_id as it was stated, which secondary_tax_cents then equals; null when it was worked out." }
         line_total_cents: { type: integer }
     DocumentLineInput:
       type: object
@@ -3708,7 +3809,8 @@ components:
         quantity MAY BE NEGATIVE — a line that re-charges the customer inside the
         credit, such as a substituted service, so Sales by Item counts it as sold
         — but not zero; unit_price_cents stays at 0 or above (except on a Discount
-        item line, returned with a negative price). The lines as a whole
+        item line, returned with a negative price, and on the credit memo of a
+        refunded sales receipt). The lines as a whole
         must still net to a total greater than zero; a payload whose lines net to
         zero or less is refused with 422. A leg that nets negative is posted as a
         credit to its account.
@@ -3721,14 +3823,16 @@ components:
         description: { type: [string, "null"], maxLength: 1000 }
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, not zero, between -1,000,000 and 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 either way (a 422 on quantity)." }
-        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "0 or more. A Discount item line is the exception: its amount off is returned as a negative price and may be sent back that way (either sign is taken as an amount off)." }
-        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
-        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "0 or more. A Discount item line is the exception: its amount off is returned as a negative price and may be sent back that way (either sign is taken as an amount off). So is a line of a credit memo that refunds a sales receipt (sales_receipt_id), when that credit memo is updated: it may carry the sale's negative coupon or gift-card lines, as it returns them." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         account_id: { type: [integer, "null"], description: "Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero. It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
+        secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     InvoiceLineInput:
@@ -3753,8 +3857,8 @@ components:
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
         unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be greater than zero. Required unless item_id is sent." }
-        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price plus the line's markup, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
-        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price plus the line's markup, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         line_markup_pct: { type: [string, number, "null"], description: "A markup on this line: a percentage (0-999.9999, at most 4 decimal places) of quantity × unit price, added before the line's discount and tax. Standard lines only." }
         line_markup_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_markup_pct works out to, as a read returns it. Accepted beside line_markup_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_markup_pct it is a 422." }
         account_id: { type: [integer, "null"], description: "Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
@@ -3762,6 +3866,8 @@ components:
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero. It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
+        secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     SalesReceiptLineInput:
@@ -3783,13 +3889,15 @@ components:
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
         unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (a coupon or fee line); the receipt total must still be greater than zero. Required unless item_id is sent." }
-        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0." }
-        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         account_id: { type: [integer, "null"], description: "The income account the line is credited to. Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
         item_id: { type: [integer, "null"] }
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
+        tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero. It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
+        secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
         fund_id: { type: [integer, "null"], description: "One of the organization's funds. Kept with the line and returned; the receipt's ledger entry is not split by fund." }
@@ -3926,6 +4034,7 @@ components:
         lines:
           type: object
           minProperties: 1
+          maxProperties: 1000
           additionalProperties: { type: number, exclusiveMinimum: 0, maximum: 1000000, description: "Quantity to invoice for this line." }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
 
@@ -3946,8 +4055,9 @@ components:
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
         total_cents: { type: integer, description: "subtotal_cents plus tax_cents, less document_discount_cents." }
-        document_discount_cents: { type: integer, description: "A discount on the whole invoice, taken off total_cents and posted to Sales Discounts: what document_discount_pct works out to, never more than subtotal_cents. 0 when there is none." }
-        document_discount_pct: { type: [string, "null"], description: "The invoice's discount as a percentage of subtotal_cents, a decimal string such as \"5.0000\"; null when it has none." }
+        document_discount_cents: { type: integer, description: "A discount on the whole invoice, taken off total_cents and posted to Sales Discounts: what document_discount_pct works out to, never more than subtotal_cents. 0 when there is none. Where prices_include_tax is true the limit is subtotal_cents plus tax_cents. It changes no line's tax." }
+        document_discount_pct: { type: [string, "null"], description: "The invoice's discount as a percentage of subtotal_cents, a decimal string such as \"5.0000\"; null when it has none. Where prices_include_tax is true it is a percentage of the lines' gross amounts: subtotal_cents plus tax_cents." }
+        prices_include_tax: { type: boolean, description: "Whether the lines' prices include tax. When true, each line's unit_price_cents is the price including tax and its amount_cents the gross amount; the tax was taken out of the line's amount rather than added to it, so line_total_cents is exactly what the price multiplies out to. line_subtotal_cents (the net), the tax fields and the document's subtotal_cents, tax_cents and total_cents mean what they always do." }
         amount_paid_cents: { type: integer }
         balance_cents: { type: integer, description: "What is still owed: total less receipts applied less any balance reconciled away by a journal entry. Prefer this over computing total_cents minus amount_paid_cents." }
         currency_code: { type: [string, "null"], description: "The invoice's currency when it is a foreign one (the customer's, fixed when the invoice is created); null for the home currency." }
@@ -3978,8 +4088,9 @@ components:
         memo: { type: [string, "null"] }
         customer_po: { type: [string, "null"], maxLength: 100, description: "The customer's purchase-order number, shown as Customer PO # on the invoice. On update, leaving it out clears it." }
         contract_contact: { type: [string, "null"], maxLength: 100, description: "Who at the customer the contract was signed with, printed beside the P.O. number. On update, leaving it out clears it." }
-        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, leaving it out removes the discount." }
+        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, leaving it out removes the discount. Where prices_include_tax is true it is a percentage of the lines' gross amounts." }
         document_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount document_discount_pct works out to, as a read returns it. Accepted beside document_discount_pct so an invoice can be sent back as it was read; the percentage is what is used. Above zero with no document_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the invoice keeps the setting it has, so a client that doesn't know the field can't change it." }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the invoice's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this invoice alone and never changes the organization's exchange rates. Left out or null on create, the invoice takes the rate on file for invoice_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when invoice_date changes; sent on update, it replaces the saved rate and a posted invoice is reposted at it. 422 on a home-currency invoice, and 422 for a different rate while posted receipts are applied to the invoice (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/InvoiceLineInput' } }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
@@ -4067,6 +4178,9 @@ components:
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
         total_cents: { type: integer, description: "What the customer paid, in the receipt's currency." }
+        refunded_cents: { type: integer, description: "Read-only. What the refunds of this receipt that stand come to (POST /sales-receipts/{id}/refund): the total of each credit memo in refunds. 0 when nothing has been refunded. A new refund can be for at most total_cents less this. row_version moves whenever it changes." }
+        refunds: { type: array, description: "Read-only. The refunds of this receipt that stand, oldest first; empty when there are none. A refund stops standing when its credit memo is voided or deleted. While the list is not empty the receipt can't be voided, and its total can't be edited below refunded_cents.", items: { $ref: '#/components/schemas/SalesReceiptRefundSummary' } }
+        prices_include_tax: { type: boolean, description: "Whether the lines' prices include tax. When true, each line's unit_price_cents is the price including tax and its amount_cents the gross amount; the tax was taken out of the line's amount rather than added to it, so line_total_cents is exactly what the price multiplies out to. line_subtotal_cents (the net), the tax fields and the document's subtotal_cents, tax_cents and total_cents mean what they always do." }
         currency_code: { type: [string, "null"], description: "The receipt's currency when it is a foreign one, fixed when the receipt is created; null for the home currency." }
         fx_rate: { type: [string, "null"], description: "On a foreign-currency receipt: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for receipt_date, locked the first time the receipt posts. Null on a home-currency receipt and on a draft with no rate yet." }
         home_total_cents: { type: [integer, "null"], description: "total_cents at fx_rate, in home-currency cents: what the deposit account receives. Set when a foreign receipt posts; null in the home currency." }
@@ -4090,10 +4204,39 @@ components:
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"], maxLength: 100, description: "The payment's own reference, such as a card processor's transaction id." }
         memo: { type: [string, "null"] }
+        prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the receipt keeps the setting it has, so a client that doesn't know the field can't change it." }
         currency_code: { type: [string, "null"], minLength: 3, maxLength: 3, description: "The receipt's currency: the home currency or a foreign currency the organization has turned on (422 otherwise). Left out, it is the customer's currency, or the home currency when there is no customer. Fixed once the receipt exists: an update may send the same code back, and another is a 422." }
         fx_rate: { type: [string, number, "null"], description: "Only for a receipt in a foreign currency: its own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this receipt alone and never changes the organization's exchange rates. Left out or null on create, the receipt takes the rate on file for receipt_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when receipt_date changes; sent on update, it replaces the saved rate and a posted receipt is reposted at it. 422 on a home-currency receipt, and 422 for a different rate while a deposit holds the receipt." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesReceiptLineInput' } }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
+    SalesReceiptRefundInput:
+      type: object
+      required: [refund_date]
+      properties:
+        refund_date: { type: string, format: date, description: "The date of the credit memo and of the refund receipt. Not before the sales receipt's receipt_date." }
+        lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesReceiptLineInput' }, description: "What to refund, as lines shaped like a sales receipt's. Leave it out to refund the whole receipt, which works only while refunded_cents is 0. Only a missing lines means that: null, an empty string and an empty list are a 422, so a client that lost its lines doesn't refund the whole sale. The lines are credited exactly as sent: nothing is worked out from the receipt's own lines, so send each line's tax_override_cents and line_discount_cents as the part refunded needs them. They are priced as the receipt's lines are: where the receipt's prices_include_tax is true, unit_price_cents here includes tax too. Together they must come to more than zero and to no more than the receipt's total_cents less its refunded_cents (422 on lines)." }
+        contact_id: { type: [integer, "null"], description: "The customer the credit memo and the refund are recorded against. Required when the sales receipt has no customer (422 without it). When the receipt has one, leave it out or send the same id: another customer is a 422." }
+        deposit_to_account_id: { type: [integer, "null"], description: "The home-currency Bank or Undeposited Funds account the money is paid out of. Left out, it is the account the sale was received into, so a sale received into Undeposited Funds and its refund net out on the next deposit, the way a card payout arrives." }
+        payment_method_id: { type: [integer, "null"], description: "Left out, the sales receipt's own." }
+        reference: { type: [string, "null"], maxLength: 100, description: "The refund's own reference, such as the payment processor's refund id. Kept on the refund receipt." }
+        memo: { type: [string, "null"], description: "Kept on both documents. Omit for \"Refund of sales receipt <sales_receipt_no>\"." }
+        credit_memo_no: { type: [string, "null"], maxLength: 40, description: "Number for the credit memo that is created; must be unique within the organization. Omit for the next number in sequence." }
+        receipt_no: { type: [string, "null"], maxLength: 40, description: "Number for the refund receipt that is created; must be unique within the organization. Omit for the next number in sequence." }
+        metadata: { $ref: '#/components/schemas/MetadataInput' }
+    SalesReceiptRefundSummary:
+      type: object
+      description: One refund of a sales receipt, as the receipt lists it.
+      properties:
+        credit_memo_id: { type: integer, description: "The credit memo for what was refunded (GET /credit-memos/{id})." }
+        credit_memo_no: { type: string }
+        total_cents: { type: integer, description: "What the credit memo comes to: this refund's share of refunded_cents." }
+        receipt_id: { type: [integer, "null"], description: "The card refund that paid the credit memo back, a customer receipt with a negative amount (GET /receipts/{id}). Null when no card refund stands, because the one made with the credit memo has been voided: the credit memo is then credit on the customer's account until it is voided too, or refunded again with POST /credit-memos/{id}/refund (a refund by cheque, made in the web app, is not listed here)." }
+    SalesReceiptRefund:
+      type: object
+      description: "The two documents a refund of a sales receipt writes, both posted."
+      properties:
+        credit_memo: { $ref: '#/components/schemas/CreditMemo' }
+        receipt: { $ref: '#/components/schemas/Receipt' }
 
     # ---- Credit memos ---------------------------------------------------
     CreditMemo:
@@ -4102,12 +4245,14 @@ components:
         id: { type: integer }
         credit_memo_no: { type: string }
         contact_id: { type: integer }
+        sales_receipt_id: { type: [integer, "null"], description: "Read-only. The sales receipt this credit memo refunds, when it was made by POST /sales-receipts/{id}/refund; null for any other credit memo. Such a credit memo's total can't be edited above what that sale has left to refund (422)." }
         sales_rep_id: { type: [integer, "null"] }
         credit_memo_date: { type: string, format: date }
         status: { type: string, enum: [draft, posted, void] }
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
         total_cents: { type: integer }
+        prices_include_tax: { type: boolean, description: "Whether the lines' prices include tax. When true, each line's unit_price_cents is the price including tax and its amount_cents the gross amount; the tax was taken out of the line's amount rather than added to it, so line_total_cents is exactly what the price multiplies out to. line_subtotal_cents (the net), the tax fields and the document's subtotal_cents, tax_cents and total_cents mean what they always do." }
         currency_code: { type: [string, "null"], description: "The credit memo's currency when it is a foreign one (the customer's); null for the home currency." }
         fx_rate: { type: [string, "null"], description: "On a foreign-currency credit memo: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for credit_memo_date, locked the first time the memo posts. Null on a home-currency memo and on a draft with no rate yet." }
         home_total_cents: { type: [integer, "null"], description: "total_cents at fx_rate, in home-currency cents: what the receivable is credited. Null until a foreign memo posts, and on a home-currency memo." }
@@ -4129,6 +4274,7 @@ components:
         sales_rep_id: { type: [integer, "null"], description: "Employee contact credited with the sale. Must be a contact with is_employee set; reps only surface in the UI when the Employees feature is on." }
         credit_memo_date: { type: string, format: date }
         memo: { type: [string, "null"] }
+        prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the credit memo keeps the setting it has, so a client that doesn't know the field can't change it." }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the credit memo's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this memo alone; it never changes the organization's exchange rates. Left out or null on create, the memo takes the rate on file for credit_memo_date when it first posts. Left out or null on update, the saved rate is kept, even when credit_memo_date changes; sent on update, it replaces the saved rate and a posted memo is reposted at it. 422 on a home-currency memo." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/CreditMemoLineInput' } }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
@@ -4931,6 +5077,7 @@ components:
         rates:
           type: array
           minItems: 1
+          maxItems: 1000
           description: "The flat rate from each date. Sent in any order, stored and returned oldest first; each date may appear once."
           items:
             type: object
@@ -5047,6 +5194,7 @@ components:
           items: { type: integer }
         adjustments:
           type: array
+          maxItems: 1000
           description: "Replaces the return's adjustments. Omit to keep the saved ones; an empty array clears them."
           items: { $ref: '#/components/schemas/TaxReturnAdjustmentInput' }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
@@ -5221,10 +5369,10 @@ components:
         description: { type: [string, 'null'] }
         events:
           type: array
-          description: 'What the endpoint subscribes to: `*` for everything, a resource with `.*` for all of its events (`invoices.*`), or single events (`invoices.updated`). Of those it is sent only the events about resources that whoever set it up may read.'
+          description: 'What the endpoint subscribes to: `*` for everything, a resource with `.*` for all of its events (`invoices.*`), or single events (`invoices.updated`). Of those it is sent only the events about resources that whoever answers for it may read: the key that registered it, or, once someone has pointed it elsewhere, added events to it or turned it back on in the web app, that person.'
           items: { $ref: '#/components/schemas/WebhookEventPattern' }
         status: { type: string, enum: [active, paused, disabled], description: '`active`: events are being sent. `paused`: someone stopped them, or LineLedger did (see `paused_reason`). `disabled`: LineLedger stopped them because the endpoint had failed 20 times in a row and had been failing for 24 hours (the defaults). Set `active` to turn it back on.' }
-        paused_reason: { type: [string, 'null'], description: 'Why LineLedger paused the endpoint: whoever set it up was removed from the organization, had their role changed or their account disabled, or the API key that registered it was revoked. Null when a person paused it, or it is not paused.' }
+        paused_reason: { type: [string, 'null'], description: 'Why LineLedger paused the endpoint: whoever answered for it was removed from the organization, had their role changed or their account disabled, or the API key that registered it was revoked. Null when a person paused it, or it is not paused.' }
         secret: { type: string, description: 'The signing secret (`whsec_…`). Present only in the response to creating the endpoint or rotating its secret; never returned again.' }
         consecutive_failures: { type: integer, minimum: 0, description: Failed attempts in a row; a success puts it back to zero. }
         failing_since: { type: [string, 'null'], format: date-time, description: When the current run of failures began; null while the last attempt succeeded. }
@@ -5276,12 +5424,12 @@ components:
         webhook_endpoint_id: { type: integer }
         event_id: { type: string, description: 'The event (`evt_…`), also `id` in the body. The same for every endpoint the event went to, and when a delivery is sent again from the web app.' }
         event_type: { type: string, description: '`invoices.updated`, `customers.created`, …, or `ping`.' }
-        status: { type: string, enum: [pending, succeeded, failed], description: '`pending`: not sent yet, or failed and waiting for its next attempt. `succeeded`: your address answered 2xx. `failed`: given up on, after the last retry or because the endpoint was paused, disabled or deleted.' }
+        status: { type: string, enum: [pending, succeeded, failed], description: '`pending`: not sent yet, or failed and waiting for its next attempt. `succeeded`: your address answered 2xx. `failed`: given up on, after the last retry or because it may no longer be sent (the endpoint was paused, disabled or taken over by someone else, or whoever answers for it can no longer read the resource); `error` says which.' }
         attempts: { type: integer, minimum: 0 }
         response_status: { type: [integer, 'null'], description: The status code of the last answer; null when the address could not be reached. Nothing else of the answer is kept. }
-        error: { type: [string, 'null'], description: Why the last attempt failed. }
-        duration_ms: { type: [integer, 'null'], description: How long the last attempt took. }
-        next_attempt_at: { type: [string, 'null'], format: date-time, description: When a pending delivery is next due. }
+        error: { type: [string, 'null'], description: 'Why the last attempt failed, or why none was made.' }
+        duration_ms: { type: [integer, 'null'], description: 'How long your address took to answer the last attempt. Null when nothing answered.' }
+        next_attempt_at: { type: [string, 'null'], format: date-time, description: 'When a pending delivery is next due, or when the pause after three unanswered attempts in a row ends, if that is later. It goes out then or soon after: an organization''s deliveries are sent a few at a time.' }
         last_attempt_at: { type: [string, 'null'], format: date-time }
         delivered_at: { type: [string, 'null'], format: date-time }
         created_at: { type: [string, 'null'], format: date-time }
@@ -5358,7 +5506,7 @@ components:
       required: [label, last_four, scopes, full_access, expires_at, created_at]
     ResourceAccess:
       type: object
-      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read).'
+      description: 'What the key can do with one resource. Each is true only when the key''s scopes and its creator''s permissions both allow it, and false for an operation the resource doesn''t have (reports can only be read). For `webhook-endpoints` it is about the endpoints this key registered itself, and all false while webhooks are turned off on the installation.'
       properties:
         read: { type: boolean, description: 'List the resource and read one record (GET). For `reports`: read at least one report; `report_access` says which.' }
         create: { type: boolean, description: 'Create a record (POST). A document is posted as it is created unless the request says `"post": false`.' }
@@ -5379,7 +5527,7 @@ components:
       properties:
         operations:
           type: array
-          description: The operations to run, in order. At most 50 unless the server's operator has set another limit.
+          description: The operations to run, in order. At most 50, and at most 512 KB of JSON for the whole batch, unless the server's operator has set other limits.
           minItems: 1
           maxItems: 50
           items: { $ref: '#/components/schemas/BatchOperation' }
@@ -5412,7 +5560,7 @@ components:
       type: object
       description: What one operation answered.
       properties:
-        status: { type: integer, description: "The operation's HTTP status: what the same request would have returned on its own. Or 503 with an `operation-not-run` problem when the batch ran out of time before starting it.", example: 201 }
+        status: { type: integer, description: "The operation's HTTP status: what the same request would have returned on its own. Or 503 with an `operation-not-run` problem when the batch ran out of time, or its answers had reached 16 MB, before starting it; or 422 with a `response-too-large` problem for a GET whose own answer is over 16 MB.", example: 201 }
         headers:
           type: object
           description: "The operation's response headers a client acts on, each present only when the operation sent it. `{}` when it sent none of them."
@@ -5424,7 +5572,7 @@ components:
             Deprecation: { type: string, description: 'On a DELETE that voided a posted document: use POST …/void.' }
             Link: { type: string, description: The successor of a deprecated call. }
         body:
-          description: "The operation's response body: the same JSON its endpoint returns on its own, byte for byte, a problem object when it failed, or null when it has none (a 204)."
+          description: "The operation's response body: the same JSON its endpoint returns on its own, byte for byte, a problem object when it failed, or null when it has none (a 204). When that is over 16 MB: a `response-too-large` problem, or, for a write that went through, `data` with the record's `id` alone (null when the answer named none) and `meta` with `response_too_large: true` and a `message`."
       required: [status, headers, body]
     ReportMeta:
       type: object
@@ -5590,12 +5738,13 @@ components:
             invoice_date: { type: [string, 'null'], format: date }
             status: { type: string }
             currency_code: { type: string }
+            prices_include_tax: { type: boolean, description: "Whether the invoice's prices include tax: the line's unit_price_cents is then the price including tax, while line_subtotal_cents stays the amount before tax." }
             contact: { type: object, properties: { id: { type: integer }, display_name: { type: [string, 'null'] } }, required: [id, display_name] }
           required: [id, invoice_no, invoice_date, status, currency_code, contact]
         line_order: { type: integer }
         description: { type: string }
         quantity: { type: string, description: "A decimal string without trailing zeros." }
-        unit_price_cents: { type: integer, description: "In the invoice's currency." }
+        unit_price_cents: { type: integer, description: "In the invoice's currency. Includes tax when invoice.prices_include_tax is true." }
         line_subtotal_cents: { type: integer, description: "Before tax, in the invoice's currency." }
         account_id: { type: integer }
         item_id: { type: [integer, 'null'] }
@@ -5610,6 +5759,7 @@ components:
     Invoice: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceInput' }, examples: { default: { $ref: '#/components/examples/InvoiceRequest' } } } } }
     Receipt: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReceiptInput' }, examples: { default: { $ref: '#/components/examples/ReceiptRequest' } } } } }
     SalesReceipt: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesReceiptInput' }, examples: { default: { $ref: '#/components/examples/SalesReceiptRequest' } } } } }
+    SalesReceiptRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesReceiptRefundInput' }, examples: { default: { $ref: '#/components/examples/SalesReceiptRefundRequest' }, partial: { $ref: '#/components/examples/SalesReceiptPartRefundRequest' } } } } }
     CreditMemo: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreditMemoInput' }, examples: { default: { $ref: '#/components/examples/CreditMemoRequest' } } } } }
     CreditMemoRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreditMemoRefundInput' }, examples: { default: { $ref: '#/components/examples/CreditMemoRefundRequest' } } } } }
     InvoiceRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceRefundInput' }, examples: { default: { $ref: '#/components/examples/InvoiceRefundRequest' } } } } }
@@ -5692,6 +5842,14 @@ components:
         status: 403
         detail: The person who approved this connection may no longer create API keys in the organization.
         message: The person who approved this connection may no longer create API keys in the organization.
+    ConnectLinkDisabledError:
+      summary: The connect link is turned off on this installation
+      value:
+        type: https://ledger.example.com/docs/api/problems/connect-link-disabled
+        title: Connect link turned off
+        status: 404
+        detail: Connecting an app by link is turned off on this LineLedger installation, so no code can be exchanged for a key. Ask the person for an API key they create under Settings → Security → API keys.
+        message: Connecting an app by link is turned off on this LineLedger installation, so no code can be exchanged for a key. Ask the person for an API key they create under Settings → Security → API keys.
     ConnectTooManyRequestsError:
       summary: 'Rate limited: more than 10 exchanges a minute from this address'
       value:
@@ -5976,6 +6134,7 @@ components:
           subtotal_cents: 120000
           tax_cents: 6000
           total_cents: 126000
+          prices_include_tax: false
           amount_paid_cents: 60000
           balance_cents: 66000
           currency_code: null
@@ -6018,6 +6177,7 @@ components:
             subtotal_cents: 120000
             tax_cents: 6000
             total_cents: 126000
+            prices_include_tax: false
             amount_paid_cents: 60000
             balance_cents: 66000
             currency_code: null
@@ -6173,6 +6333,9 @@ components:
           subtotal_cents: 5520
           tax_cents: 276
           total_cents: 5796
+          refunded_cents: 0
+          refunds: []
+          prices_include_tax: false
           currency_code: null
           fx_rate: null
           home_total_cents: null
@@ -6200,6 +6363,8 @@ components:
               line_subtotal_cents: 4320
               line_tax_cents: 216
               secondary_tax_cents: 0
+              tax_override_cents: null
+              secondary_tax_override_cents: null
               line_total_cents: 4536
             - id: 4
               line_type: standard
@@ -6221,12 +6386,110 @@ components:
               line_subtotal_cents: 1200
               line_tax_cents: 60
               secondary_tax_cents: 0
+              tax_override_cents: null
+              secondary_tax_override_cents: null
               line_total_cents: 1260
           metadata:
             woo_order_id: '10482'
           row_version: 5
           created_at: '2026-12-18T20:50:42+00:00'
           updated_at: '2026-12-18T20:50:58+00:00'
+    SalesReceiptRefundResponse:
+      summary: The credit memo and the refund receipt for a whole refund of sales receipt WEB-1042
+      value:
+        data:
+          credit_memo:
+            id: 2
+            credit_memo_no: CM-000002
+            contact_id: 1
+            sales_receipt_id: 1
+            sales_rep_id: null
+            credit_memo_date: '2026-12-15'
+            status: posted
+            subtotal_cents: 5520
+            tax_cents: 276
+            total_cents: 5796
+            prices_include_tax: false
+            currency_code: null
+            fx_rate: null
+            home_total_cents: null
+            memo: Refund of sales receipt WEB-1042
+            posted_at: '2026-12-19T02:08:18+00:00'
+            journal_entry_id: 19
+            lines:
+              - id: 2
+                line_type: standard
+                description: Ceramic mug
+                service_date: null
+                quantity: '2.0000'
+                unit_price_cents: 2400
+                rate_pct: null
+                line_discount_cents: 480
+                line_discount_pct: '10.0000'
+                amount_cents: 4320
+                account_id: 34
+                item_id: null
+                tax_code_id: 1
+                secondary_tax_code_id: null
+                class_id: null
+                location_id: null
+                line_subtotal_cents: 4320
+                line_tax_cents: 216
+                secondary_tax_cents: 0
+                tax_override_cents: null
+                secondary_tax_override_cents: null
+                line_total_cents: 4536
+              - id: 3
+                line_type: standard
+                description: Shipping
+                service_date: null
+                quantity: '1.0000'
+                unit_price_cents: 1200
+                rate_pct: null
+                line_discount_cents: 0
+                line_discount_pct: null
+                amount_cents: 1200
+                account_id: 34
+                item_id: null
+                tax_code_id: 1
+                secondary_tax_code_id: null
+                class_id: null
+                location_id: null
+                line_subtotal_cents: 1200
+                line_tax_cents: 60
+                secondary_tax_cents: 0
+                tax_override_cents: null
+                secondary_tax_override_cents: null
+                line_total_cents: 1260
+            row_version: 4
+            created_at: '2026-12-19T02:08:18+00:00'
+            updated_at: '2026-12-19T02:08:18+00:00'
+          receipt:
+            id: 2
+            receipt_no: REC-000002
+            contact_id: 1
+            receipt_date: '2026-12-15'
+            deposit_to_account_id: 4
+            deposit_id: null
+            payment_method_id: 6
+            reference: re_3QXk2eLkdIwHu7ix1mN4pQ7r
+            amount_cents: -5796
+            currency_code: null
+            fx_rate: null
+            home_amount_cents: null
+            unapplied_cents: 0
+            refunded_cents: 0
+            credit_memo_id: 2
+            refunded_receipt_id: null
+            from_invoice_id: null
+            memo: Refund of sales receipt WEB-1042
+            status: posted
+            posted_at: '2026-12-19T02:08:18+00:00'
+            journal_entry_id: 20
+            applications: []
+            row_version: 2
+            created_at: '2026-12-19T02:08:18+00:00'
+            updated_at: '2026-12-19T02:08:18+00:00'
     SalesReceiptCollectionResponse:
       summary: One page of sales receipts
       value:
@@ -6243,6 +6506,9 @@ components:
             subtotal_cents: 5520
             tax_cents: 276
             total_cents: 5796
+            refunded_cents: 0
+            refunds: []
+            prices_include_tax: false
             currency_code: null
             fx_rate: null
             home_total_cents: null
@@ -6270,6 +6536,8 @@ components:
                 line_subtotal_cents: 4320
                 line_tax_cents: 216
                 secondary_tax_cents: 0
+                tax_override_cents: null
+                secondary_tax_override_cents: null
                 line_total_cents: 4536
               - id: 4
                 line_type: standard
@@ -6291,6 +6559,8 @@ components:
                 line_subtotal_cents: 1200
                 line_tax_cents: 60
                 secondary_tax_cents: 0
+                tax_override_cents: null
+                secondary_tax_override_cents: null
                 line_total_cents: 1260
             metadata:
               woo_order_id: '10482'
@@ -6330,12 +6600,14 @@ components:
           id: 1
           credit_memo_no: CM-000001
           contact_id: 2
+          sales_receipt_id: null
           sales_rep_id: null
           credit_memo_date: '2026-12-10'
           status: posted
           subtotal_cents: 12000
           tax_cents: 600
           total_cents: 12600
+          prices_include_tax: false
           currency_code: null
           fx_rate: null
           home_total_cents: null
@@ -6365,12 +6637,14 @@ components:
           - id: 1
             credit_memo_no: CM-000001
             contact_id: 2
+            sales_receipt_id: null
             sales_rep_id: null
             credit_memo_date: '2026-12-10'
             status: posted
             subtotal_cents: 12000
             tax_cents: 600
             total_cents: 12600
+            prices_include_tax: false
             currency_code: null
             fx_rate: null
             home_total_cents: null
@@ -8049,6 +8323,27 @@ components:
             tax_code_id: 1
         metadata:
           woo_order_id: '10482'
+    SalesReceiptRefundRequest:
+      summary: 'Request body: refund a whole sales receipt (this one has no customer, so the refund names one)'
+      value:
+        refund_date: '2026-12-15'
+        contact_id: 1
+        reference: re_3QXk2eLkdIwHu7ix1mN4pQ7r
+        metadata:
+          woo_refund_id: '10517'
+    SalesReceiptPartRefundRequest:
+      summary: 'Request body: refund one of the two mugs on the sales receipt'
+      value:
+        refund_date: '2026-12-15'
+        contact_id: 1
+        reference: re_3QXk2eLkdIwHu7ix1mN4pQ7r
+        lines:
+          - description: Ceramic mug
+            quantity: '1'
+            unit_price_cents: 2400
+            line_discount_pct: '10'
+            account_id: 34
+            tax_code_id: 1
     CreditMemoRequest:
       summary: 'Request body: credit memo'
       value:
@@ -8537,6 +8832,27 @@ components:
               status: 503
               detail: 'This operation was not run: the batch had been running for 20 seconds, and starts no more after that. Nothing was changed by it. Send it again in another batch.'
               message: 'This operation was not run: the batch had been running for 20 seconds, and starts no more after that. Nothing was changed by it. Send it again in another batch.'
+    BatchTooLargeResponse:
+      summary: 'Two operations whose own answers are over 16 MB: a create, which went through, and a read'
+      value:
+        data:
+          - status: 201
+            headers:
+              ETag: '"1"'
+            body:
+              data:
+                id: 901
+              meta:
+                response_too_large: true
+                message: "This operation went through, but its answer is over the 16 MB a batch can hold, so it is left out. Don't send the operation again as a new one: read the record in a request of its own."
+          - status: 422
+            headers: {}
+            body:
+              type: https://ledger.example.com/docs/api/problems/response-too-large
+              title: Response too large
+              status: 422
+              detail: 'The answer to this operation is over the 16 MB a batch can hold, so it is left out. Send it as a request of its own, or ask for less at a time (per_page).'
+              message: 'The answer to this operation is over the 16 MB a batch can hold, so it is left out. Send it as a request of its own, or ask for less at a time (per_page).'
     BatchValidationError:
       summary: 'A malformed envelope: nothing ran'
       value:
@@ -8550,6 +8866,17 @@ components:
             - The operations.0.method field is required.
           operations.1.path:
             - A batch can't contain another batch.
+    BatchRequestTooLargeError:
+      summary: 'A batch of more than 512 KB of JSON: nothing ran'
+      value:
+        type: https://ledger.example.com/docs/api/problems/validation-failed
+        title: Validation failed
+        status: 422
+        detail: A batch can be at most 512 KB, and this one is 812 KB. Nothing was run. Split it into smaller batches.
+        message: A batch can be at most 512 KB, and this one is 812 KB. Nothing was run. Split it into smaller batches.
+        errors:
+          operations:
+            - A batch can be at most 512 KB, and this one is 812 KB. Nothing was run. Split it into smaller batches.
     BatchTooManyRequestsError:
       summary: "The key's operations allowance can't cover this batch: nothing ran"
       value:
@@ -8698,6 +9025,12 @@ components:
         application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectForbiddenError' } } }
         application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectForbiddenError' } } }
       x-problem-types: [insufficient-permission, organization-read-only]
+    ConnectLinkDisabled:
+      description: The people who run this installation have turned the connect link off. Nothing is exchanged, the code is left as it was and no key was made. Sending the person through the link again won't help; ask them for an API key instead.
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectLinkDisabledError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/ConnectLinkDisabledError' } } }
+      x-problem-types: [connect-link-disabled]
     ConnectTooManyRequests:
       description: 'Rate limited: more than 10 exchanges a minute from this address. Wait Retry-After seconds.'
       headers:
@@ -8780,6 +9113,7 @@ components:
     Receipt: { description: "A customer receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } }, examples: { default: { $ref: '#/components/examples/ReceiptResponse' } } } } }
     ReceiptCollection: { description: "A paginated list of receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Receipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ReceiptCollectionResponse' } } } } }
     SalesReceipt: { description: "A sales receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesReceipt' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptResponse' } } } } }
+    SalesReceiptRefund: { description: "The credit memo and the refund receipt a refund of a sales receipt wrote.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesReceiptRefund' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptRefundResponse' } } } } }
     SalesReceiptCollection: { description: "A paginated list of sales receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/SalesReceipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptCollectionResponse' } } } } }
     CreditMemo: { description: "A credit memo.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/CreditMemo' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoResponse' } } } } }
     CreditMemoCollection: { description: "A paginated list of credit memos.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/CreditMemo' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoCollectionResponse' } } } } }
@@ -8858,8 +9192,8 @@ components:
               links: { $ref: '#/components/schemas/PaginationLinks' }
           examples: { default: { $ref: '#/components/examples/DeletionCollectionResponse' } }
     Batch:
-      description: "The batch ran: one entry per operation, in the order sent. 200 says nothing about the operations themselves; read each entry's `status`. An entry's body is whatever its operation answers, any problem included. One problem appears only here: `operation-not-run` (503), for an operation the batch ran out of time to start."
-      x-problem-types: [operation-not-run]
+      description: "The batch ran: one entry per operation, in the order sent. 200 says nothing about the operations themselves; read each entry's `status`. An entry's body is whatever its operation answers, any problem included. Two problems appear only here: `operation-not-run` (503), for an operation the batch had no time or room left to start, and `response-too-large` (422, or the operation's own status when it was refused), for one whose answer is over the 16 MB a batch can hold."
+      x-problem-types: [operation-not-run, response-too-large]
       headers:
         RateLimit-Policy: { description: 'The limits that apply, with the operations allowance: `"key";q=60;w=60, "ip";q=120;w=60, "operations";q=600;w=60`.', schema: { type: string } }
         RateLimit: { description: "Requests left for this key and operations left of its allowance: `\"key\";r=57, \"operations\";r=550`.", schema: { type: string } }
@@ -8870,12 +9204,12 @@ components:
             properties:
               data: { type: array, items: { $ref: '#/components/schemas/BatchResult' } }
             required: [data]
-          examples: { default: { $ref: '#/components/examples/BatchResponse' }, outOfTime: { $ref: '#/components/examples/BatchOutOfTimeResponse' } }
+          examples: { default: { $ref: '#/components/examples/BatchResponse' }, outOfTime: { $ref: '#/components/examples/BatchOutOfTimeResponse' }, tooLarge: { $ref: '#/components/examples/BatchTooLargeResponse' } }
     BatchValidationError:
-      description: "The envelope is malformed, so nothing ran: `errors` names each problem by its place, `operations.N.field`. Also when the batch itself carries an `Idempotency-Key` header."
+      description: "The envelope is malformed, so nothing ran: `errors` names each problem by its place, `operations.N.field`. Also when the batch is more than 512 KB of JSON, or itself carries an `Idempotency-Key` header."
       content:
-        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' } } }
-        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' } } }
+        application/json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' }, tooLarge: { $ref: '#/components/examples/BatchRequestTooLargeError' } } }
+        application/problem+json: { schema: { $ref: '#/components/schemas/Problem' }, examples: { default: { $ref: '#/components/examples/BatchValidationError' }, tooLarge: { $ref: '#/components/examples/BatchRequestTooLargeError' } } }
       x-problem-types: [validation-failed]
     BatchTooManyRequests:
       description: "Rate limited, and nothing ran: more than 60 requests a minute for this key or 120 from this address, or the batch has more operations than are left of the key's 600 a minute. Wait Retry-After seconds."

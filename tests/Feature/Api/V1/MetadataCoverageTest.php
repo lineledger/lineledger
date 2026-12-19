@@ -303,6 +303,7 @@ it('takes metadata on every action that creates a record, and on no other', func
         '/credit-memos/{creditMemo}/refund',
         '/invoices/{invoice}/refund',
         '/sales-orders/{salesOrder}/fulfill',
+        '/sales-receipts/{salesReceipt}/refund',
     ]);
 });
 
@@ -325,5 +326,5 @@ it('stores metadata in every method that accepts it, by writing through writing(
         $checked++;
     }
 
-    expect($checked)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES) + 3);
+    expect($checked)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES) + 4);
 });

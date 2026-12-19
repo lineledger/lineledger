@@ -382,7 +382,7 @@ it('documents metadata on every record and on the body of everything that create
         }
     }
 
-    expect($bodies)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES) + 3, 'a create and an update per resource, two refunds and a fulfilment');
+    expect($bodies)->toBe(2 * count(ApiRoutePermissionMap::RESOURCES) + 4, 'a create and an update per resource, three refunds and a fulfilment');
 
     // The limits are the ones RecordMetadata holds to.
     expect($schemas['Metadata']['maxProperties'])->toBe(RecordMetadata::MAX_KEYS)
@@ -504,6 +504,43 @@ function specListParameter(array $spec, array $operation, string $name): ?array
     return null;
 }
 
+it('documents tax as it was charged on invoices, sales receipts and credit memos, and nowhere else', function () {
+    $schemas = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json('components.schemas');
+
+    // The three documents that post tax say whether their prices include it.
+    foreach (['Invoice', 'SalesReceipt', 'CreditMemo'] as $document) {
+        expect($schemas[$document]['properties']['prices_include_tax']['type'])->toBe('boolean', $document)
+            // Null on an input is "leave it as it is".
+            ->and($schemas["{$document}Input"]['properties']['prices_include_tax']['type'])->toBe(['boolean', 'null'], $document)
+            ->and($schemas["{$document}Input"]['required'])->not->toContain('prices_include_tax');
+    }
+
+    // Their lines take a stated tax per tax code, either sign, and return it.
+    foreach (['InvoiceLineInput', 'SalesReceiptLineInput', 'CreditMemoLineInput'] as $input) {
+        foreach (['tax_override_cents', 'secondary_tax_override_cents'] as $field) {
+            expect($schemas[$input]['properties'][$field]['type'])->toBe(['integer', 'null'], "{$input}.{$field}")
+                ->and($schemas[$input]['properties'][$field]['minimum'])->toBeLessThan(0);
+        }
+
+        // An amount with no percentage is a fixed amount off there, not a 422.
+        expect($schemas[$input]['properties']['line_discount_cents']['description'])->not->toContain('422', $input);
+    }
+
+    expect($schemas['DocumentLine']['properties'])->toHaveKeys(['tax_override_cents', 'secondary_tax_override_cents'])
+        ->and($schemas['DocumentLine']['properties']['tax_override_cents']['type'])->toBe(['integer', 'null']);
+
+    // Sales orders, and the purchase side, are as they were.
+    expect($schemas['SalesOrderInput']['properties'])->not->toHaveKey('prices_include_tax')
+        ->and($schemas['SalesOrderLineInput']['properties'])->not->toHaveKey('tax_override_cents')
+        ->and($schemas['SalesOrderLineInput']['properties']['line_discount_cents']['description'])->toContain('422')
+        ->and($schemas['SalesOrder']['properties']['lines']['items']['properties'])->not->toHaveKey('tax_override_cents')
+        ->and($schemas['BillInput']['properties'])->not->toHaveKey('prices_include_tax')
+        ->and($schemas['BillLineInput']['properties'])->not->toHaveKey('tax_override_cents');
+
+    // The invoice-lines search says when a line's price includes tax.
+    expect($schemas['InvoiceLineMatch']['properties']['invoice']['properties']['prices_include_tax']['type'])->toBe('boolean');
+});
+
 it('gives every operation a unique operationId', function () {
     $spec = $this->getJson('/api/v1/openapi.json')->assertStatus(200)->json();
 
@@ -589,6 +626,10 @@ it('ties each list\'s exact-match filter parameters and their enums to ListConfi
     $standard = ['page', 'per_page', 'from', 'to', 'status', 'search', 'sort', 'direction', 'updated_since', 'cursor'];
     $lenient = ['/bills' => ['bill_type'], '/bank-reconciliations' => ['account_id']];
 
+    // References a list returns and has no filter for, on purpose: a tax
+    // return's is the agency's confirmation of the filing, not a key a client gave it.
+    $unfiltered = ['/tax-returns' => ['filing_reference']];
+
     $resolve = function (array $node) use ($spec): array {
         while (isset($node['$ref'])) {
             $node = data_get($spec, str_replace('/', '.', substr($node['$ref'], 2)));
@@ -641,18 +682,21 @@ it('ties each list\'s exact-match filter parameters and their enums to ListConfi
             $checked++;
         }
 
-        // A list whose records say whether they are active, or whose they
-        // are, can be narrowed by it.
+        // A list whose records say whether they are active, whose they are,
+        // their own number or a reference can be narrowed by it.
         $record = $resolve($resolve($resolve($item['get']['responses']['200'])['content']['application/json']['schema']['properties']['data']['items']));
 
-        foreach (['is_active', 'contact_id'] as $field) {
-            if (array_key_exists($field, $record['properties'])) {
-                expect($filters)->toHaveKey($field, message: "GET {$path} returns {$field} but ListConfig declares no {$field} filter");
-            }
+        $narrowing = array_filter(
+            array_keys($record['properties']),
+            fn (string $field): bool => preg_match('/^(is_active|contact_id|.+_no|(.+_)?reference)$/', $field) === 1,
+        );
+
+        foreach (array_diff($narrowing, $unfiltered[$path] ?? []) as $field) {
+            expect($filters)->toHaveKey($field, message: "GET {$path} returns {$field} but ListConfig declares no {$field} filter");
         }
     }
 
-    expect($checked)->toBeGreaterThanOrEqual(28);
+    expect($checked)->toBeGreaterThanOrEqual(48);
 });
 
 it('names each status enum after the model\'s own status enum', function (string $list, string $enum) {

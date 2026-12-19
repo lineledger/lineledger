@@ -538,7 +538,7 @@ it('saves and returns everything a line can carry, and keeps it all when the rec
     expect($withoutIds($sentBack))->toBe($withoutIds($read));
 });
 
-it('takes a line\'s discount as a percentage, and refuses an amount sent without one', function () {
+it('takes a line\'s discount as a percentage, or as an amount when no percentage is sent', function () {
     $line = ['description' => 'Teapot', 'quantity' => '1', 'unit_price_cents' => 8000, 'account_id' => $this->income->id];
 
     // The amount beside the percentage is what a read returns; the percentage is what counts.
@@ -548,10 +548,12 @@ it('takes a line\'s discount as a percentage, and refuses an amount sent without
         ->assertJsonPath('data.lines.0.line_discount_cents', 2000)
         ->assertJsonPath('data.total_cents', 6000);
 
-    // An amount alone is something the web form could neither show nor keep.
+    // An amount alone is a fixed amount off, as an online shop's coupon is.
     $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody(['lines' => [[...$line, 'line_discount_cents' => 500]]]), $this->h)
-        ->assertStatus(422)
-        ->assertJsonValidationErrors(['lines.0.line_discount_cents' => 'A line\'s discount is a percentage: send line_discount_pct. For a fixed amount off, add a Discount item line.']);
+        ->assertCreated()
+        ->assertJsonPath('data.lines.0.line_discount_pct', null)
+        ->assertJsonPath('data.lines.0.line_discount_cents', 500)
+        ->assertJsonPath('data.total_cents', 7500);
 
     // No discount at all reads back as 0 and null, and goes back in the same way.
     $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody(['lines' => [[...$line, 'line_discount_cents' => 0, 'line_discount_pct' => null]]]), $this->h)

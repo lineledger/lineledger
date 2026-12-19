@@ -10,6 +10,7 @@ use App\Concerns\TracksCustomerRefunds;
 use App\Enums\ChequeStatus;
 use App\Enums\DepositStatus;
 use App\Enums\ReceiptStatus;
+use App\Services\Posting\SalesReceiptRefunds;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -54,6 +55,36 @@ class CustomerReceipt extends Model
     protected array $previousApplicationInvoiceIds = [];
 
     protected ?int $previousContactId = null;
+
+    /**
+     * A sales receipt lists, for each of its refunds, the card refund that
+     * paid the credit memo back. So when such a refund is recorded, voided,
+     * re-amounted or deleted, the sales receipt's version and updated_at move.
+     */
+    protected static function booted(): void
+    {
+        $touch = function (CustomerReceipt $receipt): void {
+            if ($receipt->credit_memo_id === null) {
+                return;
+            }
+
+            app(SalesReceiptRefunds::class)->markChanged(
+                CreditMemo::withoutGlobalScopes()
+                    ->where('company_id', $receipt->company_id)
+                    ->whereKey($receipt->credit_memo_id)
+                    ->value('sales_receipt_id'),
+                (int) $receipt->company_id,
+            );
+        };
+
+        static::created($touch);
+        static::deleted($touch);
+        static::updated(function (CustomerReceipt $receipt) use ($touch): void {
+            if ($receipt->wasChanged(['credit_memo_id', 'status', 'amount_cents', 'deleted_at'])) {
+                $touch($receipt);
+            }
+        });
+    }
 
     /**
      * @param  list<int>  $invoiceIds

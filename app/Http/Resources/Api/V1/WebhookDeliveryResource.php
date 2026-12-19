@@ -30,7 +30,7 @@ class WebhookDeliveryResource extends JsonResource
             'response_status' => $this->response_status,
             'error' => $this->error,
             'duration_ms' => $this->duration_ms,
-            'next_attempt_at' => self::utc($this->next_attempt_at),
+            'next_attempt_at' => self::utc($this->expectedAt()),
             'last_attempt_at' => self::utc($this->last_attempt_at),
             'delivered_at' => self::utc($this->delivered_at),
             'created_at' => self::utc($this->created_at),

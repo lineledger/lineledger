@@ -217,7 +217,8 @@
             </tr>
         </thead>
         <tbody>
-            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines); @endphp
+            {{-- Where prices include tax, each amount is the gross one its rate multiplies out to. --}}
+            @php $lineAmounts = \App\Support\Sales\DocumentLineSequence::amounts($invoice->lines, withTax: (bool) $invoice->prices_include_tax); @endphp
             @foreach ($invoice->lines as $line)
                 @if ($settings->hide_zero_qty_lines && (float) $line->quantity == 0.0 && (int) $line->line_subtotal_cents === 0)
                     @continue
@@ -249,6 +250,10 @@
             @endforeach
         </tbody>
     </table>
+
+    @if ($invoice->prices_include_tax)
+        <div style="font-size: 9px; margin-top: 4px;">{{ __('Prices include tax.') }}</div>
+    @endif
 
     <div class="dotted"></div>
 

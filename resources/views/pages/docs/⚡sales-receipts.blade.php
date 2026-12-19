@@ -74,6 +74,10 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
             {{ __('Picking an Item fills in its account, description, default price, and tax codes for you — even on a line you have already priced, so pick the item first and adjust the price after. If the item is a bundle, the line expands into one prefilled line per component. A draft can still be changed or deleted freely. Posting writes the receipt into your books, but it does not freeze it: you can still open a posted receipt, change it, and save, and the app reposts the same journal entry in place (see Edit, below).') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('Tick Amounts include tax, above the lines, when your prices already include tax, as a shop\'s shelf prices often do. Each line\'s amount is then exactly its quantity times its price, the tax is taken out of that amount instead of added to it, and the printed receipt says “Prices include tax.” A sales receipt sent in by an online shop through the API can also carry the exact tax the shop charged on a line, and a coupon as an amount off the line. The form keeps both while you change other things: the amount shows under Disc % with a button to remove it, and a line\'s tax is worked out from the rate again only when you change that line\'s quantity, price, discount or tax code.') }}
+        </flux:text>
+
         <x-docs.callout type="note" heading="{{ __('What posting does to your books') }}">
             {{ __('Posting a sales receipt debits your Deposit to account (a bank or Undeposited Funds) for the total, credits your revenue accounts for the subtotal, and credits each tax agency’s payable account for the tax collected — all in one balanced journal entry, with no Accounts Receivable leg. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold. The journal entry is titled “Sales receipt SR-000012 — Northwind Traders”, and the line on the Deposit to account reads “Deposit: your memo”, which is what a bank register row shows when the money went straight to a bank account. A receipt takes its currency from the customer when it is first saved (a cash sale is always in your home currency) and keeps it from then on; because the sale and the cash settle at the same instant, a foreign-currency receipt converts every line at one rate locked at posting, so it never produces an exchange gain or loss.') }}
         </x-docs.callout>
@@ -135,8 +139,31 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
             {{ __('Void or delete? Void when the sale was real but is cancelled: the ledger entry and any stock movement are reversed, and the voided receipt stays on file, read-only, for your audit trail. Delete when it should never have been entered, say a sales receipt recorded instead of a customer payment: the receipt and its journal entries leave your books and every report, its number is not handed out again, and the record of what was deleted, by whom and when, stays in the audit log and on the Voided/Deleted Transactions report. A receipt already on a deposit has to come off the deposit first.') }}
         </x-docs.callout>
 
+        {{-- ─────────────────── Refund a sale ─────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Refund a sale') }}</flux:heading>
         <flux:text>
-            {{ __('Sales receipts are not available through the REST API — integrations that need to record a pay-now sale post an invoice and a customer receipt, or a journal entry, instead. See the') }}
+            {{ __('When a customer gets their money back, open the posted sales receipt and select Refund. Choose the date and the account the money leaves, which starts on the account the sale was received into, and confirm. LineLedger posts a credit memo for the whole sale and pays it back in the same step with a card refund, a negative customer receipt. The income and sales tax come back out, the money leaves the account, and the customer owes nothing. A sale with no customer asks you to choose one, because a credit memo is recorded against a customer.') }}
+        </flux:text>
+
+        <p><strong>{{ __('After a refund:') }}</strong></p>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('The receipt shows a Refunded badge and a Refunds list, with a link to each credit memo and the card refund that paid it back.') }}</li>
+            <li>{{ __('Void is no longer in the Actions menu, and the receipt\'s total can\'t be edited below what was refunded. To undo a refund, void the card refund and then its credit memo; the receipt is then as it was.') }}</li>
+            <li>{{ __('A refund paid out of Undeposited Funds waits there with your card receipts. Tick it on the next deposit and it comes off that deposit\'s total, the way a card payout arrives net of refunds.') }}</li>
+            <li>{{ __('Stock is not changed, as for any credit memo. If the goods came back, record a stock adjustment for them; see the') }}
+                <a class="underline" href="{{ route('docs.inventory') }}" wire:navigate>{{ __('Inventory') }}</a>{{ __(' page.') }}</li>
+        </ul>
+
+        <x-docs.callout type="note" heading="{{ __('Who can refund, and what the button covers') }}">
+            {{ __('Refund needs a role that can modify sales receipts and create both credit memos and customer receipts. The button refunds the whole sale, in the home currency. Part of a sale can be refunded through the REST API, and is then counted: the receipt lists it, and only what is left can still be refunded.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="warning" heading="{{ __('Refund a sale one way only') }}">
+            {{ __('A credit memo you record by hand is not counted against the sale, even when it is for the same goods. Don\'t use the Refund button on a sale you have already given money back for that way, or the customer is paid back twice.') }}
+        </x-docs.callout>
+
+        <flux:text>
+            {{ __('Integrations record pay-now sales, and refund them, through the REST API at /sales-receipts. See the') }}
             <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API') }}</a>{{ __(' page for what is exposed.') }}
         </flux:text>
 

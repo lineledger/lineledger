@@ -34,6 +34,7 @@ final class SalesReceiptLineRules
             'lines.*.tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             ...SalesLineRules::optionalFields($company, withFund: true),
+            ...SalesLineRules::statedTaxFields(),
         ];
     }
 

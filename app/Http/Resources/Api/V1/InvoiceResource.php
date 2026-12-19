@@ -21,7 +21,9 @@ class InvoiceResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $lineAmounts = DocumentLineSequence::amounts($this->lines);
+        // Where prices include tax, a line's printed amount is the gross one
+        // its price multiplies out to.
+        $lineAmounts = DocumentLineSequence::amounts($this->lines, withTax: (bool) $this->prices_include_tax);
 
         return [
             'id' => $this->id,
@@ -38,10 +40,15 @@ class InvoiceResource extends JsonResource
             'tax_cents' => (int) $this->tax_cents,
             'total_cents' => (int) $this->total_cents,
             // A discount on the whole invoice, taken off total_cents (not off
-            // subtotal_cents): the amount, and the percentage of the subtotal
-            // it came from when one was given.
+            // subtotal_cents): the amount, and the percentage it came from when
+            // one was given (of the subtotal, or of the lines' gross amounts
+            // where prices include tax).
             'document_discount_cents' => (int) $this->document_discount_cents,
             'document_discount_pct' => $this->document_discount_pct !== null ? (string) $this->document_discount_pct : null,
+            // The lines' prices are gross and the tax was taken out of them:
+            // unit_price_cents and amount_cents then include tax, while
+            // line_subtotal_cents stays the net.
+            'prices_include_tax' => (bool) $this->prices_include_tax,
             'amount_paid_cents' => (int) $this->amount_paid_cents,
             // What is still owed, by the server's own arithmetic: total less
             // receipts applied less any balance reconciled away by a journal
@@ -64,7 +71,8 @@ class InvoiceResource extends JsonResource
                 'unit_price_cents' => (int) $line->unit_price_cents,
                 'rate_pct' => $line->rate_pct !== null ? (string) $line->rate_pct : null,
                 // The line's own discount, already taken off line_subtotal_cents:
-                // the amount, and the percentage it came from when one was given.
+                // the amount, and the percentage it came from when one was given
+                // (null for a fixed amount off).
                 'line_discount_cents' => (int) $line->line_discount_cents,
                 'line_discount_pct' => $line->line_discount_pct !== null ? (string) $line->line_discount_pct : null,
                 'line_markup_cents' => (int) $line->line_markup_cents,
@@ -79,6 +87,10 @@ class InvoiceResource extends JsonResource
                 'line_subtotal_cents' => (int) $line->line_subtotal_cents,
                 'line_tax_cents' => (int) $line->line_tax_cents,
                 'secondary_tax_cents' => (int) $line->secondary_tax_cents,
+                // The tax stated for the line's first / second tax code in place
+                // of the computed amount; null where the tax was worked out.
+                'tax_override_cents' => $line->tax_override_cents !== null ? (int) $line->tax_override_cents : null,
+                'secondary_tax_override_cents' => $line->secondary_tax_override_cents !== null ? (int) $line->secondary_tax_override_cents : null,
                 'line_total_cents' => (int) $line->line_total_cents,
             ])->all(),
             ...$this->versionFields(),

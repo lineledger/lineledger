@@ -743,6 +743,9 @@ new #[Title('Invoice')] class extends Component {
                             @if ($line->secondary_tax_cents)
                                 <span class="block">{{ number_format($line->secondary_tax_cents / 100, 2) }}</span>
                             @endif
+                            @if ($line->tax_override_cents !== null || $line->secondary_tax_override_cents !== null)
+                                <span class="block text-xs text-muted-foreground" data-test="line-tax-as-charged">{{ __('as charged') }}</span>
+                            @endif
                         </td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($lineTotals[$loop->index] / 100, 2) }}</td>
                     </tr>
@@ -793,6 +796,9 @@ new #[Title('Invoice')] class extends Component {
             </tfoot>
         </table>
     </div>
+    @if ($invoice->prices_include_tax)
+        <flux:text class="mt-2 text-sm text-muted-foreground" data-test="prices-include-tax-note">{{ __('Prices include tax.') }}</flux:text>
+    @endif
 
     @if ($this->payments->isNotEmpty() || $this->overpayments->isNotEmpty())
         <div class="mt-6 space-y-5 rounded-lg border border-border p-4" data-test="invoice-payments">

@@ -47,7 +47,7 @@ class AssetController extends ApiController
 
     public function destroy(Asset $asset): JsonResponse
     {
-        $asset->delete();
+        $this->writing(fn () => $asset->delete());
 
         return response()->json(null, 204);
     }

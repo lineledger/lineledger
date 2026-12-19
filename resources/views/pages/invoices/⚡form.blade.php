@@ -93,6 +93,12 @@ new #[Title('Invoice')] class extends Component
     public string $document_discount_pct = '';
 
     /**
+     * The lines' prices are gross: the tax is taken out of each line's amount
+     * rather than added to it (see ComputesSalesLines).
+     */
+    public bool $prices_include_tax = false;
+
+    /**
      * Selected template to pull line items from when creating a new invoice.
      * Only shown on create; ignored on save (it is purely a population trigger).
      */
@@ -176,6 +182,7 @@ new #[Title('Invoice')] class extends Component
             $this->memo = $invoice->memo ?? '';
             $this->customer_message = $invoice->customer_message ?? '';
             $this->document_discount_pct = $invoice->document_discount_pct !== null ? rtrim(rtrim((string) $invoice->document_discount_pct, '0'), '.') : '';
+            $this->prices_include_tax = (bool) $invoice->prices_include_tax;
 
             $this->lines = $invoice->lines->map(fn ($l) => [
                 'item_id' => $l->item_id,
@@ -196,8 +203,10 @@ new #[Title('Invoice')] class extends Component
                 'secondary_tax' => (int) $l->secondary_tax_cents,
                 'total' => (int) $l->line_total_cents,
                 ...$this->specialLineState($l),
+                ...$this->statedLineState($l),
             ])->all();
             $this->fillSalesLineAmounts();
+            $this->stampStatedTaxBasis();
         } else {
             $this->invoice_date = $this->company->currentDateTime()->toDateString();
             $this->due_date = $this->company->currentDateTime()->addDays(30)->toDateString();
@@ -289,6 +298,7 @@ new #[Title('Invoice')] class extends Component
             'secondary_tax' => 0,
             'total' => 0,
             ...$this->specialLineDefaults(),
+            ...$this->statedLineDefaults(),
         ];
     }
 
@@ -543,6 +553,16 @@ new #[Title('Invoice')] class extends Component
     }
 
     /**
+     * Ticking or clearing "Amounts include tax" changes what every price
+     * means, so every line is worked out again. A tax stated for a line stays:
+     * it is what the shop charged whichever way the prices are meant.
+     */
+    public function updatedPricesIncludeTax(): void
+    {
+        $this->recalcSalesLines();
+    }
+
+    /**
      * A new date brings the rate on file for it, filled in unless a rate was
      * typed (see EntersExchangeRate).
      */
@@ -630,6 +650,7 @@ new #[Title('Invoice')] class extends Component
             'secondary_tax' => 0,
             'total' => 0,
             ...$this->specialLineState($tl),
+            ...$this->statedLineDefaults(),
         ];
     }
 
@@ -829,6 +850,7 @@ new #[Title('Invoice')] class extends Component
             'memo' => ['nullable', 'string'],
             'customer_message' => ['nullable', 'string'],
             'document_discount_pct' => ['nullable', 'numeric', 'between:0,100'],
+            'prices_include_tax' => ['boolean'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
             'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
@@ -844,8 +866,13 @@ new #[Title('Invoice')] class extends Component
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
             'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
+            // What a line carries without an input (see ComputesSalesLines).
+            ...$this->statedLineRules(),
             ...$this->exchangeRateRules(),
         ], $this->exchangeRateMessages());
+
+        $lines = array_values($validated['lines']);
+        $stated = $this->statedLineFields($lines);
 
         $this->invoice = app(SaveInvoice::class)->handle([
             'contact_id' => $validated['contact_id'],
@@ -864,8 +891,9 @@ new #[Title('Invoice')] class extends Component
             'memo' => $validated['memo'] ?: null,
             'customer_message' => $validated['customer_message'] ?: null,
             'document_discount_pct' => ($validated['document_discount_pct'] ?? '') !== '' ? $validated['document_discount_pct'] : null,
+            'prices_include_tax' => (bool) $validated['prices_include_tax'],
             'fx_rate' => $this->exchangeRateForSave(),
-            'lines' => array_map(fn (array $line): array => [
+            'lines' => array_map(fn (array $line, int $position): array => [
                 'item_id' => $line['item_id'] ?? null,
                 'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
@@ -876,9 +904,10 @@ new #[Title('Invoice')] class extends Component
                 'line_markup_pct' => ($line['markup_pct'] ?? '') !== '' ? $line['markup_pct'] : null,
                 'tax_code_id' => $line['tax_code_id'] ?? null,
                 'secondary_tax_code_id' => $line['secondary_tax_code_id'] ?? null,
+                ...$stated[$position],
                 'class_id' => $line['class_id'] ?? null,
                 'location_id' => $line['location_id'] ?? null,
-            ], $validated['lines']),
+            ], $lines, array_keys($lines)),
         ], $this->invoice);
     }
 
@@ -1078,8 +1107,12 @@ new #[Title('Invoice')] class extends Component
         $sub = array_sum(array_column($this->lines, 'subtotal'));
         $tax = array_sum(array_column($this->lines, 'tax')) + array_sum(array_column($this->lines, 'secondary_tax'));
 
+        // As SaveInvoice works it out: a percentage of the pre-tax subtotal, or
+        // of the gross amounts the lines show where prices include tax.
+        $base = $this->prices_include_tax ? $sub + $tax : $sub;
+
         $discount = $this->document_discount_pct !== '' && is_numeric($this->document_discount_pct)
-            ? max(0, min((int) round($sub * (float) $this->document_discount_pct / 100), $sub))
+            ? max(0, min((int) round($base * (float) $this->document_discount_pct / 100), $base))
             : 0;
 
         $total = $sub + $tax - $discount;
@@ -1337,6 +1370,8 @@ new #[Title('Invoice')] class extends Component
             <flux:textarea wire:model="customer_message" :label="__('Message displayed on invoice')" rows="2" data-test="invoice-customer-message" />
         @endif
 
+        <flux:checkbox wire:model.live="prices_include_tax" :label="__('Amounts include tax')" :description="__('Each price already includes its tax. The tax is taken out of each amount instead of added to it.')" data-test="prices-include-tax" />
+
         <div class="overflow-x-auto rounded-lg border border-border">
             <table
                 class="w-full text-sm"
@@ -1440,12 +1475,16 @@ new #[Title('Invoice')] class extends Component
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
                                 <x-sales-line.rate :index="$i" :line="$line" />
+                                {{-- With the Disc % column switched off, an amount discount still shows. --}}
+                                @if (! $fieldVisibility['discount_column'] && $lineType === 'standard')
+                                    <x-sales-line.discount-amount :index="$i" :line="$line" />
+                                @endif
                             </td>
                             @if ($fieldVisibility['discount_column'])
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                     <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
                                     @if ($lineType === 'standard')
-                                        <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" data-test="line-discount-pct" />
+                                        <x-sales-line.discount :index="$i" :line="$line" />
                                     @endif
                                 </td>
                             @endif
@@ -1602,6 +1641,7 @@ new #[Title('Invoice')] class extends Component
         @endif
 
         @error('lines') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
+        <x-sales-line.stated-tax-errors />
 
         <div class="flex items-center justify-between">
             <flux:button variant="filled" type="button" icon="plus" wire:click="addLine">{{ __('Add line') }}</flux:button>

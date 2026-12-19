@@ -12,12 +12,14 @@ use App\Exceptions\Security\TwoFactorRequiredException;
 use App\Http\Middleware\AddRateLimitHeaders;
 use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\EnsureCompanyMembership;
+use App\Http\Middleware\EnsureConnectLinkEnabled;
 use App\Http\Middleware\EnsureEmailIsVerified;
 use App\Http\Middleware\EnsurePortalAudience;
 use App\Http\Middleware\EnsureSectionAccess;
 use App\Http\Middleware\EnsureSectionEnabled;
 use App\Http\Middleware\EnsureSiteAdmin;
 use App\Http\Middleware\EnsureSsoEnabled;
+use App\Http\Middleware\EnsureWebhooksEnabled;
 use App\Http\Middleware\RequireTwoFactorForFeature;
 use App\Http\Middleware\ResolvePortalCompany;
 use App\Listeners\Security\SecurityLogListener;
@@ -41,10 +43,12 @@ use App\Services\Webhooks\WebhookEventRecorder;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\DefaultCompanyAccess;
 use App\Support\Api\Batch\BatchOperationRequest;
+use App\Support\Api\OrganizationWriteLock;
 use App\Support\CurrentCompany;
 use App\Support\Http\CanonicalUrl;
 use App\Support\Http\DnsHostResolver;
 use App\Support\MailSettings;
+use App\Support\Validation\CappedListValidator;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
@@ -52,6 +56,8 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
+use Illuminate\Contracts\Translation\Translator;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Events\Routing;
@@ -65,6 +71,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Factory as ValidationFactory;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Mcp\Facades\Mcp;
 use Laravel\Passport\Passport;
@@ -186,6 +193,8 @@ class AppServiceProvider extends ServiceProvider
             EnsureSiteAdmin::class,
             EnsureEmailIsVerified::class,
             EnsureSsoEnabled::class,
+            EnsureConnectLinkEnabled::class,
+            EnsureWebhooksEnabled::class,
         ]);
 
         // Mail views escape what they print for HTML only; this escapes it for
@@ -234,6 +243,10 @@ class AppServiceProvider extends ServiceProvider
         // registered by discovery; an Event::listen() here would run it twice.
         Event::subscribe(SecurityLogListener::class);
 
+        // While an API request writes, its transactions begin with its
+        // organization's lock for API writes. At any other time this does nothing.
+        Event::listen(TransactionBeginning::class, OrganizationWriteLock::begin(...));
+
         // Platform-level (cross-tenant) authorization for the site admin portal.
         // Used for menu visibility and Blade @can; route access is additionally
         // enforced (with a 2FA nudge) by the EnsureSiteAdmin middleware.
@@ -242,6 +255,12 @@ class AppServiceProvider extends ServiceProvider
         // Mail settings saved in /admin/mail win over MAIL_*; with neither, mail
         // goes to the log instead of failing. Applied when something first sends.
         $this->callAfterResolving('mail.manager', fn () => MailSettings::apply());
+
+        // Every validator refuses a list over its own max before it writes out
+        // the rules for each item in it. See CappedListValidator.
+        $this->callAfterResolving('validator', fn (ValidationFactory $factory) => $factory->resolver(
+            fn (Translator $translator, array $data, array $rules, array $messages, array $attributes): CappedListValidator => new CappedListValidator($translator, $data, $rules, $messages, $attributes),
+        ));
     }
 
     /**

@@ -21,18 +21,27 @@ class CreditMemoResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $lineAmounts = DocumentLineSequence::amounts($this->lines);
+        // Where prices include tax, a line's printed amount is the gross one
+        // its price multiplies out to.
+        $lineAmounts = DocumentLineSequence::amounts($this->lines, withTax: (bool) $this->prices_include_tax);
 
         return [
             'id' => $this->id,
             'credit_memo_no' => $this->credit_memo_no,
             'contact_id' => $this->contact_id,
+            // Read-only: the sales receipt this credit memo refunds, when it
+            // was made by POST /sales-receipts/{id}/refund; null otherwise.
+            'sales_receipt_id' => $this->sales_receipt_id,
             'sales_rep_id' => $this->sales_rep_id,
             'credit_memo_date' => optional($this->credit_memo_date)->toDateString(),
             'status' => $this->status?->value,
             'subtotal_cents' => (int) $this->subtotal_cents,
             'tax_cents' => (int) $this->tax_cents,
             'total_cents' => (int) $this->total_cents,
+            // The lines' prices are gross and the tax was taken out of them:
+            // unit_price_cents and amount_cents then include tax, while
+            // line_subtotal_cents stays the net.
+            'prices_include_tax' => (bool) $this->prices_include_tax,
             'currency_code' => $this->currency_code,
             'fx_rate' => Currency::normalizeRate($this->getAttribute('fx_rate')),
             'home_total_cents' => $this->getAttribute('home_total_cents') !== null ? (int) $this->getAttribute('home_total_cents') : null,
@@ -48,7 +57,8 @@ class CreditMemoResource extends JsonResource
                 'unit_price_cents' => (int) $line->unit_price_cents,
                 'rate_pct' => $line->rate_pct !== null ? (string) $line->rate_pct : null,
                 // The line's own discount, already taken off line_subtotal_cents:
-                // the amount, and the percentage it came from when one was given.
+                // the amount, and the percentage it came from when one was given
+                // (null for a fixed amount off).
                 'line_discount_cents' => (int) $line->line_discount_cents,
                 'line_discount_pct' => $line->line_discount_pct !== null ? (string) $line->line_discount_pct : null,
                 'amount_cents' => $lineAmounts[$index],
@@ -61,6 +71,10 @@ class CreditMemoResource extends JsonResource
                 'line_subtotal_cents' => (int) $line->line_subtotal_cents,
                 'line_tax_cents' => (int) $line->line_tax_cents,
                 'secondary_tax_cents' => (int) $line->secondary_tax_cents,
+                // The tax stated for the line's first / second tax code in place
+                // of the computed amount; null where the tax was worked out.
+                'tax_override_cents' => $line->tax_override_cents !== null ? (int) $line->tax_override_cents : null,
+                'secondary_tax_override_cents' => $line->secondary_tax_override_cents !== null ? (int) $line->secondary_tax_override_cents : null,
                 'line_total_cents' => (int) $line->line_total_cents,
             ])->all(),
             ...$this->versionFields(),

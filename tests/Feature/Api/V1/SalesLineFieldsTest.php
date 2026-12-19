@@ -161,7 +161,7 @@ it('takes a discount on the whole invoice as a percentage, and drops it when an 
         ->assertJsonPath('data.total_cents', 21000);
 });
 
-it('refuses a discount or markup sent as an amount with no percentage', function () {
+it('refuses a markup or an invoice discount sent as an amount with no percentage, but not a line discount', function () {
     $this->postJson('/api/v1/invoices', [
         'contact_id' => $this->customer->id,
         'invoice_date' => '2026-05-20',
@@ -171,9 +171,11 @@ it('refuses a discount or markup sent as an amount with no percentage', function
         ->assertStatus(422)
         ->assertJsonValidationErrors([
             'document_discount_cents' => 'An invoice\'s discount is a percentage: send document_discount_pct. For a fixed amount off, add a Discount item line.',
-            'lines.0.line_discount_cents' => 'A line\'s discount is a percentage: send line_discount_pct. For a fixed amount off, add a Discount item line.',
             'lines.0.line_markup_cents' => 'A line\'s markup is a percentage: send line_markup_pct.',
-        ]);
+        ])
+        // A line's discount as an amount is a fixed amount off, which the
+        // invoice form keeps (see SalesTaxAsChargedApiTest).
+        ->assertJsonMissingValidationErrors('lines.0.line_discount_cents');
 
     expect(Invoice::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
 });
@@ -393,14 +395,24 @@ it('refuses a line field that is out of range or belongs to another organization
             'lines.0.service_date', 'lines.0.line_discount_pct', 'lines.0.line_discount_cents', 'lines.0.class_id', 'lines.0.location_id',
         ]);
 
-    // A discount as an amount, with no percentage: the web form could not keep it.
-    $this->postJson("/api/v1/{$resource}", [
+    // A discount as an amount, with no percentage. The invoice and credit memo
+    // forms keep one, so it is a fixed amount off; the sales order form could
+    // not, so there it is still refused.
+    $amountOnly = $this->postJson("/api/v1/{$resource}", [
         'contact_id' => $this->customer->id,
         $dateField => '2026-05-20',
         'lines' => [['description' => 'Ceramic mug', 'quantity' => '1', 'unit_price_cents' => 2500, 'line_discount_cents' => 250, 'account_id' => $this->income->id]],
-    ], $this->h)
-        ->assertStatus(422)
-        ->assertJsonValidationErrors(['lines.0.line_discount_cents' => 'A line\'s discount is a percentage: send line_discount_pct. For a fixed amount off, add a Discount item line.']);
+    ], $this->h);
+
+    if ($resource === 'sales-orders') {
+        $amountOnly->assertStatus(422)
+            ->assertJsonValidationErrors(['lines.0.line_discount_cents' => 'A line\'s discount is a percentage: send line_discount_pct. For a fixed amount off, add a Discount item line.']);
+    } else {
+        $amountOnly->assertCreated()
+            ->assertJsonPath('data.lines.0.line_discount_cents', 250)
+            ->assertJsonPath('data.lines.0.line_discount_pct', null)
+            ->assertJsonPath('data.total_cents', 2250);
+    }
 })->with([
     'invoices' => ['invoices', 'invoice_date'],
     'credit memos' => ['credit-memos', 'credit_memo_date'],

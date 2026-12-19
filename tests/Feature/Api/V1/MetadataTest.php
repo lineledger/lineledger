@@ -510,6 +510,49 @@ it('goes on the refund receipt an action creates, which can\'t be changed afterw
     $this->postJson("/api/v1/credit-memos/{$memo['id']}/refund", $refund, $this->h)->assertCreated()->assertJsonPath('data.metadata', []);
 });
 
+it('goes on both documents a sales receipt\'s refund writes, and the sale\'s own map on neither', function () {
+    Queue::fake([DeliverWebhook::class]);
+    app()->instance('current_company', $this->company);
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+    app()->forgetInstance('current_company');
+
+    $line = fn (string $quantity): array => ['description' => 'Mug', 'quantity' => $quantity, 'unit_price_cents' => 1000, 'account_id' => $this->income->id];
+    $sale = $this->postJson('/api/v1/sales-receipts', [
+        'contact_id' => $this->customer->id,
+        'receipt_date' => '2026-05-20',
+        'deposit_to_account_id' => $bank->id,
+        'lines' => [$line('3')],
+        'metadata' => ['woo_order_id' => '10482'],
+    ], $this->h)->assertCreated()->json('data');
+
+    makeWebhookEndpoint($this->company);
+    $refund = fn (array $extra, array $headers = []) => $this->postJson("/api/v1/sales-receipts/{$sale['id']}/refund", ['refund_date' => '2026-05-22', 'lines' => [$line('1')]] + $extra, $headers + $this->h);
+
+    $refund(['metadata' => ['woo_refund_id' => 91]])->assertUnprocessable()->assertJsonValidationErrors(['metadata.woo_refund_id']);
+    $this->getJson("/api/v1/sales-receipts/{$sale['id']}", $this->h)->assertJsonPath('data.refunds', []);
+
+    $made = $refund(['metadata' => ['woo_refund_id' => '91']], ['Idempotency-Key' => 'refund-91'])->assertCreated()->json('data');
+
+    // Either document's webhook leads to the map, at the version it was saved at.
+    $events = WebhookDelivery::query()->withoutGlobalScopes()->get()->map(fn (WebhookDelivery $delivery): array => $delivery->payloadData());
+
+    foreach (['credit_memo' => 'credit-memos', 'receipt' => 'receipts'] as $document => $resource) {
+        $sent = $events->where('type', "{$resource}.created");
+        expect($made[$document]['metadata'])->toBe(['woo_refund_id' => '91'])
+            ->and($this->getJson("/api/v1/{$resource}/{$made[$document]['id']}", $this->h)->assertOk()->json('data'))->toBe($made[$document])
+            ->and($sent)->toHaveCount(1)
+            ->and([$sent->first()['data']['id'], $sent->first()['data']['row_version']])->toBe([$made[$document]['id'], $made[$document]['row_version']]);
+    }
+
+    // A retry gets both back with their map; another map is another request.
+    expect($refund(['metadata' => ['woo_refund_id' => '91']], ['Idempotency-Key' => 'refund-91'])->assertCreated()->json('data'))->toBe($made);
+    $refund(['metadata' => ['woo_refund_id' => '92']], ['Idempotency-Key' => 'refund-91'])->assertUnprocessable();
+
+    // With none sent, both start empty.
+    $refund([])->assertCreated()->assertJsonPath('data.credit_memo.metadata', [])->assertJsonPath('data.receipt.metadata', []);
+    $this->getJson("/api/v1/sales-receipts/{$sale['id']}", $this->h)->assertJsonPath('data.metadata', ['woo_order_id' => '10482'])->assertJsonPath('data.refunded_cents', 2000);
+});
+
 it('goes on the invoice a sales order becomes, with no update that would reopen the order', function () {
     $order = $this->postJson('/api/v1/sales-orders', [
         'contact_id' => $this->customer->id,

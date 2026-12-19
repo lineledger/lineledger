@@ -124,6 +124,10 @@
         </tbody>
     </table>
 
+    @if ($receipt->prices_include_tax)
+        <div class="muted" style="font-size: 9px; margin-top: 4px;">{{ __('Prices include tax.') }}</div>
+    @endif
+
     <table class="totals">
         <tr>
             <td>{{ __('Subtotal') }}</td>

@@ -135,7 +135,7 @@ it('guards exactly the show page methods that change the record', function (stri
 })->with([
     'credit memo' => ['pages::credit-memos.show', ['confirmDelete', 'deleteRefundCheque', 'deleteRefundReceipt', 'submitRefund', 'void']],
     'receipt' => ['pages::receipts.show', ['confirmDelete', 'deleteRefundCheque', 'deleteRefundReceipt', 'submitRefund', 'void']],
-    'sales receipt' => ['pages::sales-receipts.show', ['confirmDelete', 'void']],
+    'sales receipt' => ['pages::sales-receipts.show', ['confirmDelete', 'refund', 'void']],
     'recurring' => ['pages::recurring.show', ['deleteSchedule', 'generateNow', 'pauseSchedule', 'resumeSchedule']],
 ]);
 

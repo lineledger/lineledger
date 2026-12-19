@@ -9,6 +9,8 @@ use App\Actions\Inventory\SaveStockAdjustment;
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\Purchasing\SaveBill;
 use App\Actions\Purchasing\SaveExpense;
+use App\Actions\Sales\RefundSalesReceipt;
+use App\Actions\Sales\SaveCreditMemo;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SaveSalesReceipt;
 use App\Actions\Tax\SaveTaxReturnPayment;
@@ -17,9 +19,11 @@ use App\Enums\AccountType;
 use App\Enums\CostingMethod;
 use App\Enums\EstimateResponse;
 use App\Enums\FlatRateTreatment;
+use App\Enums\FundType;
 use App\Enums\ItemType;
 use App\Enums\SalesTaxBucket;
 use App\Enums\StatementLineMatchStatus;
+use App\Enums\TaxAppliesTo;
 use App\Enums\TaxReturnPaymentDirection;
 use App\Enums\TaxReturnStatus;
 use App\Models\Account;
@@ -37,6 +41,7 @@ use App\Models\Contact;
 use App\Models\DocumentFolder;
 use App\Models\Estimate;
 use App\Models\EstimateEmail;
+use App\Models\Fund;
 use App\Models\InboxItem;
 use App\Models\Invoice;
 use App\Models\Item;
@@ -51,8 +56,10 @@ use App\Models\TaxReturnLine;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ExpensePoster;
 use App\Services\Posting\InvoicePoster;
+use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\Tax\FlatRateFigures;
 use App\Services\Tax\FlatRateSchemeCalculator;
@@ -96,6 +103,12 @@ use Illuminate\Support\Facades\Storage;
  *  - business use of mixed-use expenses: the company setting (settings JSON),
  *    an account's percent, and expense and bill lines that keep the receipt
  *    beside the share they book;
+ *  - tax as an online shop charged it: an invoice, a sales receipt and a credit
+ *    memo whose prices include tax, with a tax amount stated on a line (one of
+ *    them negative, one zero) and a line discount that is an amount;
+ *  - a sales receipt refunded in part: the refund's credit memo names the
+ *    receipt it gives back (credit_memos.sales_receipt_id), keeps a fund on its
+ *    line, and is paid back by a negative customer receipt that names it;
  *  - an API key an app collected through the connect link, which records the
  *    host it was sent to (the key itself comes back revoked, as every key does);
  *  - an integration's `metadata` on a record of every kind the API serves,
@@ -128,6 +141,8 @@ final class AdversarialBackupFixture
             self::softDeletesAndHiddenColumns($company, $ctx);
             self::businessUse($company, $ctx);
             self::emailedEstimate($company, $owner);
+            self::taxAsCharged($ctx);
+            self::refundedSalesReceipt($ctx);
             self::connectedApiKey($company, $owner);
             self::metadata($ctx);
         } finally {
@@ -282,6 +297,101 @@ final class AdversarialBackupFixture
         app(InvoicePoster::class)->post($mistake);
 
         app(TransactionDeleter::class)->delete($mistake->fresh(), 'Entered on the wrong customer');
+    }
+
+    /**
+     * Sales documents that record tax as another system charged it, posted: the
+     * prices_include_tax flag on all three, and on their lines a stated tax
+     * (positive, negative and zero, beside lines with none) and a discount held
+     * as an amount with no percentage. The tax code belongs to an agency of its
+     * own, so no return filed elsewhere in this fixture locks the dates.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function taxAsCharged(array $ctx): void
+    {
+        $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail();
+        $agency = app(SaveTaxAgency::class)->handle(['name' => 'Backup Shop Tax Agency']);
+
+        $code = fn (string $name, int $basisPoints): TaxCode => TaxCode::query()->create([
+            'code' => $name,
+            'name' => $name,
+            'rate_basis_points' => $basisPoints,
+            'agency_id' => $agency->id,
+            'applies_to' => TaxAppliesTo::Both,
+            'is_recoverable' => true,
+            'is_active' => true,
+        ]);
+        $first = $code('BKP-SHOP-5', 500);
+        $second = $code('BKP-SHOP-7', 700);
+        $date = now()->subDays(3)->toDateString();
+        $line = ['account_id' => $ctx['revenue']->id, 'tax_code_id' => $first->id];
+
+        $receipt = app(SaveSalesReceipt::class)->handle([
+            'receipt_date' => $date,
+            'deposit_to_account_id' => $undeposited->id,
+            'reference' => 'ch_backup_shop',
+            'prices_include_tax' => true,
+            'lines' => [
+                [...$line, 'description' => 'Mugs', 'quantity' => 2, 'unit_price_cents' => 1499, 'line_discount_cents' => 300, 'secondary_tax_code_id' => $second->id, 'tax_override_cents' => 121, 'secondary_tax_override_cents' => 168],
+                [...$line, 'description' => 'Shipping', 'quantity' => 1, 'unit_price_cents' => 850, 'secondary_tax_code_id' => $second->id],
+                [...$line, 'description' => 'Gift wrap, untaxed by the shop', 'quantity' => 1, 'unit_price_cents' => 300, 'tax_override_cents' => 0],
+            ],
+        ]);
+        app(SalesReceiptPoster::class)->post($receipt);
+
+        $invoice = app(SaveInvoice::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'invoice_date' => $date,
+            'prices_include_tax' => true,
+            'lines' => [
+                [...$line, 'description' => 'Wholesale order', 'quantity' => 3, 'unit_price_cents' => 10500, 'tax_override_cents' => 1501],
+                [...$line, 'description' => 'Loyalty credit', 'quantity' => 1, 'unit_price_cents' => -2100, 'tax_override_cents' => -99],
+            ],
+        ]);
+        app(InvoicePoster::class)->post($invoice);
+
+        $memo = app(SaveCreditMemo::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'credit_memo_date' => $date,
+            'prices_include_tax' => true,
+            'lines' => [
+                [...$line, 'description' => 'One returned', 'quantity' => 1, 'unit_price_cents' => 10500, 'line_discount_cents' => 500, 'tax_override_cents' => 476],
+            ],
+        ]);
+        app(CreditMemoPoster::class)->post($memo);
+    }
+
+    /**
+     * A sales receipt with one of its two lines refunded through
+     * RefundSalesReceipt: a posted credit memo that names the receipt, with
+     * the fund of the line it gives back, and the card refund that pays it.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function refundedSalesReceipt(array $ctx): void
+    {
+        $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail();
+        $fund = Fund::query()->create(['name' => 'Backup Refund Fund', 'fund_type' => FundType::Restricted, 'is_default' => false, 'is_active' => true]);
+        $line = ['account_id' => $ctx['revenue']->id, 'quantity' => 1, 'fund_id' => $fund->id];
+
+        $receipt = app(SaveSalesReceipt::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'receipt_date' => now()->subDays(3)->toDateString(),
+            'deposit_to_account_id' => $undeposited->id,
+            'reference' => 'ch_backup_refunded',
+            'lines' => [
+                [...$line, 'description' => 'Teapot', 'unit_price_cents' => 8000],
+                [...$line, 'description' => 'Tea towel', 'unit_price_cents' => 1250],
+            ],
+        ]);
+        app(SalesReceiptPoster::class)->post($receipt);
+
+        app(RefundSalesReceipt::class)->handle($receipt, [
+            'refund_date' => now()->subDays(2)->toDateString(),
+            'reference' => 're_backup_refunded',
+            'lines' => [[...$line, 'description' => 'Tea towel', 'unit_price_cents' => 1250]],
+        ]);
     }
 
     /**

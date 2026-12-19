@@ -4,15 +4,18 @@ namespace App\Actions\Sales;
 
 use App\Enums\CreditMemoStatus;
 use App\Enums\SalesDocumentKind;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\ReceiptRowLocks;
+use App\Services\Posting\SalesReceiptRefunds;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Builds or updates a credit memo header and its line items, recalculating
@@ -29,12 +32,25 @@ use Illuminate\Support\Facades\DB;
  *   fx_rate:          ?string  (foreign credit memo only: its own exchange rate, home
  *                              units per 1 foreign unit; null → keep the saved rate, or
  *                              lock the rate on file when it first posts)
+ *   prices_include_tax: ?bool  (the lines' prices are gross and the tax is taken out of
+ *                              them; absent or null → false on a new credit memo,
+ *                              unchanged on an existing one)
  *   lines: array<int, array{
  *     item_id: ?int, account_id: int, description: ?string, service_date: ?string,
  *     quantity: string|int|float, unit_price_cents: int,
  *     line_discount_cents: ?int, line_discount_pct: ?string, tax_code_id: ?int,
- *     class_id: ?int, location_id: ?int
+ *     tax_override_cents: ?int, secondary_tax_code_id: ?int,
+ *     secondary_tax_override_cents: ?int, class_id: ?int, location_id: ?int,
+ *     fund_id: ?int
  *   }>
+ *
+ * fund_id is kept with the line as given (a refund of a sales receipt carries
+ * the fund of the line it gives back); the credit memo's entry is not split by
+ * fund.
+ *
+ * line_discount_pct wins over line_discount_cents; the amount alone is a fixed
+ * amount off the line. tax_override_cents / secondary_tax_override_cents, when
+ * non-null, is the tax for that tax code as stated ({@see SalesLineBuilder}).
  */
 final class SaveCreditMemo
 {
@@ -43,14 +59,35 @@ final class SaveCreditMemo
         protected DocumentNumberGenerator $numbers,
         protected CreditMemoPoster $poster,
         protected FixedExchangeRate $fixedRates,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     /**
      * @param  array<string, mixed>  $data
+     *
+     * @throws PostingValidationException
+     * @throws ValidationException an edit its refunds don't allow
      */
     public function handle(array $data, ?CreditMemo $memo = null): CreditMemo
     {
-        return DB::transaction(function () use ($data, $memo): CreditMemo {
+        $existing = $memo && $memo->exists ? $memo : null;
+
+        // An edit begins by locking the sales receipt this credit memo refunds,
+        // if any, then the credit memo, which a refund of it locks too. What
+        // $existing holds from there on is what the locked row holds.
+        return $this->locks->transaction($existing, function () use ($data, $existing): CreditMemo {
+            if ($existing?->status === CreditMemoStatus::Void) {
+                throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+            }
+
+            // A refund pays this customer's credit back: moved to another, the
+            // credit would sit in one customer's receivable and the refund in the
+            // other's.
+            if ($existing && (int) $data['contact_id'] !== (int) $existing->contact_id && $existing->hasLiveRefunds()) {
+                throw ValidationException::withMessages(['contact_id' => __('This credit memo has been refunded, so it can\'t move to another customer. Remove its refunds first.')]);
+            }
+
             $company = app('current_company');
 
             $header = [
@@ -70,7 +107,6 @@ final class SaveCreditMemo
 
             // A credit memo keeps the currency it was created in. A rate sent
             // with it is this memo's own; one already saved stays unless replaced.
-            $existing = $memo && $memo->exists ? $memo : null;
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);
@@ -81,6 +117,9 @@ final class SaveCreditMemo
                 $existing?->getAttribute('fx_rate'),
                 fixedReason: $this->fixedRates->reason($existing),
             );
+
+            $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
+            $header['prices_include_tax'] = $pricesIncludeTax;
 
             if ($existing) {
                 $memo = $existing;
@@ -102,7 +141,7 @@ final class SaveCreditMemo
                 $memo->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax) as $row) {
                 $memo->lines()->create($row);
             }
 
@@ -114,6 +153,10 @@ final class SaveCreditMemo
             if ($memo->journal_entry_id !== null) {
                 $this->poster->ensureTotalCoversRefunds($memo);
             }
+
+            // Nor can the credit memo of a sales receipt's refund grow past
+            // what that sale has left to give back, or be dated before it.
+            $this->salesReceiptRefunds->ensureWithinReceipt($memo);
 
             return $memo;
         });

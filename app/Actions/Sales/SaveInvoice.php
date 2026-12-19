@@ -40,12 +40,20 @@ use Illuminate\Support\Facades\DB;
  *   fx_rate:          ?string  (foreign invoice only: its own exchange rate, home units
  *                              per 1 foreign unit; null → keep the saved rate, or lock
  *                              the rate on file when it first posts)
+ *   prices_include_tax: ?bool  (the lines' prices are gross and the tax is taken out of
+ *                              them; absent or null → false on a new invoice, unchanged
+ *                              on an existing one)
  *   lines: array<int, array{
  *     item_id: ?int, sales_order_line_id: ?int, account_id: int, description: ?string,
  *     service_date: ?string, quantity: string|int|float, unit_price_cents: int,
  *     line_discount_cents: ?int, line_discount_pct: ?string, tax_code_id: ?int,
- *     class_id: ?int, location_id: ?int
+ *     tax_override_cents: ?int, secondary_tax_code_id: ?int,
+ *     secondary_tax_override_cents: ?int, class_id: ?int, location_id: ?int
  *   }>
+ *
+ * line_discount_pct wins over line_discount_cents; the amount alone is a fixed
+ * amount off the line. tax_override_cents / secondary_tax_override_cents, when
+ * non-null, is the tax for that tax code as stated ({@see SalesLineBuilder}).
  */
 final class SaveInvoice
 {
@@ -107,6 +115,9 @@ final class SaveInvoice
                 fixedReason: $this->fixedRates->reason($existing),
             );
 
+            $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
+            $header['prices_include_tax'] = $pricesIncludeTax;
+
             if ($existing) {
                 $invoice = $existing;
                 $invoice->update($header);
@@ -130,7 +141,7 @@ final class SaveInvoice
                 $invoice->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::Invoice, true, ['sales_order_line_id']) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::Invoice, true, ['sales_order_line_id'], $pricesIncludeTax) as $row) {
                 $invoice->lines()->create($row);
             }
 
@@ -138,7 +149,10 @@ final class SaveInvoice
 
             // Document-level discount: a percent of the pre-discount subtotal, or a
             // fixed amount. Clamped to the subtotal so it can never invert the total.
-            $subtotal = (int) $invoice->lines->sum('line_subtotal_cents');
+            // Where prices include tax it works on the gross amounts the lines show,
+            // like everything else on such an invoice. Either way it comes off the
+            // total and posts to Sales Discounts; no line's tax changes.
+            $subtotal = (int) $invoice->lines->sum($pricesIncludeTax ? 'line_total_cents' : 'line_subtotal_cents');
             $docPct = $data['document_discount_pct'] ?? null;
             $docDiscount = $docPct !== null && $docPct !== ''
                 ? (int) round($subtotal * (float) $docPct / 100)

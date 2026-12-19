@@ -18,6 +18,7 @@ use App\Support\Access\Grant;
 use App\Support\Api\ProblemType;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\Api\WatchApiWriteLocks;
 use Tests\Support\Connect\ConnectLink;
 
 /*
@@ -243,6 +244,31 @@ it('refuses the whole exchange made a second time and revokes the key made by th
         ->and($log->metadata)->toMatchArray(['api_key_id' => $key->id, 'actor' => 'connect', 'reason' => 'connect_code_replayed']);
 });
 
+it('takes its turn among the API writes of the organization the code is for', function () {
+    // Another organization, so that the right one isn't simply the only one.
+    $other = Company::factory()->create();
+    $other->members()->attach($this->owner, ['role' => 'owner']);
+    ConnectLink::approve($other, $this->owner);
+    $code = ConnectLink::approve($this->company, $this->owner);
+
+    // The first makes the key, the second revokes it: one transaction each,
+    // which begins by locking the organization's row.
+    foreach ([201, 400] as $status) {
+        $this->postJson('/api/v1/connect/token', ConnectLink::exchange($code))->assertStatus($status);
+
+        expect(WatchApiWriteLocks::firstStatements())->toHaveCount(1)
+            ->and(WatchApiWriteLocks::isTheLock(WatchApiWriteLocks::firstStatements()[0]['sql']))->toBeTrue()
+            ->and((int) WatchApiWriteLocks::firstStatements()[0]['bindings'][0])->toBe($this->company->id);
+    }
+
+    expect(CompanyApiKey::query()->withoutGlobalScopes()->sole()->revoked_at)->not->toBeNull();
+
+    // A code nobody was given has no organization to wait for.
+    $this->postJson('/api/v1/connect/token', ConnectLink::exchange(str_repeat('a', 64)))->assertStatus(400);
+    expect(WatchApiWriteLocks::firstStatements())->toBe([])
+        ->and(DB::table('api_write_locks')->pluck('company_id')->all())->toBe([$this->company->id]);
+});
+
 it('leaves the key alone when a used code comes back without everything the exchange needs', function (array $overrides, int $minutesLater) {
     $code = ConnectLink::approve($this->company, $this->owner);
 
@@ -299,7 +325,7 @@ it('answers the same 400 when the code vanishes between being found and being cl
 
     // Pruned, or dropped with its approver's access, at exactly that moment:
     // the row goes as soon as the exchange has read it.
-    ApiConnectCode::retrieved(fn (ApiConnectCode $row) => DB::table('api_connect_codes')->where('id', $row->id)->delete());
+    ApiConnectCode::retrieved(fn (ApiConnectCode $row) => WatchApiWriteLocks::asSomeoneElse(fn () => DB::table('api_connect_codes')->where('id', $row->id)->delete()));
 
     assertApiProblem(
         $this->postJson('/api/v1/connect/token', ConnectLink::exchange($code)),

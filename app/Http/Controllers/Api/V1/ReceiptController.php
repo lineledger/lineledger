@@ -58,12 +58,12 @@ class ReceiptController extends ApiController
             $this->conflict('A voided receipt cannot be edited.');
         }
 
-        $wasPosted = $receipt->journal_entry_id !== null;
-
-        $receipt = $this->posting(function () use ($request, $receipt, $wasPosted): CustomerReceipt {
+        $receipt = $this->posting(function () use ($request, $receipt): CustomerReceipt {
             $receipt = app(SaveReceipt::class)->handle($request->validated(), $receipt);
 
-            if ($wasPosted) {
+            // Asked of the receipt as its locked row has it, not as it was when
+            // the request began.
+            if ($receipt->journal_entry_id !== null) {
                 $this->poster->repost($receipt);
             }
 
@@ -88,7 +88,7 @@ class ReceiptController extends ApiController
                 : $this->poster->post($receipt);
 
             return $receipt->fresh(ReceiptResource::RELATIONS);
-        });
+        }, $receipt);
 
         return new ReceiptResource($receipt);
     }

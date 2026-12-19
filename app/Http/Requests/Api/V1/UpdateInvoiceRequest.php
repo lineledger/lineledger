@@ -56,6 +56,8 @@ class UpdateInvoiceRequest extends FormRequest
             // percentage, like a line's (see SalesLineRules::validatePercentages()).
             'document_discount_pct' => ['nullable', 'numeric', 'between:0,100', 'decimal:0,4'],
             'document_discount_cents' => ['nullable', 'integer', 'min:0', 'max:'.SalesLineRules::MAX_ADJUSTMENT_CENTS],
+            // The lines' prices are gross, with the tax taken out of them.
+            'prices_include_tax' => SalesLineRules::pricesIncludeTax(),
 
             'lines' => ['required', 'array', 'min:1', 'max:1000'],
             'lines.*.description' => ['nullable', 'string', 'max:1000'],
@@ -67,6 +69,7 @@ class UpdateInvoiceRequest extends FormRequest
             'lines.*.tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', $inCompany('tax_codes')],
             ...SalesLineRules::optionalFields($company, withMarkup: true),
+            ...SalesLineRules::statedTaxFields(),
         ];
     }
 
@@ -76,7 +79,7 @@ class UpdateInvoiceRequest extends FormRequest
     public function after(): array
     {
         return [
-            fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', []), withMarkup: true),
+            fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', []), withMarkup: true, amountDiscounts: true),
             fn (Validator $validator) => SalesLineRules::validateAmountsFit($validator, (array) $this->input('lines', []), withMarkup: true),
             fn (Validator $validator) => SalesLineRules::validateDocumentDiscountFits($validator, $this->input('document_discount_pct'), (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesLineRules::validateExchangeRateGivesHomeValue($validator, $this->input('fx_rate'), (array) $this->input('lines', []), withMarkup: true),

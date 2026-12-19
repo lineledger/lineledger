@@ -8,9 +8,11 @@ use App\Exceptions\Api\ProblemException;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
+use App\Models\DepositLine;
 use App\Models\User;
 use App\Services\Deletion\DeletableDocuments;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\References\RecordReferences;
 use App\Support\Api\IdempotencyClaims;
 use App\Support\Api\Preconditions;
@@ -23,7 +25,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -55,21 +56,36 @@ abstract class ApiController extends Controller
     }
 
     /**
-     * Run a write in one transaction, with what every API write carries: the
-     * If-Match recheck before it, the request's `metadata` and the
-     * Idempotency-Key stamp after it. Every store() and update(), and every
-     * action that creates a record, goes through this, or through posting(),
-     * and returns what it wrote from the closure (the record, or an array of
-     * them): that is what the metadata is stored on.
+     * Run a write in one transaction, so that it takes its turn: the request's
+     * transaction begins with the organization's lock for API writes, one at a
+     * time (OrganizationWriteLock). Every store() and update(), and every action,
+     * goes through this or posting(), but for the two that open a transaction
+     * themselves after checking the edit lock (deletePermanently() and
+     * deleteListRecord()). One statement needs it too: without a transaction
+     * there is no lock.
+     *
+     * It also carries what every API write does, in this order: the rows locked
+     * ahead of the document, the document's own, If-Match again, the write, the
+     * request's `metadata` and the Idempotency-Key stamp. The metadata is stored
+     * on what the closure returns, so one that creates or updates returns what it
+     * wrote (the record, or an array of them).
      *
      * @template T
      *
      * @param  callable(): T  $fn
+     * @param  Model|null  $document  the document this writes, when rows of others are locked before its own (ReceiptRowLocks)
+     * @param  iterable<DepositLine|array<string, mixed>>  $lines  the lines a deposit is to have, whose receipts are locked with them
      * @return T
      */
-    protected function writing(callable $fn): mixed
+    protected function writing(callable $fn, ?Model $document = null, iterable $lines = []): mixed
     {
-        return DB::transaction(function () use ($fn) {
+        // The document's locks come here, not in the poster: which rows are ahead
+        // of its own has to be read before the transaction, and the If-Match
+        // check locks its own (ReceiptRowLocks).
+        //
+        // Never run twice: $fn closes over the route's model, which a first run
+        // given up to a deadlock would leave looking already saved.
+        return app(ReceiptRowLocks::class)->transaction($document, function () use ($fn) {
             // If-Match, again, with the record locked (CheckIfMatch made the
             // first check before the write started).
             Preconditions::recheck();
@@ -84,7 +100,7 @@ abstract class ApiController extends Controller
             IdempotencyClaims::markCommitted();
 
             return $result;
-        });
+        }, $lines);
     }
 
     /**
@@ -93,16 +109,18 @@ abstract class ApiController extends Controller
      * @template T
      *
      * @param  callable(): T  $fn
+     * @param  Model|null  $document  as for writing()
+     * @param  iterable<DepositLine|array<string, mixed>>  $lines  as for writing()
      * @return T
      */
-    protected function posting(callable $fn): mixed
+    protected function posting(callable $fn, ?Model $document = null, iterable $lines = []): mixed
     {
         try {
             // One transaction, so a build-then-post sequence is atomic: if
             // posting throws (locked period, unbalanced, etc.) the document the
             // Action just persisted is rolled back too. Posters that open their
             // own transaction simply nest as a savepoint.
-            return $this->writing($fn);
+            return $this->writing($fn, $document, $lines);
         } catch (ClientSafeException|HttpExceptionInterface $e) {
             // Re-throw so the renderers in bootstrap/app.php map it to the right
             // status with its client-safe message (or, for an HTTP exception such
@@ -157,7 +175,7 @@ abstract class ApiController extends Controller
         }
 
         if ($document->getAttribute('journal_entry_id') !== null) {
-            $this->posting($void);
+            $this->posting($void, $document);
 
             return $resource()->response()->setStatusCode(200)->withHeaders([
                 'Deprecation' => 'true',
@@ -185,7 +203,7 @@ abstract class ApiController extends Controller
             $this->conflict('A draft has nothing to reverse; delete it instead.');
         }
 
-        $this->posting($void);
+        $this->posting($void, $document);
 
         return $resource()->response()->setStatusCode(200);
     }

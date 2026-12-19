@@ -6,6 +6,7 @@ use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
 use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
+use App\Enums\CreditMemoStatus;
 use App\Enums\DepositStatus;
 use App\Enums\SalesReceiptStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -29,11 +30,12 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  *   DR  COGS / CR Inventory                     (tracked items)
  *
  * @property SalesReceiptStatus $status
+ * @property bool $prices_include_tax
  */
 #[Fillable([
     'company_id', 'contact_id', 'sales_receipt_no', 'receipt_date',
     'deposit_to_account_id', 'payment_method_id', 'reference',
-    'status', 'subtotal_cents', 'tax_cents', 'total_cents',
+    'status', 'subtotal_cents', 'tax_cents', 'total_cents', 'prices_include_tax',
     'currency_code', 'fx_rate', 'home_total_cents',
     'memo',
     'posted_at', 'posted_by_user_id',
@@ -96,6 +98,31 @@ class SalesReceipt extends Model
     }
 
     /**
+     * The refunds of this receipt that stand: the credit memos made by
+     * refunding it (RefundSalesReceipt) that aren't void, oldest first. Each
+     * was paid back at once by a card refund, its refundReceipts.
+     *
+     * @return HasMany<CreditMemo, $this>
+     */
+    public function refundCreditMemos(): HasMany
+    {
+        return $this->hasMany(CreditMemo::class)
+            ->where('status', '!=', CreditMemoStatus::Void->value)
+            ->orderBy('id');
+    }
+
+    /**
+     * What the refunds that stand come to, in the receipt's currency. Read
+     * from the relation when it is loaded (an API list).
+     */
+    public function refundedCents(): int
+    {
+        return $this->relationLoaded('refundCreditMemos')
+            ? (int) $this->refundCreditMemos->sum('total_cents')
+            : (int) $this->refundCreditMemos()->sum('total_cents');
+    }
+
+    /**
      * @return MorphMany<Attachment, $this>
      */
     public function attachments(): MorphMany
@@ -142,6 +169,7 @@ class SalesReceipt extends Model
             'subtotal_cents' => 'integer',
             'tax_cents' => 'integer',
             'total_cents' => 'integer',
+            'prices_include_tax' => 'boolean',
             'home_total_cents' => 'integer',
             'posted_at' => 'datetime',
             'voided_at' => 'datetime',

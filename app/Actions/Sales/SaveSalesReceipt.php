@@ -4,17 +4,19 @@ namespace App\Actions\Sales;
 
 use App\Enums\SalesDocumentKind;
 use App\Enums\SalesReceiptStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\SalesReceipt;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptPoster;
+use App\Services\Posting\SalesReceiptRefunds;
 use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -34,12 +36,20 @@ use Illuminate\Validation\ValidationException;
  *   fx_rate:              ?string (foreign receipt only: its own exchange rate, home
  *                                 units per 1 foreign unit; null → keep the saved rate,
  *                                 or lock the rate on file when it first posts)
+ *   prices_include_tax:   ?bool   (the lines' prices are gross and the tax is taken out
+ *                                 of them; absent or null → false on a new receipt,
+ *                                 unchanged on an existing one)
  *   lines: array<int, array{
  *     item_id: ?int, account_id: int, description: ?string, service_date: ?string,
  *     quantity: string|int|float, unit_price_cents: int, line_discount_cents: ?int,
- *     line_discount_pct: ?string, tax_code_id: ?int, class_id: ?int, location_id: ?int,
- *     fund_id: ?int
+ *     line_discount_pct: ?string, tax_code_id: ?int, tax_override_cents: ?int,
+ *     secondary_tax_code_id: ?int, secondary_tax_override_cents: ?int,
+ *     class_id: ?int, location_id: ?int, fund_id: ?int
  *   }>
+ *
+ * line_discount_pct wins over line_discount_cents; the amount alone is a fixed
+ * amount off the line. tax_override_cents / secondary_tax_override_cents, when
+ * non-null, is the tax for that tax code as stated ({@see SalesLineBuilder}).
  */
 final class SaveSalesReceipt
 {
@@ -48,6 +58,8 @@ final class SaveSalesReceipt
         protected DocumentNumberGenerator $numbers,
         protected FixedExchangeRate $fixedRates,
         protected DepositedReceipts $depositedReceipts,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -55,7 +67,16 @@ final class SaveSalesReceipt
      */
     public function handle(array $data, ?SalesReceipt $receipt = null): SalesReceipt
     {
-        return DB::transaction(function () use ($data, $receipt): SalesReceipt {
+        $existing = $receipt && $receipt->exists ? $receipt : null;
+
+        // An edit begins by locking the receipt's row, as a deposit does before
+        // it takes the receipt, so one can't take it halfway through. What
+        // $existing holds from there on is what the locked row holds.
+        return $this->locks->transaction($existing, function () use ($data, $existing): SalesReceipt {
+            if ($existing?->status === SalesReceiptStatus::Void) {
+                throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+            }
+
             $company = app('current_company');
             $receiptDate = CarbonImmutable::parse($data['receipt_date']);
 
@@ -78,7 +99,6 @@ final class SaveSalesReceipt
             // A sales receipt keeps the currency it was created in. A rate sent
             // with it is this receipt's own; one already saved stays unless
             // replaced, and can't be while a deposit holds the receipt.
-            $existing = $receipt && $receipt->exists ? $receipt : null;
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);
@@ -86,14 +106,9 @@ final class SaveSalesReceipt
             $this->ensureAccountTakesCurrency($company, $data['deposit_to_account_id'], $currencyCode);
 
             // What a deposit holding this receipt has banked: its total, out of
-            // the account it was received into. Locked as a deposit locks it, so
-            // one can't take the receipt halfway through this edit.
+            // the account it was received into.
             $totalBefore = (int) $existing?->total_cents;
             $accountBefore = (int) $existing?->deposit_to_account_id;
-
-            if ($existing) {
-                $this->depositedReceipts->lock($existing);
-            }
 
             $header += DocumentExchangeRate::columns(
                 ! $company->isHomeCurrency($currencyCode),
@@ -101,6 +116,9 @@ final class SaveSalesReceipt
                 $existing?->getAttribute('fx_rate'),
                 fixedReason: $this->fixedRates->reason($existing),
             );
+
+            $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
+            $header['prices_include_tax'] = $pricesIncludeTax;
 
             if ($existing) {
                 $receipt = $existing;
@@ -122,7 +140,7 @@ final class SaveSalesReceipt
                 $receipt->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id']) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id'], $pricesIncludeTax) as $row) {
                 $receipt->lines()->create($row);
             }
 
@@ -133,10 +151,16 @@ final class SaveSalesReceipt
             // deposit banking another amount than the receipt's writes nothing.
             if ($existing) {
                 $this->depositedReceipts->ensureUnchangedWhileHeld($receipt, $totalBefore, $accountBefore);
+
+                // Nor may it shrink below what has been refunded from it: the
+                // refunds would pay back more than the sale took in. Nor move
+                // past the day it was refunded.
+                $this->salesReceiptRefunds->ensureTotalCoversRefunds($receipt);
+                $this->salesReceiptRefunds->ensureNotDatedAfterRefunds($receipt);
             }
 
             return $receipt;
-        });
+        }, rerun: true);
     }
 
     /**

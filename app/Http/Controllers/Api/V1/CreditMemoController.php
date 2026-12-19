@@ -63,17 +63,17 @@ class CreditMemoController extends ApiController
             $this->conflict('A voided credit memo cannot be edited.');
         }
 
-        $wasPosted = $creditMemo->journal_entry_id !== null;
-
-        $creditMemo = $this->posting(function () use ($request, $creditMemo, $wasPosted): CreditMemo {
+        $creditMemo = $this->posting(function () use ($request, $creditMemo): CreditMemo {
             $creditMemo = app(SaveCreditMemo::class)->handle($request->validated(), $creditMemo);
 
-            if ($wasPosted) {
+            // Asked of the credit memo as its locked row has it, not as it was
+            // when the request began.
+            if ($creditMemo->journal_entry_id !== null) {
                 $this->poster->repost($creditMemo);
             }
 
             return $creditMemo->fresh(['lines']);
-        });
+        }, $creditMemo);
 
         return new CreditMemoResource($creditMemo);
     }
@@ -93,7 +93,7 @@ class CreditMemoController extends ApiController
                 : $this->poster->post($creditMemo);
 
             return $creditMemo->fresh(['lines']);
-        });
+        }, $creditMemo);
 
         return new CreditMemoResource($creditMemo);
     }
@@ -147,7 +147,7 @@ class CreditMemoController extends ApiController
             'reference' => $data['reference'] ?? null,
             'receipt_no' => $data['receipt_no'] ?? null,
             'memo' => $data['memo'] ?? null,
-        ]));
+        ]), $creditMemo);
 
         return (new ReceiptResource($receipt->load(ReceiptResource::RELATIONS)))->response()->setStatusCode(201);
     }

@@ -30,18 +30,43 @@ those requests in one call.
 
 ## What's new in 1.6.0 for integrators
 
+**The WooCommerce integration is in beta.** That means using the additions below together
+to send a WooCommerce store's sales to LineLedger, which takes a plug-in LineLedger
+doesn't ship, and not the REST API as a whole. It has been checked against WooCommerce's
+documentation and source but not yet against a live store, and details may still change,
+so try it on a test organization first, check the books for the first days of real sales,
+and tell us how it goes in
+[discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+
 Nothing was removed or renamed. A request that worked before gets a different answer
-in these cases only. Parameters and fields that used to be ignored are now read: the
-list filters under "Exact-match filters on lists" below, the sales-line fields under
-"Line discounts", and on a deposit line `class_id`, `location_id` and
-`sales_receipt_id` (a line that names a sales receipt is a receipt line, whatever
-`account_id` it also carries). `metadata` in the body of a create or an update, or of
-an action that creates a record, is now stored, and refused with a `422` if it breaks
-the rules in [§2.8](#28-metadata). An array sent as `per_page` is refused where it was
-read as 1 (see "A malformed list parameter"). A payment that a deposit holds can no
-longer be voided or re-amounted, and a foreign-currency payment can no longer go on a
-deposit; both used to succeed and leave the books wrong (see "A receipt on a deposit"
-below). The spec got stricter and more complete:
+in these cases only:
+
+- **It sent something that used to be ignored and is now read**: the list filters
+  ("Exact-match filters on lists" below) and `updated_since`; the discount, markup,
+  date, class and location fields of a sales line and an invoice's own discount
+  ("Line discounts"); `metadata` ("`metadata` on every record", also refused with a
+  `422` when it breaks the rules in [§2.8](#28-metadata)); a stated tax, `prices_include_tax` or a discount amount on an
+  invoice or credit memo ("Tax as it was charged"); `qty_ordered` on a sales order
+  line with no `quantity`; `class_id`, `location_id` and `sales_receipt_id` on a
+  deposit line (a line that names a sales receipt is a receipt line, whatever
+  `account_id` it also carries); or an `If-Match` or `Idempotency-Key` header.
+- **It sent an array as `per_page`**, which is refused where it was read as 1 (see
+  "A malformed list parameter").
+- **It sent more than 1,000 items in one of three lists that had no limit** (see "A
+  list over its limit").
+- **The record it is about changed while it waited its turn.** The request is stopped
+  and nothing is saved: a `412` if it carried `If-Match`, otherwise a `503`. Before,
+  whichever write came last won (see "One write at a time").
+- **It changed a payment that a deposit holds, or put a foreign-currency payment on a
+  deposit.** A held payment can no longer be voided, re-amounted or moved to another
+  account, and a foreign-currency payment can no longer go on a deposit. Both used to
+  succeed and leave the books wrong (see "A receipt on a deposit").
+- **It moved a refunded credit memo to another customer.** A new `contact_id` is a
+  `422` until the refund is removed. It used to leave the refund with the old customer.
+- **Its lines were saved in another order than it sent them** (see "Lines keep the
+  order you send them").
+
+The spec also got stricter and more complete. Everything that changed:
 
 - **OpenAPI 3.2.** The spec is now OpenAPI `3.2.1` and names its own public URL in
   `$self`.
@@ -54,7 +79,12 @@ below). The spec got stricter and more complete:
   `sort` is still ignored, and an unknown `status` still matches nothing.
 - **Exact-match filters on lists.** Ask for what you need instead of paging through
   everything: `GET /accounts?type=income,expense`, `GET /customers?email=…`,
-  `GET /items?sku=…`, `GET /invoices?contact_id=…`. Accounts take `type`, `subtype`
+  `GET /items?sku=…`, `GET /invoices?contact_id=…`,
+  `GET /sales-receipts?sales_receipt_no=…`. Every numbered document takes its own
+  number (`invoice_no`, `bill_no`, `entry_no`, …); receipts, sales receipts, bill
+  payments and tax return payments take `reference`, and bills `vendor_reference`, so
+  "is this order already recorded?" no longer needs `search`, which also matches part
+  of a number. Accounts take `type`, `subtype`
   and `is_active`; customers, vendors and employees take `email`, `account_no` and
   `is_active`; items take `sku`, `type` and `is_active`; invoices, receipts, sales
   receipts, credit memos, sales orders, bills and bill payments take `contact_id`;
@@ -71,6 +101,12 @@ below). The spec got stricter and more complete:
   a `from` / `to` that isn't a date, used to end in a server error. Each is now a
   `validation-failed` problem naming the parameter, and so is an array `per_page`
   on a list, which was read as 1. A single value behaves as before.
+- **A list over its limit is refused at once.** `lines` and `applications` take at
+  most 1,000 items, and a longer list is a `422` on that field, as before. The items
+  are no longer checked as well, so `errors` has the one message instead of one or
+  more for every item, and the answer takes milliseconds instead of seconds. A tax
+  return's `adjustments`, a Flat Rate Scheme's `rates` and the `lines` of
+  `POST /sales-orders/{id}/fulfill` had no limit; they take at most 1,000 now too.
 - **Every operation lists the responses it can give**: `401`, `403`, `429` and
   `500` everywhere, `404` wherever there's an id in the path, `422` and `503` on every
   write (a delete refused by a closed period is a `422`) and `423` where edit locks
@@ -102,22 +138,34 @@ below). The spec got stricter and more complete:
   same answer. Each succeeds or fails by itself, and the response lists a status,
   headers and body per operation. A batch counts as one request against the rate
   limits; its operations count against the key's own allowance of 600 a minute.
-  A batch stops starting operations after 20 seconds and answers `503`
-  `operation-not-run`, a new problem type, for each one it didn't reach.
+  A batch stops starting operations after 20 seconds, or once its answers add up
+  to 16 MB, and answers `503` `operation-not-run`, a new problem type, for each one
+  it didn't reach. A read whose own answer is over 16 MB gets `422`
+  `response-too-large`, another new one: send it on its own. The batch itself can be
+  at most 512 KB of JSON.
   See [§2.7](#27-batch-many-operations-in-one-request).
+- **Adding scopes to a key is for its creator or an owner.** Anyone who may manage
+  API keys can still take scopes away. See [§1.1](#11-scopes).
 - **Connect link: a key without copy and paste.** Your app can send a person to
   `/connect/authorize` to approve it, then swap the one-time code it gets back for
   an API key at the new `POST /connect/token` (an authorization-code flow with
   PKCE). The key is an ordinary one, limited to the scopes they approved and to
   their own role. Scopes are required: a full-access key can't be requested this
   way. `POST /connect/token` is the one operation that takes no API key, and its
-  refusals carry the new `connect-code-invalid` problem type. See
+  refusals carry the new `connect-code-invalid` problem type, or
+  `connect-link-disabled` where an installation has the link turned off. See
   [§1.4](#14-connect-link-a-key-without-copy-and-paste).
 - **Conditional writes: `ETag` and `If-Match`.** Every record now carries
   `row_version`, `created_at` and `updated_at`, and single-record responses send
   `ETag: "<row_version>"`. Send it back as `If-Match` on an update, delete or action
   and the write is refused with `412` if the record changed in between. See
   [§2.4](#24-versions-etag-and-if-match).
+- **One write at a time.** An organization's writes wait for each other, so you can
+  send several at once: two orders arriving in the same second could both reach for
+  the next number, and one of them was lost. If the record a request is about changes
+  while it waits (someone saves it in LineLedger, or another request gets there
+  first), nothing is saved: read the record again after a `412`, or send the same
+  request again after a `503`. See [§2.4](#24-versions-etag-and-if-match).
 - **Incremental sync.** Every list takes `updated_since` (records changed since,
   oldest first, paged by `cursor`), and the new `GET /deletions` lists what was
   deleted. See [§2.5](#25-keeping-in-sync), which has a worked example for
@@ -128,7 +176,9 @@ below). The spec got stricter and more complete:
   `invoices.updated`, `customers.created`, `bills.deleted`, and so on for every
   resource your key can read. The event names the record and its `row_version`;
   you read the record with your key. Delivery is retried but not guaranteed, so
-  keep your `updated_since` sync as well. See [§2.6](#26-webhooks).
+  keep your `updated_since` sync as well. A key needs the `webhook-endpoints:write`
+  scope by name (no domain scope covers it) and reaches only the endpoints it
+  registered itself. See [§2.6](#26-webhooks).
 - **Contacts return `is_active`.** Customers, vendors and employees always accepted
   it; now they report it too, so a sync can tell when someone was made inactive.
 - **Fixed: contacts return `account_no` and `default_expense_account_id`.** Both
@@ -152,7 +202,8 @@ below). The spec got stricter and more complete:
 - **Two writes at once get a `503`, not a `422`.** When the database stops a write
   because another one wanted the same records at the same moment, the answer is now a
   `503` with `Retry-After`: nothing was saved, so send the same request again, with the
-  same `Idempotency-Key`. On a document this used to be a `422` `posting-failed`, as if
+  same `Idempotency-Key`. A write stopped because its record changed while it waited is
+  answered the same way ("One write at a time" above). On a document this used to be a `422` `posting-failed`, as if
   the document were at fault. See [§6](#6-error-reference).
 - **Reports over REST.** `GET /reports/trial-balance`, `profit-and-loss`,
   `balance-sheet`, `cash-flow`, `general-ledger`, `ar-aging`, `ap-aging` and
@@ -175,6 +226,17 @@ below). The spec got stricter and more complete:
   the sales receipts it covers plus a negative line for the processor's fee. See
   [Card payouts](#card-payouts). Deposit lines on an account also accept and return
   `class_id` and `location_id`.
+- **Refund a sales receipt in one call.** `POST /sales-receipts/{id}/refund` gives a
+  paid sale back, whole or line by line. It writes and posts two documents in one
+  transaction: a credit memo for what is refunded, and the card refund that pays that
+  credit memo back (a receipt with a negative amount), and returns both. Leave `lines`
+  out to refund the whole sale; `null` or an empty list is a `422`. The sales
+  receipt then reports `refunded_cents` and its `refunds`, refuses a refund of more
+  than it has left, and can't be voided, deleted or edited below what was refunded
+  until the refund is undone; a credit memo made this way reports `sales_receipt_id`.
+  The key needs `sales-receipts:write` only, though its creator must be allowed to
+  create credit memos and receipts. See
+  [Refunding a sales receipt](#refunding-a-sales-receipt).
 - **Line discounts, and the rest of what a sales line stores.** Lines on invoices,
   credit memos, sales orders and sales receipts accept and return
   `line_discount_pct` / `line_discount_cents`, `service_date`, `class_id` and
@@ -185,8 +247,19 @@ below). The spec got stricter and more complete:
   client read it and sent it back. A discount or markup is a percentage, and its
   `_cents` field the amount that works out to. **If you already send any of these
   fields**, they were ignored before: they take effect now, and a value out of range,
-  or an amount with no percentage, is a `422`. See
+  or an amount with no percentage where only a percentage is taken (see the next
+  item), is a `422`. See
   [What a sales line carries](#what-a-sales-line-carries).
+- **Tax as it was charged.** For a sale another system has already taxed, such as an
+  online order, invoices, sales receipts and credit memos take the tax as that system
+  worked it out. A line's `tax_override_cents` and `secondary_tax_override_cents` are
+  the tax for each of its tax codes, used in place of the computed amount.
+  `prices_include_tax` on the document makes its prices gross, with the tax taken out of
+  each line's amount, so a line's total is exactly quantity × price. And a line's
+  discount can be an amount, as a coupon is: `line_discount_cents` with no percentage.
+  All three are returned on every read. **If you already send any of these fields** on
+  an invoice or a credit memo, they were ignored before: they take effect now. See
+  [Recording tax as it was charged](#recording-tax-as-it-was-charged).
 - **A receipt on a deposit is protected.** Customer payments (`/receipts`) and sales
   receipts report a read-only `deposit_id`: the deposit that has moved them from
   Undeposited Funds to the bank. While it is set, voiding the receipt, or changing
@@ -470,14 +543,26 @@ The seven domains are `sales`, `purchases`, `banking`, `accounting`, `inventory`
 - A `:write` grant satisfies the matching `:read` requirement.
 - A **domain** grant is a superset of every resource under it — `sales:write`
   satisfies `invoices:write`, `customers:read`, and so on.
+- **`webhook-endpoints` is under no domain.** A restricted key has it only if it was
+  given `webhook-endpoints:read` or `webhook-endpoints:write` by name: `settings:write`
+  doesn't include it, so a settings key made before 1.6.0 can't start registering
+  addresses.
 
 Every read endpoint requires `{resource}:read`; every write and every action
-endpoint requires `{resource}:write`. `webhook-endpoints` sits under `settings`, and
-the person who created the key must be allowed to manage API keys in the
-organization. `reports` is a read-only resource under
+endpoint requires `{resource}:write`. For `webhook-endpoints`, the person who created
+the key must also be allowed to manage API keys in the organization. `reports` is a read-only resource under
 `accounting`: there is no `reports:write`. Each report also accepts the scope of
-its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
-`insufficient-scope` problem:
+its own domain ([§3.1](#31-reports)).
+
+A resource's `:write` covers its actions, and some actions write more than that
+resource. **A key with `sales-receipts:write` can refund**: `POST
+/sales-receipts/{id}/refund` posts a credit memo and pays the money out of the account
+it names, which can be a bank account, without `credit-memos:write` or
+`receipts:write`. In the same way `invoices:write` and `credit-memos:write` cover their
+own `refund`, and `sales-orders:write` covers `fulfill`, which creates an invoice. Give
+those scopes only to a key that should be able to.
+
+A key without the scope gets a `403` `insufficient-scope` problem:
 
 ```json
 {
@@ -491,6 +576,14 @@ its own domain ([§3.1](#31-reports)). A key without the scope gets a `403`
 
 A key never does more than the person who created it may do in the organization:
 when their role doesn't allow it, the `403` is `insufficient-permission` instead.
+
+**Changing a key's scopes.** Editing a key under **Settings → Security → API keys**
+changes what it may do without changing the token. Anyone who may manage API keys can
+take scopes away from a key. Adding some, or clearing them all for full access, is for
+the person who created it or an owner of the organization. Nobody can add scopes to a
+key that came from the [connect link](#14-connect-link-a-key-without-copy-and-paste).
+Rotating a key makes a new one with the same scopes, created by whoever rotated it and
+so capped at *their* role.
 
 ### 1.2 Rate limits
 
@@ -515,10 +608,10 @@ count against a third limit instead:
 
 The whole batch is weighed before anything runs. If it has more operations than the
 key has left for the minute, the batch gets `429` with `Retry-After`, and none of
-its operations ran. An operation the batch ran out of time to start
+its operations ran. An operation the batch had no time or room left to start
 ([§2.7](#27-batch-many-operations-in-one-request)) doesn't count. (The person who
-runs your LineLedger can change the 600, the 50 operations a batch may hold and the
-20 seconds it may run.)
+runs your LineLedger can change the 600, the 50 operations and the 512 KB of JSON a
+batch may hold, the 20 seconds it may run and the 16 MB it may answer with.)
 
 Every response also carries the IETF httpapi fields, so a client can pace itself
 before it hits the limit:
@@ -628,9 +721,12 @@ here.
   was made by someone whose role can't delete invoices, so `invoices.delete` is
   `false` and a `DELETE` would get a `403` `insufficient-permission` problem. The
   actions follow these: `post`, `file` and `complete` need what `update` needs, and
-  `void` and `cancel` what `delete` needs. `refund` and `fulfill` write a second
-  document, so the creator's role must also allow creating that one; `access` doesn't
-  answer for those two.
+  `void` and `cancel` what `delete` needs. `refund` and `fulfill` write other
+  documents as well (a [sales receipt's refund](#refunding-a-sales-receipt) writes two),
+  so the creator's role must also allow creating those; `access` doesn't answer for
+  those two actions. For `webhook-endpoints` it means the endpoints this key
+  registered itself ([§2.6](#26-webhooks)), and all four are `false` while webhooks are
+  turned off on the installation.
 - **`report_access`** lists the reports one by one, because each has its own scope
   and permission ([§3.1](#31-reports)). `access.reports.read` is `true` when at least
   one of them is.
@@ -655,7 +751,8 @@ id and no client secret.
 3. **They log in, choose the organization and approve.** The screen shows your
    app's name (marked as not verified: it is whatever you sent), your whole
    `redirect_uri` with its host in bold, the scopes in plain words, and where
-   their own role allows less than you asked for.
+   their own role allows less than you asked for. For an address on their own
+   computer it also warns them that this is for developers testing an app.
 4. **Their browser comes back** to your `redirect_uri` with `code` and `state`, or
    with `error=access_denied` and `state` if they cancelled.
 5. **Your server swaps the code** at `POST /api/v1/connect/token` and receives the
@@ -664,6 +761,18 @@ id and no client secret.
 LineLedger never calls an address you supply. The code travels in the person's
 browser; the key travels only in the answer to a request your own server makes, and
 the verifier proves that the server asking is the one that started.
+
+**An installation may have it turned off.** Whoever runs a LineLedger installation can
+switch the connect link off, so keep a field where someone can paste an API key they
+created themselves. Where it is off:
+
+- `/connect/authorize` answers `404` with a short page telling the person that
+  connecting an app by link is turned off and where to create a key. They aren't asked
+  to log in, and their browser never comes back to your `redirect_uri`, so you hear
+  nothing: offer the pasted key on the screen they left from.
+- `POST /connect/token` answers `404` `connect-link-disabled`, also for a code handed
+  out before it was turned off.
+- Keys your app already has keep working until somebody revokes them.
 
 #### The verifier, the challenge and the link
 
@@ -692,7 +801,7 @@ $url = 'https://your-host/connect/authorize?'.http_build_query([
 |---|---|---|
 | `app_name` | yes | Up to 80 characters of plain text, no line breaks or invisible characters. It becomes the key's label. The person is told LineLedger hasn't verified it. |
 | `scopes` | yes | Comma-separated scopes from [§1.1](#11-scopes), at either grain: `sales:write,items:read`. |
-| `redirect_uri` | yes | A complete `https://` address of at most 2,000 characters: a host name, an optional port, a path and a query. The host must be a DNS name (not an IP address, in any notation) and not the LineLedger installation's own. No fragment (`#…`), no user name or password, no `code`, `state` or `error` parameter of its own (after `&` or `;`), and only ASCII (write an international domain in its `xn--` form). Plain `http://` is accepted for `localhost`, `127.0.0.1` and `[::1]` only, for development. The person is shown all of it, so keep it short and recognisable. |
+| `redirect_uri` | yes | A complete `https://` address of at most 2,000 characters: a host name, an optional port, a path and a query. The host must be a DNS name (not an IP address, in any notation) and not the LineLedger installation's own. No fragment (`#…`), no user name or password, no `.` or `..` segment in the path (encoded or not), no `code`, `state` or `error` parameter of its own (after `&` or `;`), and only ASCII (write an international domain in its `xn--` form). Plain `http://` is accepted for `localhost`, `127.0.0.1` and `[::1]` only, for development. The person is shown all of it, so keep it short and recognisable. |
 | `state` | no | Up to 512 printable ASCII characters, returned to you unchanged. |
 | `code_challenge` | yes | Base64url of the SHA-256 of your verifier: exactly 43 characters, no `=` padding. A hexadecimal hash is refused. |
 | `code_challenge_method` | yes | `S256`. There is no `plain`, and leaving it out is refused. |
@@ -790,6 +899,7 @@ expiry.
 | `400` | `connect-code-invalid` | The code is unknown, expired or already used, or the `redirect_uri` or `code_verifier` isn't the approved one. The answer never says which. A wrong `redirect_uri` or `code_verifier` on a good code is recorded in the organization's security log. Start again. |
 | `403` | `insufficient-permission` | The code was right, but the person who approved has since left the organization, been disabled, or lost the permission to create API keys. No key was made. |
 | `403` | `organization-read-only` | The organization became read-only. No key was made. |
+| `404` | `connect-link-disabled` | The connect link is turned off on this installation. No key was made and starting again won't help: ask the person for an API key. |
 | `422` | `validation-failed` | A field is missing or malformed; `errors` says which. The code is untouched, so fix the request and send it again. |
 | `422` | `two-factor-required` | The installation keeps API access behind two-factor authentication and the approver or the organization's owner no longer has it on, or the organization requires it of the approver and they have turned it off. |
 | `429` | `rate-limited` | More than 10 exchanges a minute from your address. Wait `Retry-After` seconds; the code keeps ageing meanwhile. |
@@ -812,13 +922,19 @@ with their other keys if they are removed from the organization or their role is
 narrowed. There is no refresh token: when the key starts answering `401`, run the
 connect link again.
 
+Scopes can be taken away from the key there, but nobody can add any, the person who
+approved it included: it never does more than the screen showed them. If your app needs
+another scope, run the connect link again with the full list, start using the new key,
+and ask them to revoke the old one.
+
 - **Check it with `GET /me`** ([§1.3](#13-check-a-key)). It names the organization
   and the key as the answer above does, and adds what the key can do in each
   resource once the approver's role is applied, which can be less than the scopes
   they approved.
 - **A webhook endpoint the key registers** ([§2.6](#26-webhooks)) stops with the
   key: it is paused when the key is revoked, by the person or by a repeated
-  exchange.
+  exchange. To register one, the link has to ask for `webhook-endpoints:write` by
+  name, as in `sales:write,webhook-endpoints:write`: no other scope includes it.
 - **`POST /connect/token` can't be an operation of a batch**
   ([§2.7](#27-batch-many-operations-in-one-request)): a batch reaches only endpoints
   that take a key. Sent as one, it is refused with a `422` in its place and the code
@@ -834,8 +950,10 @@ connect link again.
 | Content type | `application/json` for both request and response |
 | Money | All money fields are **integer cents** (e.g. `total_cents: 10500` = $105.00). Never floats. |
 | Quantities | Strings, up to 4 decimal places (e.g. `"quantity": "1.5"`). |
-| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
+| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price, except when you edit the credit memo of a [refunded sales receipt](#refunding-a-sales-receipt), which has that sale's lines. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
+| Prices that include tax | On an invoice, sales receipt or credit memo, `prices_include_tax: true` makes every `unit_price_cents` a price **including** tax. A line's total is then exactly quantity × price (plus its markup, less its discount), the tax is taken out of that amount instead of added to it, and `amount_cents` is the gross amount. `line_subtotal_cents`, `subtotal_cents`, `tax_cents` and `total_cents` mean what they always do. Default `false`; an update that leaves it out keeps the document's setting. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
+| Tax as charged | On a line of those three documents, `tax_override_cents` and `secondary_tax_override_cents` are the tax for `tax_code_id` and `secondary_tax_code_id` exactly as another system charged it, used in place of the computed amount. A non-zero amount needs its tax code on the same line, and that tax code needs a tax agency to post to; it takes the line's sign. Zero is always allowed: on a line with no tax code it means nothing was stated, and reads back `null`. Left out, the tax is worked out from the rate, as it always was. |
 | Document numbers | Optional on create for every numbered document except sales orders (`invoice_no`, `bill_no`, `deposit_no`, …); omit the field and the server assigns the next free number. **Unique per organization** — a duplicate is a `422` naming the field. See [§2.2](#22-document-numbers). |
 | Dates | ISO `YYYY-MM-DD`. |
 | Timestamps | ISO 8601 in the response. |
@@ -864,7 +982,7 @@ description names the searched columns after "Searches:".
 | `search` | Case-insensitive `LIKE` across that resource's text columns (e.g. `invoice_no`, `memo`). |
 | `status` | Exact match on the status column, where the resource has one. |
 | `from` / `to` | Inclusive date range on the resource's document date, where it has one. |
-| Exact-match filters | A parameter named after the field it matches: `contact_id`, `type`, `is_active`, … Which list takes which is in the table below. |
+| Exact-match filters | A parameter named after the field it matches: `contact_id`, `invoice_no`, `type`, `is_active`, … Which list takes which is in the table below. |
 | `sort` + `direction` | Sort by a **whitelisted** column, `asc` or `desc`. An unrecognized `sort` is silently ignored and the resource's default ordering applies. |
 | `updated_since` | Sync feed: only records changed at or after this moment, oldest change first, paged by `cursor` — see [§2.5](#25-keeping-in-sync). `sort` and `direction` are ignored with it. |
 | `cursor` | With `updated_since`: the previous page's `meta.next_cursor`. |
@@ -882,7 +1000,8 @@ GET /api/v1/invoices?status=posted&from=2026-01-01&to=2026-03-31&sort=invoice_da
 ```
 
 **Exact-match filters** narrow a list to the records whose field is exactly the
-value you send. Each is documented as its own parameter on the list in the spec.
+value you send. Each is documented as its own parameter on the list in the spec. A
+list in more than one row takes the filters of each.
 
 | List | Filters |
 |---|---|
@@ -890,21 +1009,31 @@ value you send. Each is documented as its own parameter on the list in the spec.
 | `customers`, `vendors`, `employees` | `email`, `account_no`, `is_active` |
 | `items` | `sku`, `type` (`service`, `non_inventory`, `other_charge`, `inventory`, `bundle`, `subtotal`, `discount`, `payment`), `is_active` |
 | `invoices`, `receipts`, `sales-receipts`, `credit-memos`, `sales-orders`, `bills`, `bill-payments` | `contact_id` |
+| every numbered document, `assets` included | its own number, under the name the record returns it: `invoice_no`, `order_no`, `receipt_no`, `sales_receipt_no`, `credit_memo_no`, `bill_no`, `payment_no`, `cheque_no`, `deposit_no`, `transfer_no`, `entry_no`, `asset_no`, `adjustment_no`, `tax_return_no` ([§2.2](#22-document-numbers) says which list has which) |
+| `receipts`, `sales-receipts`, `bill-payments`, `tax-return-payments` | `reference` |
+| `bills` | `vendor_reference` |
 | `tax-codes`, `tax-agencies`, `payment-terms`, `payment-methods`, `assets`, `asset-categories` | `is_active` |
 
 ```http
 GET /api/v1/accounts?type=income,expense&is_active=true&sort=code&direction=asc
 GET /api/v1/customers?email=billing@acme.com
 GET /api/v1/invoices?contact_id=42&status=posted&from=2026-01-01
+GET /api/v1/sales-receipts?sales_receipt_no=WEB-1042
 ```
 
 - **`type` and `subtype`** take one value or several separated by commas, and
   return the records matching any of them.
-- **`email`, `account_no` and `sku`** match the whole value: `?account_no=WC-104`
-  does not match `WC-1042`. Unaccented letters match whatever their case. Accented
+- **`email`, `account_no`, `sku`, document numbers and references** match the whole
+  value: `?account_no=WC-104` does not match `WC-1042`. Spaces around the value you
+  send are ignored. Unaccented letters match whatever their case. Accented
   letters follow the database: MySQL ignores their case and accents (`?sku=CAFE`
   matches `CAFÉ`), SQLite compares them exactly. Use `search` for a partial match.
-  None of the three is unique, so a filter can return more than one record.
+- **A text filter can return several records**, so read all that come back. Nothing
+  keeps an `email`, `account_no`, `sku`, `reference` or `vendor_reference` from being
+  used twice, and `cheque_no` often is ("EFT"). The other document numbers are unique
+  in the organization, but on SQLite `INV-1` and `inv-1` count as two numbers, and the
+  filter returns both. Drafts and voided documents are returned too: check `status`,
+  or on a list without one `is_posted`, `posted_at` and `voided_at`.
 - **`is_active`** is `true` or `false` (`1` and `0` work too). Left out, a list
   returns active and inactive records alike, as it always has.
 - **`contact_id`** is the customer's or vendor's id. An id nobody has returns an
@@ -949,8 +1078,8 @@ field and the server assigns the next free number in the organization's own form
 |---|---|---|
 | `invoices` | `invoice_no` | ignored |
 | `bills` | `bill_no` | ignored |
-| `credit-memos` | `credit_memo_no` | ignored |
-| `receipts`, `POST /credit-memos/{id}/refund`, `POST /invoices/{id}/refund` | `receipt_no` | ignored |
+| `credit-memos`, `POST /sales-receipts/{id}/refund` | `credit_memo_no` | ignored |
+| `receipts`, `POST /credit-memos/{id}/refund`, `POST /invoices/{id}/refund`, `POST /sales-receipts/{id}/refund` | `receipt_no` | ignored |
 | `sales-receipts` | `sales_receipt_no` | ignored |
 | `sales-orders` | `order_no` | not accepted on create or update; always server-assigned |
 | `bill-payments`, `tax-return-payments` | `payment_no` | ignored |
@@ -980,7 +1109,9 @@ transfers, assets, stock adjustments, tax returns and tax-return payments keep t
 number they were created with. Because a number you supply is unique, it also works
 as a retry guard: create with your own number, and a retried request that would
 duplicate it gets a `422` instead of a second document (see
-[§5.4](#54-retries-and-idempotency)).
+[§5.4](#54-retries-and-idempotency)). To ask whether a number is taken before you
+send it, filter the list by it: `GET /invoices?invoice_no=WEB-1042`
+([§2.1](#21-listing-filtering-sorting-pagination)).
 
 ### 2.3 Journal lines on foreign-currency accounts
 
@@ -1063,6 +1194,12 @@ curl -s -X PATCH "https://your-host/api/v1/invoices/901" \
   `ETag` is the current version. Read the record again, reapply your change, retry.
 - `If-Match: *` matches any version; weak tags (`W/"7"`) never match. Without
   `If-Match` nothing changes: the last write wins, as before.
+- An organization's writes are taken one at a time, so you can send several at once. If
+  the record in the URL changes while your request waits its turn, or waits for someone
+  saving it in the web app, the request is stopped and nothing is saved: a `412` when it
+  carried `If-Match`, otherwise a `503`. Send it again.
+- Posting in a foreign currency with no `fx_rate`, and no rate on file, looks the rate up
+  first, and your other writes wait for that. Send `fx_rate` if you have it.
 - The check runs when the request starts and again inside the write's transaction
   with the record locked, so a change that lands in between is still caught.
 - Two API clients, or an API client and someone in the web app, are covered alike —
@@ -1151,6 +1288,12 @@ Polling tells you what changed when you ask. A webhook tells you when it happens
 register an address, and LineLedger sends it a small signed `POST` each time a record
 is created, updated or deleted.
 
+Whoever runs the installation can turn webhooks off. Every `/webhook-endpoints` request
+is then a `404` whose `detail` is `Webhooks are turned off on this installation.`, and
+`GET /me` shows no access to them. Your endpoints are kept. Once webhooks are back on
+they work again, but what changed in between is not sent: your `updated_since` sync
+([§2.5](#25-keeping-in-sync)) picks it up.
+
 ```bash
 curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
   -H "Authorization: Bearer $KEY" \
@@ -1198,21 +1341,32 @@ curl -s -X POST "https://your-host/api/v1/webhook-endpoints" \
   (`invoices.*`), or single events (`invoices.updated`). There is a `created`,
   `updated` and `deleted` event for every resource in [§3](#3-the-resource-map)
   except `webhook-endpoints` itself.
-- **Who can.** The key needs `webhook-endpoints:write` (or `settings:write`), and the
-  person who created it must be allowed to manage API keys in the organization. An
-  organization can have 10 endpoints. The same page in the web app is Settings →
-  Webhooks.
+- **Who can.** The key needs `webhook-endpoints:write`, by name
+  ([§1.1](#11-scopes)), and the person who created it must be allowed to manage API
+  keys in the organization. An organization can have 10 endpoints, counting the ones
+  your key can't see.
+- **A key reaches only its own.** It lists, reads, changes, rotates, tests and deletes
+  the endpoints it registered itself; any other is left out of the list and is a
+  `404`, including one registered with another key of the same person or set up in the
+  web app. Settings → Webhooks in the web app shows them all. An endpoint stops being
+  your key's when someone points it elsewhere, adds events to it or turns it back on
+  there. After a key is rotated, register again with the new one; the old endpoint
+  stays paused until someone deletes it in Settings. (`GET /deletions` gives the ids of
+  deleted endpoints, whoever registered them, and nothing else about them.)
 - **What it is sent.** Only events about resources your key can read: its scopes,
   and what the person who created it may view, exactly as for a `GET`. A key with
-  `invoices:read` that subscribes to `*` is sent invoice events and nothing else,
-  and if its role or scopes are narrowed later, so is what it is sent from then
-  on. Subscribing to a resource you can't read is not an error; nothing arrives.
+  `invoices:read` that subscribes to `*` is sent invoice events and nothing else.
+  This is asked again at every attempt, retries included: if the role or scopes are
+  narrowed, or the key expires, what was already waiting isn't sent either, and its
+  delivery is marked `failed` with the reason. Subscribing to a resource you can't read is not an error; nothing arrives.
 - **It stops with the key.** An endpoint answers to the key that registered it. If
   that key is revoked or rotated, or the person who created it is removed from the
   organization, has their role changed or their account disabled, the endpoint is
-  set to `paused` with a `paused_reason`. Whoever sets it back to `active` (with a
-  current key, or in the web app) takes it over: it is then sent what they can
-  read.
+  set to `paused` with a `paused_reason`.
+- **Who answers for it can change.** Whoever points it at another address, adds
+  events to it or sets it back to `active` takes it over: from then on it is sent what
+  *they* can read, and what was still waiting under the person before is dropped.
+  Taking events away, or changing the description, hands nothing over.
 
 #### What an event says
 
@@ -1243,7 +1397,9 @@ for list records such as customers and items.
 - **`updated` means `row_version` moved** ([§2.4](#24-versions-etag-and-if-match)).
   Posting, voiding, a payment applied to an invoice and a change to its lines all
   move it. So does a deposit taking or releasing a payment or a sales receipt, which
-  sends `receipts.updated` or `sales-receipts.updated`. A cached balance recomputed
+  sends `receipts.updated` or `sales-receipts.updated`, and so does a refund:
+  [refunding a sales receipt](#refunding-a-sales-receipt) sends `credit-memos.created`,
+  `receipts.created` and `sales-receipts.updated`. A cached balance recomputed
   from the ledger doesn't, so an invoice posted to a customer sends
   `invoices.created` and no `customers.updated`.
 - **One event per record per request.** Several changes to a record in one request
@@ -1304,6 +1460,14 @@ http_response_code(204);                                 // answer first, then d
   refused connection.
 - **A failed delivery is retried** after 1, 5 and 15 minutes, 1, 2 and 4 hours, then
   8 hours twice: nine attempts over about 23 hours. Then it is given up on.
+- **No answer at all holds the rest back.** After three attempts in a row that time out
+  or can't connect, nothing more is sent to the endpoint for a minute. Then one
+  delivery tries it: if that goes unanswered too, the next try is 5 minutes later, then
+  every 15. The others wait without using up an attempt, and all go out as soon as your
+  receiver answers, with any status. A `ping` is sent whatever the hold.
+- **Events come a few at a time.** LineLedger sends at most three of an organization's
+  at once and the next as each is answered, so a quick answer gets you a long run of
+  events sooner.
 - **An endpoint that keeps failing is switched off**: once it has failed 20 times in
   a row, with no success in between, *and* has been failing for 24 hours
   (`failing_since`), its `status` becomes `disabled`. Both must be true, so a burst
@@ -1315,8 +1479,8 @@ http_response_code(204);                                 // answer first, then d
   ([§2.5](#25-keeping-in-sync)).
 - **`paused`** is the same switch in your hands: `{"status": "paused"}` stops
   deliveries and `{"status": "active"}` resumes them.
-- **Pointing an endpoint at a new `url`, or setting it back to `active`**, counts as
-  setting it up afresh. Where the installation keeps API access behind two-factor
+- **Pointing an endpoint at a new `url`, adding events to it, or setting it back to
+  `active`**, counts as setting it up afresh. Where the installation keeps API access behind two-factor
   authentication, that needs it, like creating one (`422`
   `two-factor-required`).
 - **`POST /webhook-endpoints/{id}/ping`** queues a `ping` event (its `data` is just
@@ -1324,8 +1488,8 @@ http_response_code(204);                                 // answer first, then d
   count towards the 20. An organization can send 6 test events a minute; after
   that the answer is `429`.
 - **`GET /webhook-endpoints/{id}/deliveries`** is the endpoint's log, newest first:
-  each delivery's status, attempts, the status code you answered and when the next
-  attempt is due. Like `GET /deletions`, it shows your key only the rows about
+  each delivery's status, attempts, the status code you answered, how long you took
+  (`duration_ms`, `null` when nothing answered) and when the next attempt is due. Like `GET /deletions`, it shows your key only the rows about
   resources it can read (`ping` rows always). Only the status code of your answer
   is read; its body is ignored and never kept. The log is kept 30 days.
 
@@ -1448,6 +1612,9 @@ exist, and the void went through:
   `idempotencyKey` is refused rather than ignored. A name anywhere in the batch that
   starts with a null character (`"\u0000…"`) makes the whole of it unreadable: that is a
   `422` on `operations`.
+- **A batch is at most 512 KB of JSON.** A larger one is refused whole, a `422` on
+  `operations`, before anything runs: split it into smaller batches. Fifty invoices
+  of five lines each are about 40 KB.
 - **A batch stays on the endpoints that take your key.** An operation whose path
   leads outside `/api/v1`, or to an endpoint that needs no key (`/openapi.json`),
   is refused with a `422` of its own. The rest of the batch runs.
@@ -1466,6 +1633,51 @@ exist, and the void went through:
   place with a `503` `operation-not-run` problem and `Retry-After`. It was not run
   and changed nothing, and it doesn't count against the allowance. Send those
   again in another batch. Give your HTTP client a timeout of a minute or so.
+- **A batch stops once its answers add up to 16 MB.** Creates and updates answer
+  with a few kilobytes each, so only large reads come near it. From there the batch
+  starts no more operations, and each one not reached is a `503`
+  `operation-not-run` as above; its `detail` says which limit it was. The answer
+  that reached the limit is there in full, so a reply can be nearly 32 MB. Send the
+  operations that weren't run in another batch **without the ones that were**: sent
+  again whole, the batch would fill up at the same place. Very large pages belong
+  outside a batch: ask for each in a request of its own.
+
+#### An answer too large for any batch
+
+An operation whose own answer is over 16 MB has run, but its entry can't hold the
+answer. It says what happened instead, and takes no room from the operations after
+it, which run as usual:
+
+- **A `GET`** is a `422` `response-too-large` problem. Send it as a request of its
+  own, or ask for fewer records at a time (`per_page`).
+- **A write that went through** keeps its `status` and `headers`. Its `body` holds
+  the record's id and a note in `meta`, in place of the record:
+
+  ```json
+  {
+    "status": 201,
+    "headers": { "ETag": "\"1\"" },
+    "body": {
+      "data": { "id": 901 },
+      "meta": {
+        "response_too_large": true,
+        "message": "This operation went through, but its answer is over the 16 MB a batch can hold, so it is left out. Don't send the operation again as a new one: read the record in a request of its own."
+      }
+    }
+  }
+  ```
+
+  `data` is `null` when the answer named no id. The change is saved, so don't send
+  it again under a new key.
+- **A refused operation** (a `422` with a very long list of `errors`) keeps its
+  status, with a `response-too-large` problem in place of its own. Send it as a
+  request of its own to read why.
+
+This goes by the size of the operation's own answer, never by its place in the
+batch, so a replay by `idempotency_key` gives the same entry again, marked
+`Idempotent-Replayed`. The stored answer is complete: send the operation as a
+request of its own with the same `Idempotency-Key` and you get all of it, without
+running it twice.
 
 #### When the batch itself fails
 
@@ -1477,12 +1689,14 @@ what happened to its operation. Anything else from the batch falls in two groups
 - **A `5xx`, a timeout or a dropped connection: you can't tell from the reply.**
   The operations ran in order and each was saved as it finished, so the ones at
   the front of the batch may be in the books and the ones at the back not. This
-  should be rare (the 20-second limit exists so that a slow batch still answers
-  properly), but a server can run out of memory or be restarted halfway.
+  should be rare (the 20-second and 16 MB limits exist so that a slow or a large
+  batch still answers properly), but a server can be restarted halfway, or run out
+  of memory on a single operation that needs nearly all of it.
 
 To find out, and to finish the job, **send the same batch again with the same
 `idempotency_key` on each `POST` operation**. An operation that completed is
-replayed (`Idempotent-Replayed: true`, nothing runs twice) and the others run now.
+replayed (`Idempotent-Replayed: true`, nothing runs twice) and the others run now,
+except any answered `operation-not-run`: send those in a batch of their own.
 One that was cut off in the middle of saving answers `409`
 `idempotency-request-in-progress` for a while: wait for its `Retry-After` and send
 it again, and if it keeps answering `409`, read the record
@@ -1521,11 +1735,13 @@ curl -s -X PATCH "https://your-host/api/v1/customers/42" \
   -d '{"display_name": "Acme Corp", "account_no": "WC-1042", "email": "billing@acme.com", "metadata": {"woo_customer_id": "1042"}}'
 ```
 
-Three actions create a record, and take `metadata` for it: `POST /credit-memos/{id}/refund`
-and `POST /invoices/{id}/refund`, which return a refund receipt, and
-`POST /sales-orders/{id}/fulfill`, which returns an invoice. The map goes on the record
-that comes back, not on the one in the path. Send it then: a refund receipt can't be
-updated afterwards, and updating an invoice made from a sales order reopens the order.
+Four actions create a record, and take `metadata` for it: `POST /credit-memos/{id}/refund`
+and `POST /invoices/{id}/refund`, which return a refund receipt,
+`POST /sales-receipts/{id}/refund`, which returns a credit memo and a refund receipt and
+puts the map on **both**, and `POST /sales-orders/{id}/fulfill`, which returns an invoice.
+The map goes on what comes back, not on the record in the path. Send it then: a refund
+receipt can't be updated afterwards, and updating an invoice made from a sales order
+reopens the order.
 Other actions (`post`, `void` and so on) create nothing and ignore it.
 
 Every response that carries the record has it: a create, an update, a read, a list, an
@@ -1582,8 +1798,8 @@ isn't kept.
   record by your own id, put that id in a field with an exact lookup as well:
   `account_no` or `email` on customers, vendors and employees, `sku` on items
   ([§2.1](#21-listing-filtering-sorting-pagination)), or your order number as the
-  document's number (`sales_receipt_no`, `invoice_no`), which is unique and found by
-  `search` ([§2.2](#22-document-numbers)). Or store the `id` LineLedger returns on your
+  document's number (`sales_receipt_no`, `invoice_no`), which is unique and has a filter of
+  its own ([§2.2](#22-document-numbers)). Or store the `id` LineLedger returns on your
   side.
 
 **What it isn't for.** No passwords, tokens or card data: it is stored as plain text and
@@ -1617,7 +1833,7 @@ always requiring `{resource}:write`:
 | `sales` | `sales-orders` | `fulfill`, `cancel` |
 | `sales` | `invoices` | `post`, `refund`, `void` |
 | `sales` | `receipts` | `post`, `void` |
-| `sales` | `sales-receipts` | `post`, `void` |
+| `sales` | `sales-receipts` | `post`, `refund`, `void` |
 | `sales` | `credit-memos` | `post`, `refund`, `void` |
 | `purchases` | `vendors` | — |
 | `purchases` | `employees` | — |
@@ -1639,7 +1855,7 @@ always requiring `{resource}:write`:
 | `tax` | `tax-return-payments` | `post`, `void` |
 | `settings` | `payment-terms` | — |
 | `settings` | `payment-methods` | — |
-| `settings` | `webhook-endpoints` | `ping`, `rotate` |
+| by name only | `webhook-endpoints` | `ping`, `rotate` |
 
 **`receipts` and `sales-receipts` are different things.** A receipt is a customer's
 payment against invoices; a sales receipt is a paid sale with no invoice at all
@@ -1655,9 +1871,10 @@ of its own route. Any key may call those three.
 **`GET /api/v1/webhook-endpoints/{id}/deliveries`** is a webhook endpoint's delivery
 log ([§2.6](#26-webhooks)), read with `webhook-endpoints:read`.
 
-`webhook-endpoints` differs from the other resources in two ways: `PATCH` is a true
-partial update (send only what changes), and it is never locked for editing, so it
-never answers `423`.
+`webhook-endpoints` differs from the other resources in four ways: `PATCH` is a true
+partial update (send only what changes), it is never locked for editing, so it never
+answers `423`, no domain scope covers it, and a key reaches only the ones it registered
+([§2.6](#26-webhooks)).
 
 ### 3.1 Reports
 
@@ -1752,8 +1969,9 @@ curl -X POST https://your-host/api/v1/sales-receipts \
 - **`sales_receipt_no` and `reference`.** The number (up to 40 characters, unique in
   the organization) is a good place for the order number of the system the sale came
   from; omit it for the next number in sequence. `reference` (up to 100 characters)
-  takes the payment's own reference, such as the processor's transaction id. Both
-  are searched by `?search=`.
+  takes the payment's own reference, such as the processor's transaction id. To see
+  whether an order is already recorded, filter by either one
+  (`GET /sales-receipts?sales_receipt_no=WEB-1042`); `?search=` finds part of one.
 - **`deposit_to_account_id`** is where the money landed: a bank account, or
   Undeposited Funds when it reaches the bank later as part of a batch (see
   [Card payouts](#card-payouts)). It takes the accounts the web form offers, and a
@@ -1818,6 +2036,180 @@ Only home-currency receipts can be deposited this way. A sale or payment in a fo
 currency on a deposit line is a `422`: receive it straight into the bank account
 (`deposit_to_account_id`) instead of Undeposited Funds.
 
+#### Refunding a sales receipt
+
+A sales receipt has no receivable, so there is nothing on it to credit. Its refund is
+the two documents LineLedger already uses for money given back, written and posted
+together by one call:
+
+1. a **credit memo** for what is refunded, tied to the sales receipt by its
+   `sales_receipt_id`. It takes the income and the sales tax back out and credits the
+   customer's receivable;
+2. a **card refund** that pays that credit memo back in full: a receipt (`/receipts`)
+   with a negative `amount_cents` and the credit memo's id in `credit_memo_id`. It
+   clears the receivable again and takes the money out of `deposit_to_account_id`.
+
+Between them the refunded income and tax are gone, the money has left the account,
+and the customer owes and is owed nothing. If either can't be posted (a closed
+period, a filed tax period), neither is written.
+
+**The whole sale.** Leave `lines` out. The credit memo takes the receipt's own lines,
+with their discounts, tax codes, stated taxes and `prices_include_tax`, so it comes
+to the receipt's `total_cents` to the cent. This works only while nothing has been
+refunded yet. Only a missing `lines` means the whole sale: `null`, `""` and `[]` are a
+`422`, so a client that lost its lines doesn't give everything back. The receipt below was a guest checkout, so the refund names the
+customer the credit memo is recorded against:
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts/1/refund \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1042-refund-1" \
+  -d '{
+    "refund_date": "2026-12-15",
+    "contact_id": 1,
+    "reference": "re_3QXk2eLkdIwHu7ix1mN4pQ7r"
+  }'
+```
+
+```json
+{
+  "data": {
+    "credit_memo": {
+      "id": 2,
+      "credit_memo_no": "CM-000002",
+      "contact_id": 1,
+      "sales_receipt_id": 1,
+      "credit_memo_date": "2026-12-15",
+      "status": "posted",
+      "subtotal_cents": 5520,
+      "tax_cents": 276,
+      "total_cents": 5796,
+      "memo": "Refund of sales receipt WEB-1042",
+      "journal_entry_id": 19
+    },
+    "receipt": {
+      "id": 2,
+      "receipt_no": "REC-000002",
+      "contact_id": 1,
+      "receipt_date": "2026-12-15",
+      "deposit_to_account_id": 4,
+      "payment_method_id": 6,
+      "reference": "re_3QXk2eLkdIwHu7ix1mN4pQ7r",
+      "amount_cents": -5796,
+      "credit_memo_id": 2,
+      "memo": "Refund of sales receipt WEB-1042",
+      "status": "posted",
+      "journal_entry_id": 20
+    }
+  }
+}
+```
+
+The response is `201` with both documents in full, as `GET /credit-memos/{id}` and
+`GET /receipts/{id}` return them; the example keeps the fields that matter here.
+
+**Part of a sale.** Send `lines`, shaped like a sales receipt's, for what is going
+back. Here one of the two mugs on a later order, `WEB-2001`, which has a customer:
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts/5/refund \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-2001-refund-1" \
+  -d '{
+    "refund_date": "2026-12-15",
+    "reference": "re_3QXm8fLkdIwHu7ix0c2VbN5t",
+    "lines": [
+      {"description":"Ceramic mug","quantity":"1","unit_price_cents":2400,"line_discount_pct":"10","account_id":34,"tax_code_id":1}
+    ]
+  }'
+```
+
+The sales receipt then shows what has gone back and which documents did it:
+
+<!-- openapi: GET /sales-receipts/5 response -->
+```json
+{
+  "data": {
+    "id": 5,
+    "sales_receipt_no": "WEB-2001",
+    "status": "posted",
+    "total_cents": 5796,
+    "refunded_cents": 2268,
+    "refunds": [
+      {"credit_memo_id": 5, "credit_memo_no": "CM-000005", "total_cents": 2268, "receipt_id": 5}
+    ]
+  }
+}
+```
+
+- **The lines are credited exactly as you send them.** Nothing is worked out from the
+  receipt's own lines, so a line's share of a coupon or of a stated tax is yours to
+  send: `line_discount_cents` for the part of an amount discount that goes back,
+  `tax_override_cents` for the tax the shop refunded. They are priced the way the
+  receipt is: where the receipt's `prices_include_tax` is true, `unit_price_cents`
+  here includes tax too.
+- **No more than the sale has left.** The lines may come to at most the receipt's
+  `total_cents` less its `refunded_cents`; more is a `422` on `lines`, and nothing is
+  written. Once part of a receipt has been refunded, a call with no `lines` is a
+  `422` too: name what is left.
+- **Refund a sale one way only.** What counts as refunded is what this call refunded. A
+  credit memo created with `POST /credit-memos` is never tied to a sales receipt, even
+  when it is for the same goods, so it isn't in `refunded_cents`, and the sale could
+  still be refunded whole on top of it.
+- **The customer.** A credit memo is recorded against a customer. A receipt that has
+  one is refunded to that customer: leave `contact_id` out, or send the same id
+  (another is a `422`). A receipt with none, such as a guest checkout, needs
+  `contact_id` (`422` without it); the receipt itself stays without a customer.
+- **Where the money leaves.** `deposit_to_account_id` is a home-currency bank account
+  or Undeposited Funds; left out, it is the account the sale was received into, and
+  `payment_method_id` likewise defaults to the receipt's. A sale received into
+  Undeposited Funds is then refunded out of Undeposited Funds, and the refund goes
+  on the next payout's deposit as a line with its `customer_receipt_id`, which takes
+  the refund's negative amount ([Card payouts](#card-payouts)). A deposit that
+  already holds the sale doesn't stop the refund.
+- **Its own numbers and references.** `reference` (the processor's refund id) is kept
+  on the refund receipt. `credit_memo_no` and `receipt_no` number the two documents;
+  left out, each takes the next number in its sequence. `memo` is kept on both, and
+  defaults to "Refund of sales receipt" and the receipt's number. `metadata`
+  ([§2.8](#28-metadata)) is stored on both too, so you can recognise your own refund from
+  the webhook of either; the sales receipt's own map is copied to neither. `refund_date` is
+  the date of both, and can't be before the sale. That holds afterwards too: moving the
+  credit memo to a day before the sale, or the sale to a day after its refund, is a `422`
+  on `credit_memo_date` or `receipt_date` that names the other document.
+- **Scopes and permissions.** The key needs `sales-receipts:write`, and nothing for
+  the credit memo and the receipt the call writes: any key that can create sales receipts
+  can also post a credit memo here and pay money out of a bank account
+  ([§1.1](#11-scopes)). (Reading the two documents back later needs
+  `credit-memos:read` and `receipts:read`, or `sales:read`.) The person who created
+  the key needs Modify on sales receipts, Create on credit memos and Create on
+  receipts; without all three the answer is `403` `insufficient-permission`.
+- **Retries and versions.** Send an `Idempotency-Key`: a retry returns the same two
+  documents and refunds nothing twice. `If-Match` and the edit lock (`423`) are
+  checked against the sales receipt, whose `row_version` and `updated_at` move
+  whenever one of its refunds is made, changed, voided or deleted.
+- **Afterwards.** While a refund stands (`refunds` is not empty), voiding the sales
+  receipt, or editing its total below `refunded_cents`, is a `422` that names the
+  credit memo, and `DELETE …?permanent=true` is a `409`. To undo a refund, void its
+  receipt (`POST /receipts/{id}/void`) and then its credit memo
+  (`POST /credit-memos/{id}/void`); the sales receipt is free again. Voiding the
+  receipt alone leaves the credit memo standing, as credit on the customer's
+  account: it still counts in `refunded_cents`, with `receipt_id` null, until you void
+  it too or pay it back again (`POST /credit-memos/{id}/refund`). To delete the sales
+  receipt for good, delete those two for good first.
+- **The credit memo is an ordinary one.** It can be read, printed and edited like any
+  other, except that its total can't be raised past what the sale has left to refund
+  (`422`), nor its date moved before the sale's. Like any refunded credit memo, it can't
+  move to another customer while its refund stands (`422` on `contact_id`). A sale with a
+  coupon or gift-card line gives it a line with a negative `unit_price_cents`, and unlike
+  other credit memos it accepts one back on `PUT`/`PATCH`.
+- **Stock is not moved.** A credit memo changes what is owed, not what is on the
+  shelf. When the goods come back too, record a stock adjustment
+  (`POST /stock-adjustments`) for the quantity at what it cost: that puts it back on
+  hand and takes its cost out of cost of goods sold.
+- **What can't be refunded this way.** A draft or voided sales receipt (`409`), and
+  one in a foreign currency (`422`): the card refund pays back in the home currency
+  only.
+
 ### What a sales line carries
 
 Besides its quantity, price, account, item and tax codes, a line on an invoice,
@@ -1838,7 +2230,8 @@ and it is cleared, like any other optional field.
 | Field | On | Meaning |
 |---|---|---|
 | `line_discount_pct` | all four | A discount on this line: a percentage (0–100, up to 4 decimal places) of quantity × unit price, taken off before tax. On an invoice line with a markup it is taken on the marked-up amount. A line with a negative unit price takes no discount: the percentage is kept and returned, and `line_discount_cents` is 0. |
-| `line_discount_cents` | all four | The amount that percentage works out to. It is returned on every read, and accepted beside `line_discount_pct` so you can send a line back as you read it; the percentage is what is used. |
+| `line_discount_cents` | all four | The amount that percentage works out to. It is returned on every read, and accepted beside `line_discount_pct` so you can send a line back as you read it; the percentage is what is used. On its own, on an invoice, sales receipt or credit memo, it is a fixed amount off the line (see below). |
+| `tax_override_cents`, `secondary_tax_override_cents` | invoices, sales receipts, credit memos | The tax for the line's first and second tax code as it was charged, in place of the computed amount. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
 | `service_date` | all four | When the work or goods on the line were provided. |
 | `class_id`, `location_id` | all four | The class and location the line is tracked under. No endpoint lists classes or locations yet, so use ids read from lines that already have them. |
 | `line_markup_pct`, `line_markup_cents` | invoices | A markup added before the discount and tax: a percentage (up to 999.9999), and the amount it works out to, on the same terms as the discount. |
@@ -1850,12 +2243,22 @@ is worked out on that. An invoice also has a discount on the whole document:
 `document_discount_cents` the amount it works out to. It comes off `total_cents`,
 not `subtotal_cents`, and posts to Sales Discounts.
 
-**Discounts and markups are percentages.** That is how the web forms hold them, so
-an amount with no percentage (`line_discount_cents`, `line_markup_cents` or
-`document_discount_cents` above zero on its own) is a `422`: the web app could not
-show it, and saving the document there would drop it. For a fixed amount off, add a
-Discount item line (`item_id` of a Discount item, with `unit_price_cents`), or on an
-invoice or sales receipt a line with a negative `unit_price_cents`.
+**A discount as an amount.** An online shop's coupon is an amount off a line, and no
+percentage reproduces it to the cent. On an invoice, sales receipt or credit memo, send
+`line_discount_cents` with no `line_discount_pct` and that amount comes off the line
+before tax. It is never more than the line is worth, and a line that comes to zero or
+less takes none. It reads back with `line_discount_pct: null`, and the web forms show
+it under Disc % and keep it when the document is edited there. Send both and the
+percentage is the one used.
+
+**Where only a percentage is taken.** A sales order's line discount, an invoice line's
+markup and an invoice's own discount are percentages, because that is how their web
+forms hold them. An amount with no percentage there (`line_discount_cents` on a sales
+order, `line_markup_cents` or `document_discount_cents` above zero on its own) is a
+`422`: the web app could not show it, and saving the document there would drop it. For
+a fixed amount off, add a Discount item line (`item_id` of a Discount item, with
+`unit_price_cents`), or on an invoice or sales receipt a line with a negative
+`unit_price_cents`.
 
 A discount or markup applies to standard lines; a Subtotal, Discount or Payment item
 line ignores one sent with it.
@@ -1868,6 +2271,119 @@ sales order returns each line's quantity as `qty_ordered`, beside `qty_invoiced`
 Quantity × unit price can't come to more than 9,999,999,999.99 on one line, and a
 discount or markup percentage can't come to more than 21,474,836.47; either is a
 `422` naming the field.
+
+### Recording tax as it was charged
+
+An online shop has already charged its customer by the time the order reaches
+LineLedger. Worked out again from net prices, the tax can land a cent away from what
+the shop charged, and a price that includes tax may have no exact net price to send.
+Invoices, sales receipts and credit memos therefore take the shop's own figures, in
+three fields. Sales orders, and everything on the purchase side, are unchanged.
+
+- **`prices_include_tax`** on the document, default `false`. Each `unit_price_cents`
+  is the price the customer paid, tax included. A line's amount (quantity × price,
+  plus its markup, less its discount) is its `line_total_cents`, exactly. The tax is
+  taken out of it: the net is the amount ÷ (1 + the line's tax rates), rounded half up
+  to the cent, the tax is the rest, and two tax codes share it in proportion to their
+  rates: the second code's share is rounded to the cent, half up, and the first takes
+  what is left. (So where two equal rates split an odd number of cents, the extra cent
+  is the second's: 11.11 at 5% + 5% is 10.10 + 0.50 + 0.51.) To hold each tax to the
+  shop's own figure, state it. Subtotal and Discount item lines work on
+  the gross amounts, and so does an invoice's `document_discount_pct`. What is stored
+  and posted is what it always was: `line_subtotal_cents` is the net, and
+  `line_tax_cents` and `secondary_tax_cents` the tax. Reports and tax returns read
+  those, so they need nothing new. `amount_cents` is the gross amount, and the printed
+  document and the customer portal say "Prices include tax."
+- **`tax_override_cents`** and **`secondary_tax_override_cents`** on a line: the tax
+  for `tax_code_id` and for `secondary_tax_code_id`, to the cent, in place of the
+  computed amount. Where prices include tax, the net is then the line's amount less
+  the taxes. A stated tax needs its tax code on the same line, and that tax code needs
+  a tax agency, because the agency's payable account is where the tax is posted. It
+  takes the line's sign: zero or more on a line with a positive amount, zero or less
+  on a negative one (a Discount item line, a negative price, a credit memo's negative
+  quantity), and zero on a line that comes to nothing. Where prices include tax, the
+  two together can't be more than the line's amount. Anything else is a `422` on that
+  field. Zero is always allowed, so a connector can send the shop's tax for every line:
+  against a tax code it means the shop charged none, and on a line with no tax code it
+  is taken as nothing stated and reads back `null`.
+- **`line_discount_cents`** with no `line_discount_pct`: a coupon, as an amount off
+  the line ([above](#what-a-sales-line-carries)). Where prices include tax it includes
+  tax, like the price it comes off.
+
+All three come back on every read, so a document you read and send back stays as it
+was. On an update, a `prices_include_tax` you leave out keeps the document's setting,
+so a client written before the field existed can't flip a document and change every
+amount on it. A line's stated tax is a line field like any other: leave it out of an
+update and that line's tax is worked out from the rate again. In the web app, changing
+a line's quantity, price, discount or tax code has that line's tax worked out again;
+editing anything else keeps it, and so does ticking or clearing **Amounts include
+tax**, since what the shop charged is the same either way.
+
+A sales receipt that a deposit holds keeps its total (see
+[Sales receipts](#sales-receipts)), so a change to any of the three is a `422` when
+it would move the total and is accepted when it would not. A stated tax on a line
+whose price includes tax, for instance, only moves a cent between income and tax.
+
+An order for two mugs at 14.99 with a 3.00 coupon, plus 8.50 shipping, every price
+including 5% GST and 7% PST (tax code 19 here). The shop's own tax lines for the mugs
+are 1.21 and 1.68; it sent none for shipping:
+
+```bash
+curl -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-2001" \
+  -d '{
+    "sales_receipt_no": "WEB-2001",
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB2d",
+    "memo": "Online order #2001",
+    "prices_include_tax": true,
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":1499,"line_discount_cents":300,"account_id":34,"tax_code_id":1,"secondary_tax_code_id":19,"tax_override_cents":121,"secondary_tax_override_cents":168},
+      {"description":"Shipping","quantity":"1","unit_price_cents":850,"account_id":34,"tax_code_id":1,"secondary_tax_code_id":19}
+    ]
+  }'
+```
+
+```json
+{
+  "data": {
+    "id": 1,
+    "sales_receipt_no": "WEB-2001",
+    "contact_id": null,
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "deposit_id": null,
+    "payment_method_id": null,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB2d",
+    "status": "posted",
+    "subtotal_cents": 3168,
+    "tax_cents": 380,
+    "total_cents": 3548,
+    "prices_include_tax": true,
+    "currency_code": null,
+    "fx_rate": null,
+    "home_total_cents": null,
+    "memo": "Online order #2001",
+    "posted_at": "2026-12-18T22:45:15+00:00",
+    "journal_entry_id": 46,
+    "lines": [
+      {"id":1,"line_type":"standard","description":"Ceramic mug","service_date":null,"quantity":"2.0000","unit_price_cents":1499,"rate_pct":null,"line_discount_cents":300,"line_discount_pct":null,"amount_cents":2698,"account_id":34,"item_id":null,"tax_code_id":1,"secondary_tax_code_id":19,"class_id":null,"location_id":null,"fund_id":null,"line_subtotal_cents":2409,"line_tax_cents":121,"secondary_tax_cents":168,"tax_override_cents":121,"secondary_tax_override_cents":168,"line_total_cents":2698},
+      {"id":2,"line_type":"standard","description":"Shipping","service_date":null,"quantity":"1.0000","unit_price_cents":850,"rate_pct":null,"line_discount_cents":0,"line_discount_pct":null,"amount_cents":850,"account_id":34,"item_id":null,"tax_code_id":1,"secondary_tax_code_id":19,"class_id":null,"location_id":null,"fund_id":null,"line_subtotal_cents":759,"line_tax_cents":38,"secondary_tax_cents":53,"tax_override_cents":null,"secondary_tax_override_cents":null,"line_total_cents":850}
+    ],
+    "row_version": 3,
+    "created_at": "2026-12-18T22:45:15+00:00",
+    "updated_at": "2026-12-18T22:45:15+00:00"
+  }
+}
+```
+
+`total_cents` is what the card was charged: (2 × 14.99 − 3.00) + 8.50 = 35.48. The
+mugs carry the shop's 1.21 and 1.68 of tax (worked out here, the same 2.89 would have
+split 1.20 and 1.69), which leaves 24.09 as income. Shipping stated no tax, so its
+0.91 was taken out of the 8.50 at the two rates: 0.38 and 0.53. A credit memo takes
+the same three fields, so a return can be recorded in the terms of the sale.
 
 ### Cheques
 
@@ -2271,19 +2787,26 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 **If the server fails after your write was saved** (the process dies between
 saving the document and storing its response), LineLedger knows the write
 committed and never runs the request again: the key keeps answering `409`
-until it expires. Read the record — search by your reference or document number,
+until it expires. Read the record — filter by your document number or reference,
 below — to see what was saved before sending it again under a new key.
 
-**Without a key**, a retry may create a duplicate. The fallbacks still work:
-put your own reference in `memo` and search for it before retrying,
+**Without a key**, a retry may create a duplicate. The fallback still works: supply
+the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
+[§2.2](#22-document-numbers)) and filter the list by it before retrying
+([§2.1](#21-listing-filtering-sorting-pagination)). `0` means it isn't there:
 
 ```bash
-curl -s "https://your-host/api/v1/invoices?search=YOUR-REF-123" \
+curl -s "https://your-host/api/v1/invoices?invoice_no=WEB-1042" \
   -H "Authorization: Bearer $KEY" | jq '.meta.total'
 ```
 
-or supply the document number yourself (`invoice_no`, `bill_no`, `deposit_no`, … —
-[§2.2](#22-document-numbers)). Numbers are unique per organization, so a retry
+If you leave the number to the server, filter by your own `reference` on a receipt,
+sales receipt, bill payment or tax return payment, or by `vendor_reference` on a
+bill. A record with neither, such as a sales order, has only `memo`: put your
+reference there and `search` for it, then compare the whole memo, because `search`
+also matches part of a longer one.
+
+Numbers are unique per organization (`cheque_no` is not), so a retry
 that would create the document a second time fails with `422` on that field, and
 that `422` tells you the first attempt went through.
 
@@ -2357,6 +2880,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `403` | `insufficient-scope` | The key is valid but lacks the required scope. |
 | `403` | `insufficient-permission` | The key's creator may not do this in the organization. |
 | `403` | `organization-read-only` | The organization is read-only; its keys can only read. |
+| `404` | `connect-link-disabled` | `POST /connect/token` only: the connect link is turned off on this installation ([§1.4](#14-connect-link-a-key-without-copy-and-paste)). |
 | `404` | `not-found` | No such record **in this company** (also returned for a wrong-role contact). |
 | `405` | `method-not-allowed` | The path doesn't take this method. |
 | `409` | `already-posted` | The document is already posted. |
@@ -2383,8 +2907,9 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `422` | `idempotency-key-reused` | The `Idempotency-Key` was already used for a different request. |
 | `423` | `record-being-edited` | Someone is editing the record in the web app. Wait `Retry-After` seconds. |
 | `429` | `rate-limited` | Rate limit exceeded, or a batch with more operations than the key has left for the minute. Wait `Retry-After` seconds. |
-| `503` | `operation-not-run` | Only inside a batch's reply: the batch ran out of time before starting this operation. Nothing was changed; send it again in another batch. |
-| `503` | `http-error` | Another write wanted the same records at the same moment and the database stopped this one. Nothing is wrong with the request and nothing was saved. Wait `Retry-After` seconds and send the same request again, with the same `Idempotency-Key`: a `503` is never kept under it. |
+| `503` | `operation-not-run` | Only inside a batch's reply: the batch ran out of time, or its answers reached 16 MB, before starting this operation. Nothing was changed; send it again in another batch, without the operations that ran. |
+| `422` | `response-too-large` | Only inside a batch's reply: this operation's own answer is over 16 MB, so it was left out. Send it as a request of its own. An operation that was refused keeps its own status here instead of `422`. |
+| `503` | `http-error` | Another write wanted the same records at the same moment, or changed the record in the URL while this one waited its turn ([§2.4](#24-versions-etag-and-if-match)), so this one was stopped. Nothing is wrong with the request and nothing was saved. Wait `Retry-After` seconds and send the same request again, with the same `Idempotency-Key`: a `503` is never kept under it. |
 | `500` | `internal-error` | Unexpected server error. `detail` is deliberately generic. |
 
 Another status not listed here (a `413` from a proxy-sized body, say) comes as
@@ -2410,6 +2935,8 @@ Laravel's `message` and `errors`, inside the problem:
 Common causes:
 
 - Missing required field.
+- A list longer than its limit (`maxItems` in the spec: 1,000 `lines` or
+  `applications`). `errors` then names the list and nothing inside it.
 - A foreign key from a **different company** (`contact_id`, `account_id`,
   `tax_code_id`, `terms_id`, `item_id`, `payment_method_id`,
   `deposit_to_account_id`). Every `*_id` is validated against the calling key's

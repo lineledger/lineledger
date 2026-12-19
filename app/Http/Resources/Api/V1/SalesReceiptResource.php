@@ -2,7 +2,10 @@
 
 namespace App\Http\Resources\Api\V1;
 
+use App\Enums\ReceiptStatus;
 use App\Http\Resources\Api\V1\Concerns\HasVersionFields;
+use App\Models\CreditMemo;
+use App\Models\CustomerReceipt;
 use App\Models\SalesReceipt;
 use App\Support\Currency;
 use App\Support\Sales\DocumentLineSequence;
@@ -17,17 +20,21 @@ class SalesReceiptResource extends JsonResource
     use HasVersionFields;
 
     /**
-     * Eager-load these before building the resource: the lines, and the
-     * deposit line deposit_id is read from.
+     * Eager-load these before building the resource: the lines, the deposit
+     * line deposit_id is read from, and the refunds (each credit memo with
+     * the card refunds that pay it back) refunded_cents and refunds are read
+     * from.
      */
-    public const RELATIONS = ['lines', 'holdingDepositLine'];
+    public const RELATIONS = ['lines', 'holdingDepositLine', 'refundCreditMemos.refundReceipts'];
 
     /**
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array
     {
-        $lineAmounts = DocumentLineSequence::amounts($this->lines);
+        // Where prices include tax, a line's printed amount is the gross one
+        // its price multiplies out to.
+        $lineAmounts = DocumentLineSequence::amounts($this->lines, withTax: (bool) $this->prices_include_tax);
 
         return [
             'id' => $this->id,
@@ -46,6 +53,25 @@ class SalesReceiptResource extends JsonResource
             'subtotal_cents' => (int) $this->subtotal_cents,
             'tax_cents' => (int) $this->tax_cents,
             'total_cents' => (int) $this->total_cents,
+            // Read-only: what the refunds of this receipt that stand come to
+            // (POST …/refund), and each of them: its credit memo, and the card
+            // refund that paid it back (null once that refund is voided).
+            // Void credit memos are left out. While a refund stands the
+            // receipt can't be voided and its total can't go below it.
+            'refunded_cents' => $this->refundedCents(),
+            'refunds' => $this->refundCreditMemos->map(fn (CreditMemo $creditMemo): array => [
+                'credit_memo_id' => $creditMemo->id,
+                'credit_memo_no' => $creditMemo->credit_memo_no,
+                'total_cents' => (int) $creditMemo->total_cents,
+                'receipt_id' => $creditMemo->refundReceipts
+                    ->reject(fn (CustomerReceipt $refund): bool => $refund->status === ReceiptStatus::Void)
+                    ->sortBy('id')
+                    ->first()?->id,
+            ])->values()->all(),
+            // The lines' prices are gross and the tax was taken out of them:
+            // unit_price_cents and amount_cents then include tax, while
+            // line_subtotal_cents stays the net.
+            'prices_include_tax' => (bool) $this->prices_include_tax,
             // A foreign-currency receipt: its currency, the rate it converts
             // at (sent with it, or the rate on file locked at first post) and
             // the home value that gives. All null on a home-currency receipt.
@@ -64,7 +90,8 @@ class SalesReceiptResource extends JsonResource
                 'unit_price_cents' => (int) $line->unit_price_cents,
                 'rate_pct' => $line->rate_pct !== null ? (string) $line->rate_pct : null,
                 // The line's own discount, already taken off line_subtotal_cents:
-                // the amount, and the percentage it came from when one was given.
+                // the amount, and the percentage it came from when one was given
+                // (null for a fixed amount off).
                 'line_discount_cents' => (int) $line->line_discount_cents,
                 'line_discount_pct' => $line->line_discount_pct !== null ? (string) $line->line_discount_pct : null,
                 'amount_cents' => $lineAmounts[$index],
@@ -78,6 +105,10 @@ class SalesReceiptResource extends JsonResource
                 'line_subtotal_cents' => (int) $line->line_subtotal_cents,
                 'line_tax_cents' => (int) $line->line_tax_cents,
                 'secondary_tax_cents' => (int) $line->secondary_tax_cents,
+                // The tax stated for the line's first / second tax code in place
+                // of the computed amount; null where the tax was worked out.
+                'tax_override_cents' => $line->tax_override_cents !== null ? (int) $line->tax_override_cents : null,
+                'secondary_tax_override_cents' => $line->secondary_tax_override_cents !== null ? (int) $line->secondary_tax_override_cents : null,
                 'line_total_cents' => (int) $line->line_total_cents,
             ])->all(),
             ...$this->versionFields(),

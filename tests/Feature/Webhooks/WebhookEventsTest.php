@@ -567,7 +567,7 @@ it('sends an endpoint only events about resources whoever set it up may view', f
 });
 
 it('sends an endpoint registered with an API key only what that key\'s scopes cover', function () {
-    ['key' => $salesKey] = CompanyApiKey::mint($this->company, 'Sales plug-in', $this->owner->id, ['customers:read', 'settings:write']);
+    ['key' => $salesKey] = CompanyApiKey::mint($this->company, 'Sales plug-in', $this->owner->id, ['customers:read', 'webhook-endpoints:write']);
     $registered = makeWebhookEndpoint($this->company, ['created_by_user_id' => $this->owner->id, 'created_by_api_key_id' => $salesKey->id, 'url' => 'https://hooks.example.com/plug-in']);
 
     $this->postJson('/api/v1/invoices', webhookInvoiceBody($this), $this->h)->assertCreated();

@@ -17,6 +17,10 @@ use App\Support\Money;
  * on the document ("Airfare for the family" on a generic disbursement item).
  * Amounts are in the document's currency; JSON amounts are exact decimal
  * strings ("3495.00"), never floats.
+ *
+ * On a document whose prices include tax ($pricesIncludeTax), a line's unit
+ * price and amount are the gross ones, and its text row says so, so that
+ * quantity × price still equals the amount shown.
  */
 final class DocumentLinePresenter
 {
@@ -27,13 +31,13 @@ final class DocumentLinePresenter
      */
     public const RELATIONS = ['item', 'account', 'taxCode', 'secondaryTaxCode', 'classification', 'location'];
 
-    public function __construct(private readonly string $currency) {}
+    public function __construct(private readonly string $currency, private readonly bool $pricesIncludeTax = false) {}
 
     /**
      * @return array{
      *   line: int, line_type: string, rate_pct: ?string, description: string, item: ?string, item_id: ?int, sku: ?string,
      *   quantity: string, unit_price: string, discount: ?string, amount: string,
-     *   tax_codes: list<string>, tax_flags: string, tax: string, total: string,
+     *   tax_codes: list<string>, tax_flags: string, tax: string, tax_as_charged: bool, total: string,
      *   account: ?string, account_id: ?int, section: string, class: ?string, location: ?string,
      * }
      */
@@ -59,6 +63,9 @@ final class DocumentLinePresenter
             'tax_codes' => $this->taxCodes($line),
             'tax_flags' => TaxFlags::for($line->taxCode, $line->secondaryTaxCode),
             'tax' => $this->decimal($this->taxCents($line)),
+            // The tax was stated for the line (a sale another system already
+            // taxed) rather than worked out from the rate.
+            'tax_as_charged' => $line->getAttribute('tax_override_cents') !== null || $line->getAttribute('secondary_tax_override_cents') !== null,
             'total' => $this->decimal((int) $line->line_total_cents),
             'account' => $line->account !== null ? trim("{$line->account->code} {$line->account->name}") : null,
             'account_id' => $line->account_id,
@@ -84,9 +91,13 @@ final class DocumentLinePresenter
             return sprintf('%d. Payment received at the time of sale: %s — %s | account: %s', $number, $row['description'], $this->format(abs((int) $line->unit_price_cents)), $row['account'] ?? '—');
         }
 
+        // What quantity × price comes to: the pre-tax amount, or the gross one
+        // where prices include tax.
+        $extended = (int) ($this->pricesIncludeTax ? $line->line_total_cents : $line->line_subtotal_cents);
+
         if ($type === DocumentLineType::Discount && $row['rate_pct'] !== null) {
             return implode(' | ', [
-                sprintf('%d. Discount %s — %s%% of the line above = %s', $number, $row['description'], $row['rate_pct'], $this->format((int) $line->line_subtotal_cents)),
+                sprintf('%d. Discount %s — %s%% of the line above = %s', $number, $row['description'], $row['rate_pct'], $this->format($extended)).$this->taxNote($line, $row),
                 ($row['tax_codes'] === [] ? 'no tax' : implode(', ', $row['tax_codes'])).' ('.$row['tax_flags'].')',
                 'account: '.($row['account'] ?? '—'),
             ]);
@@ -98,12 +109,14 @@ final class DocumentLinePresenter
             $row['description'],
             $row['quantity'],
             $this->format((int) $line->unit_price_cents),
-            $this->format((int) $line->line_subtotal_cents),
+            $this->format($extended),
         )];
 
         if ($row['discount'] !== null) {
             $parts[0] .= ' (after a '.$this->format((int) $line->line_discount_cents).' discount)';
         }
+
+        $parts[0] .= $this->taxNote($line, $row);
 
         $parts[] = ($row['tax_codes'] === [] ? 'no tax' : implode(', ', $row['tax_codes'])).' ('.$row['tax_flags'].')';
 
@@ -124,6 +137,25 @@ final class DocumentLinePresenter
         }
 
         return implode(' | ', $parts);
+    }
+
+    /**
+     * What a text row adds about the line's tax: that the amount includes it
+     * (prices that include tax), and that it is the tax as charged rather
+     * than worked out. Empty for an ordinary line.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function taxNote(InvoiceLine|BillLine $line, array $row): string
+    {
+        $tax = $this->format($this->taxCents($line));
+
+        return match (true) {
+            $this->pricesIncludeTax && $row['tax_as_charged'] => " (including {$tax} tax, as charged)",
+            $this->pricesIncludeTax => " (including {$tax} tax)",
+            $row['tax_as_charged'] => " (tax {$tax}, as charged)",
+            default => '',
+        };
     }
 
     /**

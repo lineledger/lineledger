@@ -37,10 +37,11 @@ final class RedeliverWebhook
 
         $company = Company::query()->findOrFail($endpoint->company_id);
 
-        if ($delivery->resource !== null && ! in_array($delivery->resource, $this->deliveries->readableResources($endpoint, $company), true)) {
-            throw new WebhookSendRefused(__('This endpoint is no longer sent events about :resource, because whoever set it up can\'t read them.', [
-                'resource' => $delivery->resource,
-            ]));
+        // Asked again when it is sent; asked here so the person is told at once.
+        $refusal = $this->deliveries->refusal($endpoint, $delivery->resource, $company);
+
+        if ($refusal !== null) {
+            throw new WebhookSendRefused($refusal);
         }
 
         $this->deliveries->countManualSend((int) $endpoint->company_id);
