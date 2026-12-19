@@ -707,7 +707,7 @@ paths:
       operationId: updateSalesReceipt
       tags: [Sales]
       summary: Update a draft / repost a posted sales receipt
-      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored, and contact_id, payment_method_id, reference or memo left out is cleared. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another. While a deposit holds the receipt (deposit_id), a new total or another deposit_to_account_id is a 422 naming the deposit; anything else can still change."
+      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored, and contact_id, payment_method_id, reference or memo left out is cleared. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another. While a deposit holds the receipt (deposit_id), a new total or another deposit_to_account_id is a 422 naming the deposit; anything else can still change. Once part of the receipt has been refunded (refunded_cents), a total below that is a 422 naming the credit memo, and so is a receipt_date after the date of a refund."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/SalesReceipt' }
@@ -726,6 +726,7 @@ paths:
       operationId: deleteSalesReceipt
       tags: [Sales]
       summary: "Delete (?permanent=true) or void a posted sales receipt, or delete a draft"
+      description: "A receipt with a refund that stands (refunds is not empty) can't be voided: 422 naming the credit memo. With ?permanent=true the delete is refused (409, with the reasons) while any credit memo made by refunding the receipt still exists, void or not: delete its refund receipt, then the credit memo, first."
       parameters: [$ref: '#/components/parameters/permanent', $ref: '#/components/parameters/IfMatch']
       responses:
         '200': { $ref: '#/components/responses/SalesReceipt' }
@@ -765,12 +766,34 @@ paths:
       operationId: voidSalesReceipt
       tags: [Sales]
       summary: Void a posted document with a reversing journal entry (409 for a draft or one already voided)
-      description: "While a deposit holds the receipt (deposit_id is set) the void is refused with a 422 naming the deposit: its entry has already moved the money to the bank. Remove the receipt from the deposit, or delete the deposit, first. The same applies to voiding it with DELETE."
+      description: "While a deposit holds the receipt (deposit_id is set) the void is refused with a 422 naming the deposit: its entry has already moved the money to the bank. Remove the receipt from the deposit, or delete the deposit, first. A receipt with a refund that stands (refunds is not empty) is refused the same way, with a 422 naming the credit memo: void the refund receipt (POST /receipts/{id}/void), then the credit memo (POST /credit-memos/{id}/void), and the sales receipt can be voided again. The same applies to voiding it with DELETE."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
       responses:
         '200': { $ref: '#/components/responses/SalesReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '412': { $ref: '#/components/responses/PreconditionFailed' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /sales-receipts/{salesReceipt}/refund:
+    parameters: [{ $ref: '#/components/parameters/salesReceipt' }]
+    post:
+      operationId: refundSalesReceipt
+      tags: [Sales]
+      summary: Refund a posted sales receipt, whole or in part
+      description: "Gives money back for a posted sales receipt in one call. One transaction writes and posts two documents: a credit memo for what is refunded, tied to the receipt by its sales_receipt_id, and a card refund that pays that credit memo back in full (a customer receipt with a negative amount, out of deposit_to_account_id). Between them the refunded income and tax come back out, the money leaves the account, and the customer's receivable ends where it began. Leave lines out to refund the whole receipt (null or an empty list is a 422): the credit memo takes the receipt's own lines, so it comes to the receipt's total to the cent. That is allowed only while nothing has been refunded yet. Send lines to refund part of it: they are credited exactly as sent, priced the way the receipt's lines are, and may not come to more than total_cents less refunded_cents (a 422 on lines). A receipt with no customer needs contact_id, because a credit memo is recorded against a customer. Only a posted receipt can be refunded (409 for a draft or a voided one), and a foreign-currency receipt can't be refunded this way yet (422). A deposit that holds the receipt doesn't stop a refund. Only refunds made here count in refunded_cents: a credit memo created with POST /credit-memos is never tied to the receipt, so don't refund a sale both ways. Stock is not moved, as for any credit memo: record a stock adjustment for goods that come back. The key needs sales-receipts:write and no other scope, so any key with it can refund: post a credit memo and pay money out of a bank account. The person who created the key needs Modify on sales receipts, Create on credit memos and Create on receipts (403 otherwise). If-Match and the edit lock (423) are checked against the sales receipt, whose row_version moves with every refund. Returns the credit memo and the refund receipt."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/IfMatch' }
+      requestBody: { $ref: '#/components/requestBodies/SalesReceiptRefund' }
+      responses:
+        '201': { $ref: '#/components/responses/SalesReceiptRefund' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -839,6 +862,7 @@ paths:
       operationId: updateCreditMemo
       tags: [Sales]
       summary: Update / repost a credit memo
+      description: "A full update: send the whole header and every line, as you read them. A posted credit memo is reposted. While a refund of it stands (a draft refund cheque counts), a total below what was refunded is a 422, and so is another contact_id: the refund pays back this customer's credit. Remove the refund first. The credit memo of a refunded sales receipt (sales_receipt_id) also can't be raised past what that sale has left to refund, nor dated before the sale."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemo' }
@@ -3650,7 +3674,8 @@ components:
         quantity MAY BE NEGATIVE — a line that re-charges the customer inside the
         credit, such as a substituted service, so Sales by Item counts it as sold
         — but not zero; unit_price_cents stays at 0 or above (except on a Discount
-        item line, returned with a negative price). The lines as a whole
+        item line, returned with a negative price, and on the credit memo of a
+        refunded sales receipt). The lines as a whole
         must still net to a total greater than zero; a payload whose lines net to
         zero or less is refused with 422. A leg that nets negative is posted as a
         credit to its account.
@@ -3663,7 +3688,7 @@ components:
         description: { type: [string, "null"], maxLength: 1000 }
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, not zero, between -1,000,000 and 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 either way (a 422 on quantity)." }
-        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "0 or more. A Discount item line is the exception: its amount off is returned as a negative price and may be sent back that way (either sign is taken as an amount off)." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "0 or more. A Discount item line is the exception: its amount off is returned as a negative price and may be sent back that way (either sign is taken as an amount off). So is a line of a credit memo that refunds a sales receipt (sales_receipt_id), when that credit memo is updated: it may carry the sale's negative coupon or gift-card lines, as it returns them." }
         line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
         line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         account_id: { type: [integer, "null"], description: "Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
@@ -4011,6 +4036,8 @@ components:
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
         total_cents: { type: integer, description: "What the customer paid, in the receipt's currency." }
+        refunded_cents: { type: integer, description: "Read-only. What the refunds of this receipt that stand come to (POST /sales-receipts/{id}/refund): the total of each credit memo in refunds. 0 when nothing has been refunded. A new refund can be for at most total_cents less this. row_version moves whenever it changes." }
+        refunds: { type: array, description: "Read-only. The refunds of this receipt that stand, oldest first; empty when there are none. A refund stops standing when its credit memo is voided or deleted. While the list is not empty the receipt can't be voided, and its total can't be edited below refunded_cents.", items: { $ref: '#/components/schemas/SalesReceiptRefundSummary' } }
         prices_include_tax: { type: boolean, description: "Whether the lines' prices include tax. When true, each line's unit_price_cents is the price including tax and its amount_cents the gross amount; the tax was taken out of the line's amount rather than added to it, so line_total_cents is exactly what the price multiplies out to. line_subtotal_cents (the net), the tax fields and the document's subtotal_cents, tax_cents and total_cents mean what they always do." }
         currency_code: { type: [string, "null"], description: "The receipt's currency when it is a foreign one, fixed when the receipt is created; null for the home currency." }
         fx_rate: { type: [string, "null"], description: "On a foreign-currency receipt: the rate it converts at, home units per 1 foreign unit, e.g. \"1.38\". The rate sent as fx_rate, or else the rate on file for receipt_date, locked the first time the receipt posts. Null on a home-currency receipt and on a draft with no rate yet." }
@@ -4038,6 +4065,33 @@ components:
         currency_code: { type: [string, "null"], minLength: 3, maxLength: 3, description: "The receipt's currency: the home currency or a foreign currency the organization has turned on (422 otherwise). Left out, it is the customer's currency, or the home currency when there is no customer. Fixed once the receipt exists: an update may send the same code back, and another is a 422." }
         fx_rate: { type: [string, number, "null"], description: "Only for a receipt in a foreign currency: its own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this receipt alone and never changes the organization's exchange rates. Left out or null on create, the receipt takes the rate on file for receipt_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when receipt_date changes; sent on update, it replaces the saved rate and a posted receipt is reposted at it. 422 on a home-currency receipt, and 422 for a different rate while a deposit holds the receipt." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesReceiptLineInput' } }
+    SalesReceiptRefundInput:
+      type: object
+      required: [refund_date]
+      properties:
+        refund_date: { type: string, format: date, description: "The date of the credit memo and of the refund receipt. Not before the sales receipt's receipt_date." }
+        lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/SalesReceiptLineInput' }, description: "What to refund, as lines shaped like a sales receipt's. Leave it out to refund the whole receipt, which works only while refunded_cents is 0. Only a missing lines means that: null, an empty string and an empty list are a 422, so a client that lost its lines doesn't refund the whole sale. The lines are credited exactly as sent: nothing is worked out from the receipt's own lines, so send each line's tax_override_cents and line_discount_cents as the part refunded needs them. They are priced as the receipt's lines are: where the receipt's prices_include_tax is true, unit_price_cents here includes tax too. Together they must come to more than zero and to no more than the receipt's total_cents less its refunded_cents (422 on lines)." }
+        contact_id: { type: [integer, "null"], description: "The customer the credit memo and the refund are recorded against. Required when the sales receipt has no customer (422 without it). When the receipt has one, leave it out or send the same id: another customer is a 422." }
+        deposit_to_account_id: { type: [integer, "null"], description: "The home-currency Bank or Undeposited Funds account the money is paid out of. Left out, it is the account the sale was received into, so a sale received into Undeposited Funds and its refund net out on the next deposit, the way a card payout arrives." }
+        payment_method_id: { type: [integer, "null"], description: "Left out, the sales receipt's own." }
+        reference: { type: [string, "null"], maxLength: 100, description: "The refund's own reference, such as the payment processor's refund id. Kept on the refund receipt." }
+        memo: { type: [string, "null"], description: "Kept on both documents. Omit for \"Refund of sales receipt <sales_receipt_no>\"." }
+        credit_memo_no: { type: [string, "null"], maxLength: 40, description: "Number for the credit memo that is created; must be unique within the organization. Omit for the next number in sequence." }
+        receipt_no: { type: [string, "null"], maxLength: 40, description: "Number for the refund receipt that is created; must be unique within the organization. Omit for the next number in sequence." }
+    SalesReceiptRefundSummary:
+      type: object
+      description: One refund of a sales receipt, as the receipt lists it.
+      properties:
+        credit_memo_id: { type: integer, description: "The credit memo for what was refunded (GET /credit-memos/{id})." }
+        credit_memo_no: { type: string }
+        total_cents: { type: integer, description: "What the credit memo comes to: this refund's share of refunded_cents." }
+        receipt_id: { type: [integer, "null"], description: "The card refund that paid the credit memo back, a customer receipt with a negative amount (GET /receipts/{id}). Null when no card refund stands, because the one made with the credit memo has been voided: the credit memo is then credit on the customer's account until it is voided too, or refunded again with POST /credit-memos/{id}/refund (a refund by cheque, made in the web app, is not listed here)." }
+    SalesReceiptRefund:
+      type: object
+      description: "The two documents a refund of a sales receipt writes, both posted."
+      properties:
+        credit_memo: { $ref: '#/components/schemas/CreditMemo' }
+        receipt: { $ref: '#/components/schemas/Receipt' }
 
     # ---- Credit memos ---------------------------------------------------
     CreditMemo:
@@ -4046,6 +4100,7 @@ components:
         id: { type: integer }
         credit_memo_no: { type: string }
         contact_id: { type: integer }
+        sales_receipt_id: { type: [integer, "null"], description: "Read-only. The sales receipt this credit memo refunds, when it was made by POST /sales-receipts/{id}/refund; null for any other credit memo. Such a credit memo's total can't be edited above what that sale has left to refund (422)." }
         sales_rep_id: { type: [integer, "null"] }
         credit_memo_date: { type: string, format: date }
         status: { type: string, enum: [draft, posted, void] }
@@ -5516,6 +5571,7 @@ components:
     Invoice: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceInput' }, examples: { default: { $ref: '#/components/examples/InvoiceRequest' } } } } }
     Receipt: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReceiptInput' }, examples: { default: { $ref: '#/components/examples/ReceiptRequest' } } } } }
     SalesReceipt: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesReceiptInput' }, examples: { default: { $ref: '#/components/examples/SalesReceiptRequest' } } } } }
+    SalesReceiptRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SalesReceiptRefundInput' }, examples: { default: { $ref: '#/components/examples/SalesReceiptRefundRequest' }, partial: { $ref: '#/components/examples/SalesReceiptPartRefundRequest' } } } } }
     CreditMemo: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreditMemoInput' }, examples: { default: { $ref: '#/components/examples/CreditMemoRequest' } } } } }
     CreditMemoRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CreditMemoRefundInput' }, examples: { default: { $ref: '#/components/examples/CreditMemoRefundRequest' } } } } }
     InvoiceRefund: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/InvoiceRefundInput' }, examples: { default: { $ref: '#/components/examples/InvoiceRefundRequest' } } } } }
@@ -6077,6 +6133,8 @@ components:
           subtotal_cents: 5520
           tax_cents: 276
           total_cents: 5796
+          refunded_cents: 0
+          refunds: []
           prices_include_tax: false
           currency_code: null
           fx_rate: null
@@ -6134,6 +6192,102 @@ components:
           row_version: 4
           created_at: '2026-12-18T20:50:42+00:00'
           updated_at: '2026-12-18T20:50:58+00:00'
+    SalesReceiptRefundResponse:
+      summary: The credit memo and the refund receipt for a whole refund of sales receipt WEB-1042
+      value:
+        data:
+          credit_memo:
+            id: 2
+            credit_memo_no: CM-000002
+            contact_id: 1
+            sales_receipt_id: 1
+            sales_rep_id: null
+            credit_memo_date: '2026-12-15'
+            status: posted
+            subtotal_cents: 5520
+            tax_cents: 276
+            total_cents: 5796
+            prices_include_tax: false
+            currency_code: null
+            fx_rate: null
+            home_total_cents: null
+            memo: Refund of sales receipt WEB-1042
+            posted_at: '2026-12-19T02:08:18+00:00'
+            journal_entry_id: 19
+            lines:
+              - id: 2
+                line_type: standard
+                description: Ceramic mug
+                service_date: null
+                quantity: '2.0000'
+                unit_price_cents: 2400
+                rate_pct: null
+                line_discount_cents: 480
+                line_discount_pct: '10.0000'
+                amount_cents: 4320
+                account_id: 34
+                item_id: null
+                tax_code_id: 1
+                secondary_tax_code_id: null
+                class_id: null
+                location_id: null
+                line_subtotal_cents: 4320
+                line_tax_cents: 216
+                secondary_tax_cents: 0
+                tax_override_cents: null
+                secondary_tax_override_cents: null
+                line_total_cents: 4536
+              - id: 3
+                line_type: standard
+                description: Shipping
+                service_date: null
+                quantity: '1.0000'
+                unit_price_cents: 1200
+                rate_pct: null
+                line_discount_cents: 0
+                line_discount_pct: null
+                amount_cents: 1200
+                account_id: 34
+                item_id: null
+                tax_code_id: 1
+                secondary_tax_code_id: null
+                class_id: null
+                location_id: null
+                line_subtotal_cents: 1200
+                line_tax_cents: 60
+                secondary_tax_cents: 0
+                tax_override_cents: null
+                secondary_tax_override_cents: null
+                line_total_cents: 1260
+            row_version: 4
+            created_at: '2026-12-19T02:08:18+00:00'
+            updated_at: '2026-12-19T02:08:18+00:00'
+          receipt:
+            id: 2
+            receipt_no: REC-000002
+            contact_id: 1
+            receipt_date: '2026-12-15'
+            deposit_to_account_id: 4
+            deposit_id: null
+            payment_method_id: 6
+            reference: re_3QXk2eLkdIwHu7ix1mN4pQ7r
+            amount_cents: -5796
+            currency_code: null
+            fx_rate: null
+            home_amount_cents: null
+            unapplied_cents: 0
+            refunded_cents: 0
+            credit_memo_id: 2
+            refunded_receipt_id: null
+            from_invoice_id: null
+            memo: Refund of sales receipt WEB-1042
+            status: posted
+            posted_at: '2026-12-19T02:08:18+00:00'
+            journal_entry_id: 20
+            applications: []
+            row_version: 2
+            created_at: '2026-12-19T02:08:18+00:00'
+            updated_at: '2026-12-19T02:08:18+00:00'
     SalesReceiptCollectionResponse:
       summary: One page of sales receipts
       value:
@@ -6150,6 +6304,8 @@ components:
             subtotal_cents: 5520
             tax_cents: 276
             total_cents: 5796
+            refunded_cents: 0
+            refunds: []
             prices_include_tax: false
             currency_code: null
             fx_rate: null
@@ -6240,6 +6396,7 @@ components:
           id: 1
           credit_memo_no: CM-000001
           contact_id: 2
+          sales_receipt_id: null
           sales_rep_id: null
           credit_memo_date: '2026-12-10'
           status: posted
@@ -6276,6 +6433,7 @@ components:
           - id: 1
             credit_memo_no: CM-000001
             contact_id: 2
+            sales_receipt_id: null
             sales_rep_id: null
             credit_memo_date: '2026-12-10'
             status: posted
@@ -7957,6 +8115,25 @@ components:
             unit_price_cents: 1200
             account_id: 34
             tax_code_id: 1
+    SalesReceiptRefundRequest:
+      summary: 'Request body: refund a whole sales receipt (this one has no customer, so the refund names one)'
+      value:
+        refund_date: '2026-12-15'
+        contact_id: 1
+        reference: re_3QXk2eLkdIwHu7ix1mN4pQ7r
+    SalesReceiptPartRefundRequest:
+      summary: 'Request body: refund one of the two mugs on the sales receipt'
+      value:
+        refund_date: '2026-12-15'
+        contact_id: 1
+        reference: re_3QXk2eLkdIwHu7ix1mN4pQ7r
+        lines:
+          - description: Ceramic mug
+            quantity: '1'
+            unit_price_cents: 2400
+            line_discount_pct: '10'
+            account_id: 34
+            tax_code_id: 1
     CreditMemoRequest:
       summary: 'Request body: credit memo'
       value:
@@ -8711,6 +8888,7 @@ components:
     Receipt: { description: "A customer receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/Receipt' } } }, examples: { default: { $ref: '#/components/examples/ReceiptResponse' } } } } }
     ReceiptCollection: { description: "A paginated list of receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Receipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/ReceiptCollectionResponse' } } } } }
     SalesReceipt: { description: "A sales receipt.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesReceipt' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptResponse' } } } } }
+    SalesReceiptRefund: { description: "The credit memo and the refund receipt a refund of a sales receipt wrote.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SalesReceiptRefund' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptRefundResponse' } } } } }
     SalesReceiptCollection: { description: "A paginated list of sales receipts.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/SalesReceipt' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/SalesReceiptCollectionResponse' } } } } }
     CreditMemo: { description: "A credit memo.", headers: { Idempotent-Replayed: { $ref: '#/components/headers/IdempotentReplayed' }, ETag: { $ref: '#/components/headers/ETag' } }, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/CreditMemo' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoResponse' } } } } }
     CreditMemoCollection: { description: "A paginated list of credit memos.", content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/CreditMemo' } }, meta: { $ref: '#/components/schemas/PaginationMeta' }, links: { $ref: '#/components/schemas/PaginationLinks' } } }, examples: { default: { $ref: '#/components/examples/CreditMemoCollectionResponse' } } } } }

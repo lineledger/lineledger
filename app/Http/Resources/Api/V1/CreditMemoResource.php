@@ -29,6 +29,9 @@ class CreditMemoResource extends JsonResource
             'id' => $this->id,
             'credit_memo_no' => $this->credit_memo_no,
             'contact_id' => $this->contact_id,
+            // Read-only: the sales receipt this credit memo refunds, when it
+            // was made by POST /sales-receipts/{id}/refund; null otherwise.
+            'sales_receipt_id' => $this->sales_receipt_id,
             'sales_rep_id' => $this->sales_rep_id,
             'credit_memo_date' => optional($this->credit_memo_date)->toDateString(),
             'status' => $this->status?->value,

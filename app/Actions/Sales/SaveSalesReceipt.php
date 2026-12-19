@@ -13,6 +13,7 @@ use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptPoster;
+use App\Services\Posting\SalesReceiptRefunds;
 use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
@@ -57,6 +58,7 @@ final class SaveSalesReceipt
         protected DocumentNumberGenerator $numbers,
         protected FixedExchangeRate $fixedRates,
         protected DepositedReceipts $depositedReceipts,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
         protected ReceiptRowLocks $locks,
     ) {}
 
@@ -149,6 +151,12 @@ final class SaveSalesReceipt
             // deposit banking another amount than the receipt's writes nothing.
             if ($existing) {
                 $this->depositedReceipts->ensureUnchangedWhileHeld($receipt, $totalBefore, $accountBefore);
+
+                // Nor may it shrink below what has been refunded from it: the
+                // refunds would pay back more than the sale took in. Nor move
+                // past the day it was refunded.
+                $this->salesReceiptRefunds->ensureTotalCoversRefunds($receipt);
+                $this->salesReceiptRefunds->ensureNotDatedAfterRefunds($receipt);
             }
 
             return $receipt;

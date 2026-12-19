@@ -7,6 +7,7 @@ use App\Actions\Inventory\SaveStockAdjustment;
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\Purchasing\SaveBill;
 use App\Actions\Purchasing\SaveExpense;
+use App\Actions\Sales\RefundSalesReceipt;
 use App\Actions\Sales\SaveCreditMemo;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SaveSalesReceipt;
@@ -15,6 +16,7 @@ use App\Enums\AccountType;
 use App\Enums\CostingMethod;
 use App\Enums\EstimateResponse;
 use App\Enums\FlatRateTreatment;
+use App\Enums\FundType;
 use App\Enums\ItemType;
 use App\Enums\SalesTaxBucket;
 use App\Enums\StatementLineMatchStatus;
@@ -35,6 +37,7 @@ use App\Models\Contact;
 use App\Models\DocumentFolder;
 use App\Models\Estimate;
 use App\Models\EstimateEmail;
+use App\Models\Fund;
 use App\Models\InboxItem;
 use App\Models\Invoice;
 use App\Models\Item;
@@ -97,6 +100,9 @@ use Illuminate\Support\Facades\Storage;
  *  - tax as an online shop charged it: an invoice, a sales receipt and a credit
  *    memo whose prices include tax, with a tax amount stated on a line (one of
  *    them negative, one zero) and a line discount that is an amount;
+ *  - a sales receipt refunded in part: the refund's credit memo names the
+ *    receipt it gives back (credit_memos.sales_receipt_id), keeps a fund on its
+ *    line, and is paid back by a negative customer receipt that names it;
  *  - an API key an app collected through the connect link, which records the
  *    host it was sent to (the key itself comes back revoked, as every key does).
  *
@@ -128,6 +134,7 @@ final class AdversarialBackupFixture
             self::businessUse($company, $ctx);
             self::emailedEstimate($company, $owner);
             self::taxAsCharged($ctx);
+            self::refundedSalesReceipt($ctx);
             self::connectedApiKey($company, $owner);
         } finally {
             Auth::logout();
@@ -344,6 +351,38 @@ final class AdversarialBackupFixture
             ],
         ]);
         app(CreditMemoPoster::class)->post($memo);
+    }
+
+    /**
+     * A sales receipt with one of its two lines refunded through
+     * RefundSalesReceipt: a posted credit memo that names the receipt, with
+     * the fund of the line it gives back, and the card refund that pays it.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function refundedSalesReceipt(array $ctx): void
+    {
+        $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail();
+        $fund = Fund::query()->create(['name' => 'Backup Refund Fund', 'fund_type' => FundType::Restricted, 'is_default' => false, 'is_active' => true]);
+        $line = ['account_id' => $ctx['revenue']->id, 'quantity' => 1, 'fund_id' => $fund->id];
+
+        $receipt = app(SaveSalesReceipt::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'receipt_date' => now()->subDays(3)->toDateString(),
+            'deposit_to_account_id' => $undeposited->id,
+            'reference' => 'ch_backup_refunded',
+            'lines' => [
+                [...$line, 'description' => 'Teapot', 'unit_price_cents' => 8000],
+                [...$line, 'description' => 'Tea towel', 'unit_price_cents' => 1250],
+            ],
+        ]);
+        app(SalesReceiptPoster::class)->post($receipt);
+
+        app(RefundSalesReceipt::class)->handle($receipt, [
+            'refund_date' => now()->subDays(2)->toDateString(),
+            'reference' => 're_backup_refunded',
+            'lines' => [[...$line, 'description' => 'Tea towel', 'unit_price_cents' => 1250]],
+        ]);
     }
 
     /**

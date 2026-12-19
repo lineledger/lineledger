@@ -1,20 +1,30 @@
 <?php
 
+use App\Actions\Sales\RefundSalesReceipt;
+use App\Enums\Activity;
+use App\Enums\ChequeStatus;
 use App\Enums\PermissionAction;
+use App\Enums\ReceiptStatus;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\GuardsEditLock;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\ShowsEditLock;
+use App\Models\Account;
 use App\Models\Company;
+use App\Models\Contact;
+use App\Models\CreditMemo;
 use App\Models\Deposit;
 use App\Models\SalesReceipt;
 use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\SalesReceiptPoster;
 use App\Support\Tax\LineTaxBreakdown;
 use Flux\Flux;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -26,6 +36,24 @@ new #[Title('Sales receipt')] class extends Component {
     public Company $company;
 
     public SalesReceipt $receipt;
+
+    public bool $showRefundModal = false;
+
+    public string $refundDate = '';
+
+    public ?int $refundDepositToAccountId = null;
+
+    /** The customer to refund, asked for only when the sale has none. */
+    public ?int $refundContactId = null;
+
+    /**
+     * Where each RefundSalesReceipt error (keyed by API field) shows in the dialog.
+     */
+    private const REFUND_ERROR_FIELDS = [
+        'refund_date' => 'refundDate',
+        'deposit_to_account_id' => 'refundDepositToAccountId',
+        'contact_id' => 'refundContactId',
+    ];
 
     protected function editLockRecord(): ?Model
     {
@@ -70,6 +98,145 @@ new #[Title('Sales receipt')] class extends Component {
         return app(DepositedReceipts::class)->holding($this->receipt);
     }
 
+    /**
+     * The refunds of this receipt that stand: the credit memo of each, with
+     * the card refund that paid it back. (Once that one is voided, the credit
+     * memo's own page can pay it back again, by card or by cheque.) While
+     * there is one the receipt can't be voided, so the page lists them instead
+     * of offering Void.
+     *
+     * @return EloquentCollection<int, CreditMemo>
+     */
+    #[Computed]
+    public function refunds(): EloquentCollection
+    {
+        return $this->receipt->refundCreditMemos()
+            ->with([
+                'refundReceipts' => fn ($refunds) => $refunds->where('status', '!=', ReceiptStatus::Void->value)->orderBy('id'),
+                'refundCheques' => fn ($cheques) => $cheques->where('status', '!=', ChequeStatus::Void->value)->orderBy('id'),
+            ])
+            ->get();
+    }
+
+    #[Computed]
+    public function refundedCents(): int
+    {
+        return (int) $this->refunds->sum('total_cents');
+    }
+
+    /**
+     * Refund is offered for a posted sale in the home currency that nothing
+     * has been refunded from yet: it gives the whole sale back.
+     */
+    #[Computed]
+    public function canRefund(): bool
+    {
+        return $this->receipt->status === SalesReceiptStatus::Posted
+            && ! $this->receipt->isForeignCurrency()
+            && $this->refunds->isEmpty();
+    }
+
+    /**
+     * The accounts a refund can be paid from: the bank accounts and
+     * Undeposited Funds in the home currency.
+     *
+     * @return EloquentCollection<int, Account>
+     */
+    #[Computed]
+    public function refundAccounts(): EloquentCollection
+    {
+        return Account::query()
+            ->paymentDepositAccounts()
+            ->whereNull('currency_code')
+            ->where(fn ($accounts) => $accounts->where('is_active', true)->orWhere('id', $this->receipt->deposit_to_account_id))
+            ->orderBy('code')
+            ->get(['id', 'code', 'name']);
+    }
+
+    /**
+     * The customers to choose from when the sale has none.
+     *
+     * @return EloquentCollection<int, Contact>
+     */
+    #[Computed]
+    public function refundCustomers(): EloquentCollection
+    {
+        return Contact::query()
+            ->where('is_customer', true)
+            ->where('is_active', true)
+            ->orderBy('display_name')
+            ->get(['id', 'display_name']);
+    }
+
+    public function openRefund(): void
+    {
+        if (! $this->canRefund) {
+            return;
+        }
+
+        $this->resetErrorBag();
+        $this->refundDate = $this->company->currentDateTime()->toDateString();
+        // The money goes back the way it came unless the user says otherwise.
+        $this->refundDepositToAccountId = ($this->refundAccounts->firstWhere('id', $this->receipt->deposit_to_account_id)
+            ?? $this->refundAccounts->first())?->id;
+        $this->refundContactId = null;
+        $this->showRefundModal = true;
+    }
+
+    /**
+     * Refund the whole sale: a posted credit memo for the receipt's lines,
+     * paid back at once out of the chosen account (RefundSalesReceipt).
+     */
+    #[Requires(null, PermissionAction::Modify)]
+    #[Requires(Activity::CreditMemos, PermissionAction::Create)]
+    #[Requires(Activity::Receipts, PermissionAction::Create)]
+    #[GuardsEditLock]
+    public function refund(RefundSalesReceipt $action): void
+    {
+        $this->validate([
+            'refundDate' => ['required', 'date'],
+            'refundDepositToAccountId' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $this->company->id)],
+            'refundContactId' => [
+                Rule::requiredIf($this->receipt->contact_id === null),
+                'nullable',
+                'integer',
+                Rule::exists('contacts', 'id')->where('company_id', $this->company->id)->where('is_customer', true),
+            ],
+        ], attributes: [
+            'refundDate' => __('date'),
+            'refundDepositToAccountId' => __('account'),
+            'refundContactId' => __('customer'),
+        ]);
+
+        try {
+            $documents = $action->handle($this->receipt, [
+                'refund_date' => $this->refundDate,
+                'deposit_to_account_id' => $this->refundDepositToAccountId,
+                'contact_id' => $this->receipt->contact_id === null ? $this->refundContactId : null,
+            ]);
+        } catch (ValidationException $e) {
+            foreach ($e->errors() as $field => $messages) {
+                $property = self::REFUND_ERROR_FIELDS[$field] ?? null;
+
+                $property !== null
+                    ? $this->addError($property, $messages[0])
+                    : Flux::toast(variant: 'danger', text: $messages[0]);
+            }
+
+            return;
+        } catch (PeriodLockedException|\RuntimeException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
+
+        $this->showRefundModal = false;
+        $this->receipt->refresh();
+        unset($this->refunds, $this->refundedCents, $this->canRefund);
+
+        Flux::toast(variant: 'success', text: __('Sales receipt refunded. Credit memo :no was posted and paid back.', ['no' => $documents['credit_memo']->credit_memo_no]));
+    }
+
 }; ?>
 
 <section class="w-full">
@@ -98,6 +265,12 @@ new #[Title('Sales receipt')] class extends Component {
                     </flux:badge>
                 @endif
 
+                @if ($this->refunds->isNotEmpty())
+                    <flux:badge color="green" data-test="sales-receipt-refunded-badge">
+                        {{ $this->refundedCents >= (int) $receipt->total_cents ? __('Refunded') : __('Partly refunded') }}
+                    </flux:badge>
+                @endif
+
                 @if ($this->heldByDeposit)
                     <flux:badge color="blue" data-test="sales-receipt-on-deposit">
                         @reaches('deposits.show')
@@ -118,6 +291,14 @@ new #[Title('Sales receipt')] class extends Component {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            @if ($this->canRefund)
+                @callable($this, 'refund')
+                <flux:button variant="primary" icon="banknotes" wire:click="openRefund" data-test="refund-sales-receipt-button">
+                    {{ __('Refund') }}
+                </flux:button>
+                @endcallable
+            @endif
+
             <flux:dropdown align="end">
                 <flux:button icon:trailing="chevron-down" data-test="sales-receipt-actions-menu">{{ __('Actions') }}</flux:button>
                 <flux:menu>
@@ -131,7 +312,7 @@ new #[Title('Sales receipt')] class extends Component {
                         </flux:menu.item>
                         @endreaches
                     @endif
-                    @php $canVoid = $receipt->status === SalesReceiptStatus::Posted && $this->heldByDeposit === null; @endphp
+                    @php $canVoid = $receipt->status === SalesReceiptStatus::Posted && $this->heldByDeposit === null && $this->refunds->isEmpty(); @endphp
                     @if ($canVoid)
                         <flux:menu.separator />
                         @callable($this, 'void')
@@ -247,6 +428,105 @@ new #[Title('Sales receipt')] class extends Component {
     @if ($receipt->memo)
         <flux:text class="mt-4 text-muted-foreground">{{ $receipt->memo }}</flux:text>
     @endif
+
+    @if ($this->refunds->isNotEmpty())
+        <div class="mt-6 space-y-2 rounded-lg border border-border p-4" data-test="sales-receipt-refunds">
+            <div class="flex items-center justify-between">
+                <flux:heading size="sm">{{ __('Refunds') }}</flux:heading>
+                <flux:text class="text-sm text-muted-foreground">
+                    {{ __('Refunded :refunded of :total', [
+                        'refunded' => number_format($this->refundedCents / 100, 2),
+                        'total' => number_format($receipt->total_cents / 100, 2),
+                    ]) }}
+                </flux:text>
+            </div>
+
+            @foreach ($this->refunds as $creditMemo)
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm" wire:key="refund-{{ $creditMemo->id }}" data-test="sales-receipt-refund-row">
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <flux:icon name="receipt-refund" class="size-4 text-muted-foreground" />
+                        @reaches('credit-memos.show')
+                        <a href="{{ route('credit-memos.show', ['company' => $company->slug, 'credit_memo' => $creditMemo->id]) }}" wire:navigate class="underline" data-test="sales-receipt-refund-credit-memo-link">
+                            {{ __('Credit memo') }} {{ $creditMemo->credit_memo_no }}
+                        </a>
+                        @else
+                        <span>{{ __('Credit memo') }} {{ $creditMemo->credit_memo_no }}</span>
+                        @endreaches
+                        <span class="text-muted-foreground">{{ $creditMemo->credit_memo_date?->toDateString() }}</span>
+                        @foreach ($creditMemo->refundReceipts as $refundReceipt)
+                            @reaches('receipts.show')
+                            <a href="{{ route('receipts.show', ['company' => $company->slug, 'receipt' => $refundReceipt->id]) }}" wire:navigate class="text-muted-foreground underline" data-test="sales-receipt-refund-receipt-link">
+                                {{ __('Card refund') }} {{ $refundReceipt->receipt_no }}
+                            </a>
+                            @else
+                            <span class="text-muted-foreground">{{ __('Card refund') }} {{ $refundReceipt->receipt_no }}</span>
+                            @endreaches
+                        @endforeach
+                        @foreach ($creditMemo->refundCheques as $refundCheque)
+                            @php $chequeRoute = $refundCheque->journal_entry_id ? 'cheques.show' : 'cheques.edit'; @endphp
+                            @reaches($chequeRoute)
+                            <a href="{{ route($chequeRoute, ['company' => $company->slug, 'cheque' => $refundCheque->id]) }}" wire:navigate class="text-muted-foreground underline" data-test="sales-receipt-refund-cheque-link">
+                                {{ __('Cheque') }} {{ $refundCheque->cheque_no }}
+                            </a>
+                            @else
+                            <span class="text-muted-foreground">{{ __('Cheque') }} {{ $refundCheque->cheque_no }}</span>
+                            @endreaches
+                        @endforeach
+                        @if ($creditMemo->refundReceipts->isEmpty() && $creditMemo->refundCheques->isEmpty())
+                            <span class="text-muted-foreground" data-test="sales-receipt-refund-unpaid">{{ __('Not paid back: the refund was voided') }}</span>
+                        @endif
+                    </div>
+                    <span class="font-mono">{{ number_format($creditMemo->total_cents / 100, 2) }}</span>
+                </div>
+            @endforeach
+
+            @if ($receipt->status === SalesReceiptStatus::Posted)
+                <flux:text class="text-sm text-muted-foreground" data-test="sales-receipt-refunded-note">
+                    {{ __('To void this sales receipt, or take its total below what was refunded, void each refund and then its credit memo first.') }}
+                </flux:text>
+            @endif
+        </div>
+    @endif
+
+    {{-- Lists bank accounts and, for a sale with no customer, every customer:
+         only for a member who may refund. --}}
+    @callable($this, 'refund')
+    <flux:modal wire:model.self="showRefundModal" class="md:w-[32rem]">
+        <form wire:submit="refund" class="space-y-5">
+            <div>
+                <flux:heading size="lg">{{ __('Refund sales receipt :no', ['no' => $receipt->sales_receipt_no]) }}</flux:heading>
+                <flux:subheading>{{ $receipt->contact?->display_name ?? __('Cash sale') }} &middot; {{ number_format($receipt->total_cents / 100, 2) }}</flux:subheading>
+            </div>
+
+            @if ($receipt->contact_id === null && $showRefundModal)
+                <flux:select wire:model="refundContactId" :label="__('Customer')" :placeholder="__('Choose the customer to refund')" data-test="refund-customer-select">
+                    @foreach ($this->refundCustomers as $opt)
+                        <flux:select.option :value="$opt->id">{{ $opt->display_name }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+                <flux:text class="text-sm text-muted-foreground">{{ __('This sale has no customer. Its refund is recorded as a credit memo, which needs one.') }}</flux:text>
+            @endif
+
+            <flux:input type="date" wire:model="refundDate" :label="__('Date')" data-test="refund-date-input" />
+
+            <flux:select wire:model="refundDepositToAccountId" :label="__('Refund from')" data-test="refund-account-select">
+                @foreach ($this->refundAccounts as $opt)
+                    <flux:select.option :value="$opt->id">{{ $opt->code }} — {{ $opt->displayName() }}</flux:select.option>
+                @endforeach
+            </flux:select>
+
+            <flux:text class="text-sm text-muted-foreground">
+                {{ __('The whole sale is refunded: a credit memo for :amount is posted and paid back from this account in one step. Stock is not changed; record a stock adjustment for goods that come back.', ['amount' => number_format($receipt->total_cents / 100, 2)]) }}
+            </flux:text>
+
+            <div class="flex justify-end gap-2">
+                <flux:button variant="ghost" type="button" wire:click="$set('showRefundModal', false)">{{ __('Cancel') }}</flux:button>
+                <flux:button variant="primary" type="submit" data-test="confirm-refund-sales-receipt-button">{{ __('Refund :amount', ['amount' => number_format($receipt->total_cents / 100, 2)]) }}</flux:button>
+            </div>
+        </form>
+    </flux:modal>
+    @endcallable
+
     <x-transaction-delete-dialog :preview="$deletionPreview" :document="$receipt" />
     <x-period-lock-override :company="$company" :message="$periodLockMessage" />
 </section>

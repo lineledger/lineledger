@@ -23,7 +23,6 @@ use App\Support\Currency;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -49,11 +48,13 @@ class CreditMemoPoster
         protected ExchangeRateService $exchangeRates,
         protected InvoiceReconciler $invoiceReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected SalesReceiptRefunds $salesReceiptRefunds,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     public function post(CreditMemo $memo): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($memo) {
+        return $this->locks->transaction($memo, fn () => AuditMute::silence(function () use ($memo) {
             $memo->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'company');
 
             if ($memo->journal_entry_id) {
@@ -125,11 +126,12 @@ class CreditMemoPoster
     }
 
     /**
-     * Re-post a posted credit memo in place after the user edits it.
+     * Re-post a posted credit memo in place after the user edits it. Works from
+     * its locked row, so a void that got there first is seen.
      */
     public function repost(CreditMemo $memo): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($memo) {
+        return $this->locks->transaction($memo, fn () => AuditMute::silence(function () use ($memo) {
             $memo->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'company', 'journalEntry.lines', 'contact');
 
             if (! $memo->journal_entry_id) {
@@ -169,6 +171,7 @@ class CreditMemoPoster
             }
 
             $this->ensureTotalCoversRefunds($memo);
+            $this->salesReceiptRefunds->ensureWithinReceipt($memo);
 
             // The rebuild deletes and rewrites every line, so refuse it if a
             // completed reconciliation has claimed one of them.
@@ -242,11 +245,13 @@ class CreditMemoPoster
     }
 
     /**
-     * Void: write reversing JE, mark credit memo voided.
+     * Void: write reversing JE, mark credit memo voided. Begins by locking the
+     * sales receipt it refunds, if any, then its own row, which a new refund of
+     * it locks too; the sale's void takes them in the same order.
      */
     public function void(CreditMemo $memo, ?CarbonImmutable $voidDate = null): void
     {
-        DB::transaction(fn () => AuditMute::silence(function () use ($memo, $voidDate) {
+        $this->locks->transaction($memo, fn () => AuditMute::silence(function () use ($memo, $voidDate) {
             $memo->loadMissing('journalEntry');
 
             if (! $memo->journal_entry_id) {
