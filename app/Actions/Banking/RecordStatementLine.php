@@ -143,7 +143,7 @@ final class RecordStatementLine
                 $entry = $this->recordExpense($line, $account, $contact, $this->requireCategory($account, $accountId), $primaryTax, $secondaryTax);
 
                 if ($rememberVendorDefault && $contact !== null) {
-                    $this->rememberVendorDefaults($contact, (int) $accountId, $primaryTax);
+                    $this->rememberVendorDefaults($contact, (int) $accountId, $primaryTax, $secondaryTax);
                 }
             } else {
                 $entry = $this->journalEntry->handle($line, $this->requireCategory($account, $accountId), $contact?->id);
@@ -355,7 +355,7 @@ final class RecordStatementLine
      * just used, so the next line for them pre-fills them (see
      * CategorySuggester::fromContact()). Existing defaults are never overwritten.
      */
-    private function rememberVendorDefaults(Contact $contact, int $accountId, ?TaxCode $primaryTax): void
+    private function rememberVendorDefaults(Contact $contact, int $accountId, ?TaxCode $primaryTax, ?TaxCode $secondaryTax): void
     {
         $changes = [];
 
@@ -374,6 +374,7 @@ final class RecordStatementLine
 
         if ($primaryTax !== null && $contact->default_tax_code_id === null) {
             $changes['default_tax_code_id'] = $primaryTax->id;
+            $changes['default_secondary_tax_code_id'] = $secondaryTax?->id;
         }
 
         if ($changes !== []) {

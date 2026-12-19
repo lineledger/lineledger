@@ -83,6 +83,7 @@ class EstimateSharedNotification extends Notification implements CustomerFacingN
         return $mail
             ->markdown('emails.estimate-shared', [
                 'companyName' => $companyName,
+                'companyLogo' => $this->company->emailLogo(),
                 'introMessage' => $this->message,
                 'detailLine' => $this->detailLine(),
                 'actionUrl' => $this->viewUrl,

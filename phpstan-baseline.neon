@@ -739,6 +739,18 @@ parameters:
 			path: app/Livewire/Concerns/EntersExchangeRate.php
 
 		-
+			message: '#^Trait App\\Livewire\\Concerns\\FillsLineTaxes is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/FillsLineTaxes.php
+
+		-
+			message: '#^Trait App\\Livewire\\Concerns\\FillsVendorLineDefaults is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/FillsVendorLineDefaults.php
+
+		-
 			message: '#^Trait App\\Livewire\\Concerns\\GuardsEditLockedForm is used zero times and is not analysed\.$#'
 			identifier: trait.unused
 			count: 1

@@ -106,7 +106,8 @@ new #[Title('Vendors')] class extends Component
 
     public ?int $f_default_terms_id = null;
 
-    public ?int $f_default_tax_code_id = null;
+    /** @var array<int, int|string> Up to two default taxes, first = primary */
+    public array $f_default_tax_code_ids = [];
 
     public string $f_notes = '';
 
@@ -201,7 +202,7 @@ new #[Title('Vendors')] class extends Component
         $this->f_currency_code = $c->currency_code;
         $this->f_default_expense_account_id = $c->default_expense_account_id;
         $this->f_default_terms_id = $c->default_terms_id;
-        $this->f_default_tax_code_id = $c->default_tax_code_id;
+        $this->f_default_tax_code_ids = array_values(array_filter([$c->default_tax_code_id, $c->default_secondary_tax_code_id]));
         $this->f_notes = $c->notes ?? '';
         $this->f_is_active = $c->is_active;
         $this->f_track_1099 = (bool) $c->track_1099;
@@ -279,7 +280,8 @@ new #[Title('Vendors')] class extends Component
             'f_currency_code' => ['nullable', 'string', Rule::in(array_keys(Currency::selectable()))],
             'f_default_expense_account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $this->company->id)],
             'f_default_terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $this->company->id)],
-            'f_default_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $this->company->id)],
+            'f_default_tax_code_ids' => ['array', 'max:2'],
+            'f_default_tax_code_ids.*' => ['integer', 'distinct', Rule::exists('tax_codes', 'id')->where('company_id', $this->company->id)],
             'f_notes' => ['nullable', 'string'],
             'f_is_active' => ['boolean'],
             'f_track_1099' => ['boolean'],
@@ -305,7 +307,8 @@ new #[Title('Vendors')] class extends Component
             'billing_country' => mb_strtoupper($validated['f_billing_country']) ?: null,
             'default_expense_account_id' => $validated['f_default_expense_account_id'] ?: null,
             'default_terms_id' => $validated['f_default_terms_id'] ?: null,
-            'default_tax_code_id' => $validated['f_default_tax_code_id'] ?: null,
+            'default_tax_code_id' => $validated['f_default_tax_code_ids'][0] ?? null,
+            'default_secondary_tax_code_id' => $validated['f_default_tax_code_ids'][1] ?? null,
             'notes' => $validated['f_notes'] ?: null,
             'is_active' => $validated['f_is_active'],
             // 1099 tracking is a US-only concept; never set it for other jurisdictions.
@@ -535,7 +538,7 @@ new #[Title('Vendors')] class extends Component
     #[Computed]
     public function taxCodeOptions()
     {
-        return TaxCode::query()->offeredForPurchases([$this->f_default_tax_code_id])->orderBy('code')->get(['id', 'code', 'name']);
+        return TaxCode::query()->offeredForPurchases($this->f_default_tax_code_ids)->orderBy('code')->get(['id', 'code', 'name']);
     }
 
     #[Computed]
@@ -569,7 +572,7 @@ new #[Title('Vendors')] class extends Component
             'f_account_no', 'f_first_name', 'f_last_name', 'f_job_title', 'f_mobile',
             'f_billing_line1', 'f_billing_line2', 'f_billing_city', 'f_billing_region', 'f_billing_postal_code', 'f_billing_country',
             'f_currency_code', 'f_default_expense_account_id',
-            'f_default_terms_id', 'f_default_tax_code_id', 'f_notes', 'newAttachments',
+            'f_default_terms_id', 'f_default_tax_code_ids', 'f_notes', 'newAttachments',
             'f_track_1099', 'f_track_t4a', 'f_tax_number',
         ]);
         $this->f_is_active = true;
@@ -733,12 +736,11 @@ new #[Title('Vendors')] class extends Component
                     @endforeach
                 </flux:select>
 
-                <flux:select wire:model="f_default_tax_code_id" :label="__('Default tax code')">
-                    <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
-                    @foreach ($this->taxCodeOptions as $code)
-                        <flux:select.option :value="$code->id">{{ $code->label() }} — {{ $code->displayName() }}</flux:select.option>
-                    @endforeach
-                </flux:select>
+                <flux:field>
+                    <flux:label>{{ __('Default tax codes') }}</flux:label>
+                    <x-tax-picker model="f_default_tax_code_ids" :options="$this->taxCodeOptions" :selected="$f_default_tax_code_ids" :empty="__('— None —')" named test="vendor-default-tax" />
+                    <flux:error name="f_default_tax_code_ids" />
+                </flux:field>
             </div>
 
             <div class="space-y-4 border-t border-border pt-4">
@@ -751,7 +753,7 @@ new #[Title('Vendors')] class extends Component
                     <flux:input wire:model="f_mobile" :label="__('Mobile')" />
                 </div>
 
-                <flux:select wire:model="f_default_expense_account_id" :label="__('Default expense account')" :description="__('Pre-fills the account on new bills for this vendor.')">
+                <flux:select wire:model="f_default_expense_account_id" :label="__('Default expense account')" :description="__('Fills in the account on blank lines when you pick this vendor on a bill, expense, cheque, purchase order, vendor credit or recurring bill.')">
                     <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                     @foreach ($this->expenseAccountOptions as $acct)
                         <flux:select.option :value="$acct->id">{{ $acct->code }} — {{ $acct->displayName() }}</flux:select.option>
