@@ -73,6 +73,7 @@ LineLedger is under active development. Our usual rhythm, though not a guarantee
 **Planned for 1.6.0.** These are on `next` now and may still change:
 
 - Payroll for 2027 (Canada only, experimental)
+- WooCommerce integration (beta): what a plug-in needs to send a store's sales to LineLedger over the REST API
 - Single sign-on (OpenID Connect) for self-hosted installs
 - Subtotal, Discount and Payment items on sales forms
 - REST API: reports, safe retries, conditional writes and incremental sync

@@ -100,6 +100,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the app, and the general ledger hides payroll memos from anyone who can't open
   pay runs. No migration.
 
+- **WooCommerce integration (beta).** The REST API gains what a plug-in needs to send a
+  WooCommerce store's sales to LineLedger; other entries in this release say what each
+  part does. LineLedger doesn't ship a plug-in: these are the parts for someone writing
+  one. The beta is using them together for a store, not the REST API as a whole, and not
+  anything you already use in the web app. The integration has been checked against
+  WooCommerce's documentation and source, but not yet against a live store, and details
+  may still change before it leaves beta. Try it on a test organization first, and check
+  the books for the first days of real sales. Tell us how it goes in
+  [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+
 - **Sales receipts over the REST API (#411).** An online store or a point of sale can
   now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
   Sales → Sales receipts: the money, the income and the sales tax in one entry, with no
@@ -318,10 +328,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **REST API: two requests at the same moment for one organization no longer fail.** On
   MySQL, two orders sent in the same second could both reach for the next document or
   journal entry number, and one of them was lost with an error. An organization's API
-  writes now wait for each other and all go through; other organizations' don't wait. If
-  the record a request is about changes while it waits (two requests posting the same
-  invoice), it is stopped before anything is saved and can be sent again, instead of
-  working from what the record was before. No migration.
+  writes now wait for each other and all go through. Other organizations' writes, and
+  people working in the web app, aren't part of that queue. If the record a request is
+  about changes while it waits (two requests posting the same invoice, or someone saving it
+  in the web app), it is stopped before anything is saved and can be sent again, instead of
+  working from what the record was before. Run the migration: a new `api_write_locks`
+  table, with one row for each organization that writes over the API (not included in
+  organization backups).
 
 ### Security
 

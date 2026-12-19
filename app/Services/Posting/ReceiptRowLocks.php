@@ -25,8 +25,9 @@ use Illuminate\Support\Facades\DB;
  *   3. customer payments and refunds, by id
  *   4. the deposit
  *
- * An API write has locked the organization before any of them
- * ({@see OrganizationWriteLock}); the web app's don't.
+ * An API write has taken its organization's turn before any of them
+ * ({@see OrganizationWriteLock}), on a row that only API writes lock; the web
+ * app's don't.
  *
  * A deposit therefore locks the receipts on it (and those being put on it)
  * before its own row, and a receipt's guard, which reads the deposit holding
@@ -109,6 +110,17 @@ final class ReceiptRowLocks
 
             return $write();
         }, attempts: $rerun && $document === $reloaded && ! PeriodLockOverride::isActive() ? 2 : 1);
+    }
+
+    /**
+     * Whether rows of other documents may come before this one's own. An API
+     * write locks any other record in its URL as it begins; this one only where
+     * its turn comes, which {@see OrganizationWriteLock::documentLocked()} is
+     * then told of. Says yes to every kind ahead() names rows for.
+     */
+    public static function locksOthersFirst(Model $document): bool
+    {
+        return $document instanceof CreditMemo || $document instanceof CustomerReceipt || $document instanceof Deposit;
     }
 
     /**
@@ -219,6 +231,8 @@ final class ReceiptRowLocks
         if ($locked === null || $locked->getAttribute('deleted_at') !== null) {
             throw new PostingValidationException(__('This :document has already been deleted.', ['document' => EditLockables::noun($document)]));
         }
+
+        OrganizationWriteLock::documentLocked($locked);
 
         $document->setRawAttributes($locked->getAttributes(), sync: true);
         $document->unsetRelations();
