@@ -3,6 +3,7 @@
 namespace App\Services\Posting;
 
 use App\Exceptions\Posting\PostingValidationException;
+use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\DepositLine;
@@ -14,17 +15,23 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The row locks of receipts and the deposits that hold them, taken in one
- * order by everything that voids, saves, reposts or deletes one of them:
+ * The row locks of receipts, the credit memos and payments that refund them and
+ * the deposits that hold them, taken in one order by everything that voids,
+ * saves, reposts or deletes one of them:
  *
  *   1. sales receipts, by id
- *   2. customer payments, by id
- *   3. the deposit
+ *   2. credit memos, by id
+ *   3. customer payments and refunds, by id
+ *   4. the deposit
  *
  * A deposit therefore locks the receipts on it (and those being put on it)
  * before its own row, and a receipt's guard, which reads the deposit holding
- * it, does so with the receipt already locked. Two of these paths wait for
- * each other's row locks but never in a circle.
+ * it, does so with the receipt already locked. The refund of a sales receipt is
+ * the same the other way round: voiding or editing its credit memo, or the
+ * receipt that pays it back, writes to the sale (its version moves), so each
+ * locks the sale first, and the sale's guard reads those credit memos with the
+ * sale already locked. Two of these paths wait for each other's row locks but
+ * never in a circle.
  *
  * {@see self::transaction()} makes them the FIRST statement of the transaction.
  * On MySQL (REPEATABLE READ) a transaction's plain reads all see the database
@@ -33,9 +40,9 @@ use Illuminate\Support\Facades\DB;
  * committed. Where a caller has already opened a transaction and read in it (an
  * API create does), that can't be promised, so what is decided about a receipt
  * or a deposit doesn't rest on it: the document is loaded from its locked row,
- * a deposit's lines with it, and the checks in {@see DepositedReceipts} and
- * {@see DepositPoster} look with locking reads, which see rows committed since
- * the transaction began.
+ * a deposit's lines with it, and the checks in {@see DepositedReceipts},
+ * {@see DepositPoster} and {@see SalesReceiptRefunds} look with locking reads,
+ * which see rows committed since the transaction began.
  *
  * The order covers these rows only. MySQL's locking reads also lock the gap an
  * absent row would go in, so a guard can make an unrelated deposit being saved
@@ -46,8 +53,8 @@ use Illuminate\Support\Facades\DB;
 final class ReceiptRowLocks
 {
     /**
-     * Run a write in a transaction that begins with the locks: the receipts
-     * ahead of the document (and, for a deposit, those $lines would put on it),
+     * Run a write in a transaction that begins with the locks: the rows ahead
+     * of the document's (and, for a deposit, the receipts $lines would put on it),
      * then the document, which is loaded from its locked row. For a document of
      * any other kind, or a new one, it is a plain transaction after the locks on
      * the receipts $lines name.
@@ -66,7 +73,7 @@ final class ReceiptRowLocks
         $ahead = $this->ahead($document, $lines);
 
         return DB::transaction(function () use ($document, $write, $ahead): mixed {
-            if ($document?->exists && ($document instanceof SalesReceipt || $document instanceof CustomerReceipt || $document instanceof Deposit)) {
+            if ($document?->exists && ($document instanceof SalesReceipt || $document instanceof CreditMemo || $document instanceof CustomerReceipt || $document instanceof Deposit)) {
                 $this->take($document, $ahead);
             } elseif ($ahead['sales'] !== [] || $ahead['customer'] !== []) {
                 $this->receipts((int) app('current_company')->id, $ahead);
@@ -77,15 +84,34 @@ final class ReceiptRowLocks
     }
 
     /**
-     * The receipts whose rows come before the document's own: for a deposit,
-     * those on it now and those $lines would put on it.
+     * The rows that come before the document's own. For a deposit, the receipts
+     * on it now and those $lines would put on it; for the credit memo of a sales
+     * receipt's refund, that sale; for the refund that pays a credit memo back,
+     * the credit memo and its sale; for the refund of a payment, the payment.
      *
      * @param  iterable<DepositLine|array<string, mixed>>  $lines
-     * @return array{customer: list<int>, sales: list<int>}
+     * @return array{customer: list<int>, sales: list<int>, credit_memos?: list<int>}
      */
     public function ahead(?Model $document, iterable $lines = []): array
     {
         $named = DepositedReceipts::idsOn($lines);
+
+        if ($document instanceof CreditMemo && $document->exists) {
+            return ['customer' => [], 'sales' => $this->id($document->sales_receipt_id)];
+        }
+
+        if ($document instanceof CustomerReceipt && $document->exists && $document->isRefund()) {
+            $saleId = $document->credit_memo_id === null ? null : CreditMemo::withoutGlobalScopes()
+                ->where('company_id', $document->company_id)
+                ->whereKey($document->credit_memo_id)
+                ->value('sales_receipt_id');
+
+            return [
+                'customer' => $this->id($document->refunded_receipt_id),
+                'sales' => $this->id($saleId),
+                'credit_memos' => $this->id($document->credit_memo_id),
+            ];
+        }
 
         if (! $document instanceof Deposit || ! $document->exists) {
             return $named;
@@ -102,10 +128,18 @@ final class ReceiptRowLocks
     }
 
     /**
-     * Lock receipts of one organization, sales receipts first, and return them
-     * as their rows now are.
+     * @return list<int>
+     */
+    private function id(mixed $id): array
+    {
+        return $id === null ? [] : [(int) $id];
+    }
+
+    /**
+     * Lock receipts of one organization (and the credit memos between them) in
+     * the order above, and return the receipts as their rows now are.
      *
-     * @param  array{customer: list<int>, sales: list<int>}  $ids
+     * @param  array{customer: list<int>, sales: list<int>, credit_memos?: list<int>}  $ids
      * @return array{customer: Collection<int, CustomerReceipt>, sales: Collection<int, SalesReceipt>}
      */
     public function receipts(int $companyId, array $ids): array
@@ -117,6 +151,15 @@ final class ReceiptRowLocks
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
+
+        if (($ids['credit_memos'] ?? []) !== []) {
+            CreditMemo::withoutGlobalScopes()
+                ->where('company_id', $companyId)
+                ->whereIn('id', $ids['credit_memos'])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->pluck('id');
+        }
 
         $customer = $ids['customer'] === [] ? new Collection : CustomerReceipt::withoutGlobalScopes()
             ->where('company_id', $companyId)
@@ -130,17 +173,16 @@ final class ReceiptRowLocks
     }
 
     /**
-     * Lock the receipts $ahead of a sales receipt, a customer payment or a
-     * deposit, then its own row, and load it from that row: its status, total,
-     * accounts and the rest are then what they are now, not what they were when
-     * the caller read it, and its relations are read afresh. Unsaved changes on
-     * the model are dropped.
+     * Lock the rows $ahead of the document, then its own, and load it from that
+     * row: its status, total, accounts and the rest are then what they are now,
+     * not what they were when the caller read it, and its relations are read
+     * afresh. Unsaved changes on the model are dropped.
      *
-     * @param  array{customer: list<int>, sales: list<int>}  $ahead  from ahead()
+     * @param  array{customer: list<int>, sales: list<int>, credit_memos?: list<int>}  $ahead  from ahead()
      *
      * @throws PostingValidationException it has been deleted, or a receipt has been put on the deposit, since it was read
      */
-    private function take(SalesReceipt|CustomerReceipt|Deposit $document, array $ahead): void
+    private function take(SalesReceipt|CreditMemo|CustomerReceipt|Deposit $document, array $ahead): void
     {
         $this->receipts((int) $document->company_id, $ahead);
 

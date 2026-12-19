@@ -123,14 +123,6 @@ class SalesReceipt extends Model
     }
 
     /**
-     * The part of the sale not yet refunded: the most a new refund can be.
-     */
-    public function remainingRefundableCents(): int
-    {
-        return max(0, (int) $this->total_cents - $this->refundedCents());
-    }
-
-    /**
      * @return MorphMany<Attachment, $this>
      */
     public function attachments(): MorphMany

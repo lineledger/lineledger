@@ -56,7 +56,9 @@ class ReceiptPoster
 
     public function post(CustomerReceipt $receipt): JournalEntry
     {
-        return DB::transaction(fn () => AuditMute::silence(function () use ($receipt) {
+        // Begins with the row locks because posting a refund writes to the
+        // sales receipt it gives back, which comes before it (ReceiptRowLocks).
+        return $this->locks->transaction($receipt, fn () => AuditMute::silence(function () use ($receipt) {
             $receipt->loadMissing('applications.invoice', 'company');
 
             if ($receipt->journal_entry_id) {

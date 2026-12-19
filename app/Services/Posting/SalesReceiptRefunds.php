@@ -29,21 +29,33 @@ use Illuminate\Database\Eloquent\Collection;
  * handler while any credit memo row still names it, void or not.)
  *
  * Each check is made with the sales receipt's row locked, the row a new refund
- * locks before it begins ({@see ReceiptRowLocks}).
+ * locks before it begins ({@see ReceiptRowLocks}), so one of the two goes
+ * first and the other finds what it left. It looks for the refunds with a
+ * locking read, because a plain one would look in its transaction's snapshot,
+ * which can be older than a refund recorded while it waited.
  */
 final class SalesReceiptRefunds
 {
     public function __construct(private DepositedReceipts $depositedReceipts) {}
 
     /**
-     * The refunds of the receipt that stand, oldest first, read afresh: the
-     * same credit memos the receipt reports as its refunds.
+     * The refunds of the receipt that stand, oldest first, as the database now
+     * has them: the same credit memos the receipt reports as its refunds, read
+     * with a locking read once the receipt's own row is locked.
      *
      * @return Collection<int, CreditMemo>
      */
     public function standing(SalesReceipt $receipt): Collection
     {
-        return $receipt->refundCreditMemos()->get();
+        return $receipt->refundCreditMemos()->lockForUpdate()->get();
+    }
+
+    /**
+     * What is left of the receipt to refund, with its row locked.
+     */
+    public function leftToRefundCents(SalesReceipt $receipt): int
+    {
+        return max(0, (int) $receipt->total_cents - (int) $this->standing($receipt)->sum('total_cents'));
     }
 
     /**
@@ -92,8 +104,9 @@ final class SalesReceiptRefunds
     }
 
     /**
-     * During an edit of a refund's credit memo: refuse a total above the part
-     * of the sale its sibling refunds have left. A no-op for a credit memo
+     * During an edit of a refund's credit memo, with the sale's row locked and
+     * then its own: refuse a total above the part of the sale its sibling
+     * refunds have left. A no-op for a credit memo
      * that refunds no sales receipt, and for a void one. The credit memo
      * carries its new total.
      *

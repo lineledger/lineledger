@@ -1,24 +1,32 @@
 <?php
 
 use App\Actions\Banking\SaveDeposit;
+use App\Actions\Sales\RecordCustomerRefund;
+use App\Actions\Sales\RefundSalesReceipt;
+use App\Actions\Sales\SaveCreditMemo;
 use App\Actions\Sales\SaveReceipt;
 use App\Actions\Sales\SaveSalesReceipt;
 use App\Enums\AccountSubtype;
+use App\Enums\CreditMemoStatus;
 use App\Enums\DepositStatus;
 use App\Enums\ReceiptStatus;
+use App\Enums\RefundMethod;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Deletion\DeletionBlockedException;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\ReceiptOnDepositException;
+use App\Exceptions\Posting\SalesReceiptRefundedException;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
+use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\JournalEntry;
 use App\Models\SalesReceipt;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Posting\ReceiptRowLocks;
@@ -131,10 +139,18 @@ beforeEach(function () {
         return $log ?? [];
     };
 
-    // The receipts and deposits a write locks, each table where it first locks it.
+    // The credit memo and the receipt that refund a sale, whole or the first $lines of it.
+    $this->refund = fn (SalesReceipt $sale, array $data = []): array => app(RefundSalesReceipt::class)->handle($sale, ['refund_date' => '2026-04-03'] + $data);
+    $this->memoData = fn (int $cents): array => [
+        'contact_id' => $this->customer->id,
+        'credit_memo_date' => '2026-04-03',
+        'lines' => [['description' => 'Order', 'quantity' => '1', 'unit_price_cents' => $cents, 'account_id' => $this->income->id]],
+    ];
+
+    // The receipts, credit memos and deposits a write locks, each table where it first locks it.
     $this->lockOrder = fn (array $statements): array => array_values(array_unique(array_map(
         fn (array $s): string => $s[1],
-        array_filter($statements, fn (array $s): bool => $s[2] && in_array($s[1], ['sales_receipts', 'customer_receipts', 'deposits'], true)),
+        array_filter($statements, fn (array $s): bool => $s[2] && in_array($s[1], ['sales_receipts', 'credit_memos', 'customer_receipts', 'deposits'], true)),
     )));
 });
 
@@ -386,4 +402,142 @@ it('refuses a receipt that has been deleted since it was read', function () {
     expect(fn () => app(SalesReceiptPoster::class)->void($stale))
         ->toThrow(PostingValidationException::class, 'This sales receipt has already been deleted.')
         ->and(app(ReceiptRowLocks::class)->ahead(null))->toBe(['customer' => [], 'sales' => []]);
+});
+
+/*
+ * The refund of a sales receipt is a credit memo and the receipt that pays it
+ * back. Writing to either moves the sale's version, so the sale is locked first
+ * there too, as it is by its own void, which then reads the credit memos.
+ */
+
+it('locks the sale before the credit memo and the receipt that refund it', function (Closure $write, array $order) {
+    $sale = ($this->sale)();
+    ['credit_memo' => $memo, 'receipt' => $refund] = ($this->refund)($sale);
+
+    $statements = ($this->statements)(fn () => $write->call($this, $memo->fresh(), $refund->fresh()));
+
+    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+        ->and($statements[1][0])->toBe('select')
+        ->and($statements[1][2])->toBeTrue()
+        ->and(($this->lockOrder)($statements))->toBe($order);
+})->with([
+    'save the credit memo' => [function (CreditMemo $memo) {
+        app(SaveCreditMemo::class)->handle(($this->memoData)(5000), $memo);
+    }, ['sales_receipts', 'credit_memos']],
+    'repost the credit memo' => [function (CreditMemo $memo) {
+        app(CreditMemoPoster::class)->repost($memo);
+    }, ['sales_receipts', 'credit_memos']],
+    'void the refund' => [function (CreditMemo $memo, CustomerReceipt $refund) {
+        app(ReceiptPoster::class)->void($refund);
+    }, ['sales_receipts', 'credit_memos', 'customer_receipts']],
+    'delete the refund' => [function (CreditMemo $memo, CustomerReceipt $refund) {
+        app(TransactionDeleter::class)->delete($refund);
+    }, ['sales_receipts', 'credit_memos', 'customer_receipts']],
+]);
+
+it('locks the sale before its credit memo once the refund is off it', function (Closure $write) {
+    $sale = ($this->sale)();
+    ['credit_memo' => $memo, 'receipt' => $refund] = ($this->refund)($sale);
+    app(ReceiptPoster::class)->void($refund);
+
+    if ($write->call($this, null) === 'delete') {
+        app(TransactionDeleter::class)->delete($refund->fresh());
+    }
+
+    $statements = ($this->statements)(fn () => $write->call($this, $memo->fresh()));
+
+    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+        ->and(array_slice(($this->lockOrder)($statements), 0, 2))->toBe(['sales_receipts', 'credit_memos']);
+})->with([
+    'void the credit memo' => [function (?CreditMemo $memo) {
+        return $memo === null ? 'void' : app(CreditMemoPoster::class)->void($memo);
+    }],
+    'delete the credit memo' => [function (?CreditMemo $memo) {
+        return $memo === null ? 'delete' : app(TransactionDeleter::class)->delete($memo);
+    }],
+    'pay it back again' => [function (?CreditMemo $memo) {
+        return $memo === null ? 'void' : app(RecordCustomerRefund::class)->handle($memo, [
+            'method' => RefundMethod::Card, 'amount_cents' => 5000, 'refund_date' => '2026-04-04', 'deposit_to_account_id' => $this->uf->id,
+        ]);
+    }],
+]);
+
+it('locks the sale first when it is refunded, and reads what is already refunded with a locking read', function () {
+    $sale = ($this->sale)();
+
+    $statements = ($this->statements)(fn () => ($this->refund)($sale));
+
+    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+        ->and($statements)->toContain(['select', 'credit_memos', true])
+        ->and(($this->lockOrder)($statements))->toBe(['sales_receipts', 'credit_memos', 'customer_receipts']);
+});
+
+it('keeps that order over the API when a credit memo or its refund carries If-Match', function (string $path, Closure $record) {
+    $sale = ($this->sale)();
+    $refund = ($this->refund)($sale);
+    $record = $record($refund)->fresh();
+    ['plaintext' => $plain] = CompanyApiKey::mint($this->company, 'Test', $this->owner->id);
+
+    if ($record instanceof CreditMemo) {
+        app(ReceiptPoster::class)->void($refund['receipt']);
+    }
+
+    $statements = ($this->statements)(function () use ($path, $record, $plain) {
+        $this->postJson("/api/v1/{$path}/{$record->id}/void", [], ['Authorization' => "Bearer {$plain}", 'If-Match' => '"'.$record->row_version.'"'])->assertOk();
+    });
+
+    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+        ->and(($this->lockOrder)($statements)[1])->toBe('credit_memos');
+})->with([
+    'credit memo' => ['credit-memos', fn (array $refund) => $refund['credit_memo']],
+    'refund' => ['receipts', fn (array $refund) => $refund['receipt']],
+]);
+
+it('looks for the refunds of a sale with a locking read, after locking the sale', function (Closure $write, int $lockingReads) {
+    $sale = ($this->sale)();
+    ['credit_memo' => $memo] = ($this->refund)($sale, ['lines' => ($this->memoData)(3000)['lines']]);
+    ($this->refund)($sale->fresh(), ['lines' => ($this->memoData)(1000)['lines']]);
+
+    $statements = ($this->statements)(function () use ($write, $sale, $memo) {
+        expect(fn () => $write->call($this, $sale->fresh(), $memo->fresh()))->toThrow(SalesReceiptRefundedException::class);
+    });
+
+    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+        ->and(count(array_keys($statements, ['select', 'credit_memos', true], true)))->toBe($lockingReads);
+})->with([
+    'void the sale' => [function (SalesReceipt $sale) {
+        app(SalesReceiptPoster::class)->void($sale);
+    }, 1],
+    'shrink the sale' => [function (SalesReceipt $sale) {
+        app(SaveSalesReceipt::class)->handle(($this->saleData)(2000), $sale);
+    }, 1],
+    // Its own row, then its siblings.
+    'grow one of them' => [function (SalesReceipt $sale, CreditMemo $memo) {
+        app(SaveCreditMemo::class)->handle(($this->memoData)(4500), $memo);
+    }, 2],
+]);
+
+it('decides on the credit memo as it now is, not as it was when it was read', function () {
+    $sale = ($this->sale)();
+    ['credit_memo' => $memo, 'receipt' => $refund] = ($this->refund)($sale);
+    $stale = fn (): CreditMemo => tap(CreditMemo::findOrFail($memo->id), fn (CreditMemo $m) => $m->setRawAttributes(['status' => 'posted', 'voided_at' => null] + $m->getAttributes(), sync: true));
+
+    app(ReceiptPoster::class)->void($refund);
+    app(CreditMemoPoster::class)->void($memo);
+    $entries = JournalEntry::query()->count();
+
+    expect(fn () => app(CreditMemoPoster::class)->void($stale()))->toThrow(RuntimeException::class, 'already voided')
+        ->and(fn () => app(CreditMemoPoster::class)->repost($stale()))->toThrow(RuntimeException::class, 'voided')
+        ->and(fn () => app(SaveCreditMemo::class)->handle(($this->memoData)(100), $stale()))->toThrow(PostingValidationException::class, 'already voided')
+        ->and(JournalEntry::query()->count())->toBe($entries)
+        ->and($memo->fresh()->status)->toBe(CreditMemoStatus::Void);
+});
+
+it('locks a refunded payment before the refund that pays it back', function () {
+    $payment = ($this->payment)();
+    $refund = app(RecordCustomerRefund::class)->handle($payment, [
+        'method' => RefundMethod::Card, 'amount_cents' => 1000, 'refund_date' => '2026-04-03', 'deposit_to_account_id' => $this->uf->id,
+    ]);
+
+    expect(app(ReceiptRowLocks::class)->ahead($refund))->toBe(['customer' => [$payment->id], 'sales' => [], 'credit_memos' => []]);
 });

@@ -88,7 +88,7 @@ class ReceiptController extends ApiController
                 : $this->poster->post($receipt);
 
             return $receipt->fresh(ReceiptResource::RELATIONS);
-        });
+        }, $receipt);
 
         return new ReceiptResource($receipt);
     }

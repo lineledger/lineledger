@@ -15,6 +15,7 @@ use App\Models\SalesReceipt;
 use App\Models\SalesReceiptLine;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ReceiptRowLocks;
+use App\Services\Posting\SalesReceiptRefunds;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -73,6 +74,7 @@ final class RefundSalesReceipt
         private CreditMemoPoster $creditMemoPoster,
         private RecordCustomerRefund $recordRefund,
         private ReceiptRowLocks $locks,
+        private SalesReceiptRefunds $refunds,
     ) {}
 
     /**
@@ -95,7 +97,7 @@ final class RefundSalesReceipt
 
             $lines = $data['lines'] ?? null;
             $whole = $lines === null;
-            $remaining = $receipt->remainingRefundableCents();
+            $remaining = $this->refunds->leftToRefundCents($receipt);
 
             if ($whole && $remaining !== (int) $receipt->total_cents) {
                 throw ValidationException::withMessages(['lines' => $remaining === 0
@@ -103,7 +105,7 @@ final class RefundSalesReceipt
                     : __(
                         ':amount of this sales receipt has already been refunded, so it can\'t be refunded whole. Send the lines to refund, up to the :remaining that is left.',
                         [
-                            'amount' => Money::fromCents($receipt->refundedCents())->toDecimalString(),
+                            'amount' => Money::fromCents((int) $receipt->total_cents - $remaining)->toDecimalString(),
                             'remaining' => Money::fromCents($remaining)->toDecimalString(),
                         ],
                     )]);

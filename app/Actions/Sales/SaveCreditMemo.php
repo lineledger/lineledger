@@ -4,16 +4,17 @@ namespace App\Actions\Sales;
 
 use App\Enums\CreditMemoStatus;
 use App\Enums\SalesDocumentKind;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptRefunds;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Builds or updates a credit memo header and its line items, recalculating
@@ -58,6 +59,7 @@ final class SaveCreditMemo
         protected CreditMemoPoster $poster,
         protected FixedExchangeRate $fixedRates,
         protected SalesReceiptRefunds $salesReceiptRefunds,
+        protected ReceiptRowLocks $locks,
     ) {}
 
     /**
@@ -65,7 +67,16 @@ final class SaveCreditMemo
      */
     public function handle(array $data, ?CreditMemo $memo = null): CreditMemo
     {
-        return DB::transaction(function () use ($data, $memo): CreditMemo {
+        $existing = $memo && $memo->exists ? $memo : null;
+
+        // An edit begins by locking the sales receipt this credit memo refunds,
+        // if any, then the credit memo, which a refund of it locks too. What
+        // $existing holds from there on is what the locked row holds.
+        return $this->locks->transaction($existing, function () use ($data, $existing): CreditMemo {
+            if ($existing?->status === CreditMemoStatus::Void) {
+                throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
+            }
+
             $company = app('current_company');
 
             $header = [
@@ -85,7 +96,6 @@ final class SaveCreditMemo
 
             // A credit memo keeps the currency it was created in. A rate sent
             // with it is this memo's own; one already saved stays unless replaced.
-            $existing = $memo && $memo->exists ? $memo : null;
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);

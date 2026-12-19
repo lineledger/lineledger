@@ -175,7 +175,7 @@ it('refunds a whole sales receipt: a posted credit memo, paid back at once, and 
     expect($receipt->status)->toBe(SalesReceiptStatus::Posted)
         ->and((int) $receipt->total_cents)->toBe(5040)
         ->and($receipt->refundedCents())->toBe(5040)
-        ->and($receipt->remainingRefundableCents())->toBe(0)
+        ->and((int) $receipt->total_cents - $receipt->refundedCents())->toBe(0)
         ->and($receipt->refundCreditMemos->pluck('id')->all())->toBe([$creditMemo->id])
         // The credit is spent: nothing is left on the credit memo to refund again.
         ->and($creditMemo->remainingRefundableCents())->toBe(0);
@@ -369,7 +369,7 @@ it('refunds part of a sale by the lines it is sent, and no more than the sale ha
     expect((int) $first->total_cents)->toBe(2520)
         ->and((int) $firstRefund->amount_cents)->toBe(-2520)
         ->and($receipt->fresh()->refundedCents())->toBe(2520)
-        ->and($receipt->fresh()->remainingRefundableCents())->toBe(3780)
+        ->and($receipt->total_cents - $receipt->fresh()->refundedCents())->toBe(3780)
         // Income and tax are down by the part refunded; the rest of the sale stands.
         ->and(($this->ledger)())->toBe(['1200' => 3780, '2200' => -180, '4000' => -2400, '4100' => -1200])
         ->and(($this->receivable)($this->customer))->toBe(0);
@@ -603,7 +603,7 @@ it('keeps a refunded sale from being voided, deleted or shrunk, and frees it onc
     app(SalesReceiptPoster::class)->repost($edited);
 
     expect((int) $receipt->fresh()->total_cents)->toBe(9000)
-        ->and($receipt->fresh()->remainingRefundableCents())->toBe(1000);
+        ->and($receipt->fresh()->total_cents - $receipt->fresh()->refundedCents())->toBe(1000);
 
     // Undo the refund: its receipt first, then its credit memo.
     app(ReceiptPoster::class)->void($refund->fresh());
