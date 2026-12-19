@@ -1803,9 +1803,10 @@ isn't kept.
   record by your own id, put that id in a field with an exact lookup as well:
   `account_no` or `email` on customers, vendors and employees, `sku` on items
   ([§2.1](#21-listing-filtering-sorting-pagination)), or your order number as the
-  document's number (`sales_receipt_no`, `invoice_no`), which is unique and has a filter of
-  its own ([§2.2](#22-document-numbers)). Or store the `id` LineLedger returns on your
-  side.
+  document's number, which is unique and has a filter of its own
+  (`GET /sales-receipts?sales_receipt_no=WC-1042`, [§2.2](#22-document-numbers)). The
+  processor's transaction id goes in `reference`, where `?reference=` finds it. Or store the
+  `id` LineLedger returns on your side.
 
 **What it isn't for.** No passwords, tokens or card data: it is stored as plain text and
 every key that can read the record sees it. No personal data: nobody can correct or
@@ -3011,8 +3012,6 @@ curl -s "https://your-host/api/v1/payment-methods?is_active=true&per_page=100" \
 
 #### Customers
 
-<!-- PR10-LATER metadata: the shop's ids in `metadata` here, on the sales receipt, in the field list and in the function. -->
-
 A guest order (`customer_id` is `0`) needs no customer. Leave `contact_id` out of the
 sale and skip this step.
 
@@ -3047,18 +3046,23 @@ curl -s -X POST https://your-host/api/v1/customers \
       "region": "BC",
       "postal_code": "V6Z 1M4",
       "country": "CA"
-    }
+    },
+    "metadata": {"woo_customer_id": "25"}
   }' | jq -c '.data | {id, account_no, row_version}'
 ```
 
 ```text
-{"id":18,"account_no":"WC-25","row_version":1}
+{"id":18,"account_no":"WC-25","row_version":2}
 ```
 
-Store `id` and `row_version` with the shop's customer.
+Store `id` and `row_version` with the shop's customer. Versions don't start at 1; keep the
+one you are given.
 
 - **`account_no` is where your own id goes.** People see it on the customer and can
   search for it. Put a prefix in front, so two shops can't both be customer 25.
+- **`metadata` is for your program** ([§2.8](#28-metadata)): your own keys, each with a text
+  value (`"25"`, not `25`). It comes back on every read and people don't see it. You can't
+  look a record up by it, so whatever you search for goes in `account_no` too.
 - **Nothing stops two customers from having the same number or email.** Look first, and
   create customers from one queue, or two orders placed at once make two customers. If a
   search finds more than one, ask; don't guess.
@@ -3074,12 +3078,12 @@ curl -s https://your-host/api/v1/customers/18 \
 curl -s -X PATCH https://your-host/api/v1/customers/18 \
   -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
-  -H 'If-Match: "1"' \
+  -H 'If-Match: "2"' \
   -d @customer.json | jq -c '.data | {id, phone, account_no, row_version}'
 ```
 
 ```text
-{"id":18,"phone":"604-555-0199","account_no":"WC-25","row_version":2}
+{"id":18,"phone":"604-555-0199","account_no":"WC-25","row_version":3}
 ```
 
 #### A paid order
@@ -3149,6 +3153,7 @@ curl -s -X POST https://your-host/api/v1/sales-receipts \
     "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB1c",
     "currency_code": "CAD",
     "memo": "WooCommerce order 1042",
+    "metadata": {"woo_order_id": "1042"},
     "prices_include_tax": false,
     "lines": [
       {"description":"Ceramic mug","quantity":"2","unit_price_cents":2400,"line_discount_cents":480,"account_id":34,"tax_code_id":1,"tax_override_cents":216,"secondary_tax_code_id":11,"secondary_tax_override_cents":302},
@@ -3159,7 +3164,7 @@ curl -s -X POST https://your-host/api/v1/sales-receipts \
 ```
 
 ```text
-{"id":1,"sales_receipt_no":"WC-1042","status":"posted","subtotal_cents":6020,"tax_cents":722,"total_cents":6742,"row_version":3}
+{"id":1,"sales_receipt_no":"WC-1042","status":"posted","subtotal_cents":6020,"tax_cents":722,"total_cents":6742,"row_version":4}
 ```
 
 `total_cents` is 6742 and the customer paid 67.42. **Compare the two every time.** If they
@@ -3175,7 +3180,9 @@ differ, something was mapped wrong.
 - `payment_method` → `deposit_to_account_id` and `payment_method_id`, from your mapping.
 - `transaction_id` → `reference`, which is how you match a payout later.
 - `currency` → `currency_code`. The answer says `null` when it is the home currency.
-- `id` → `memo`, or wherever you like. It isn't always the same as `number`.
+- `id` → `metadata`, for your program, and `memo`, for people. It isn't always the same as
+  `number`. Send `metadata` now: once the sale's month has been closed or reconciled, it
+  can't be added.
 - `prices_include_tax` → `prices_include_tax` ([below](#when-the-shops-prices-include-tax)).
 - `line_items[]`, `shipping_lines[]` and `fee_lines[]` → one line each, in `lines`:
   - `name`, or `method_title` for shipping → `description`
@@ -3277,6 +3284,7 @@ function lineledgerSalesReceipt(array $order, array $map): array
         'reference' => $order['transaction_id'],
         'currency_code' => $order['currency'],
         'memo' => 'WooCommerce order '.$order['id'],
+        'metadata' => ['woo_order_id' => (string) $order['id']],
         'prices_include_tax' => $inclusive,
         'lines' => $lines,
     ];
@@ -3315,6 +3323,7 @@ curl -s -X POST https://your-host/api/v1/sales-receipts \
     "payment_method_id": 6,
     "reference": "ch_3QXm81LkdIwHu7ix1aB2cD3e",
     "memo": "WooCommerce order 1044",
+    "metadata": {"woo_order_id": "1044"},
     "prices_include_tax": true,
     "lines": [
       {"description":"Cork coaster","quantity":"3","unit_price_cents":499,"account_id":34,"tax_code_id":2,"tax_override_cents":172}
@@ -3362,7 +3371,7 @@ curl -s "https://your-host/api/v1/sales-receipts?sales_receipt_no=WC-1042" \
 ```
 
 ```text
-{"id":1,"status":"posted","total_cents":6742,"row_version":3}
+{"id":1,"status":"posted","total_cents":6742,"row_version":4}
 ```
 
 Look at `status` too. A `void` sale keeps its number, so somebody has cancelled this one in
@@ -3386,6 +3395,7 @@ curl -s -X POST https://your-host/api/v1/invoices \
     "invoice_date": "2026-12-10",
     "due_date": "2027-01-09",
     "memo": "WooCommerce order 1043",
+    "metadata": {"woo_order_id": "1043"},
     "lines": [
       {"description":"Serving bowl","quantity":"4","unit_price_cents":3000,"account_id":34,"tax_code_id":1,"tax_override_cents":600,"secondary_tax_code_id":11,"secondary_tax_override_cents":840}
     ]
@@ -3499,11 +3509,13 @@ curl -s -X POST https://your-host/api/v1/batch \
         {"method": "POST", "path": "/sales-receipts", "idempotency_key": "history-1038-1",
          "body": {"sales_receipt_no": "WC-1038", "receipt_date": "2026-12-03", "deposit_to_account_id": 4,
                   "payment_method_id": 6, "reference": "ch_3QVb20LkdIwHu7ix0aQ1wE2r", "memo": "WooCommerce order 1038",
+                  "metadata": {"woo_order_id": "1038"},
                   "lines": [{"description": "Ceramic mug", "quantity": "1", "unit_price_cents": 2400,
                              "account_id": 34, "tax_code_id": 2, "tax_override_cents": 312}]}},
         {"method": "POST", "path": "/sales-receipts", "idempotency_key": "history-1044-1",
          "body": {"sales_receipt_no": "WC-1044", "receipt_date": "2026-12-13", "deposit_to_account_id": 4,
                   "payment_method_id": 6, "reference": "ch_3QXm81LkdIwHu7ix1aB2cD3e", "memo": "WooCommerce order 1044",
+                  "metadata": {"woo_order_id": "1044"},
                   "prices_include_tax": true,
                   "lines": [{"description": "Cork coaster", "quantity": "3", "unit_price_cents": 499,
                              "account_id": 34, "tax_code_id": 2, "tax_override_cents": 172}]}}
@@ -3607,13 +3619,13 @@ curl -s "https://your-host/api/v1/deletions?since=2026-12-18T00:00:00Z" \
 ```
 
 ```text
-{"id":18,"display_name":"Maya Chen","is_active":true,"row_version":2}
+{"id":18,"display_name":"Maya Chen","is_active":true,"row_version":3}
 {"next_cursor":null}
 
 {"resource":"sales-receipts","id":3,"document_number":"WC-1038"}
 ```
 
-Maya's record is at version 2, which is our own change, so there is nothing to do. Order
+Maya's record is at version 3, which is our own change, so there is nothing to do. Order
 1038 has been deleted in LineLedger since we recorded it. Do the same for `sales-receipts`
 and `invoices`. A voided sale isn't deleted: it stays in its list with `status: "void"`.
 
