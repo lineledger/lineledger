@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Banking\SaveDeposit;
 use App\Actions\Sales\SaveCreditMemo;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SaveSalesReceipt;
@@ -19,6 +20,7 @@ use App\Models\Item;
 use App\Models\SalesReceipt;
 use App\Models\TaxCode;
 use App\Services\Posting\CreditMemoPoster;
+use App\Services\Posting\DepositPoster;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Reporting\InvoicePdfRenderer;
@@ -418,6 +420,48 @@ it('clears an amount discount from the line', function (string $kind) {
 
     expect([(int) $line->line_discount_cents, $line->line_discount_pct, (int) $line->line_subtotal_cents])->toBe([0, null, 10000]);
 })->with('the three forms');
+
+// ---- a sales receipt a deposit holds ---------------------------------------------
+
+it('keeps a held sales receipt\'s stated tax through an edit, and refuses the checkbox when it would change the total', function () {
+    // 3 × 10.00 including 20%, with 4.99 of tax as the shop charged it: 30.00,
+    // which a deposit has since moved to the bank.
+    $receipt = shopDocument('sales receipt', [
+        ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 1000, 'tax_code_id' => $this->vat->id, 'tax_override_cents' => 499],
+    ], ['prices_include_tax' => true]);
+
+    $deposit = app(SaveDeposit::class)->handle([
+        'bank_account_id' => Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail()->id,
+        'deposit_date' => '2026-03-12',
+        'lines' => [['sales_receipt_id' => $receipt->id]],
+    ]);
+    app(DepositPoster::class)->post($deposit);
+
+    $reason = "This sales receipt is on deposit {$deposit->fresh()->deposit_no}, so its total and the account it was received into can't change. Remove it from the deposit, or delete the deposit, first.";
+
+    // Clearing the box puts 6.00 of tax on top of the 30.00 the deposit banked.
+    [$form, $save] = shopForm('sales receipt', $receipt->fresh());
+
+    $form->set('prices_include_tax', false)
+        ->assertSet('lines.0.total', 3600)
+        ->call($save)
+        ->assertHasErrors(['lines' => $reason])
+        ->assertNoRedirect();
+
+    expect($receipt->fresh()->prices_include_tax)->toBeTrue()
+        ->and(shopLines($receipt))->toBe([[2501, 499, 0, 3000]]);
+
+    // Anything that leaves the total alone still saves, stated tax and all.
+    [$form, $save] = shopForm('sales receipt', $receipt->fresh());
+
+    $form->set('lines.0.description', 'Tea, loose leaf')
+        ->call($save)
+        ->assertHasNoErrors();
+
+    expect(shopLines($receipt))->toBe([[2501, 499, 0, 3000]])
+        ->and($receipt->fresh()->lines[0]->tax_override_cents)->toBe(499)
+        ->and($receipt->fresh()->lines[0]->description)->toBe('Tea, loose leaf');
+});
 
 // ---- a credit memo made from an invoice ----------------------------------------
 

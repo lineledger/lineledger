@@ -1016,6 +1016,11 @@ update and that line's tax is worked out from the rate again. In the web app, ch
 a line's quantity, price, discount or tax code has that line's tax worked out again;
 editing anything else keeps it.
 
+A sales receipt that a deposit holds keeps its total (see
+[Sales receipts](#sales-receipts)), so a change to any of the three is a `422` when
+it would move the total and is accepted when it would not. A stated tax on a line
+whose price includes tax, for instance, only moves a cent between income and tax.
+
 An order for two mugs at 14.99 with a 3.00 coupon, plus 8.50 shipping, every price
 including 5% GST and 7% PST (tax code 19 here). The shop's own tax lines for the mugs
 are 1.21 and 1.68; it sent none for shipping:

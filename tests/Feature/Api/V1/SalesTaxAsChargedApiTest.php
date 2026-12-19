@@ -14,6 +14,7 @@ use App\Models\Item;
 use App\Models\JournalEntry;
 use App\Models\SalesReceipt;
 use App\Models\TaxCode;
+use App\Support\Api\ProblemType;
 
 /*
  * Over /api/v1: a sale another system has already taxed. Invoices, sales
@@ -54,13 +55,6 @@ beforeEach(function () {
     $this->comparable = fn (array $document): array => [
         ...collect($document)->except(['lines', 'row_version', 'updated_at'])->all(),
         'lines' => array_map(fn (array $line): array => collect($line)->except('id')->all(), $document['lines']),
-    ];
-
-    // The same record as a request body. A Subtotal line reads back with a null
-    // account_id, which the line input schemas don't take: it is left out.
-    $this->sendable = fn (array $document): array => [
-        ...$document,
-        'lines' => array_map(fn (array $line): array => $line['account_id'] === null ? collect($line)->except('account_id')->all() : $line, $document['lines']),
     ];
 
     // [account code, debit, credit] for each leg of a document's posted entry.
@@ -214,15 +208,15 @@ it('records a sale priced with tax included, and keeps the setting through a rea
         ->assertJsonPath('data.total_cents', 14200)
         ->json('data');
 
+    // Sent back exactly as read, the Subtotal line's null account_id included.
     $read = $this->getJson("{$path}/{$created['id']}", $this->h)->assertOk()->json('data');
-    $body = ($this->sendable)($read);
-    $sentBack = $this->patchJson("{$path}/{$read['id']}", $body, $this->h)->assertOk()->json('data');
+    $sentBack = $this->patchJson("{$path}/{$read['id']}", $read, $this->h)->assertOk()->json('data');
 
     expect(($this->comparable)($sentBack))->toBe(($this->comparable)($read));
 
     // A client that predates the field leaves it out: the document keeps it,
     // and with it every amount.
-    $withoutFlag = collect($body)->except('prices_include_tax')->all();
+    $withoutFlag = collect($read)->except('prices_include_tax')->all();
 
     $this->patchJson("{$path}/{$read['id']}", $withoutFlag, $this->h)->assertOk()
         ->assertJsonPath('data.prices_include_tax', true)
@@ -233,7 +227,7 @@ it('records a sale priced with tax included, and keeps the setting through a rea
         ->assertJsonPath('data.total_cents', 14200);
 
     // Turned off, the same prices are net and tax goes on top; the stated tax stays.
-    $this->patchJson("{$path}/{$read['id']}", [...$body, 'prices_include_tax' => false], $this->h)->assertOk()
+    $this->patchJson("{$path}/{$read['id']}", [...$read, 'prices_include_tax' => false], $this->h)->assertOk()
         ->assertJsonPath('data.prices_include_tax', false)
         ->assertJsonPath('data.lines.0.amount_cents', 3000)
         ->assertJsonPath('data.lines.0.line_total_cents', 3600)
@@ -381,4 +375,212 @@ it('says in the invoice-lines search when a line\'s price includes tax', functio
     // whose 10.50 price is gross and whose amount before tax is 30.00.
     expect(array_map(fn (array $match): array => [$match['invoice']['prices_include_tax'], $match['unit_price_cents'], $match['line_subtotal_cents']], $matches))
         ->toBe([[false, 1050, 3150], [true, 1050, 3000]]);
+});
+
+// ---- a sales receipt a deposit holds ---------------------------------------------
+
+it('refuses a stated tax, an amount discount or the inclusive setting on a held sales receipt when it changes the total', function () {
+    // 100.00 + 5% on top = 105.00 into Undeposited Funds, then onto a deposit.
+    $body = [
+        'receipt_date' => '2026-03-11',
+        'deposit_to_account_id' => $this->undeposited->id,
+        'lines' => [['description' => 'Kettle', 'quantity' => '1', 'unit_price_cents' => 10000, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id]],
+    ];
+    $sale = $this->postJson('/api/v1/sales-receipts', $body, $this->h)->assertCreated()->assertJsonPath('data.total_cents', 10500)->json('data');
+
+    app()->instance('current_company', $this->company);
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+    app()->forgetInstance('current_company');
+
+    $deposit = $this->postJson('/api/v1/deposits', ['bank_account_id' => $bank->id, 'deposit_date' => '2026-03-12', 'lines' => [['sales_receipt_id' => $sale['id']]]], $this->h)
+        ->assertCreated()->json('data');
+
+    $reason = "This sales receipt is on deposit {$deposit['deposit_no']}, so its total and the account it was received into can't change. Remove it from the deposit, or delete the deposit, first.";
+    $line = $body['lines'][0];
+
+    // Each of these would leave the deposit banking 105.00 for a receipt of another size.
+    foreach ([
+        'a stated tax, 105.01' => [...$body, 'lines' => [[...$line, 'tax_override_cents' => 501]]],
+        'an amount discount, 101.85' => [...$body, 'lines' => [[...$line, 'line_discount_cents' => 300]]],
+        'prices that include tax, 100.00' => [...$body, 'prices_include_tax' => true],
+    ] as $change) {
+        assertApiProblem($this->putJson("/api/v1/sales-receipts/{$sale['id']}", $change, $this->h), ProblemType::PostingRejected, 422, $reason);
+    }
+
+    // Nothing was written by the refused requests.
+    $this->getJson("/api/v1/sales-receipts/{$sale['id']}", $this->h)->assertOk()
+        ->assertJsonPath('data.total_cents', 10500)
+        ->assertJsonPath('data.prices_include_tax', false)
+        ->assertJsonPath('data.deposit_id', $deposit['id'])
+        ->assertJsonPath('data.lines.0.tax_override_cents', null)
+        ->assertJsonPath('data.lines.0.line_discount_cents', 0)
+        ->assertJsonPath('data.lines.0.line_tax_cents', 500);
+
+    // A stated tax equal to the computed one changes nothing the deposit banked.
+    $this->putJson("/api/v1/sales-receipts/{$sale['id']}", [...$body, 'lines' => [[...$line, 'tax_override_cents' => 500]]], $this->h)->assertOk()
+        ->assertJsonPath('data.total_cents', 10500)
+        ->assertJsonPath('data.lines.0.tax_override_cents', 500);
+});
+
+it('takes those changes on a held sales receipt when the total stays what the deposit banked', function () {
+    app()->instance('current_company', $this->company);
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->firstOrFail();
+    app()->forgetInstance('current_company');
+
+    // Prices include tax: 3 × 10.00 with 20% inside it, and a 100.00 kettle with 25.00 off, untaxed.
+    $body = [
+        'receipt_date' => '2026-03-11',
+        'deposit_to_account_id' => $this->undeposited->id,
+        'prices_include_tax' => true,
+        'lines' => [
+            ['description' => 'Tea', 'quantity' => '3', 'unit_price_cents' => 1000, 'account_id' => $this->sales->id, 'tax_code_id' => $this->vat->id],
+            ['description' => 'Kettle', 'quantity' => '1', 'unit_price_cents' => 10000, 'line_discount_cents' => 2500, 'account_id' => $this->sales->id],
+        ],
+    ];
+    $sale = $this->postJson('/api/v1/sales-receipts', $body, $this->h)->assertCreated()->assertJsonPath('data.total_cents', 10500)->json('data');
+    $deposit = $this->postJson('/api/v1/deposits', ['bank_account_id' => $bank->id, 'deposit_date' => '2026-03-12', 'lines' => [['sales_receipt_id' => $sale['id']]]], $this->h)
+        ->assertCreated()->json('data');
+
+    // A stated tax on a gross price moves a cent between income and tax, not the total.
+    $stated = $body;
+    $stated['lines'][0]['tax_override_cents'] = 499;
+
+    $this->putJson("/api/v1/sales-receipts/{$sale['id']}", $stated, $this->h)->assertOk()
+        ->assertJsonPath('data.total_cents', 10500)
+        ->assertJsonPath('data.deposit_id', $deposit['id'])
+        ->assertJsonPath('data.lines.0.line_tax_cents', 499)
+        ->assertJsonPath('data.lines.0.line_subtotal_cents', 2501);
+
+    // The amount discount swapped for the percentage that comes to the same 25.00.
+    $percentage = $stated;
+    unset($percentage['lines'][1]['line_discount_cents']);
+    $percentage['lines'][1]['line_discount_pct'] = '25';
+
+    $this->putJson("/api/v1/sales-receipts/{$sale['id']}", $percentage, $this->h)->assertOk()
+        ->assertJsonPath('data.total_cents', 10500)
+        ->assertJsonPath('data.lines.1.line_discount_pct', '25.0000')
+        ->assertJsonPath('data.lines.1.line_discount_cents', 2500);
+
+    // The entry it reposted still puts 105.00 into Undeposited Funds for the deposit to clear.
+    expect(($this->journal)(SalesReceipt::class, $sale['id'])[0])->toBe(['1200', 10500, 0]);
+
+    // Turning the setting off puts 6.00 of tax on top of the tea: refused.
+    assertApiProblem(
+        $this->putJson("/api/v1/sales-receipts/{$sale['id']}", [...$percentage, 'prices_include_tax' => false], $this->h),
+        ProblemType::PostingRejected,
+        422,
+        "This sales receipt is on deposit {$deposit['deposit_no']}, so its total and the account it was received into can't change. Remove it from the deposit, or delete the deposit, first.",
+    );
+
+    // On a receipt with no taxed line the setting changes no amount, so it may change.
+    $untaxed = [
+        'receipt_date' => '2026-03-11',
+        'deposit_to_account_id' => $this->undeposited->id,
+        'lines' => [['description' => 'Shipping', 'quantity' => '1', 'unit_price_cents' => 850, 'account_id' => $this->sales->id]],
+    ];
+    $plain = $this->postJson('/api/v1/sales-receipts', $untaxed, $this->h)->assertCreated()->json('data');
+    $this->postJson('/api/v1/deposits', ['bank_account_id' => $bank->id, 'deposit_date' => '2026-03-12', 'lines' => [['sales_receipt_id' => $plain['id']]]], $this->h)->assertCreated();
+
+    $this->putJson("/api/v1/sales-receipts/{$plain['id']}", [...$untaxed, 'prices_include_tax' => true], $this->h)->assertOk()
+        ->assertJsonPath('data.prices_include_tax', true)
+        ->assertJsonPath('data.total_cents', 850);
+});
+
+// ---- the largest line -----------------------------------------------------------
+
+it('splits the largest line the API takes exactly, and refuses one cent more as it does with tax on top', function (string $kind) {
+    [$path, $header] = $this->documents[$kind];
+    $line = ['description' => 'Largest', 'quantity' => '1', 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id, 'secondary_tax_code_id' => $this->pst->id];
+
+    // 9,999,999,999.99 including 5% + 7%: the amount check passes it and the
+    // split still adds back up to it.
+    $created = $this->postJson($path, [...$header, 'post' => false, 'prices_include_tax' => true, 'lines' => [[...$line, 'unit_price_cents' => 999_999_999_999]]], $this->h)
+        ->assertCreated()
+        ->assertJsonPath('data.total_cents', 999_999_999_999)
+        ->assertJsonPath('data.lines.0.line_total_cents', 999_999_999_999)
+        ->assertJsonPath('data.lines.0.line_subtotal_cents', 892_857_142_856)
+        ->assertJsonPath('data.lines.0.line_tax_cents', 44_642_857_143)
+        ->assertJsonPath('data.lines.0.secondary_tax_cents', 62_500_000_000)
+        ->json('data');
+
+    expect($created['lines'][0]['line_subtotal_cents'] + $created['lines'][0]['line_tax_cents'] + $created['lines'][0]['secondary_tax_cents'])->toBe(999_999_999_999);
+
+    // A stated tax can be as large as the largest line, and no larger.
+    $this->postJson($path, [...$header, 'post' => false, 'prices_include_tax' => true, 'lines' => [[...$line, 'unit_price_cents' => 999_999_999_999, 'tax_override_cents' => 999_999_999_999, 'secondary_tax_override_cents' => 0]]], $this->h)
+        ->assertCreated()
+        ->assertJsonPath('data.lines.0.line_subtotal_cents', 0)
+        ->assertJsonPath('data.lines.0.line_total_cents', 999_999_999_999);
+
+    // Past the largest line, both ways of pricing are refused on the same field.
+    foreach ([true, false] as $inclusive) {
+        $this->postJson($path, [...$header, 'post' => false, 'prices_include_tax' => $inclusive, 'lines' => [[...$line, 'quantity' => '2', 'unit_price_cents' => 500_000_000_000]]], $this->h)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['lines.0.quantity' => 'The quantity times the unit price comes to more than 9,999,999,999.99, the most one line can be.']);
+    }
+})->with('documents that post tax');
+
+it('holds an invoice\'s own discount to its limit on the gross amounts it is taken from', function () {
+    // 25,000,000.00 including 20%: the discount is a percentage of that, and
+    // its column holds at most 21,474,836.47.
+    $body = fn (string $pct): array => [
+        'contact_id' => $this->customer->id,
+        'invoice_date' => '2026-03-10',
+        'post' => false,
+        'prices_include_tax' => true,
+        'document_discount_pct' => $pct,
+        'lines' => [['description' => 'Fit-out', 'quantity' => '1', 'unit_price_cents' => 2_500_000_000, 'account_id' => $this->sales->id, 'tax_code_id' => $this->vat->id]],
+    ];
+
+    $this->postJson('/api/v1/invoices', $body('90'), $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['document_discount_pct']);
+
+    $this->postJson('/api/v1/invoices', $body('80'), $this->h)->assertCreated()
+        ->assertJsonPath('data.subtotal_cents', 2_083_333_333)
+        ->assertJsonPath('data.tax_cents', 416_666_667)
+        ->assertJsonPath('data.document_discount_cents', 2_000_000_000)
+        ->assertJsonPath('data.total_cents', 500_000_000);
+});
+
+// ---- a copy over the API ----------------------------------------------------------
+
+it('takes a copied Discount item line with its negative price on a credit memo, but not a negative price on a plain line', function () {
+    app()->instance('current_company', $this->company);
+    $discount = Item::factory()->create(['name' => 'Promo', 'type' => ItemType::Discount, 'income_account_id' => $this->sales->id, 'default_rate_pct' => '10', 'default_price_cents' => 0]);
+    app()->forgetInstance('current_company');
+
+    $receipt = $this->postJson('/api/v1/sales-receipts', [
+        'receipt_date' => '2026-03-11',
+        'deposit_to_account_id' => $this->undeposited->id,
+        'prices_include_tax' => true,
+        'lines' => [
+            ['description' => 'Mug', 'quantity' => '2', 'unit_price_cents' => 1499, 'line_discount_cents' => 300, 'account_id' => $this->sales->id, 'tax_code_id' => $this->gst->id, 'secondary_tax_code_id' => $this->pst->id, 'tax_override_cents' => 121, 'secondary_tax_override_cents' => 168],
+            ['item_id' => $discount->id, 'tax_code_id' => $this->gst->id],
+        ],
+    ], $this->h)->assertCreated()->json('data');
+
+    // The receipt's lines as read (a percentage Discount comes back with the
+    // negative amount it worked out to), sent as a credit memo.
+    $lines = array_map(fn (array $line): array => collect($line)->except(['id', 'fund_id'])->all(), $receipt['lines']);
+
+    $this->postJson('/api/v1/credit-memos', ['contact_id' => $this->customer->id, 'credit_memo_date' => '2026-03-12', 'prices_include_tax' => true, 'lines' => $lines], $this->h)
+        ->assertCreated()
+        ->assertJsonPath('data.total_cents', $receipt['total_cents'])
+        ->assertJsonPath('data.tax_cents', $receipt['tax_cents'])
+        ->assertJsonPath('data.subtotal_cents', $receipt['subtotal_cents'])
+        ->assertJsonPath('data.lines.0.tax_override_cents', 121)
+        ->assertJsonPath('data.lines.1.unit_price_cents', $receipt['lines'][1]['unit_price_cents']);
+
+    // A coupon or gift card kept as its own negative-price line on a receipt
+    // has no credit memo equivalent over the API: the price rule refuses it.
+    $this->postJson('/api/v1/credit-memos', [
+        'contact_id' => $this->customer->id,
+        'credit_memo_date' => '2026-03-12',
+        'lines' => [
+            ['description' => 'Mug', 'quantity' => '2', 'unit_price_cents' => 1499, 'account_id' => $this->sales->id],
+            ['description' => 'Gift card redeemed', 'quantity' => '1', 'unit_price_cents' => -500, 'account_id' => $this->sales->id],
+        ],
+    ], $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['lines.1.unit_price_cents']);
 });

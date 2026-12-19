@@ -515,6 +515,10 @@ it('copies a sales receipt\'s lines to a credit memo that comes to the same amou
         // A Discount item used as a fixed amount, though the item defaults to 25%.
         ['item_id' => $fixedOff->id, 'rate_pct' => null, 'unit_price_cents' => 150],
         ['account_id' => $this->services->id, 'description' => 'Shipping', 'quantity' => '1', 'unit_price_cents' => 850, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 0],
+        // A gift card redeemed as its own negative-price line, with the tax
+        // the shop took back on it. The credit memo API refuses a negative
+        // price on a plain line; the Action, which a copy goes through, takes it.
+        ['account_id' => $this->sales->id, 'description' => 'Gift card', 'quantity' => '1', 'unit_price_cents' => -500, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => -24],
     ], ['prices_include_tax' => $pricesIncludeTax]);
     app(SalesReceiptPoster::class)->post($receipt);
     $receipt->refresh();

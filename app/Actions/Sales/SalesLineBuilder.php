@@ -227,6 +227,12 @@ final class SalesLineBuilder
      * belongs to its invoice alone. And a markup only copies to an invoice;
      * no other document has one.
      *
+     * Hand the copy to the Save action, not to an API request's rules. A
+     * Discount item line is stored with a negative price, which the credit
+     * memo and sales order rules accept back; but a plain line with a negative
+     * price (a coupon or gift card kept as its own line on an invoice or sales
+     * receipt) is one they refuse, and SaveCreditMemo takes.
+     *
      * @param  iterable<int, Model>  $lines  saved lines, in line order
      * @param  list<string>  $passthrough  extra columns to carry as they are (e.g. fund_id)
      * @return list<array<string, mixed>>
