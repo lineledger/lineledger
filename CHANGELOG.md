@@ -140,6 +140,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the app, and the general ledger hides payroll memos from anyone who can't open
   pay runs. No migration.
 
+- **WooCommerce integration (beta).** The REST API gains what a plug-in needs to send a
+  WooCommerce store's sales to LineLedger; other entries in this release say what each
+  part does. LineLedger doesn't ship a plug-in: these are the parts for someone writing
+  one. The beta is using them together for a store, not the REST API as a whole, and not
+  anything you already use in the web app. The integration has been checked against
+  WooCommerce's documentation and source, but not yet against a live store, and details
+  may still change before it leaves beta. Try it on a test organization first, and check
+  the books for the first days of real sales. Tell us how it goes in
+  [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+
 - **Sales receipts over the REST API (#411).** An online store or a point of sale can
   now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
   Sales → Sales receipts: the money, the income and the sales tax in one entry, with no
@@ -310,6 +320,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the lines that had one; on a deposit, an account line was saved after the receipt
   lines. Where a Subtotal or a percentage Discount line follows the lines it works on,
   that could change its amount. No migration.
+
+- **A deposit and a void at the same moment can't both go through.** On MySQL, a payment
+  or sales receipt voided, or given another amount, in the instant a deposit took it could
+  end up gone or changed while the deposit still held its money, and two deposits made
+  together could bank the same receipt. Each now waits for the other, then works from
+  what it left and is refused if that no longer fits. The same goes for editing, voiding
+  or deleting a deposit while someone works on one of its receipts. No migration.
+
+- **REST API: two requests at the same moment for one organization no longer fail.** On
+  MySQL, two orders sent in the same second could both reach for the next document or
+  journal entry number, and one of them was lost with an error. An organization's API
+  writes now wait for each other and all go through; other organizations' don't wait. If
+  the record a request is about changes while it waits (two requests posting the same
+  invoice), it is stopped before anything is saved and can be sent again, instead of
+  working from what the record was before. No migration.
 
 ### Security
 

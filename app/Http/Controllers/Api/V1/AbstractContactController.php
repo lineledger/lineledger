@@ -53,7 +53,7 @@ abstract class AbstractContactController extends ApiController
     {
         abort_unless($contact->{$this->role}, 404);
 
-        $contact = app(SaveContact::class)->handle($request->validated(), $this->role, $contact);
+        $contact = $this->writing(fn (): Contact => app(SaveContact::class)->handle($request->validated(), $this->role, $contact));
 
         return new ContactResource($contact);
     }

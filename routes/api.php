@@ -39,7 +39,9 @@ Route::get('v1/openapi.json', OpenApiController::class)->name('api.v1.openapi');
 // api.permission caps every key at what the person who created it may do
 // in the organization (EnsureApiPermission), on top of the key's own scopes.
 // api.ratelimit_headers wraps the throttle so even a 429 carries the RateLimit fields.
-Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api.permission', 'api.etag'])
+// api.write_lock takes writes one at a time per organization (OrganizationWriteLock):
+// a route that writes belongs in this group.
+Route::middleware(['api.ratelimit_headers', 'throttle:api', 'auth.api_key', 'api.permission', 'api.etag', 'api.write_lock'])
     ->prefix('v1')
     ->name('api.v1.')
     ->group(function () {
