@@ -71,7 +71,7 @@ class InvoicePoster
 
             $this->taxLockGuard->ensureNotFiled(
                 (int) $invoice->company_id,
-                $invoice->lines->pluck('tax_code_id')->all(),
+                TaxPeriodLockGuard::codesOn($invoice->lines),
                 CarbonImmutable::parse($invoice->invoice_date),
             );
 
@@ -177,7 +177,7 @@ class InvoicePoster
                 throw PeriodLockedException::for($newEntryDate, CarbonImmutable::parse($lockDate));
             }
 
-            $taxCodeIds = $invoice->lines->pluck('tax_code_id')->merge(
+            $taxCodeIds = TaxPeriodLockGuard::codesOn($invoice->lines)->merge(
                 $entry->lines->pluck('tax_code_id')
             )->all();
 

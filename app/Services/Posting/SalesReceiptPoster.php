@@ -70,7 +70,7 @@ class SalesReceiptPoster
 
             $this->taxLockGuard->ensureNotFiled(
                 (int) $receipt->company_id,
-                $receipt->lines->pluck('tax_code_id')->all(),
+                TaxPeriodLockGuard::codesOn($receipt->lines),
                 CarbonImmutable::parse($receipt->receipt_date),
             );
 
@@ -161,7 +161,7 @@ class SalesReceiptPoster
                 throw PeriodLockedException::for($newEntryDate, CarbonImmutable::parse($lockDate));
             }
 
-            $taxCodeIds = $receipt->lines->pluck('tax_code_id')->merge(
+            $taxCodeIds = TaxPeriodLockGuard::codesOn($receipt->lines)->merge(
                 $entry->lines->pluck('tax_code_id')
             )->all();
 

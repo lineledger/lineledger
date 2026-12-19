@@ -37,6 +37,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A filed sales tax return protects a line's second tax too.** Once a return is filed, its
+  period takes no more of that tax. Only the first tax code on each line was checked, so
+  with GST first and QST or PST second, a new or edited document could still change what
+  the filed QST or PST return had reported. Both are checked now on invoices, sales
+  receipts, credit memos, bills, vendor credits and cheques, in the web app and the REST
+  API; expenses already did. If you file QST or PST, compare each filed return with the
+  balance of its payable account. No migration.
+
 - **Voiding the same document twice at once reverses it once.** When two people voided the
   same invoice, payment or other posted document at the same moment, both could go through
   and reverse it twice. The second is now told it has already been voided.
