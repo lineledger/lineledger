@@ -37,6 +37,7 @@ documentation and source but not yet against a live store, and details may still
 so try it on a test organization first, check the books for the first days of real sales,
 and tell us how it goes in
 [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+[§5.6](#56-syncing-an-online-store-beta) walks through it, request by request.
 
 Nothing was removed or renamed. A request that worked before gets a different answer
 in these cases only:
@@ -1479,9 +1480,13 @@ record of what happened.
   event comes again. `LineLedger-Delivery` and the body's `id` are the same on
   every retry, so skip what you have already handled.
 - **Events are unordered.** A retry can land after a newer event for the same
-  record. Keep the `row_version` of your copy of each record and ignore an event
-  that isn't above it. When you read the record, trust what the read returns, not
-  the event.
+  record. Keep the `row_version` of your copy of each record and ignore a `created`
+  or `updated` event that isn't above it. When you read the record, trust what the
+  read returns, not the event.
+- **Never ignore a `deleted` event for its `row_version`.** Deleting a record doesn't
+  move its version, so the event carries the number you already have. To be sure it
+  isn't an old one, for a record that has since been brought back, read the record: a
+  `404` means it is gone.
 - **Your own writes come back.** A `PATCH` you make sends `updated` too; the
   `row_version` in its response is the one the event carries, so you can tell.
 - **After an organization is restored from a backup**, the copy has no webhook
@@ -2521,7 +2526,15 @@ An account appears only when its balance isn't zero, in the column of the side i
 sits on. The two totals are equal in a balanced ledger. To drill into an account,
 page its lines with `GET /reports/general-ledger?account_id=1&start=2026-05-01&end=2026-05-31`.
 
-### 5.6 Syncing an online store
+### 5.6 Syncing an online store (beta)
+
+> **The WooCommerce integration is in beta.** The beta is using the requests below together
+> to send a store's sales to LineLedger. It isn't the REST API as a whole, or anything you
+> already use in the web app. LineLedger doesn't ship a WooCommerce plug-in: these are the
+> parts for someone writing one. They were checked against WooCommerce's documentation and
+> source, but not yet against a live store, and details may still change. Connect a test
+> organization first, and check the books for the first days of real sales. Tell us how it
+> goes in [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
 
 This walkthrough is for someone who writes a shop plug-in and has never kept books. It
 takes an order from checkout to the bank statement. WooCommerce is the example; a
@@ -2558,17 +2571,21 @@ Six words you will meet:
 On your settings screen, ask for the address of the LineLedger site. Beside it put a
 **Connect** button that opens the
 [connect link](#14-connect-link-a-key-without-copy-and-paste), and a field for pasting a
-key made by hand ([§5.1](#51-mint-a-key)). Ask for what the sync uses and nothing more:
+key made by hand ([§5.1](#51-mint-a-key)). You need both: where the connect link is turned
+off, LineLedger says so on its own page and the browser never comes back to you. Ask for
+what the sync uses and nothing more:
 
 ```text
 sales:write,deposits:write,accounts:read,tax-codes:read,payment-methods:read,webhook-endpoints:write
 ```
 
-`sales:write` covers customers, sales receipts, invoices and payments. Add `items:read`
-if you match products to LineLedger items. The `redirect_uri` can be your own screen in
-the WordPress admin, `https://shop.example/wp-admin/admin.php?page=lineledger`: the
-`code` and `state` are added to the query it already has. Call LineLedger from your
-server only: in the browser, anyone could read the key.
+`sales:write` covers customers, sales receipts, invoices and payments.
+`webhook-endpoints:write` has to be there by name, because no other scope includes it. Add
+`items:read` if you match products to LineLedger items. The `redirect_uri` can be your own
+screen in the WordPress admin,
+`https://shop.example/wp-admin/admin.php?page=lineledger`: the `code` and `state` are added
+to the query it already has. Call LineLedger from your server only: in the browser, anyone
+could read the key.
 
 Then make `GET /me` your **Test connection** button:
 
@@ -2602,7 +2619,9 @@ Show the name, so people see which organization they connected. Keep three of th
 
 The same answer has `access`, what the key may do with each resource
 ([§1.3](#13-check-a-key)). Check `create` on `sales-receipts`, `customers` and
-`deposits` now and say what is missing, before the first order fails.
+`deposits` now and say what is missing, before the first order fails. If it is `false` on
+`webhook-endpoints`, do without webhooks and rely on the daily check
+([Staying in step](#staying-in-step)).
 
 #### Map the shop to the books
 
@@ -2669,6 +2688,8 @@ curl -s "https://your-host/api/v1/payment-methods?is_active=true&per_page=100" \
   to one tax code and send their sum.
 
 #### Customers
+
+<!-- PR10-LATER metadata: the shop's ids in `metadata` here, on the sales receipt, in the field list and in the function. -->
 
 A guest order (`customer_id` is `0`) needs no customer. Leave `contact_id` out of the
 sale and skip this step.
@@ -2840,16 +2861,19 @@ differ, something was mapped wrong.
   - `subtotal` ÷ `quantity` → `unit_price_cents`
   - `subtotal` − `total`, what the coupons took off → `line_discount_cents`
   - `taxes[].id` → `tax_code_id` and `secondary_tax_code_id`, from your mapping
-  - `taxes[].total` → `tax_override_cents` and `secondary_tax_override_cents`
+  - `taxes[].total` → `tax_override_cents` and `secondary_tax_override_cents`. Leave
+    `taxes[].subtotal` alone: it is the tax before coupons, and empty for shipping and fees.
   - `sku` → `item_id`, if you match products to items (`GET /items?sku=…`). Do it when
     LineLedger counts the stock; a sale then takes it off the shelf, and is refused with
     `insufficient-stock` when there isn't enough.
 - `coupon_lines[]` → nothing. The lines' `total` already has the coupons taken off.
 - `total` → nothing. Compare it with the `total_cents` you get back.
 
-**The amounts.** WooCommerce sends a line's amounts as decimal strings, always without
-tax, with the tax beside them. LineLedger takes whole cents. Round, don't cut: in PHP
-`"19.99" * 100` is a hair under 1999, and `(int)` makes it 1998.
+**The amounts.** On a line they never include tax: not a product's `subtotal` and `total`,
+not the `total` of shipping or a fee, and not in a shop whose prices include tax either. The
+tax is beside them, in `total_tax` and, rate by rate, in `taxes`. Only the order's own
+`total` includes it. WooCommerce sends decimal strings and LineLedger takes whole cents.
+Round, don't cut: in PHP `"19.99" * 100` is a hair under 1999, and `(int)` makes it 1998.
 
 Send the shop's own tax, not just the tax codes. Tax worked out a second time can land a
 cent away from what the customer paid
@@ -2982,7 +3006,8 @@ curl -s -X POST https://your-host/api/v1/sales-receipts \
 
 ##### Sending it again
 
-Send orders from a job queue, not from the checkout page, and make the
+Send orders from a job queue, not from the checkout page. Several can go at once:
+LineLedger takes an organization's writes one at a time, and the others wait. Make the
 `Idempotency-Key` when you queue the order. Then a lost answer is harmless
 ([§5.4](#54-retries-and-idempotency)):
 
@@ -3006,18 +3031,20 @@ Send orders from a job queue, not from the checkout page, and make the
 }
 ```
 
-Then find the one that is there. `search` matches part of a number too, so compare the
-whole of it:
+Then ask for the one that is there. The filter matches the whole number, so `WC-1042`
+doesn't find `WC-10421`:
 
 ```bash
-curl -s "https://your-host/api/v1/sales-receipts?search=WC-1042" \
-  -H "Authorization: Bearer $KEY" \
-  | jq -c '.data[] | select(.sales_receipt_no == "WC-1042") | {id, status, total_cents, row_version}'
+curl -s "https://your-host/api/v1/sales-receipts?sales_receipt_no=WC-1042" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, status, total_cents, row_version}'
 ```
 
 ```text
 {"id":1,"status":"posted","total_cents":6742,"row_version":3}
 ```
+
+Look at `status` too. A `void` sale keeps its number, so somebody has cancelled this one in
+LineLedger, and sending the order again won't bring it back.
 
 #### An order that isn't paid yet
 
@@ -3077,12 +3104,31 @@ curl -s https://your-host/api/v1/invoices/5 \
 
 More on both in [§5.3](#53-invoice--payment-end-to-end).
 
+<!-- PR10-LATER refunds: "#### A refund" goes here, and refund lines in the payout below. -->
+
 #### The card payout
 
 The bank statement won't show 67.42. It shows one amount for many orders, less the
 processor's fee. Record that payout as one deposit: the sales receipts in it, and the fee
 as a negative line on an expense account (`?type=expense` lists them; 39 is Bank Charges
 here). That moves the money from Undeposited Funds to the bank.
+
+Which charges, what date and what fee come from the processor's payout report. They aren't
+on the WooCommerce order. You sent each charge's `transaction_id` as `reference`, so ask for
+its sale by that:
+
+```bash
+curl -s "https://your-host/api/v1/sales-receipts?reference=ch_3QXm81LkdIwHu7ix1aB2cD3e" \
+  -H "Authorization: Bearer $KEY" \
+  | jq -c '.data[] | {id, sales_receipt_no, status, total_cents, deposit_id}'
+```
+
+```text
+{"id":2,"sales_receipt_no":"WC-1044","status":"posted","total_cents":1497,"deposit_id":null}
+```
+
+Nothing makes a `reference` unique, so expect exactly one `posted` sale with no `deposit_id`
+yet, and ask a person if you get anything else. Then record the deposit:
 
 ```bash
 curl -s -X POST https://your-host/api/v1/deposits \
@@ -3107,9 +3153,6 @@ curl -s -X POST https://your-host/api/v1/deposits \
 
 67.42 + 14.97 − 2.99 = 79.40, the amount on the bank statement.
 
-- **Which orders, what date and what fee** come from the processor's payout report. They
-  aren't on the WooCommerce order. Match its transactions to your orders by
-  `transaction_id`.
 - **If you can't read payouts**, stop here. The bookkeeper can tick the same sales
   receipts on the Deposits screen when the money arrives.
 - **From then on the money has moved**: while a deposit holds a sales receipt, voiding it
@@ -3154,8 +3197,14 @@ The batch itself answered `200`. Order 1038 went in. Order 1044 was there from t
 sync, so it was refused and counted once, which is what you want. **Read every entry.**
 
 - **Speed:** 50 operations a batch and 600 a minute, so 6,000 orders take ten minutes at
-  best. A batch that runs for 20 seconds answers `503` for the operations it didn't reach;
-  send those again.
+  best. Orders from the live sync can go in at the same time.
+- **Size:** a batch is at most 512 KB of JSON, or it is refused whole. Fifty orders of
+  five lines each are about 40 KB.
+- **`503` `operation-not-run`** means the batch had run for 20 seconds, or its answers had
+  reached 16 MB, before it got to that one. Send those again in another batch, without the
+  ones that ran.
+- **Only write in a batch.** A long list read in one can be too large for it, and is a `422`
+  `response-too-large`.
 - **If the connection drops**, send the same batch again with the same keys. What was
   recorded is replayed, and the rest runs.
 - **Old payouts** can be recorded the same way, or left to the bookkeeper. Until somebody
@@ -3184,7 +3233,18 @@ curl -s -X POST https://your-host/api/v1/webhook-endpoints \
 
 The full answer also has `secret`, this once. Store it: it
 [proves an event is real](#verifying-the-signature), and an event that fails the check must
-be thrown away. An event only names a record. Read the record to see what changed.
+be thrown away. Answer `204` within 10 seconds and do the work afterwards. An event only
+names a record. Read the record to see what changed.
+
+**The endpoint belongs to the key that registered it**, and to no other key, not even one
+the same person made. When the shop gets a new key, register it again with that one and
+have the old key revoked, which pauses the old endpoint. Register it again too if your key
+gets a `404` for it: somebody has deleted it, or taken it over in LineLedger
+([§2.6](#26-webhooks)). What was still waiting to be sent is dropped then, and the daily
+check below finds it.
+
+If the `404` says `Webhooks are turned off on this installation.`, whoever runs the server
+has turned them off. The daily check does the same work without them, only later.
 
 **Skip your own echoes.** Whatever you write comes back as an event, and if you copy it to
 the shop, which tells you it changed, the two systems never stop. Keep the last
@@ -3197,6 +3257,7 @@ $seen = $versions[$record['resource']][$record['id']] ?? 0; // the last row_vers
 
 if (str_ends_with($event['type'], '.deleted')) {
     // Gone. Check this first: a delete carries the version you already have.
+    // GET the record; a 404 confirms it.
 } elseif ($record['row_version'] <= $seen) {
     // Your own write, a repeat, or something older than what you have. Ignore it.
 } else {
@@ -3256,19 +3317,21 @@ and show `detail` to a person. An order dated in a closed period, for instance:
 **Try again by yourself, with the same key:**
 
 - **No answer, or a `5xx`.** You can't know whether it was recorded. The key makes sure it
-  is recorded once.
+  is recorded once. (A change sent without `If-Match` also gets a `5xx` when somebody saved
+  the record while it waited its turn.)
 - **`429` `rate-limited`.** More than 60 requests in a minute. Wait `Retry-After` seconds.
 - **`423` `record-being-edited`.** Somebody has the record open in LineLedger. Wait
   `Retry-After` seconds, try a few times, then leave it for later. You only meet it when you
   change or void something; creating is never refused this way.
 - **`409` `idempotency-request-in-progress`.** Your first try is still running. Wait
   `Retry-After` seconds. If it keeps answering this, the sale may be in the books already:
-  search for its number before you send it with a new key.
+  ask for it by number ([Sending it again](#sending-it-again)) before you send it with a new
+  key.
 
 **Read the record again first:**
 
-- **`412` `precondition-failed`.** It changed after you read it. Read it, make your change
-  again, send it with the new version.
+- **`412` `precondition-failed`.** It changed after you read it, or while your request waited
+  its turn. Read it, make your change again, send it with the new version.
 
 **Stop and tell a person.** The same request will fail the same way:
 

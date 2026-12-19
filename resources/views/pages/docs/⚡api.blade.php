@@ -168,7 +168,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li><code>LineLedger-Signature</code> — {{ __('each message is signed with the endpoint\'s secret (an HMAC-SHA256 of the time and the body). The secret is shown once, when the endpoint is created or its secret rotated.') }}</li>
             <li>{{ __('Who is told what') }} — {{ __('an endpoint is sent only messages about records that whoever set it up may view (and, when an API key registered it, that the key\'s scopes cover). If that person is removed, has their role changed or their account disabled, or the key is revoked, the endpoint is paused and says why. Whoever turns it back on, points it at another address or adds events to it takes it over: what was still waiting is dropped, and from then on it is sent what they may view.') }}</li>
             <li>{{ __('Retries') }} — {{ __('any 2xx answer within 10 seconds counts as delivered. A failed delivery is tried again for about a day, and while an address doesn\'t answer at all, one delivery at a time tries it, at most every 15 minutes, and the rest wait. An endpoint that has failed 20 times in a row and has been failing for 24 hours is switched off, whoever set it up and the organization\'s owners are emailed, and nothing is sent until someone turns it back on.') }}</li>
-            <li>{{ __('No guarantee') }} — {{ __('a message can arrive twice or out of order, and one can be lost: it waits in memory until the request that caused it ends. Compare row_version with the copy you hold, and keep a regular updated_since sync; it is required, not optional.') }}</li>
+            <li>{{ __('No guarantee') }} — {{ __('a message can arrive twice or out of order, and one can be lost: it waits in memory until the request that caused it ends. Compare row_version with the copy you hold, but don\'t ignore a deleted message for it: that one carries the version you already have. Keep a regular updated_since sync as well; it is required, not optional.') }}</li>
             <li>{{ __('Addresses') }} — {{ __('must start with https:// and be on the public internet. Private, local, cloud-metadata and reserved network addresses are refused, and redirects are not followed.') }}</li>
         </ul>
         <flux:text>
@@ -177,12 +177,19 @@ X-Api-Key: YOUR_API_KEY</code></pre>
 
         {{-- ────────────────────── Sync an online store ────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Sync an online store') }}</flux:heading>
+
+        <x-docs.callout type="warning" :heading="__('The WooCommerce integration is in beta')">
+            {{ __('The beta is using these parts of the API together to send a WooCommerce store\'s sales to LineLedger, not the REST API as a whole or anything you already use in the app. LineLedger doesn\'t ship a WooCommerce plug-in: these are the parts for someone writing one. They have been checked against WooCommerce\'s documentation and source but not yet against a live store, and details may still change. Connect a test organization first, and check the books for the first days of real sales.') }}
+            {{ __('Tell us how it goes:') }}
+            <a class="underline" href="https://github.com/lineledger/lineledger/discussions/287" target="_blank" rel="noopener">{{ __('discussion #287 on GitHub') }}</a>{{ __('.') }}
+        </x-docs.callout>
+
         <flux:text>
             {{ __('Writing a plug-in for WooCommerce, Shopify or a store of your own? The integration guide takes one order from checkout to the bank statement, with requests you can copy and a PHP function that turns a WooCommerce order into a sale. It covers connecting, matching the store\'s taxes and payment methods to the books, customers, paid and unpaid orders, card payouts, past orders, and what to do when a request is refused. It is written for people who have never kept books.') }}
         </flux:text>
         <flux:text>
             {{ __('Read it here:') }}
-            <a class="underline" href="https://github.com/lineledger/lineledger/blob/main/docs/api-v1.md#56-syncing-an-online-store" target="_blank" rel="noopener">{{ __('Syncing an online store') }}</a>
+            <a class="underline" href="https://github.com/lineledger/lineledger/blob/main/docs/api-v1.md#56-syncing-an-online-store-beta" target="_blank" rel="noopener">{{ __('Syncing an online store (beta)') }}</a>
             {{ __('(docs/api-v1.md in the source, section 5.6)') }}{{ __('.') }}
         </flux:text>
 

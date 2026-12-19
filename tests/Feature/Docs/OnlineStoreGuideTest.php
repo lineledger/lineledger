@@ -9,7 +9,7 @@ use App\Models\Contact;
 use App\Models\TaxCode;
 
 /*
- * "Syncing an online store" in docs/api-v1.md gives plug-in authors a PHP
+ * "Syncing an online store (beta)" in docs/api-v1.md gives plug-in authors a PHP
  * function to copy, which turns a WooCommerce order into the body of
  * POST /sales-receipts. These tests take the function out of the guide and run
  * it: on the guide's own order, whose request the guide prints next to it, and
@@ -18,7 +18,7 @@ use App\Models\TaxCode;
 
 beforeEach(function () {
     $guide = (string) file_get_contents(base_path('docs/api-v1.md'));
-    $start = strpos($guide, "\n### 5.6 Syncing an online store\n");
+    $start = strpos($guide, "\n### 5.6 Syncing an online store (beta)\n");
     expect($start)->toBeInt();
     $this->section = substr($guide, (int) $start, (int) strpos($guide, "\n## 6. ", (int) $start) - (int) $start);
 
@@ -80,6 +80,12 @@ it('records what the customer paid, to the cent', function (array $order, int $l
         'total' => '8.96',
         'line_items' => [['name' => 'Sticker', 'quantity' => 3, 'subtotal' => '10.00', 'subtotal_tax' => '1.20', 'total' => '8.00', 'total_tax' => '0.96', 'taxes' => [['id' => 3, 'total' => '0.40'], ['id' => 4, 'total' => '0.56']]]],
     ], 1],
+    // Each entry in `taxes` also has the tax before coupons, which is empty for shipping.
+    'the taxes as WooCommerce sends them' => [[
+        'total' => '30.91',
+        'line_items' => [['name' => 'Mug', 'quantity' => 1, 'subtotal' => '24.00', 'subtotal_tax' => '2.88', 'total' => '21.60', 'total_tax' => '2.59', 'taxes' => [['id' => 3, 'total' => '1.08', 'subtotal' => '1.20'], ['id' => 4, 'total' => '1.51', 'subtotal' => '1.68']]]],
+        'shipping_lines' => [['method_title' => 'Courier', 'total' => '6.00', 'total_tax' => '0.72', 'taxes' => [['id' => 3, 'total' => '0.30', 'subtotal' => ''], ['id' => 4, 'total' => '0.42', 'subtotal' => '']]]],
+    ], 2],
     'prices that include tax, with a coupon' => [[
         'total' => '13.48',
         'prices_include_tax' => true,

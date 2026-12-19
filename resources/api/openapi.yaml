@@ -3268,7 +3268,9 @@ webhooks:
         was queued can also arrive twice, or after a newer one for the same
         record. `LineLedger-Delivery` and the body's `id` stay the same across
         retries, so skip what you have already handled, and compare
-        `data.row_version` with the version you hold before acting on an event.
+        `data.row_version` with the version you hold before acting on a `created` or
+        `updated` event. A `deleted` event carries the version you already have, so
+        don't ignore it for that.
         A webhook is a prompt, not a ledger: a periodic `updated_since` and
         `GET /deletions` sync is required, not optional.
       security: []
@@ -5200,7 +5202,7 @@ components:
           properties:
             resource: { type: string, description: 'The API resource (`invoices`, `customers`, …). A contact that is both a customer and a vendor sends one event for each.' }
             id: { type: integer, description: The record's id. }
-            row_version: { type: [integer, 'null'], description: "The record's version when the event was recorded. Events can arrive out of order: ignore one whose row_version is not above what you already hold." }
+            row_version: { type: [integer, 'null'], description: "The record's version when the event was recorded. Events can arrive out of order: ignore a `created` or `updated` one whose row_version is not above what you already hold. Never ignore a `deleted` one for it: deleting a record doesn't move its version, so the event carries the number you already have." }
             document_number: { type: [string, 'null'], description: 'Its document number (invoice_no, entry_no, …); null for list records.' }
             url: { type: string, format: uri, description: 'Where to read the record. Absent when it was deleted.' }
             webhook_endpoint_id: { type: integer, description: 'ping only: the endpoint the test event was sent to.' }

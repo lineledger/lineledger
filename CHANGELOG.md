@@ -255,14 +255,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pay runs. No migration.
 
 - **WooCommerce integration (beta).** The REST API gains what a plug-in needs to send a
-  WooCommerce store's sales to LineLedger; other entries in this release say what each
-  part does. LineLedger doesn't ship a plug-in: these are the parts for someone writing
-  one. The beta is using them together for a store, not the REST API as a whole, and not
-  anything you already use in the web app. The integration has been checked against
-  WooCommerce's documentation and source, but not yet against a live store, and details
-  may still change before it leaves beta. Try it on a test organization first, and check
-  the books for the first days of real sales. Tell us how it goes in
-  [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+  WooCommerce store's sales to LineLedger. LineLedger doesn't ship a plug-in: these are
+  the parts for someone writing one. The beta is using them together for a store, not the
+  REST API as a whole, and not anything you already use in the web app. The integration
+  has been checked against WooCommerce's documentation and source, but not yet against a
+  live store, and details may still change before it leaves beta. Try it on a test
+  organization first, and check the books for the first days of real sales. Tell us how it
+  goes in [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+  What belongs to it, each with an entry of its own in this release:
+  - **Connecting a store:** a link that gives the plug-in its key without anyone copying
+    one, and a call that tests a key.
+  - **Matching the store to the books:** lists filtered by account type, a customer's
+    number or email, an item's SKU, or a document's number or reference.
+  - **Paid orders:** sales receipts, with the tax the store charged, prices that already
+    include tax, and coupons as an amount off a line. An unpaid order is an invoice, as
+    before.
+  - **Card payouts:** one deposit for the sales in a payout, less the processor's fee.
+  - **Past orders:** up to 50 at a time in a batch.
+  - **Sending safely:** a repeated request doesn't record an order twice, and a plug-in can
+    have its update refused if somebody changed the record in between.
+  - **Staying in step:** webhooks when something changes in LineLedger, and lists of what
+    changed or was deleted since the last sync.
+  - **A walkthrough** that puts them together: "Syncing an online store (beta)" in the API
+    guide (`docs/api-v1.md` §5.6).
+  <!-- PR10-LATER: add refunds (after Card payouts) and metadata (under Matching). -->
 
 - **Sales receipts over the REST API (#411).** An online store or a point of sale can
   now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
@@ -316,7 +332,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error shown must match. `TODOS.md` records the changes held back for an API v2.
 
 - **A walkthrough for connecting an online store.** The API guide has a new section,
-  "Syncing an online store" (`docs/api-v1.md` §5.6, linked from Documentation → API), for
+  "Syncing an online store (beta)" (`docs/api-v1.md` §5.6, linked from Documentation → API), for
   people who write a shop plug-in and have never kept books. It follows a WooCommerce order
   to the bank statement: connecting, matching the shop's taxes and payment methods to the
   books, customers, paid and unpaid orders, card payouts, past orders, staying in step
