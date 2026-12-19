@@ -37,6 +37,7 @@ documentation and source but not yet against a live store, and details may still
 so try it on a test organization first, check the books for the first days of real sales,
 and tell us how it goes in
 [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+[§5.6](#56-syncing-an-online-store-beta) walks through it, request by request.
 
 Nothing was removed or renamed. A request that worked before gets a different answer
 in these cases only:
@@ -1527,9 +1528,13 @@ record of what happened.
   event comes again. `LineLedger-Delivery` and the body's `id` are the same on
   every retry, so skip what you have already handled.
 - **Events are unordered.** A retry can land after a newer event for the same
-  record. Keep the `row_version` of your copy of each record and ignore an event
-  that isn't above it. When you read the record, trust what the read returns, not
-  the event.
+  record. Keep the `row_version` of your copy of each record and ignore a `created`
+  or `updated` event that isn't above it. When you read the record, trust what the
+  read returns, not the event.
+- **Never ignore a `deleted` event for its `row_version`.** Deleting a record doesn't
+  move its version, so the event carries the number you already have. To be sure it
+  isn't an old one, for a record that has since been brought back, read the record: a
+  `404` means it is gone.
 - **Your own writes come back.** A `PATCH` you make sends `updated` too; the
   `row_version` in its response is the one the event carries, so you can tell.
 - **After an organization is restored from a backup**, the copy has no webhook
@@ -1805,9 +1810,10 @@ isn't kept.
   record by your own id, put that id in a field with an exact lookup as well:
   `account_no` or `email` on customers, vendors and employees, `sku` on items
   ([§2.1](#21-listing-filtering-sorting-pagination)), or your order number as the
-  document's number (`sales_receipt_no`, `invoice_no`), which is unique and has a filter of
-  its own ([§2.2](#22-document-numbers)). Or store the `id` LineLedger returns on your
-  side.
+  document's number, which is unique and has a filter of its own
+  (`GET /sales-receipts?sales_receipt_no=WC-1042`, [§2.2](#22-document-numbers)). The
+  processor's transaction id goes in `reference`, where `?reference=` finds it. Or store the
+  `id` LineLedger returns on your side.
 
 **What it isn't for.** No passwords, tokens or card data: it is stored as plain text and
 every key that can read the record sees it. No personal data: nobody can correct or
@@ -2885,6 +2891,1021 @@ curl -s "https://your-host/api/v1/reports/trial-balance?as_of=2026-05-31" \
 An account appears only when its balance isn't zero, in the column of the side it
 sits on. The two totals are equal in a balanced ledger. To drill into an account,
 page its lines with `GET /reports/general-ledger?account_id=1&start=2026-05-01&end=2026-05-31`.
+
+### 5.6 Syncing an online store (beta)
+
+> **The WooCommerce integration is in beta.** The beta is using the requests below together
+> to send a store's sales to LineLedger. It isn't the REST API as a whole, or anything you
+> already use in the web app. LineLedger doesn't ship a WooCommerce plug-in: these are the
+> parts for someone writing one. They were checked against WooCommerce's documentation and
+> source, but not yet against a live store, and details may still change. Connect a test
+> organization first, and check the books for the first days of real sales. Tell us how it
+> goes in [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+
+This walkthrough is for someone who writes a shop plug-in and has never kept books. It
+takes an order from checkout to the bank statement. WooCommerce is the example; a
+Shopify app or your own store makes the same calls, and only the shop's field names
+differ.
+
+The requests run in order, each using ids from the answers before it. They were run
+against a sample Canadian company and the answers are the ones it gave.
+[`jq`](https://jqlang.org) cuts them down to the fields that matter here.
+
+1. [Connect the shop](#connect-the-shop)
+2. [Map the shop to the books](#map-the-shop-to-the-books), once
+3. [Customers](#customers)
+4. [A paid order](#a-paid-order) is a sales receipt
+5. [An order that isn't paid yet](#an-order-that-isnt-paid-yet) is an invoice, then a payment
+6. [A refund](#a-refund), of a whole order or a part
+7. [The card payout](#the-card-payout) is a deposit
+8. [Order history](#order-history) goes through `/batch`
+9. [Staying in step](#staying-in-step) afterwards
+10. [When something goes wrong](#when-something-goes-wrong)
+
+Seven words you will meet:
+
+- **Post**: put a document in the books. Creating one posts it, unless you send
+  `"post": false` ([§4.1](#41-drafts)).
+- **Sales receipt**: a sale that was paid on the spot.
+- **Invoice**: a sale the customer still owes.
+- **Credit memo**: takes back a sale, or a part of one.
+- **Income account**: where a sale is counted, such as "Sales". Every line names one.
+- **Undeposited Funds**: an account for money the card processor has taken and not yet
+  paid out to the bank.
+- **Tax code**: one sales tax at one rate, and the government it is owed to.
+
+#### Connect the shop
+
+On your settings screen, ask for the address of the LineLedger site. Beside it put a
+**Connect** button that opens the
+[connect link](#14-connect-link-a-key-without-copy-and-paste), and a field for pasting a
+key made by hand ([§5.1](#51-mint-a-key)). You need both: where the connect link is turned
+off, LineLedger says so on its own page and the browser never comes back to you. Ask for
+what the sync uses and nothing more:
+
+```text
+sales:write,deposits:write,accounts:read,tax-codes:read,payment-methods:read,webhook-endpoints:write
+```
+
+- `sales:write` covers customers, sales receipts, invoices and payments.
+- **It also lets the key refund**, which posts a credit memo and pays money out of an
+  account, a bank account included. Asking for less doesn't avoid that:
+  `sales-receipts:write` alone can refund. So guard the key like a password, and call
+  LineLedger from your server only: in the browser, anyone could read it.
+- `webhook-endpoints:write` has to be there by name, because no other scope includes it.
+- Add `items:read` if you match products to LineLedger items.
+
+The `redirect_uri` can be your own screen in the WordPress admin,
+`https://shop.example/wp-admin/admin.php?page=lineledger`: the `code` and `state` are added
+to the query it already has.
+
+Then make `GET /me` your **Test connection** button:
+
+```bash
+curl -s https://your-host/api/v1/me -H "Authorization: Bearer $KEY" | jq '.data.organization'
+```
+
+The answer, when the key works (a `401` means it doesn't):
+
+```json
+{
+  "name": "Demo Company Inc.",
+  "slug": "demo",
+  "country": "CA",
+  "region": "ON",
+  "currency_code": "CAD",
+  "timezone": "America/New_York",
+  "fiscal_year_start_month": 1,
+  "lock_date": "2026-11-30"
+}
+```
+
+Show the name, so people see which organization they connected. Keep three of the rest:
+
+- **`timezone`** decides which day a sale falls on.
+- **`currency_code`** is the home currency. An order in another one can only be recorded
+  if the organization has turned that currency on ([Sales receipts](#sales-receipts)).
+  Receive it straight into a bank account, because a deposit can't take it out of
+  Undeposited Funds. The refund call below refuses it too.
+- **`lock_date`**: the books are closed up to and including this day. A sale dated on or
+  before it is refused. The date moves, so read it again before a big import.
+
+The same answer has `access`, what the key may do with each resource
+([§1.3](#13-check-a-key)). Check `create` on `sales-receipts`, `customers` and
+`deposits` now and say what is missing, before the first order fails. Refunds need `update`
+on `sales-receipts`, and `create` on `credit-memos` and `receipts`. If `create` is `false` on
+`webhook-endpoints`, do without webhooks and rely on the daily check
+([Staying in step](#staying-in-step)).
+
+#### Map the shop to the books
+
+Somebody who knows the books makes these choices once, on your settings screen. Fill
+the lists from LineLedger and save the `id`s: names and codes can change, ids don't.
+
+```bash
+# Where a sale is counted
+curl -s "https://your-host/api/v1/accounts?type=income&is_active=true&per_page=100" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, code, name}'
+
+# Where the money lands
+curl -s "https://your-host/api/v1/accounts?subtype=bank,undeposited_funds&is_active=true&per_page=100" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, code, name, subtype}'
+
+# Taxes
+curl -s "https://your-host/api/v1/tax-codes?is_active=true&per_page=100" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, code, name}'
+
+# Payment methods
+curl -s "https://your-host/api/v1/payment-methods?is_active=true&per_page=100" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, name}'
+```
+
+```text
+{"id":34,"code":"4000","name":"Sales"}
+{"id":35,"code":"4100","name":"Services"}
+{"id":36,"code":"4900","name":"Other Income"}
+
+{"id":1,"code":"1000","name":"Chequing","subtype":"bank"}
+{"id":2,"code":"1010","name":"Savings","subtype":"bank"}
+{"id":4,"code":"1200","name":"Undeposited Funds","subtype":"undeposited_funds"}
+
+{"id":5,"code":"EX","name":"Exempt"}
+{"id":1,"code":"GST","name":"GST (5%)"}
+{"id":3,"code":"HST-NS","name":"HST Nova Scotia (15%)"}
+{"id":2,"code":"HST-ON","name":"HST Ontario (13%)"}
+{"id":11,"code":"PST-BC","name":"PST British Columbia (7%)"}
+{"id":4,"code":"ZR","name":"Zero-rated (0%)"}
+
+{"id":1,"name":"Cash"}
+{"id":2,"name":"Cheque"}
+{"id":6,"name":"Credit card"}
+{"id":3,"name":"E-transfer"}
+{"id":4,"name":"EFT"}
+{"id":5,"name":"Wire"}
+```
+
+- **Income accounts:** one for products, one for shipping, one for fees. They can be the
+  same one. If each product can have its own, offer this list on the product screen too.
+- **Each payment gateway** (the order's `payment_method`; the shop lists its gateways at
+  `GET /wp-json/wc/v3/payment_gateways`) gets two answers: a payment method, and where
+  the money lands. A card processor pays out later, many sales at once: choose
+  Undeposited Funds. Money that arrives by itself, like a bank transfer (`bacs`), goes
+  to the bank account.
+- **Each of the shop's tax rates** (`GET /wp-json/wc/v3/taxes`) gets a tax code. Match
+  the tax, not just the percentage: two places can charge the same rate and be owed
+  separately. If there is no tax code for a rate, ask for one to be added (Settings →
+  Lists → Tax codes) and don't pick a near one. It needs a tax agency, or LineLedger
+  refuses the amounts you send for it. Leave out codes whose `applies_to` is
+  `purchase_only`.
+- **A line has room for two tax codes**, which is enough for GST and PST or GST and QST.
+  If the shop charges three rates on one line, map two that are owed to the same agency
+  to one tax code and send their sum.
+
+#### Customers
+
+A guest order (`customer_id` is `0`) needs no customer. Leave `contact_id` out of the
+sale and skip this step.
+
+For anyone else, use the LineLedger id you stored the last time. If you have none, look
+for your own number, then for the email address:
+
+```bash
+curl -s "https://your-host/api/v1/customers?account_no=WC-25" \
+  -H "Authorization: Bearer $KEY" | jq -c '[.data[].id]'
+
+curl -s "https://your-host/api/v1/customers?email=maya.chen%40example.com" \
+  -H "Authorization: Bearer $KEY" | jq -c '[.data[].id]'
+```
+
+Both answer `[]`, so this one is new:
+
+```bash
+curl -s -X POST https://your-host/api/v1/customers \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: customer-25-1" \
+  -d '{
+    "display_name": "Maya Chen",
+    "first_name": "Maya",
+    "last_name": "Chen",
+    "email": "maya.chen@example.com",
+    "phone": "604-555-0142",
+    "account_no": "WC-25",
+    "billing_address": {
+      "line1": "1200 Granville Street",
+      "city": "Vancouver",
+      "region": "BC",
+      "postal_code": "V6Z 1M4",
+      "country": "CA"
+    },
+    "metadata": {"woo_customer_id": "25"}
+  }' | jq -c '.data | {id, account_no, row_version}'
+```
+
+```text
+{"id":18,"account_no":"WC-25","row_version":2}
+```
+
+Store `id` and `row_version` with the shop's customer. A version doesn't always start at
+1, so keep the one you are given.
+
+- **`account_no` is where your own id goes.** People see it on the customer and can
+  search for it. Put a prefix in front, so two shops can't both be customer 25.
+- **`metadata` is for your program** ([§2.8](#28-metadata)): your own keys, each with a text
+  value (`"25"`, not `25`). It comes back on every read and people don't see it. You can't
+  look a record up by it, so whatever you search for goes in `account_no` too.
+- **Nothing stops two customers from having the same number or email.** Look first, and
+  create customers from one queue, or two orders placed at once make two customers. If a
+  search finds more than one, ask; don't guess.
+- **Percent-encode the email** in the query: a `+` in it arrives as a space otherwise.
+- **An update replaces the whole customer.** Read it, change what changed, send all of it
+  back. `If-Match` refuses the write if somebody edited the customer in between
+  ([§2.4](#24-versions-etag-and-if-match)):
+
+```bash
+curl -s https://your-host/api/v1/customers/18 \
+  -H "Authorization: Bearer $KEY" | jq '.data | .phone = "604-555-0199"' > customer.json
+
+curl -s -X PATCH https://your-host/api/v1/customers/18 \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H 'If-Match: "2"' \
+  -d @customer.json | jq -c '.data | {id, phone, account_no, row_version}'
+```
+
+```text
+{"id":18,"phone":"604-555-0199","account_no":"WC-25","row_version":3}
+```
+
+#### A paid order
+
+Record an order once it has been paid, which is when its `date_paid_gmt` is set. Until
+then no money has come in, whatever its status says.
+
+Here is order 1042, as `GET /wp-json/wc/v3/orders/1042` or an `order.updated` webhook
+gives it, with only the fields you need. Two mugs at 24.00 with a 10% coupon, 12.00 for
+shipping, 5.00 for gift wrapping, plus 5% GST (the shop's rate 3) and 7% PST (rate 4):
+
+```json
+{
+  "id": 1042,
+  "number": "1042",
+  "currency": "CAD",
+  "prices_include_tax": false,
+  "customer_id": 25,
+  "payment_method": "stripe",
+  "transaction_id": "ch_3QXk2eLkdIwHu7ix0tJ9aB1c",
+  "date_paid_gmt": "2026-12-13T02:14:09",
+  "total": "67.42",
+  "line_items": [
+    {
+      "name": "Ceramic mug",
+      "quantity": 2,
+      "subtotal": "48.00",
+      "subtotal_tax": "5.76",
+      "total": "43.20",
+      "total_tax": "5.18",
+      "taxes": [{ "id": 3, "total": "2.16" }, { "id": 4, "total": "3.02" }]
+    }
+  ],
+  "shipping_lines": [
+    {
+      "method_title": "Flat rate",
+      "total": "12.00",
+      "total_tax": "1.44",
+      "taxes": [{ "id": 3, "total": "0.60" }, { "id": 4, "total": "0.84" }]
+    }
+  ],
+  "fee_lines": [
+    {
+      "name": "Gift wrapping",
+      "total": "5.00",
+      "total_tax": "0.60",
+      "taxes": [{ "id": 3, "total": "0.25" }, { "id": 4, "total": "0.35" }]
+    }
+  ],
+  "coupon_lines": [{ "code": "MUGS10", "discount": "4.80" }]
+}
+```
+
+It becomes one [sales receipt](#sales-receipts):
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1042-1" \
+  -d '{
+    "sales_receipt_no": "WC-1042",
+    "contact_id": 18,
+    "receipt_date": "2026-12-12",
+    "deposit_to_account_id": 4,
+    "payment_method_id": 6,
+    "reference": "ch_3QXk2eLkdIwHu7ix0tJ9aB1c",
+    "currency_code": "CAD",
+    "memo": "WooCommerce order 1042",
+    "metadata": {"woo_order_id": "1042"},
+    "prices_include_tax": false,
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":2400,"line_discount_cents":480,"account_id":34,"tax_code_id":1,"tax_override_cents":216,"secondary_tax_code_id":11,"secondary_tax_override_cents":302},
+      {"description":"Flat rate","quantity":"1","unit_price_cents":1200,"line_discount_cents":0,"account_id":36,"tax_code_id":1,"tax_override_cents":60,"secondary_tax_code_id":11,"secondary_tax_override_cents":84},
+      {"description":"Gift wrapping","quantity":"1","unit_price_cents":500,"line_discount_cents":0,"account_id":34,"tax_code_id":1,"tax_override_cents":25,"secondary_tax_code_id":11,"secondary_tax_override_cents":35}
+    ]
+  }' | jq -c '.data | {id, sales_receipt_no, status, subtotal_cents, tax_cents, total_cents, row_version}'
+```
+
+```text
+{"id":1,"sales_receipt_no":"WC-1042","status":"posted","subtotal_cents":6020,"tax_cents":722,"total_cents":6742,"row_version":4}
+```
+
+`total_cents` is 6742 and the customer paid 67.42. **Compare the two every time.** If they
+differ, something was mapped wrong.
+
+**Field by field**, the WooCommerce order on the left:
+
+- `number` → `sales_receipt_no`, with a prefix. LineLedger refuses a number it already
+  has, so an order can't be recorded twice.
+- `customer_id` → `contact_id`, through the customer you stored. `0` → leave it out.
+- `date_paid_gmt` → `receipt_date`, as a date in the organization's `timezone`. Order
+  1042 was paid at 02:14 GMT on the 13th, when it was still the 12th in New York.
+- `payment_method` → `deposit_to_account_id` and `payment_method_id`, from your mapping.
+- `transaction_id` → `reference`, which is how you match a payout later.
+- `currency` → `currency_code`. The answer says `null` when it is the home currency.
+- `id` → `metadata`, for your program, and `memo`, for people. It isn't always the same as
+  `number`. Send `metadata` now: once the sale's month has been closed or reconciled, it
+  can't be added.
+- `prices_include_tax` → `prices_include_tax` ([below](#when-the-shops-prices-include-tax)).
+- `line_items[]`, `shipping_lines[]` and `fee_lines[]` → one line each, in `lines`:
+  - `name`, or `method_title` for shipping → `description`
+  - `quantity` → `quantity`, as a string; `"1"` for shipping and fees
+  - `subtotal` ÷ `quantity` → `unit_price_cents`
+  - `subtotal` − `total`, what the coupons took off → `line_discount_cents`
+  - `taxes[].id` → `tax_code_id` and `secondary_tax_code_id`, from your mapping
+  - `taxes[].total` → `tax_override_cents` and `secondary_tax_override_cents`. Leave
+    `taxes[].subtotal` alone: it is the tax before coupons, and empty for shipping and fees.
+  - `sku` → `item_id`, if you match products to items (`GET /items?sku=…`). Do it when
+    LineLedger counts the stock; a sale then takes it off the shelf, and is refused with
+    `insufficient-stock` when there isn't enough.
+- `coupon_lines[]` → nothing. The lines' `total` already has the coupons taken off.
+- `total` → nothing. Compare it with the `total_cents` you get back.
+
+**The amounts.** On a line they never include tax: not a product's `subtotal` and `total`,
+not the `total` of shipping or a fee, and not in a shop whose prices include tax either. The
+tax is beside them, in `total_tax` and, rate by rate, in `taxes`. Only the order's own
+`total` includes it. WooCommerce sends decimal strings and LineLedger takes whole cents.
+Round, don't cut: in PHP `"19.99" * 100` is a hair under 1999, and `(int)` makes it 1998.
+
+Send the shop's own tax, not just the tax codes. Tax worked out a second time can land a
+cent away from what the customer paid
+([Recording tax as it was charged](#recording-tax-as-it-was-charged)).
+
+This function does all of it. `$order` is the order as above, and `$map` is what was
+chosen in [Map the shop to the books](#map-the-shop-to-the-books):
+
+```php
+function lineledgerCents(string $amount): int
+{
+    return (int) round((float) $amount * 100);
+}
+
+function lineledgerSalesReceipt(array $order, array $map): array
+{
+    $inclusive = $order['prices_include_tax'];
+    $lines = [];
+    $total = 0;
+
+    foreach (['line_items', 'shipping_lines', 'fee_lines'] as $kind) {
+        foreach ($order[$kind] as $item) {
+            // What was charged for the line, and the same before coupons.
+            $charged = lineledgerCents($item['total']) + ($inclusive ? lineledgerCents($item['total_tax']) : 0);
+            $before = isset($item['subtotal'])
+                ? lineledgerCents($item['subtotal']) + ($inclusive ? lineledgerCents($item['subtotal_tax']) : 0)
+                : $charged;
+
+            // 10.00 for three is 3.3333 each. Round the price up, and let the
+            // discount take the extra cents off again along with the coupon.
+            $quantity = $item['quantity'] ?? 1;
+            $price = (int) ceil($before / $quantity);
+
+            $line = [
+                'description' => $item['name'] ?? $item['method_title'],
+                'quantity' => (string) $quantity,
+                'unit_price_cents' => $price,
+                'line_discount_cents' => $price * $quantity - $charged,
+                'account_id' => $map['accounts'][$kind],
+            ];
+
+            // The shop's tax per tax code. Two rates can share a code.
+            $taxes = [];
+            foreach ($item['taxes'] as $tax) {
+                $code = $map['tax_codes'][$tax['id']]
+                    ?? throw new RuntimeException("Tax rate {$tax['id']} has no tax code.");
+                $taxes[$code] = ($taxes[$code] ?? 0) + lineledgerCents($tax['total']);
+            }
+
+            foreach (array_keys($taxes) as $i => $code) {
+                $prefix = ['', 'secondary_'][$i] ?? throw new RuntimeException('A line has room for two tax codes.');
+                $line["{$prefix}tax_code_id"] = $code;
+                $line["{$prefix}tax_override_cents"] = $taxes[$code];
+            }
+
+            $lines[] = $line;
+            $total += $charged + ($inclusive ? 0 : array_sum($taxes));
+        }
+    }
+
+    // The shop may round the order as a whole: settle a stray cent or two on a
+    // line of its own. More than that is a mistake, not rounding.
+    $difference = lineledgerCents($order['total']) - $total;
+    if (abs($difference) > count($lines)) {
+        throw new RuntimeException("The lines of order {$order['number']} are {$difference} cents away from its total.");
+    }
+    if ($difference !== 0) {
+        $lines[] = ['description' => 'Rounding', 'quantity' => '1', 'unit_price_cents' => $difference, 'account_id' => $map['accounts']['line_items']];
+    }
+
+    $paid = new DateTimeImmutable($order['date_paid_gmt'], new DateTimeZone('UTC'));
+
+    return [
+        'sales_receipt_no' => 'WC-'.$order['number'],
+        'contact_id' => $order['customer_id'] === 0 ? null : $map['contacts'][$order['customer_id']],
+        'receipt_date' => $paid->setTimezone(new DateTimeZone($map['timezone']))->format('Y-m-d'),
+        'deposit_to_account_id' => $map['gateways'][$order['payment_method']]['deposit_to_account_id'],
+        'payment_method_id' => $map['gateways'][$order['payment_method']]['payment_method_id'],
+        'reference' => $order['transaction_id'],
+        'currency_code' => $order['currency'],
+        'memo' => 'WooCommerce order '.$order['id'],
+        'metadata' => ['woo_order_id' => (string) $order['id']],
+        'prices_include_tax' => $inclusive,
+        'lines' => $lines,
+    ];
+}
+
+$map = [
+    'timezone' => 'America/New_York',                      // GET /me
+    'accounts' => ['line_items' => 34, 'shipping_lines' => 36, 'fee_lines' => 34],
+    'gateways' => ['stripe' => ['deposit_to_account_id' => 4, 'payment_method_id' => 6]],
+    'tax_codes' => [3 => 1, 4 => 11, 5 => 2],              // the shop's rate id => tax_code_id
+    'contacts' => [25 => 18],                              // the shop's customer id => contact_id
+    'guests' => 19,                                        // for refunds, see "A refund"
+];
+```
+
+An order that comes to 0.00, paid entirely by a coupon, has nothing to record. LineLedger
+refuses it, so skip it.
+
+##### When the shop's prices include tax
+
+Some shops show prices with the tax already in them, and the order says
+`prices_include_tax: true`. WooCommerce still sends the amounts without tax. Three
+coasters at 4.99 with 13% HST inside arrive as `total: "13.25"` and `total_tax: "1.72"`,
+and 13.25 doesn't divide by three. So add the tax back, send the price people saw, and
+say that it includes tax. The function above does that. This one is a guest's order, so there
+is no `contact_id`:
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1044-1" \
+  -d '{
+    "sales_receipt_no": "WC-1044",
+    "receipt_date": "2026-12-13",
+    "deposit_to_account_id": 4,
+    "payment_method_id": 6,
+    "reference": "ch_3QXm81LkdIwHu7ix1aB2cD3e",
+    "memo": "WooCommerce order 1044",
+    "metadata": {"woo_order_id": "1044"},
+    "prices_include_tax": true,
+    "lines": [
+      {"description":"Cork coaster","quantity":"3","unit_price_cents":499,"account_id":34,"tax_code_id":2,"tax_override_cents":172}
+    ]
+  }' | jq -c '.data | {id, sales_receipt_no, subtotal_cents, tax_cents, total_cents}'
+```
+
+```text
+{"id":2,"sales_receipt_no":"WC-1044","subtotal_cents":1325,"tax_cents":172,"total_cents":1497}
+```
+
+##### Sending it again
+
+Send orders from a job queue, not from the checkout page. Several can go at once:
+LineLedger takes an organization's writes one at a time, and the others wait. Make the
+`Idempotency-Key` when you queue the order. Then a lost answer is harmless
+([§5.4](#54-retries-and-idempotency)):
+
+- **Keep the key** while you retry the same body, after a timeout, a `429` or a `5xx`. If
+  the first try did go through, you get its answer back with `Idempotent-Replayed: true`
+  and nothing is recorded twice.
+- **Make a new key** once you have dealt with a refusal. For 24 hours the old key repeats
+  the old answer, and with a changed body it is a `422` `idempotency-key-reused`.
+- **After 24 hours** the order number still protects you. A second try is refused:
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/validation-failed",
+  "title": "Validation failed",
+  "status": 422,
+  "detail": "The sales receipt no has already been taken.",
+  "message": "The sales receipt no has already been taken.",
+  "errors": {
+    "sales_receipt_no": ["The sales receipt no has already been taken."]
+  }
+}
+```
+
+Then ask for the one that is there. The filter matches the whole number, so `WC-1042`
+doesn't find `WC-10421`:
+
+```bash
+curl -s "https://your-host/api/v1/sales-receipts?sales_receipt_no=WC-1042" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {id, status, total_cents, row_version}'
+```
+
+```text
+{"id":1,"status":"posted","total_cents":6742,"row_version":4}
+```
+
+Look at `status` too. A `void` sale keeps its number, so somebody has cancelled this one in
+LineLedger, and sending the order again won't bring it back.
+
+#### An order that isn't paid yet
+
+Most unpaid orders are just waiting: leave them alone until `date_paid_gmt` is set. Use an
+invoice only when the goods go out first and the customer owes you for them, such as a
+wholesale buyer with 30 days to pay. An invoice always needs a customer. Its lines are
+built exactly like a sales receipt's:
+
+```bash
+curl -s -X POST https://your-host/api/v1/invoices \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1043-1" \
+  -d '{
+    "invoice_no": "WC-1043",
+    "contact_id": 18,
+    "invoice_date": "2026-12-10",
+    "due_date": "2027-01-09",
+    "memo": "WooCommerce order 1043",
+    "metadata": {"woo_order_id": "1043"},
+    "lines": [
+      {"description":"Serving bowl","quantity":"4","unit_price_cents":3000,"account_id":34,"tax_code_id":1,"tax_override_cents":600,"secondary_tax_code_id":11,"secondary_tax_override_cents":840}
+    ]
+  }' | jq -c '.data | {id, invoice_no, status, total_cents, balance_cents}'
+```
+
+```text
+{"id":5,"invoice_no":"WC-1043","status":"posted","total_cents":13440,"balance_cents":13440}
+```
+
+When the money comes, record a payment against it. That is a `/receipts` record, not a
+sales receipt, which would count the sale a second time:
+
+```bash
+curl -s -X POST https://your-host/api/v1/receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1043-payment-1" \
+  -d '{
+    "contact_id": 18,
+    "receipt_date": "2026-12-17",
+    "deposit_to_account_id": 1,
+    "payment_method_id": 4,
+    "reference": "WooCommerce order 1043",
+    "amount_cents": 13440,
+    "applications": [{"invoice_id": 5, "amount_cents": 13440}]
+  }' | jq -c '.data | {id, receipt_no, status, unapplied_cents}'
+
+curl -s https://your-host/api/v1/invoices/5 \
+  -H "Authorization: Bearer $KEY" | jq -c '.data | {status, balance_cents}'
+```
+
+```text
+{"id":2,"receipt_no":"REC-000002","status":"posted","unapplied_cents":0}
+
+{"status":"paid","balance_cents":0}
+```
+
+More on both in [§5.3](#53-invoice--payment-end-to-end).
+
+#### A refund
+
+WooCommerce tells your plug-in about a refund with its `woocommerce_order_refunded` action,
+and `GET /wp-json/wc/v3/orders/1042/refunds` says what went back. Here one of the two mugs
+on order 1042 arrived chipped:
+
+```json
+{
+  "id": 1051,
+  "date_created_gmt": "2026-12-14T16:40:22",
+  "amount": "24.19",
+  "refunded_payment": true,
+  "line_items": [
+    {
+      "name": "Ceramic mug",
+      "quantity": -1,
+      "subtotal": "-21.60",
+      "subtotal_tax": "-2.59",
+      "total": "-21.60",
+      "total_tax": "-2.59",
+      "taxes": [{ "id": 3, "total": "-1.08" }, { "id": 4, "total": "-1.51" }]
+    }
+  ],
+  "shipping_lines": [],
+  "fee_lines": []
+}
+```
+
+Refund the order's sales receipt. The lines are built like a sale's, without the minus
+signs. The coupon is already out of them:
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts/1/refund \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: refund-1051-1" \
+  -d '{
+    "refund_date": "2026-12-14",
+    "reference": "WooCommerce refund 1051",
+    "metadata": {"woo_order_id": "1042", "woo_refund_id": "1051"},
+    "lines": [
+      {"description":"Ceramic mug","quantity":"1","unit_price_cents":2160,"line_discount_cents":0,"account_id":34,"tax_code_id":1,"tax_override_cents":108,"secondary_tax_code_id":11,"secondary_tax_override_cents":151}
+    ]
+  }' | jq -c '.data | (.credit_memo | {id, credit_memo_no, total_cents, metadata}), (.receipt | {id, receipt_no, amount_cents, metadata})'
+```
+
+```text
+{"id":2,"credit_memo_no":"CM-000002","total_cents":2419,"metadata":{"woo_order_id":"1042","woo_refund_id":"1051"}}
+{"id":3,"receipt_no":"REC-000003","amount_cents":-2419,"metadata":{"woo_order_id":"1042","woo_refund_id":"1051"}}
+```
+
+One call made two documents: a **credit memo**, which takes back the income and the tax, and
+a **refund receipt**, which pays the 24.19 back. The money leaves the account the sale was
+received into, here Undeposited Funds. Your `metadata` is on both. Store both `id`s: you need
+the receipt's for [the card payout](#the-card-payout).
+
+**The whole order at once:** leave `lines` out, and LineLedger gives back exactly what it
+recorded. Do that when the refund's `amount` is the order's `total`. Don't send an empty
+list, which is refused.
+
+**A guest's order** needs one thing more. A credit memo is always somebody's, so make one
+customer for all guests, once, and keep its `id` with your other choices:
+
+```bash
+curl -s -X POST https://your-host/api/v1/customers \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: guests-1" \
+  -d '{"display_name": "Online store guests"}' | jq -c '.data | {id, display_name}'
+```
+
+```text
+{"id":19,"display_name":"Online store guests"}
+```
+
+The guest who bought the coasters, order 1044, sends all three back:
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts/2/refund \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: refund-1052-1" \
+  -d '{
+    "refund_date": "2026-12-14",
+    "contact_id": 19,
+    "reference": "WooCommerce refund 1052",
+    "metadata": {"woo_order_id": "1044", "woo_refund_id": "1052"}
+  }' | jq -c '.data | (.credit_memo | {id, credit_memo_no, total_cents}), (.receipt | {id, receipt_no, amount_cents})'
+```
+
+```text
+{"id":3,"credit_memo_no":"CM-000003","total_cents":1497}
+{"id":4,"receipt_no":"REC-000004","amount_cents":-1497}
+```
+
+This function writes the body for either kind. `$order` is the order, `$refund` one entry of its
+refunds, and `$map` the same as before:
+
+```php
+function lineledgerRefund(array $order, array $refund, array $map): array
+{
+    $made = new DateTimeImmutable($refund['date_created_gmt'], new DateTimeZone('UTC'));
+    $body = [
+        'refund_date' => $made->setTimezone(new DateTimeZone($map['timezone']))->format('Y-m-d'),
+        'reference' => 'WooCommerce refund '.$refund['id'],
+        'metadata' => ['woo_order_id' => (string) $order['id'], 'woo_refund_id' => (string) $refund['id']],
+    ];
+
+    if ($order['customer_id'] === 0) {
+        $body['contact_id'] = $map['guests'];
+    }
+
+    // The whole order at once: no lines, so LineLedger gives back what it recorded.
+    if (lineledgerCents($refund['amount']) === lineledgerCents($order['total'])) {
+        return $body;
+    }
+
+    $kinds = ['line_items' => [], 'shipping_lines' => [], 'fee_lines' => []];
+    $lines = array_intersect_key($refund, $kinds);
+
+    if (array_filter($lines) === []) {
+        throw new RuntimeException("Refund {$refund['id']} is an amount with no lines. Ask what it was for.");
+    }
+
+    // Turn the signs around. A refund of part of a price can have a quantity of 0.
+    array_walk_recursive($lines, function (&$value, $key) {
+        if ($key === 'quantity') {
+            $value = abs((int) $value) ?: 1;
+        } elseif (in_array($key, ['subtotal', 'subtotal_tax', 'total', 'total_tax'], true)) {
+            $value = (string) (-1 * (float) $value);
+        }
+    });
+
+    $body['lines'] = lineledgerSalesReceipt([...$order, ...$kinds, ...$lines, 'total' => $refund['amount']], $map)['lines'];
+
+    return $body;
+}
+```
+
+- **An amount with no lines.** In WooCommerce someone can type in an amount and pick no
+  products. Then nobody can tell how much of it was tax, or what it was for. Ask a person,
+  unless it is the whole order.
+- **Where the money came from.** Left alone, it leaves the account the sale was received
+  into. If the shop paid it back some other way, such as cash for a card sale, name the
+  account in `deposit_to_account_id`. `refunded_payment: false` is the hint: the gateway
+  didn't send it.
+- **Never more than was paid.** LineLedger adds up what each sale has given back
+  (`refunded_cents`) and refuses more than is left with a `422` on `lines`.
+- **Sending it again** works [as for an order](#sending-it-again) for 24 hours. After that no
+  number protects a refund the way it does an order, so look first:
+  `GET /receipts?reference=WooCommerce%20refund%201051`.
+- **An order you recorded as an invoice** has no sales receipt to refund. Create a credit
+  memo with the same lines (`POST /credit-memos`), then pay it back with
+  `POST /credit-memos/{id}/refund`.
+- **Refund a sale through this call only.** A credit memo somebody enters by hand isn't
+  counted against the sale, so it could be refunded a second time. The **Refund** button
+  in LineLedger is counted, but it gives back a whole sale only. A part goes through your
+  plug-in.
+- **After a refund** the sale can't be voided, or changed to less than was given back.
+- **Stock doesn't come back** by itself, even if the shop restocked it. If LineLedger counts
+  that item, record a stock adjustment.
+
+More in [Refunding a sales receipt](#refunding-a-sales-receipt).
+
+#### The card payout
+
+The bank statement won't show 67.42. It shows one amount for many orders, less the
+processor's fee and any refunds. Record that payout as one deposit: the sales receipts in
+it, the refund receipts, and the fee as a negative line on an expense account
+(`?type=expense` lists them; 39 is Bank Charges here). That moves the money from Undeposited
+Funds to the bank.
+
+Which charges and refunds, what date and what fee come from the processor's payout report.
+They aren't on the WooCommerce order. You sent each charge's `transaction_id` as
+`reference`, so ask for its sale by that. The report names the charge a refund belongs to,
+and the sale lists its refunds:
+
+```bash
+curl -s "https://your-host/api/v1/sales-receipts?reference=ch_3QXk2eLkdIwHu7ix0tJ9aB1c" \
+  -H "Authorization: Bearer $KEY" \
+  | jq -c '.data[] | {id, sales_receipt_no, status, total_cents, deposit_id, refunds}'
+```
+
+```text
+{"id":1,"sales_receipt_no":"WC-1042","status":"posted","total_cents":6742,"deposit_id":null,"refunds":[{"credit_memo_id":2,"credit_memo_no":"CM-000002","total_cents":2419,"receipt_id":3}]}
+```
+
+Nothing makes a `reference` unique, so expect exactly one `posted` sale with no `deposit_id`
+yet, and ask a person if you get anything else. (A refund can be in a later payout than its
+sale. Then the sale has a `deposit_id` already, and only the refund goes on this one.) Then
+record the deposit. A refund's line names its `receipt_id` as `customer_receipt_id`:
+
+```bash
+curl -s -X POST https://your-host/api/v1/deposits \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: payout-po_1Qb8-1" \
+  -d '{
+    "bank_account_id": 1,
+    "deposit_date": "2026-12-15",
+    "memo": "Card payout po_1Qb8",
+    "lines": [
+      {"sales_receipt_id": 1},
+      {"sales_receipt_id": 2},
+      {"customer_receipt_id": 3},
+      {"customer_receipt_id": 4},
+      {"account_id": 39, "amount_cents": -299, "description": "Card processing fees"}
+    ]
+  }' | jq -c '.data | {id, deposit_no, status, amount_cents}'
+```
+
+```text
+{"id":1,"deposit_no":"DEP-000001","status":"posted","amount_cents":4024}
+```
+
+67.42 + 14.97 − 24.19 − 14.97 − 2.99 = 40.24, the amount on the bank statement. The refunds
+take their minus sign from the receipts.
+
+- **If you can't read payouts**, stop here. The bookkeeper can tick the same sales
+  receipts and refunds on the Deposits screen when the money arrives.
+- **From then on the money has moved**: while a deposit holds a sales receipt, voiding it
+  or changing its total is a `422` ([Card payouts](#card-payouts)).
+
+#### Order history
+
+**Ask for a start date first.** If the shop's past sales are already in the books, even as
+one total a month, importing those orders counts them twice, and the API can't tell you so.
+Leave out orders dated on or before `lock_date` as well.
+
+`POST /batch` takes up to 50 requests at a time
+([§2.7](#27-batch-many-operations-in-one-request)). Create the customers in the first
+batches, because one request can't use an id that another in the same batch made. Then send
+the sales:
+
+```bash
+curl -s -X POST https://your-host/api/v1/batch \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"operations": [
+        {"method": "POST", "path": "/sales-receipts", "idempotency_key": "history-1038-1",
+         "body": {"sales_receipt_no": "WC-1038", "receipt_date": "2026-12-03", "deposit_to_account_id": 4,
+                  "payment_method_id": 6, "reference": "ch_3QVb20LkdIwHu7ix0aQ1wE2r", "memo": "WooCommerce order 1038",
+                  "metadata": {"woo_order_id": "1038"},
+                  "lines": [{"description": "Ceramic mug", "quantity": "1", "unit_price_cents": 2400,
+                             "account_id": 34, "tax_code_id": 2, "tax_override_cents": 312}]}},
+        {"method": "POST", "path": "/sales-receipts", "idempotency_key": "history-1044-1",
+         "body": {"sales_receipt_no": "WC-1044", "receipt_date": "2026-12-13", "deposit_to_account_id": 4,
+                  "payment_method_id": 6, "reference": "ch_3QXm81LkdIwHu7ix1aB2cD3e", "memo": "WooCommerce order 1044",
+                  "metadata": {"woo_order_id": "1044"},
+                  "prices_include_tax": true,
+                  "lines": [{"description": "Cork coaster", "quantity": "3", "unit_price_cents": 499,
+                             "account_id": 34, "tax_code_id": 2, "tax_override_cents": 172}]}}
+      ]}' | jq -c '.data[] | {status, id: .body.data.id, detail: .body.detail}'
+```
+
+```text
+{"status":201,"id":3,"detail":null}
+{"status":422,"id":null,"detail":"The sales receipt no has already been taken."}
+```
+
+The batch itself answered `200`. Order 1038 went in. Order 1044 was there from the live
+sync, so it was refused and counted once, which is what you want. **Read every entry.**
+
+- **Speed:** 50 operations a batch and 600 a minute, so 6,000 orders take ten minutes at
+  best. Orders from the live sync can go in at the same time.
+- **Size:** a batch is at most 512 KB of JSON, or it is refused whole. Fifty orders of
+  five lines each are about 40 KB.
+- **`503` `operation-not-run`** means the batch had run for 20 seconds, or its answers had
+  reached 16 MB, before it got to that one. Send those again in another batch, without the
+  ones that ran.
+- **Only write in a batch.** A long list read in one can be too large for it, and is a `422`
+  `response-too-large`.
+- **Refunds of old orders** go in a batch after the one with their sales, because each
+  needs the sale's `id` in its path.
+- **If the connection drops**, send the same batch again with the same keys. What was
+  recorded is replayed, and the rest runs.
+- **Old payouts** can be recorded the same way, or left to the bookkeeper. Until somebody
+  does, the imported card sales sit in Undeposited Funds.
+
+#### Staying in step
+
+People work in LineLedger too: they correct an address, void a sale, record a payment.
+Register a webhook to hear about it ([§2.6](#26-webhooks)):
+
+```bash
+curl -s -X POST https://your-host/api/v1/webhook-endpoints \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: webhook-1" \
+  -d '{
+    "url": "https://shop.example/wc-api/lineledger",
+    "description": "Maple Street Shop",
+    "events": ["customers.*", "sales-receipts.*", "invoices.*"]
+  }' | jq -c '.data | {id, url, events, status}'
+```
+
+```text
+{"id":1,"url":"https://shop.example/wc-api/lineledger","events":["customers.*","sales-receipts.*","invoices.*"],"status":"active"}
+```
+
+The full answer also has `secret`, this once. Store it: it
+[proves an event is real](#verifying-the-signature), and an event that fails the check must
+be thrown away. Answer `204` within 10 seconds and do the work afterwards. An event only
+names a record. Read the record to see what changed.
+
+**The endpoint belongs to the key that registered it**, and to no other key, not even one
+the same person made. When the shop gets a new key, register it again with that one and
+have the old key revoked, which pauses the old endpoint. Register it again too if your key
+gets a `404` for it: somebody has deleted it, or taken it over in LineLedger
+([§2.6](#26-webhooks)). What was still waiting to be sent is dropped then, and the daily
+check below finds it.
+
+If the `404` says `Webhooks are turned off on this installation.`, whoever runs the server
+has turned them off. The daily check does the same work without them, only later.
+
+**Skip your own echoes.** Whatever you write comes back as an event, and if you copy it to
+the shop, which tells you it changed, the two systems never stop. Keep the last
+`row_version` you saw of every record, from each answer and each read:
+
+```php
+$event = json_decode($payload, true);                       // after checking the signature
+$record = $event['data'];
+$seen = $versions[$record['resource']][$record['id']] ?? 0; // the last row_version you stored
+
+if (str_ends_with($event['type'], '.deleted')) {
+    // Gone. Check this first: a delete carries the version you already have.
+    // GET the record; a 404 confirms it.
+} elseif ($record['row_version'] <= $seen) {
+    // Your own write, a repeat, or something older than what you have. Ignore it.
+} else {
+    // Somebody changed it. GET $record['url'], compare the fields you copy, store row_version.
+}
+```
+
+Two echoes get past that check, so always compare the fields before you write anything:
+
+- The event can arrive before you have stored the answer to your own request.
+- A deposit changes every sales receipt on it (each gets a `deposit_id`), and a refund
+  changes its sale. You are sent an event for each, with a version the answer to your own
+  request didn't mention.
+
+**Then check once a day anyway.** Webhooks are prompt, but not guaranteed. Ask for what
+changed and what was deleted since your last run
+([§2.5](#25-keeping-in-sync)), with the newest `updated_at` you stored:
+
+```bash
+curl -s "https://your-host/api/v1/customers?updated_since=2026-12-18T00:00:00Z&per_page=100" \
+  -H "Authorization: Bearer $KEY" \
+  | jq -c '(.data[] | {id, display_name, is_active, row_version}), {next_cursor: .meta.next_cursor}'
+
+curl -s "https://your-host/api/v1/deletions?since=2026-12-18T00:00:00Z" \
+  -H "Authorization: Bearer $KEY" | jq -c '.data[] | {resource, id, document_number}'
+```
+
+```text
+{"id":18,"display_name":"Maya Chen","is_active":true,"row_version":3}
+{"id":19,"display_name":"Online store guests","is_active":true,"row_version":1}
+{"next_cursor":null}
+
+{"resource":"sales-receipts","id":3,"document_number":"WC-1038"}
+```
+
+Both customers are at the versions we stored, so nobody else has touched them and there is
+nothing to do. Order 1038 has been deleted in LineLedger since we recorded it. Do the same
+for `sales-receipts` and `invoices`. A voided sale isn't deleted: it stays in its list with
+`status: "void"`.
+
+**When a paid order changes in the shop**, read its sales receipt, change it and send all
+of it back with `PATCH`, as for a customer. An order recorded by mistake is voided with
+`POST /sales-receipts/{id}/void`. An order that was refunded isn't a mistake: record the
+[refund](#a-refund) and leave the sale as it is.
+
+#### When something goes wrong
+
+Every error has a `type` that ends in a stable name ([§6](#6-error-reference)). Go by that,
+and show `detail` to a person. An order dated in a closed period, for instance:
+
+```json
+{
+  "type": "https://ledger.example.com/docs/api/problems/period-locked",
+  "title": "Period locked",
+  "status": 422,
+  "detail": "The accounting period for this date is locked; posting is blocked.",
+  "message": "The accounting period for this date is locked; posting is blocked."
+}
+```
+
+**Try again by yourself, with the same key:**
+
+- **No answer, or a `500`.** You can't know whether it was recorded. The key makes sure it
+  is recorded once.
+- **`503`.** Another write got in the way, or somebody saved the record while your change
+  waited its turn. Nothing was recorded. Wait `Retry-After` seconds and send the same again.
+- **`429` `rate-limited`.** More than 60 requests in a minute. Wait `Retry-After` seconds.
+- **`423` `record-being-edited`.** Somebody has the record open in LineLedger. Wait
+  `Retry-After` seconds, try a few times, then leave it for later. You only meet it when you
+  change or void something; creating is never refused this way.
+- **`409` `idempotency-request-in-progress`.** Your first try is still running. Wait
+  `Retry-After` seconds. If it keeps answering this, the sale may be in the books already:
+  ask for it by number ([Sending it again](#sending-it-again)) before you send it with a new
+  key.
+
+**Read the record again first:**
+
+- **`412` `precondition-failed`.** It changed after you read it, or while your request waited
+  its turn. Read it, make your change again, send it with the new version.
+
+**Stop and tell a person.** The same request will fail the same way:
+
+- **`422` `period-locked`.** The sale is dated in a period that has been closed. Don't move
+  the date to get it in; ask whoever keeps the books.
+- **`422` `validation-failed`.** `errors` names the field. If it is `sales_receipt_no`, the
+  order is already there ([Sending it again](#sending-it-again)).
+- **`422`, anything else.** A rule of the books, explained in `detail`.
+- **`403`.** The key may not do this: `insufficient-scope` is the key's scopes,
+  `insufficient-permission` the role of the person who made it.
+- **`401`.** The key was revoked or has expired. Stop the queue and show the Connect button
+  again.
 
 ---
 

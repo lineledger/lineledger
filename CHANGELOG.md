@@ -274,14 +274,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pay runs. No migration.
 
 - **WooCommerce integration (beta).** The REST API gains what a plug-in needs to send a
-  WooCommerce store's sales to LineLedger; other entries in this release say what each
-  part does. LineLedger doesn't ship a plug-in: these are the parts for someone writing
-  one. The beta is using them together for a store, not the REST API as a whole, and not
-  anything you already use in the web app. The integration has been checked against
-  WooCommerce's documentation and source, but not yet against a live store, and details
-  may still change before it leaves beta. Try it on a test organization first, and check
-  the books for the first days of real sales. Tell us how it goes in
-  [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+  WooCommerce store's sales to LineLedger. LineLedger doesn't ship a plug-in: these are
+  the parts for someone writing one. The beta is using them together for a store, not the
+  REST API as a whole, and not anything you already use in the web app. The integration
+  has been checked against WooCommerce's documentation and source, but not yet against a
+  live store, and details may still change before it leaves beta. Try it on a test
+  organization first, and check the books for the first days of real sales. Tell us how it
+  goes in [discussion #287](https://github.com/lineledger/lineledger/discussions/287).
+  What belongs to it, each with an entry of its own in this release:
+  - **Connecting a store:** a link that gives the plug-in its key without anyone copying
+    one, and a call that tests a key.
+  - **Matching the store to the books:** lists filtered by account type, a customer's
+    number or email, an item's SKU, or a document's number or reference; and `metadata`,
+    where a plug-in keeps the store's own ids on a record.
+  - **Paid orders:** sales receipts, with the tax the store charged, prices that already
+    include tax, and coupons as an amount off a line. An unpaid order is an invoice, as
+    before.
+  - **Refunds:** a whole order or a part of one, in one call. A key that may record sales may
+    also refund them, which pays money out of an account.
+  - **Card payouts:** one deposit for the sales in a payout, less its refunds and the
+    processor's fee.
+  - **Past orders:** up to 50 at a time in a batch.
+  - **Sending safely:** a repeated request doesn't record an order twice, and a plug-in can
+    have its update refused if somebody changed the record in between.
+  - **Staying in step:** webhooks when something changes in LineLedger, and lists of what
+    changed or was deleted since the last sync.
+  - **A walkthrough** that puts them together: "Syncing an online store (beta)" in the API
+    guide (`docs/api-v1.md` §5.6).
 
 - **Sales receipts over the REST API (#411).** An online store or a point of sale can
   now record a paid sale through `/api/v1/sales-receipts`. It is the same document as
@@ -353,6 +372,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checked against the spec by the test suite (`GuideExamplesTest`): every `curl` must
   name a documented operation with a body its schema accepts, and every response and
   error shown must match. `TODOS.md` records the changes held back for an API v2.
+
+- **A walkthrough for connecting an online store.** The API guide has a new section,
+  "Syncing an online store (beta)" (`docs/api-v1.md` §5.6, linked from Documentation → API), for
+  people who write a shop plug-in and have never kept books. It follows a WooCommerce order
+  to the bank statement: connecting, matching the shop's taxes and payment methods to the
+  books, customers, paid and unpaid orders, refunds, card payouts, past orders, staying in
+  step afterwards and what to do when a request is refused. It includes two PHP functions,
+  one for a WooCommerce order and one for a refund, which the test suite runs. No migration.
 
 - **Connecting an AI assistant is easier to find.** The MCP documentation moves off
   the API page to its own **AI assistants (MCP)** page (`/docs/mcp`). The page opens
@@ -507,6 +534,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page's plain script tag ran nothing and the reference stayed blank. The page now loads
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
+
+- **Documentation → API describes errors and retries correctly.** The page said a `429`
+  carries no `Retry-After` or `X-RateLimit-*` headers (it carries both), that every error
+  is a bare JSON envelope with only a message (errors are RFC 9457 problem objects with a
+  stable `type`), and that the way to retry a create safely is to send your own document
+  number, without a word of the `Idempotency-Key` header. It also left out the `412` an
+  out-of-date `If-Match` gets, and the `403` for a key whose creator may not do something.
+  No migration.
 
 - **Discounts survive a round trip through the REST API.** Lines on invoices, credit
   memos and sales orders now accept and return their own discount (`line_discount_pct`,

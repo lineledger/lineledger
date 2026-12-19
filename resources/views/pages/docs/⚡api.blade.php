@@ -134,22 +134,23 @@ X-Api-Key: YOUR_API_KEY</code></pre>
         {{-- ────────────────────────────── Errors ────────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Errors') }}</flux:heading>
         <flux:text>
-            {{ __('Every error response is a bare JSON envelope with a single message field — and a field-keyed errors object on 422. A 500 looks the same shape, so your client only has to parse one format.') }}
+            {{ __('Every error is an RFC 9457 problem object: type, title, status and detail, plus message, which repeats detail. The type ends in a stable name, such as period-locked, and opens a page that explains it, so check the type and never the wording. Invalid fields add an errors object keyed by field, and a refused delete can add blockers. A 500 has the same shape, so your client only has to parse one format.') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li><code>401</code> — {{ __('missing, invalid, revoked, or expired API key. A missing key returns the message "Missing API key"; an invalid, revoked, or expired key all return "Invalid API key", so the response never says which of the three it was.') }}</li>
-            <li><code>403</code> — {{ __('the key lacks the required scope, or the person who created it may not do this in the organization.') }}</li>
+            <li><code>403</code> — {{ __('the key lacks the required scope, the person who created it may not do this in the organization, or the organization is read-only.') }}</li>
             <li><code>404</code> — {{ __('the resource was not found in this organization.') }}</li>
             <li><code>409</code> — {{ __('the operation conflicts with the document\'s lifecycle (editing a posted, non-repostable document; editing a journal entry another document created; editing or voiding a voided one).') }}</li>
+            <li><code>412</code> — {{ __('you sent If-Match and the record changed after you read it. Nothing was written: read it again, make your change again and send it with the new ETag.') }}</li>
             <li><code>422</code> — {{ __('validation failed, the period is locked, the entry is unbalanced, or a document number is already taken. The body carries a message and, for validation, a field-keyed errors object.') }}</li>
             <li><code>423</code> — {{ __('someone is editing the record in the web app right now. Nothing was written; wait the number of seconds in the Retry-After header (the time left on their lease, at most 120 by default), then try again. The message names the kind of record, never who is editing it. Bank reconciliations, stock adjustments, and tax-return payments never return 423, and a wrong-role contact (PATCH /vendors/{id} on a customer) still answers 404.') }}</li>
-            <li><code>429</code> — {{ __('rate limit exceeded: 120 requests per minute per IP and 60 per minute per key, whichever is hit first. The 429 itself carries no Retry-After or X-RateLimit-* headers, so wait up to a minute before trying again. Requests that get through carry X-RateLimit-Limit and X-RateLimit-Remaining for whichever limit is closest to running out, so you can slow down before you reach it.') }}</li>
-            <li><code>500</code> — {{ __('an internal error. The body is still a {"message": "..."} envelope so the same parser handles it.') }}</li>
+            <li><code>429</code> — {{ __('rate limit exceeded: 120 requests per minute per IP and 60 per minute per key, whichever is hit first. Wait the number of seconds in the Retry-After header, then try again. Answers to requests with a key, the 429 included, carry X-RateLimit-Limit and X-RateLimit-Remaining for whichever limit is closest to running out, so you can slow down before you reach it.') }}</li>
+            <li><code>500</code> — {{ __('an internal error. The detail is generic on purpose; the body is a problem object like any other.') }}</li>
             <li><code>503</code> — {{ __('another write wanted the same records at the same moment, so this one was stopped. Nothing is wrong with the request and nothing was saved; wait the number of seconds in the Retry-After header and send it again, with the same Idempotency-Key if it had one.') }}</li>
         </ul>
 
         <x-docs.callout type="note">
-            {{ __('The throttle runs before key authentication, so malformed keys are rate-limited too. If you hit 429, back off and retry — do not tighten the loop. All error responses, including 500s, share the same bare {"message": "..."} envelope (422 adds an errors object), so client code only needs one parser.') }}
+            {{ __('The throttle runs before key authentication, so malformed keys are rate-limited too. If you hit 429, wait for Retry-After and retry; do not tighten the loop.') }}
         </x-docs.callout>
 
         {{-- ─────────────────── Auditing & key lifecycle ─────────────────── --}}
@@ -169,11 +170,29 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li><code>LineLedger-Signature</code> — {{ __('each message is signed with the endpoint\'s secret (an HMAC-SHA256 of the time and the body). The secret is shown once, when the endpoint is created or its secret rotated.') }}</li>
             <li>{{ __('Who is told what') }} — {{ __('an endpoint is sent only messages about records that whoever set it up may view (and, when an API key registered it, that the key\'s scopes cover). If that person is removed, has their role changed or their account disabled, or the key is revoked, the endpoint is paused and says why. Whoever turns it back on, points it at another address or adds events to it takes it over: what was still waiting is dropped, and from then on it is sent what they may view.') }}</li>
             <li>{{ __('Retries') }} — {{ __('any 2xx answer within 10 seconds counts as delivered. A failed delivery is tried again for about a day, and while an address doesn\'t answer at all, one delivery at a time tries it, at most every 15 minutes, and the rest wait. An endpoint that has failed 20 times in a row and has been failing for 24 hours is switched off, whoever set it up and the organization\'s owners are emailed, and nothing is sent until someone turns it back on.') }}</li>
-            <li>{{ __('No guarantee') }} — {{ __('a message can arrive twice or out of order, and one can be lost: it waits in memory until the request that caused it ends. Compare row_version with the copy you hold, and keep a regular updated_since sync; it is required, not optional.') }}</li>
+            <li>{{ __('No guarantee') }} — {{ __('a message can arrive twice or out of order, and one can be lost: it waits in memory until the request that caused it ends. Compare row_version with the copy you hold, but don\'t ignore a deleted message for it: that one carries the version you already have. Keep a regular updated_since sync as well; it is required, not optional.') }}</li>
             <li>{{ __('Addresses') }} — {{ __('must start with https:// and be on the public internet. Private, local, cloud-metadata and reserved network addresses are refused, and redirects are not followed.') }}</li>
         </ul>
         <flux:text>
             {{ __('Managing webhook endpoints needs the API keys permission, and the webhook-endpoints scope over the API, where a key sees and changes only the endpoints it registered itself. Settings → Webhooks shows them all. Endpoints are not included in organization backups, so a restored copy never calls the original\'s addresses.') }}
+        </flux:text>
+
+        {{-- ────────────────────── Sync an online store ────────────────────── --}}
+        <flux:heading size="lg" class="mt-8">{{ __('Sync an online store') }}</flux:heading>
+
+        <x-docs.callout type="warning" :heading="__('The WooCommerce integration is in beta')">
+            {{ __('The beta is using these parts of the API together to send a WooCommerce store\'s sales to LineLedger, not the REST API as a whole or anything you already use in the app. LineLedger doesn\'t ship a WooCommerce plug-in: these are the parts for someone writing one. They have been checked against WooCommerce\'s documentation and source but not yet against a live store, and details may still change. Connect a test organization first, and check the books for the first days of real sales.') }}
+            {{ __('Tell us how it goes:') }}
+            <a class="underline" href="https://github.com/lineledger/lineledger/discussions/287" target="_blank" rel="noopener">{{ __('discussion #287 on GitHub') }}</a>{{ __('.') }}
+        </x-docs.callout>
+
+        <flux:text>
+            {{ __('Writing a plug-in for WooCommerce, Shopify or a store of your own? The integration guide takes one order from checkout to the bank statement, with requests you can copy and a PHP function that turns a WooCommerce order into a sale. It covers connecting, matching the store\'s taxes and payment methods to the books, customers, paid and unpaid orders, refunds, card payouts, past orders, and what to do when a request is refused. It is written for people who have never kept books.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Read it here:') }}
+            <a class="underline" href="https://github.com/lineledger/lineledger/blob/main/docs/api-v1.md#56-syncing-an-online-store-beta" target="_blank" rel="noopener">{{ __('Syncing an online store (beta)') }}</a>
+            {{ __('(docs/api-v1.md in the source, section 5.6)') }}{{ __('.') }}
         </flux:text>
 
         {{-- ───────────────────────── Best practices ───────────────────────── --}}
@@ -185,7 +204,7 @@ X-Api-Key: YOUR_API_KEY</code></pre>
             <li>{{ __('Handle 423 by waiting for Retry-After and retrying a few times — not in a tight loop. If the record is still being edited, queue the change and try again later.') }}</li>
             <li>{{ __('Importing a backlog? Send it through POST /batch, up to 50 operations and 512 KB of JSON at a time, and give each operation an idempotency_key so a batch that was cut off can simply be sent again.') }}</li>
             <li>{{ __('Read the status of every entry in a batch\'s reply. 503 operation-not-run means the batch had run for 20 seconds, or its answers had reached 16 MB, before it got to that operation: send it in another batch, without the ones that ran. 422 response-too-large means a list is too large for any batch: send it on its own, or ask for fewer records with per_page.') }}</li>
-            <li>{{ __('Idempotency: posting the same invoice twice creates two invoices. Supply your own document number on create — a retried request that would duplicate it gets a 422 instead of a second document.') }}</li>
+            <li>{{ __('Idempotency: posting the same invoice twice creates two invoices. Send an Idempotency-Key header with every POST, a new key for each document, and send the same key again only to retry the same request: you get the first answer back and nothing is created twice. A key lasts 24 hours. Your own document number protects you after that: one that already exists is a 422.') }}</li>
             <li>{{ __('Read balance_cents off an invoice and unapplied_cents off a receipt instead of doing the arithmetic yourself; the server\'s figures already account for credits and reconciled balances.') }}</li>
         </ul>
 
