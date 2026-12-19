@@ -211,6 +211,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
 
+- **Voiding the same document twice at once reverses it once.** When two people voided the
+  same invoice, payment or other posted document at the same moment, both could go through
+  and reverse it twice. The second is now told it has already been voided.
+
 - **"CC my business email" copies the organization's address.** On invoices, estimates and
   customer statements the copy went to the email the sender signs in with. It now goes to the
   organization's Email address, or the reply-to address in Settings → Invoices when that is

@@ -9023,6 +9023,8 @@
   "This estimate is no longer pending, so the customer can view it but not accept or reject it.": "Cette soumission n’est plus en attente; le client peut donc la consulter, mais pas l’accepter ni la refuser.",
   "This estimate was opened or changed after you loaded this page. Reload it to see the latest version before answering.": "Cette soumission a été ouverte ou modifiée après le chargement de cette page. Rechargez-la pour voir la dernière version avant de répondre.",
   "This feature is kept behind two-factor authentication, and the account involved hasn't confirmed it. Turn on two-factor authentication in LineLedger, then retry.": "Cette fonction exige l’authentification à deux facteurs, et le compte concerné ne l’a pas confirmée. Activez l’authentification à deux facteurs dans LineLedger, puis réessayez.",
+  "This has already been deleted.": "Cet élément a déjà été supprimé.",
+  "This has already been voided.": "Cet élément a déjà été annulé.",
   "This import can’t be undone yet": "Cette importation ne peut pas encore être annulée",
   "This invitation can’t be used": "Cette invitation ne peut pas être utilisée",
   "This invitation has already been accepted.": "Cette invitation a déjà été acceptée.",
