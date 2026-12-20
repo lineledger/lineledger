@@ -16,6 +16,7 @@ use App\Exceptions\Inventory\InsufficientStockException;
 use App\Exceptions\Inventory\StockInUseException;
 use App\Models\Account;
 use App\Models\Bill;
+use App\Models\BillLine;
 use App\Models\Classification;
 use App\Models\Company;
 use App\Models\Contact;
@@ -125,7 +126,7 @@ final class StockReplay
     {
         $this->take($this->pick([
             ...self::NEW_DOCUMENTS, 'buy', 'buy', 'sell', 'sell',
-            'editBill', 'editBill', 'rewordBill', 'feeOnBill', 'editSale', 'rewordSale', 'editReceipt',
+            'editBill', 'editBill', 'rewordBill', 'feeOnBill', 'repriceBill', 'editSale', 'rewordSale', 'editReceipt',
             'voidBill', 'voidSale', 'voidReceipt', 'voidAdjustment',
             'deleteBill', 'deleteSale', 'deleteAdjustment', 'deleteVoided', 'changeAccounts',
         ]));
@@ -136,16 +137,16 @@ final class StockReplay
     {
         $this->take($this->pick([
             ...self::NEW_DOCUMENTS, 'buy', 'buy', 'sell', 'sell',
-            'editBill', 'editBill', 'rewordBill', 'feeOnBill', 'editSale', 'rewordSale', 'editReceipt',
+            'editBill', 'editBill', 'rewordBill', 'feeOnBill', 'repriceBill', 'editSale', 'rewordSale', 'editReceipt',
             'voidBill', 'voidSale', 'voidReceipt', 'voidAdjustment',
-            'oldChangeAccounts', 'oldChangeAccounts', 'oldStartTracking',
+            'oldChangeAccounts', 'oldChangeAccounts', 'oldStartTracking', 'oldStopTracking',
         ]), old: true);
     }
 
     public function take(string $step, bool $old = false, ?Model $document = null): void
     {
         $document ??= match ($step) {
-            'editBill', 'rewordBill', 'feeOnBill', 'voidBill', 'deleteBill' => $this->any(Bill::class),
+            'editBill', 'rewordBill', 'feeOnBill', 'repriceBill', 'voidBill', 'deleteBill' => $this->any(Bill::class),
             'editSale', 'rewordSale', 'voidSale', 'deleteSale' => $this->any(Invoice::class),
             'editReceipt', 'voidReceipt' => $this->any(SalesReceipt::class),
             'voidAdjustment', 'deleteAdjustment' => $this->any(StockAdjustment::class),
@@ -153,7 +154,7 @@ final class StockReplay
             default => null,
         };
 
-        if ($document === null && ! in_array($step, [...self::NEW_DOCUMENTS, 'changeAccounts', 'oldChangeAccounts', 'oldStartTracking'], true)) {
+        if ($document === null && ! in_array($step, [...self::NEW_DOCUMENTS, 'changeAccounts', 'oldChangeAccounts', 'oldStartTracking', 'oldStopTracking'], true)) {
             return;
         }
 
@@ -163,10 +164,11 @@ final class StockReplay
         try {
             // Saved and posted together, so a refusal leaves the document as it was.
             $run = fn () => match ($step) {
-                'buy' => $this->bill(),
+                'buy' => $this->bill(stockCharge: $old),
                 'editBill' => $this->bill($document, $this->random->getInt(0, 2) === 0),
                 'rewordBill' => $this->bill($document, true, 'Reworded'),
                 'feeOnBill' => $this->bill($document, true, fee: true),
+                'repriceBill' => $this->bill($document, true, reprice: true),
                 'sell' => $this->sale(),
                 'editSale' => $this->sale($document),
                 'rewordSale' => $this->sale($document, true),
@@ -182,6 +184,9 @@ final class StockReplay
                 'changeAccounts' => $this->changeAccounts(),
                 'oldChangeAccounts' => $this->pick($this->items)->fresh()->update($this->otherAccounts()),
                 'oldStartTracking' => $this->pick($this->items)->fresh()->update(['track_inventory' => true]),
+                // It also took the item's accounts away.
+                'oldStopTracking' => Item::query()->where('qty_on_hand_cached', 0)->inRandomOrder($this->random->getInt(1, 1000))->first()
+                    ?->update(['track_inventory' => false, 'inventory_asset_account_id' => null, 'cogs_account_id' => null]),
                 default => app(TransactionDeleter::class)->delete($document),
             };
 
@@ -235,7 +240,7 @@ final class StockReplay
         $this->layersBroken = $sold->diffKeys($left)->isNotEmpty()
             || $left->contains(fn (StockLayer $layer): bool => abs((float) $layer->stockMovement->qty_change - ($sold[$layer->id] ?? 0.0) - (float) $layer->qty_remaining) > 0.0001);
 
-        $this->offByOtherwise = $this->ledger('inventory') + $this->ledger('otherInventory') - $this->worth() - array_sum($this->offBy);
+        $this->offByOtherwise = $this->ledger('inventory') + $this->ledger('otherInventory') - $this->worth() - array_sum($this->offBy) - $this->chargedToStock();
     }
 
     /**
@@ -331,7 +336,7 @@ final class StockReplay
         }
 
         $inEffect = array_flip(StockMovement::query()->inEffect('company_id', (int) $this->company->id)->pluck('id')->all());
-        $expected = $this->worth() + $this->offByOtherwise + array_sum(array_intersect_key($this->offBy, $inEffect));
+        $expected = $this->worth() + $this->offByOtherwise + array_sum(array_intersect_key($this->offBy, $inEffect)) + $this->chargedToStock();
         $ledger = $this->ledger('inventory') + $this->ledger('otherInventory');
         $rounding = StockMovement::query()->whereNull('inventory_account_id')->where('qty_change', '>', 0)->get()->sum(fn (StockMovement $m): float => 1 + (float) $m->qty_change / 2);
 
@@ -394,7 +399,7 @@ final class StockReplay
         return $twice->isEmpty() ? null : 'movements reversed twice: '.$twice->implode(', ');
     }
 
-    private function bill(?Bill $bill = null, bool $sameLines = false, ?string $memo = null, bool $fee = false): void
+    private function bill(?Bill $bill = null, bool $sameLines = false, ?string $memo = null, bool $fee = false, bool $reprice = false, bool $stockCharge = false): void
     {
         $posted = $bill !== null;
 
@@ -415,12 +420,21 @@ final class StockReplay
             $lines[] = ['item_id' => null, 'account_id' => $this->accounts['expense']->id, 'quantity' => '1', 'unit_price_cents' => $this->random->getInt(1, 900)];
         }
 
+        if ($reprice) {
+            $lines[$this->random->getInt(0, count($lines) - 1)]['unit_price_cents'] = $this->random->getInt(500, 2900);
+        }
+
         // One bill in three is in US dollars.
         $header = match (true) {
             $posted => ['contact_id' => $bill->contact_id] + ($bill->fx_rate === null ? [] : ['fx_rate' => (string) $bill->fx_rate]),
             $this->random->getInt(1, 3) === 1 => ['contact_id' => $this->foreignVendor->id, 'fx_rate' => '1.'.$this->random->getInt(2100, 4999)],
             default => ['contact_id' => $this->vendor->id],
         };
+
+        // Freight charged straight to an inventory account, on some bills of the older version.
+        if ($stockCharge && ! isset($header['fx_rate']) && $this->random->getInt(1, 4) === 1) {
+            $lines[] = ['item_id' => null, 'account_id' => $this->accounts[$this->pick(['inventory', 'otherInventory'])]->id, 'quantity' => '1', 'unit_price_cents' => $this->random->getInt(100, 9000)];
+        }
 
         $bill = app(SaveBill::class)->handle($header + ['bill_date' => '2026-03-0'.$this->random->getInt(1, 9), 'memo' => $memo, 'lines' => $lines], $bill);
 
@@ -463,13 +477,19 @@ final class StockReplay
 
     private function adjust(int $sign, bool $worthless): void
     {
+        $tracked = Item::query()->where('track_inventory', true)->orderBy('id')->get()->all();
+
+        if ($tracked === []) {
+            return;
+        }
+
         $adjustment = StockAdjustment::create([
             'adjustment_no' => 'ADJ-'.(StockAdjustment::query()->max('id') + 1),
             'adjustment_date' => '2026-03-20',
             'reason' => StockAdjustmentReason::Recount,
         ]);
 
-        $item = $this->pick(Item::query()->where('track_inventory', true)->orderBy('id')->get()->all());
+        $item = $this->pick($tracked);
 
         // Sometimes out and back in of the same item at once.
         foreach ($this->random->getInt(0, 3) === 0 ? [$sign, -$sign] : [$sign] as $i => $direction) {
@@ -548,6 +568,17 @@ final class StockReplay
             ->filter()->sortKeys()->all();
 
         return ['ledger' => $lines, 'stock' => Item::query()->orderBy('id')->get(['id', 'qty_on_hand_cached'])->toArray(), 'worth' => $this->worth()];
+    }
+
+    /** What the posted bills in the books' currency charge straight to an inventory account, in lines without an item. */
+    private function chargedToStock(): int
+    {
+        return (int) BillLine::query()
+            ->whereNull('item_id')
+            ->whereIn('account_id', [$this->accounts['inventory']->id, $this->accounts['otherInventory']->id])
+            ->whereHas('bill', fn ($bill) => $bill->whereNotNull('journal_entry_id')->whereNull('voided_at')->whereNull('fx_rate'))
+            ->get()
+            ->sum(fn (BillLine $line): int => (int) round((float) $line->quantity * $line->unit_price_cents) - (int) $line->line_discount_cents);
     }
 
     private function ledger(string $account): int
