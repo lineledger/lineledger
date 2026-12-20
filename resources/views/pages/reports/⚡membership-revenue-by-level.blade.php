@@ -3,6 +3,7 @@
 use App\Enums\InvoiceStatus;
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Livewire\Attributes\Computed;
@@ -44,12 +45,12 @@ new #[Title('Dues Revenue by Level')] class extends Component {
                 CarbonImmutable::parse($this->to)->toDateString(),
             ])
             ->with('member.level:id,name')
-            ->get(['id', 'member_id', 'total_cents'])
+            ->get(['id', 'member_id', 'total_cents', 'currency_code', 'fx_rate'])
             ->groupBy(fn (Invoice $i) => $i->member?->level?->name ?? __('No level'))
             ->map(fn ($group, string $level) => [
                 'level' => $level,
                 'count' => $group->count(),
-                'total_cents' => (int) $group->sum('total_cents'),
+                'total_cents' => (int) $group->sum(fn (Invoice $i): int => HomeCurrency::of($this->company, $i, (int) $i->total_cents)),
             ])
             ->sortByDesc('total_cents')
             ->values()

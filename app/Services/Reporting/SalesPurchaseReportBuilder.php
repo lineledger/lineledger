@@ -8,9 +8,11 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Item;
 use App\Models\PurchaseOrder;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Reporting\ComparisonRow;
 use App\Support\Reporting\RepSalesRow;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -19,6 +21,17 @@ use Illuminate\Support\Facades\DB;
  * subtotals (pre-tax cents) over a period, grouped by a dimension, netting the
  * relevant credit document. Draft and void documents are excluded so the totals
  * match the accrual figures that hit the GL.
+ *
+ * Two things keep them matching to the cent:
+ *
+ *  - Amounts are home-currency cents. A foreign document's lines convert at its
+ *    locked rate, in the same groups its journal entry was posted in, and take
+ *    the cent that entry moved to make itself balance ({@see foreignLines()}).
+ *  - Sales are net of a discount on a whole invoice, which the ledger holds as
+ *    one debit to Sales Discounts rather than on the lines. It comes off the
+ *    invoice's customer and sales rep. It belongs to no item, so by item it is a
+ *    row of its own. The ledger gives it no class or location either, so a
+ *    report filtered by one leaves it out, like the income statement.
  *
  * Uses the query builder (not Eloquent) for the grouped sums, so the company is
  * scoped explicitly. Dates are compared as Y-m-d strings to stay correct on both
@@ -36,9 +49,15 @@ class SalesPurchaseReportBuilder
     /** Document statuses that count toward sales/purchases (everything live). */
     private const LIVE_STATUSES_EXCLUDED = ['draft', 'void'];
 
+    /** Documents whose lines post as credits, so a credit on the ledger is a positive amount here. */
+    private const CREDIT_SIDE_TABLES = ['invoices', 'sales_receipts', 'vendor_credits'];
+
+    /** The `key` of the row by-item reports give whole-invoice discounts. No item has id 0. */
+    public const INVOICE_DISCOUNTS = 0;
+
     /**
      * Sales grouped by customer, item, or sales rep. Invoice + pay-now sales-receipt
-     * line subtotals less credit-memo line subtotals.
+     * line subtotals less credit-memo line subtotals and whole-invoice discounts.
      *
      * @param  'contact'|'item'|'sales_rep'  $groupBy
      * @return Collection<int, array{key: int|null, label: string, qty: float, amount_cents: int}>
@@ -58,7 +77,43 @@ class SalesPurchaseReportBuilder
 
         $credits = $this->aggregate('credit_memos', 'credit_memo_lines', 'credit_memo_id', 'credit_memo_date', $expr, $company, $start, $end, $classId, $locationId, $contactId);
 
-        return $this->mergeSigned($sales, $credits, $groupBy);
+        $discounts = $this->invoiceDiscounts($company, $start, $end, $classId, $locationId, $contactId)
+            ->groupBy(fn (\stdClass $invoice): string => (string) match ($groupBy) {
+                'contact' => $invoice->contact_id,
+                'sales_rep' => $invoice->sales_rep_id,
+                'item' => self::INVOICE_DISCOUNTS,
+            })
+            ->map(fn (Collection $invoices): \stdClass => $this->group((int) $invoices->sum('discount_cents')));
+
+        return $this->mergeSigned($sales, $this->sumAggregates($credits, $discounts), $groupBy);
+    }
+
+    /**
+     * Net sales of each document in the period, pre-tax, for the by-document
+     * listing. A total equals the same total on Sales by Customer.
+     *
+     * @param  'invoices'|'sales_receipts'|'credit_memos'  $docTable
+     * @return array<int, int> document id => home cents, positive for a credit memo too
+     */
+    public function salesByDocument(Company $company, CarbonInterface $start, CarbonInterface $end, string $docTable): array
+    {
+        [$lineTable, $docFk, $dateCol] = match ($docTable) {
+            'invoices' => ['invoice_lines', 'invoice_id', 'invoice_date'],
+            'sales_receipts' => ['sales_receipt_lines', 'sales_receipt_id', 'receipt_date'],
+            'credit_memos' => ['credit_memo_lines', 'credit_memo_id', 'credit_memo_date'],
+        };
+
+        $amounts = $this->aggregate($docTable, $lineTable, $docFk, $dateCol, 'doc.id', $company, $start, $end, null, null, null)
+            ->map(fn (object $row): int => (int) $row->amount)
+            ->all();
+
+        if ($docTable === 'invoices') {
+            foreach ($this->invoiceDiscounts($company, $start, $end) as $invoice) {
+                $amounts[$invoice->doc_id] = ($amounts[$invoice->doc_id] ?? 0) - $invoice->discount_cents;
+            }
+        }
+
+        return $amounts;
     }
 
     /**
@@ -71,7 +126,8 @@ class SalesPurchaseReportBuilder
      * The sum of the rows returned here equals that rep's amount on the summary.
      *
      * One document appears once per revenue account it touches, so an invoice
-     * split across two income accounts contributes a row to each.
+     * split across two income accounts contributes a row to each, and one with a
+     * discount on the whole invoice a negative row to Sales Discounts.
      *
      * @return Collection<int, RepSalesRow>
      */
@@ -98,6 +154,20 @@ class SalesPurchaseReportBuilder
                     'route_param' => (string) $param,
                 ];
             }
+        }
+
+        foreach ($this->invoiceDiscounts($company, $start, $end, $classId, $locationId)->where('sales_rep_id', $repId) as $invoice) {
+            $raw[] = [
+                'account_id' => $invoice->discount_account_id === null ? null : (int) $invoice->discount_account_id,
+                'doc_type' => (string) __('Invoice'),
+                'doc_id' => (int) $invoice->doc_id,
+                'doc_no' => (string) $invoice->doc_no,
+                'doc_date' => (string) $invoice->doc_date,
+                'contact_id' => $invoice->contact_id === null ? null : (int) $invoice->contact_id,
+                'amount_cents' => -$invoice->discount_cents,
+                'route_name' => 'invoices.show',
+                'route_param' => 'invoice',
+            ];
         }
 
         return $this->withAccountAndContactLabels($raw, $company);
@@ -198,7 +268,7 @@ class SalesPurchaseReportBuilder
     }
 
     /**
-     * @return Collection<int|string, object{group_key: int|null, amount: int, qty: float}>
+     * @return Collection<int|string, \stdClass> keyed by the group ('' for none): amount, qty
      */
     private function aggregate(
         string $docTable,
@@ -217,49 +287,241 @@ class SalesPurchaseReportBuilder
         string $qtyExpr = 'line.quantity',
         bool $softDeletes = false,
     ): Collection {
+        $lines = fn (): Builder => $this->documentLines($docTable, $lineTable, $docFk, $dateCol, $company, $start, $end, $classId, $locationId)
+            ->when($softDeletes, fn ($q) => $q->whereNull('doc.deleted_at'))
+            ->when($contactId !== null, fn ($q) => $q->where("doc.{$contactColumn}", $contactId));
+
+        $home = $this->inHomeCurrency($lines(), $docTable, $company)
+            ->groupBy(DB::raw($groupExpr))
+            ->selectRaw("{$groupExpr} as group_key, SUM(line.{$amountColumn}) as amount, SUM({$qtyExpr}) as qty")
+            ->get()
+            ->keyBy(fn (\stdClass $row): int|string => $row->group_key ?? '');
+
+        $foreign = $this->foreignLines($lines()->selectRaw("{$groupExpr} as group_key, {$qtyExpr} as qty"), $docTable, $company, $amountColumn)
+            ->groupBy(fn (\stdClass $line): int|string => $line->group_key ?? '')
+            ->map(fn (Collection $group): \stdClass => $this->group((int) $group->sum('amount'), (float) $group->sum('qty')));
+
+        return $foreign->isEmpty() ? $home : $this->sumAggregates($home, $foreign);
+    }
+
+    /**
+     * The lines that count toward a report, joined to their document (`doc`)
+     * and, for an expense, to the account it was paid from (`paid_from`), whose
+     * currency is the expense's.
+     */
+    private function documentLines(
+        string $docTable,
+        string $lineTable,
+        string $docFk,
+        string $dateCol,
+        Company $company,
+        CarbonInterface $start,
+        CarbonInterface $end,
+        ?int $classId,
+        ?int $locationId,
+    ): Builder {
         return DB::table("{$lineTable} as line")
             ->join("{$docTable} as doc", "line.{$docFk}", '=', 'doc.id')
+            ->when($docTable === 'expenses', fn ($q) => $q->join('accounts as paid_from', 'paid_from.id', '=', 'doc.payment_account_id'))
             ->where('doc.company_id', $company->id)
             ->whereNotIn('doc.status', self::LIVE_STATUSES_EXCLUDED)
-            ->when($softDeletes, fn ($q) => $q->whereNull('doc.deleted_at'))
             ->whereBetween("doc.{$dateCol}", [$start->toDateString(), $end->toDateString()])
             ->when($classId !== null, fn ($q) => $q->where('line.class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('line.location_id', $locationId))
-            ->when($contactId !== null, fn ($q) => $q->where("doc.{$contactColumn}", $contactId))
             // Subtotal and Payment lines aren't sales (and hold no amount); only
             // standard and Discount lines count, as only they post to income.
             ->when(in_array($lineTable, self::TYPED_LINE_TABLES, true), fn ($q) => $q->whereIn('line.line_type', [
                 DocumentLineType::Standard->value,
                 DocumentLineType::Discount->value,
-            ]))
-            ->groupBy(DB::raw($groupExpr))
-            ->selectRaw("{$groupExpr} as group_key, SUM(line.{$amountColumn}) as amount, SUM({$qtyExpr}) as qty")
-            ->get()
-            ->keyBy(fn (object $row): string => $row->group_key === null ? '' : (string) $row->group_key);
+            ]));
+    }
+
+    /**
+     * Keep the documents whose cents are home cents already: those in the home
+     * currency, and any with no locked rate to convert at. foreignLines() takes
+     * exactly the others.
+     */
+    private function inHomeCurrency(Builder $lines, string $docTable, Company $company): Builder
+    {
+        $currency = $this->currencyColumn($docTable);
+
+        return $lines->where(fn (Builder $q) => $q
+            ->whereNull('doc.fx_rate')
+            ->orWhereNull($currency)
+            ->orWhereRaw("UPPER({$currency}) = ?", [mb_strtoupper((string) $company->currency_code)]));
+    }
+
+    /**
+     * The lines of foreign-currency documents, each with its `amount` in home
+     * cents, adding up to what their journal entries booked.
+     *
+     * A poster converts a document's lines per account, class and location, not
+     * one by one, then moves a cent onto the largest of those to make the entry
+     * balance. So each such group is converted whole here too and takes the cent
+     * its ledger line took. Within the group the largest line absorbs what is
+     * left of the rounding, so one line can be a cent or two from its own
+     * conversion while every total still ties.
+     *
+     * @return Collection<int, \stdClass>
+     */
+    private function foreignLines(Builder $lines, string $docTable, Company $company, string $amountColumn = 'line_subtotal_cents'): Collection
+    {
+        $currency = $this->currencyColumn($docTable);
+
+        $rows = $lines
+            ->whereNotNull('doc.fx_rate')
+            ->whereRaw("UPPER({$currency}) <> ?", [mb_strtoupper((string) $company->currency_code)])
+            // A stocked item's bill line posts to its inventory asset account,
+            // whatever account the line names.
+            ->when($docTable === 'bills', fn ($q) => $q
+                ->leftJoin('items as stock_item', fn ($join) => $join->on('stock_item.id', '=', 'line.item_id')->where('stock_item.track_inventory', true))
+                ->selectRaw('stock_item.id as stock_item_id, stock_item.inventory_asset_account_id as stock_account_id'))
+            ->orderBy('line.id')
+            ->addSelect(['doc.id as doc_id', 'doc.journal_entry_id', 'line.account_id', 'line.class_id', 'line.location_id'])
+            ->selectRaw("{$currency} as currency_code, doc.fx_rate as fx_rate, line.{$amountColumn} as cents")
+            ->get();
+
+        if ($rows->isEmpty()) {
+            return $rows;
+        }
+
+        foreach ($rows as $line) {
+            $accountId = ($line->stock_item_id ?? null) === null
+                ? $line->account_id
+                : $line->stock_account_id ?? $company->default_inventory_asset_account_id;
+
+            $line->leg = "{$accountId}:{$line->class_id}:{$line->location_id}";
+        }
+
+        $entryLines = $this->foreignEntryLines($rows->pluck('journal_entry_id')->filter()->unique()->values()->all());
+        $side = in_array($docTable, self::CREDIT_SIDE_TABLES, true) ? -1 : 1;
+
+        foreach ($rows->groupBy(fn (\stdClass $line): string => "{$line->doc_id}:{$line->leg}") as $leg) {
+            $document = $leg->first();
+            $home = fn (int|string $cents): int => HomeCurrency::cents($company, (int) $cents, $document->currency_code, $document->fx_rate);
+            $foreign = (int) $leg->sum('cents');
+
+            // The ledger line this group posted. A tax coded to the same
+            // account posts a second one; the amount tells them apart.
+            $posted = $entryLines->get("{$document->journal_entry_id}:{$document->leg}", collect());
+            $posted = $posted->first(fn (\stdClass $line): bool => $side * (int) $line->foreign_cents === $foreign) ?? $posted->first();
+
+            // What the entry moved onto that line beyond its own conversion. The
+            // line can be larger than the group: it carries tax that can't be
+            // claimed back, which is not part of these reports.
+            $moved = $posted === null ? 0 : $side * ((int) $posted->home_cents - $home($posted->foreign_cents));
+
+            foreach ($leg as $line) {
+                $line->amount = $home($line->cents);
+            }
+
+            $largest = $leg->sortByDesc(fn (\stdClass $line): int => abs((int) $line->cents))->first();
+            $largest->amount += $home($foreign) + $moved - (int) $leg->sum('amount');
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The foreign-currency ledger lines of these journal entries, debits
+     * positive, keyed "entry:account:class:location" as foreignLines() groups
+     * them. A cost-of-sales line carries no currency, so it is never among them.
+     *
+     * @param  list<int>  $entryIds
+     * @return Collection<int|string, Collection<int, \stdClass>>
+     */
+    private function foreignEntryLines(array $entryIds): Collection
+    {
+        /** @var Collection<int, \stdClass> $lines */
+        $lines = collect();
+
+        foreach (array_chunk($entryIds, 1000) as $chunk) {
+            $lines = $lines->concat(DB::table('journal_lines')
+                ->whereIn('journal_entry_id', $chunk)
+                ->whereNotNull('currency_code')
+                ->orderBy('line_order')
+                ->selectRaw('journal_entry_id, account_id, class_id, location_id, debit_cents - credit_cents as home_cents, foreign_debit_cents - foreign_credit_cents as foreign_cents')
+                ->get());
+        }
+
+        return $lines->groupBy(fn (\stdClass $line): string => implode(':', [$line->journal_entry_id, $line->account_id, $line->class_id, $line->location_id]));
+    }
+
+    private function currencyColumn(string $docTable): string
+    {
+        return $docTable === 'expenses' ? 'paid_from.currency_code' : 'doc.currency_code';
+    }
+
+    /**
+     * The invoices with a discount on the whole invoice, and what the ledger
+     * debits to Sales Discounts for it. None when the report is filtered by
+     * class or location: the ledger books the discount without either.
+     *
+     * @return Collection<int, \stdClass> doc_id, doc_no, doc_date, contact_id, sales_rep_id, discount_cents (home), discount_account_id
+     */
+    private function invoiceDiscounts(Company $company, CarbonInterface $start, CarbonInterface $end, ?int $classId = null, ?int $locationId = null, ?int $contactId = null): Collection
+    {
+        if ($classId !== null || $locationId !== null) {
+            return collect();
+        }
+
+        $invoices = DB::table('invoices')
+            ->where('company_id', $company->id)
+            ->whereNotIn('status', self::LIVE_STATUSES_EXCLUDED)
+            ->whereBetween('invoice_date', [$start->toDateString(), $end->toDateString()])
+            ->when($contactId !== null, fn ($q) => $q->where('contact_id', $contactId))
+            ->where('document_discount_cents', '>', 0)
+            ->get(['id as doc_id', 'invoice_no as doc_no', 'invoice_date as doc_date', 'contact_id', 'sales_rep_id', 'journal_entry_id', 'document_discount_cents', 'currency_code', 'fx_rate']);
+
+        $posted = collect();
+
+        foreach ($invoices->pluck('journal_entry_id')->filter()->chunk(1000) as $entryIds) {
+            $posted = $posted->concat(DB::table('journal_lines')
+                ->whereIn('journal_entry_id', $entryIds->all())
+                ->where('memo', 'Sales discount')
+                ->get(['journal_entry_id', 'account_id', 'debit_cents', 'credit_cents']));
+        }
+
+        $posted = $posted->groupBy('journal_entry_id');
+
+        foreach ($invoices as $invoice) {
+            $lines = $posted->get($invoice->journal_entry_id);
+
+            $invoice->discount_account_id = $lines?->first()->account_id;
+            $invoice->discount_cents = $lines === null
+                ? HomeCurrency::cents($company, (int) $invoice->document_discount_cents, $invoice->currency_code, $invoice->fx_rate)
+                : (int) $lines->sum('debit_cents') - (int) $lines->sum('credit_cents');
+        }
+
+        return $invoices;
     }
 
     /**
      * Add two same-sign aggregate result sets (e.g. invoices + sales receipts),
      * keyed the same way {@see aggregate()} keys its output.
      *
-     * @param  Collection<int|string, object{group_key: int|null, amount: int, qty: float}>  $a
-     * @param  Collection<int|string, object{group_key: int|null, amount: int, qty: float}>  $b
-     * @return Collection<int|string, object{group_key: int|null, amount: int, qty: float}>
+     * @param  Collection<int|string, \stdClass>  $a
+     * @param  Collection<int|string, \stdClass>  $b
+     * @return Collection<int|string, \stdClass>
      */
     private function sumAggregates(Collection $a, Collection $b): Collection
     {
         return $a->keys()->merge($b->keys())->unique()->mapWithKeys(fn (string|int $key): array => [
-            $key => (object) [
-                'group_key' => $key === '' ? null : (int) $key,
-                'amount' => (int) round((float) ($a->get($key)?->amount ?? 0) + (float) ($b->get($key)?->amount ?? 0)),
-                'qty' => (float) ($a->get($key)?->qty ?? 0) + (float) ($b->get($key)?->qty ?? 0),
-            ],
+            $key => $this->group(
+                (int) round((float) ($a->get($key)?->amount ?? 0) + (float) ($b->get($key)?->amount ?? 0)),
+                (float) ($a->get($key)?->qty ?? 0) + (float) ($b->get($key)?->qty ?? 0),
+            ),
         ]);
     }
 
+    private function group(int $amount, float $qty = 0.0): \stdClass
+    {
+        return (object) ['amount' => $amount, 'qty' => $qty];
+    }
+
     /**
-     * @param  Collection<int|string, object>  $plus
-     * @param  Collection<int|string, object>  $minus
+     * @param  Collection<int|string, \stdClass>  $plus
+     * @param  Collection<int|string, \stdClass>  $minus
      * @return Collection<int, array{key: int|null, label: string, qty: float, amount_cents: int}>
      */
     private function mergeSigned(Collection $plus, Collection $minus, string $groupBy): Collection
@@ -303,7 +565,11 @@ class SalesPurchaseReportBuilder
         };
 
         return $rows->map(function (array $row) use ($labels, $fallback): array {
-            $row['label'] = $row['key'] !== null ? ($labels[$row['key']] ?? $fallback) : $fallback;
+            $row['label'] = match ($row['key']) {
+                null => $fallback,
+                self::INVOICE_DISCOUNTS => __('Invoice discounts'),
+                default => $labels[$row['key']] ?? $fallback,
+            };
 
             return $row;
         });
@@ -329,17 +595,24 @@ class SalesPurchaseReportBuilder
         ?int $classId,
         ?int $locationId,
     ): Collection {
-        return DB::table("{$lineTable} as line")
-            ->join("{$docTable} as doc", "line.{$docFk}", '=', 'doc.id')
-            ->where('doc.company_id', $company->id)
-            ->whereNotIn('doc.status', self::LIVE_STATUSES_EXCLUDED)
-            ->where('doc.sales_rep_id', $repId)
-            ->whereBetween("doc.{$dateCol}", [$start->toDateString(), $end->toDateString()])
-            ->when($classId !== null, fn ($q) => $q->where('line.class_id', $classId))
-            ->when($locationId !== null, fn ($q) => $q->where('line.location_id', $locationId))
+        $lines = fn (): Builder => $this->documentLines($docTable, $lineTable, $docFk, $dateCol, $company, $start, $end, $classId, $locationId)
+            ->where('doc.sales_rep_id', $repId);
+
+        $home = $this->inHomeCurrency($lines(), $docTable, $company)
             ->groupBy('line.account_id', 'doc.id', "doc.{$numberCol}", "doc.{$dateCol}", 'doc.contact_id')
             ->selectRaw("line.account_id as account_id, doc.id as doc_id, doc.{$numberCol} as doc_no, doc.{$dateCol} as doc_date, doc.contact_id as contact_id, SUM(line.line_subtotal_cents) as amount")
             ->get();
+
+        $foreign = $this->foreignLines($lines()->selectRaw("doc.{$numberCol} as doc_no, doc.{$dateCol} as doc_date, doc.contact_id as contact_id"), $docTable, $company)
+            ->groupBy(fn (\stdClass $line): string => $line->doc_id.':'.$line->account_id)
+            ->map(function (Collection $group): \stdClass {
+                $row = $group->first();
+                $row->amount = (int) $group->sum('amount');
+
+                return $row;
+            });
+
+        return $home->concat($foreign->values());
     }
 
     /**

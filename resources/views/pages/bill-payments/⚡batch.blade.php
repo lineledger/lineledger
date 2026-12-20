@@ -37,7 +37,7 @@ new #[Title('Pay bills')] class extends Component
      * pays, its vendor, and what it still owes are refused like a #[Locked]
      * property.
      *
-     * @var array<int, array{bill_id: int, contact_id: int, vendor_name: string, bill_no: string, due_date: string, balance: int, apply: string}>
+     * @var array<int, array{bill_id: int, contact_id: int, vendor_name: string, bill_no: string, due_date: string, balance: int, currency: ?string, apply: string}>
      */
     #[LockedRows(except: 'apply')]
     public array $rows = [];
@@ -76,6 +76,7 @@ new #[Title('Pay bills')] class extends Component
                 'bill_no' => $b->bill_no,
                 'due_date' => $b->due_date->toDateString(),
                 'balance' => $balances[$b->id] ?? 0,
+                'currency' => $this->company->isHomeCurrency($b->currency_code) ? null : $b->currency_code,
                 'apply' => '',
             ];
         }
@@ -90,14 +91,26 @@ new #[Title('Pay bills')] class extends Component
         $this->rows[$i]['apply'] = number_format($this->rows[$i]['balance'] / 100, 2, '.', '');
     }
 
-    public function totalApplied(): int
+    /**
+     * The total to pay, kept apart by currency: each bill is paid in its own.
+     *
+     * @return array<string, int> currency code ('' for the home currency) => cents
+     */
+    public function totalsApplied(): array
     {
-        $t = 0;
+        $totals = [];
+
         foreach ($this->rows as $row) {
-            $t += Money::tryFromString((string) $row['apply'])?->cents ?? 0;
+            $cents = Money::tryFromString((string) $row['apply'])?->cents ?? 0;
+
+            if ($cents !== 0) {
+                $totals[(string) $row['currency']] = ($totals[(string) $row['currency']] ?? 0) + $cents;
+            }
         }
 
-        return $t;
+        ksort($totals);
+
+        return $totals ?: ['' => 0];
     }
 
     public function pay(BillPaymentPoster $poster): void
@@ -246,7 +259,7 @@ new #[Title('Pay bills')] class extends Component
                             <td class="px-4 py-2">{{ $row['vendor_name'] }}</td>
                             <td class="px-4 py-2 font-mono">{{ $row['bill_no'] }}</td>
                             <td class="px-4 py-2 whitespace-nowrap">{{ $row['due_date'] }}</td>
-                            <td class="px-4 py-2 text-right font-mono">{{ number_format($row['balance'] / 100, 2) }}</td>
+                            <td class="px-4 py-2 text-right font-mono">{{ number_format($row['balance'] / 100, 2) }}{{ $row['currency'] ? ' '.$row['currency'] : '' }}</td>
                             <td class="px-4 py-2">
                                 <x-amount-input model="rows.{{ $i }}.apply" class="text-right" data-test="batch-apply-input" />
                             </td>
@@ -262,7 +275,11 @@ new #[Title('Pay bills')] class extends Component
                     <tfoot class="bg-muted">
                         <tr class="text-base">
                             <td colspan="4" class="px-4 py-2 text-right font-semibold">{{ __('Total payment') }}</td>
-                            <td class="px-4 py-2 text-right font-mono font-semibold" data-test="batch-total">{{ number_format($this->totalApplied() / 100, 2) }}</td>
+                            <td class="px-4 py-2 text-right font-mono font-semibold" data-test="batch-total">
+                                @foreach ($this->totalsApplied() as $currency => $cents)
+                                    <div>{{ number_format($cents / 100, 2) }}{{ $currency !== '' ? ' '.$currency : '' }}</div>
+                                @endforeach
+                            </td>
                             <td></td>
                         </tr>
                     </tfoot>

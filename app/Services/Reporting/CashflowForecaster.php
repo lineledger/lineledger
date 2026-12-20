@@ -12,6 +12,7 @@ use App\Models\Company;
 use App\Models\Invoice;
 use App\Models\JournalLine;
 use App\Scopes\CompanyScope;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Reporting\SourceLinkResolver;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -46,6 +47,9 @@ use Carbon\CarbonInterface;
  *
  * Every period carries the items behind its totals (`items_in` / `items_out`)
  * so the report can show the rationale for each number.
+ *
+ * Everything is in home-currency cents: a foreign invoice or bill counts for
+ * what the ledger holds for it, at the rate locked on it.
  *
  * Opening cash and the run-rate use only `<= date` reads, and due-date
  * bucketing happens in PHP, so the projection is identical on MySQL and SQLite.
@@ -308,8 +312,10 @@ final class CashflowForecaster
             ->with(['contact' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
 
+        $balances = HomeCurrency::openBalances($company, $invoices);
+
         foreach ($invoices as $invoice) {
-            $amount = $invoice->balanceCents();
+            $amount = $balances[$invoice->id];
 
             if ($amount <= 0) {
                 continue;
@@ -371,8 +377,10 @@ final class CashflowForecaster
             ->with(['contact' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
 
+        $balances = HomeCurrency::openBalances($company, $bills);
+
         foreach ($bills as $bill) {
-            $amount = $bill->balanceCents();
+            $amount = $balances[$bill->id];
 
             if ($amount <= 0) {
                 continue;

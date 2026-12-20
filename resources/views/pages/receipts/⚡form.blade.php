@@ -20,6 +20,7 @@ use App\Rules\MoneyString;
 use App\Rules\PaymentDepositAccount;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
@@ -562,6 +563,9 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
      * net balance, so the user can see why an invoice's own balance differs from
      * what the customer actually owes. Null when no customer or no credit.
      *
+     * All three are home-currency cents, as the ledger is: the apply table shows a
+     * foreign customer's invoices in their own currency, at whatever rates.
+     *
      * @return array{credit: int, open_invoices: int, net: int}|null
      */
     #[Computed]
@@ -572,6 +576,11 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
         }
 
         $openInvoices = array_sum(array_column($this->applyTable, 'balance'));
+
+        if ($this->company->isMulticurrencyEnabled()) {
+            $shown = array_column($this->applyTable, 'balance', 'invoice_id');
+            $openInvoices = HomeCurrency::applyTableTotal($this->company, Invoice::query()->whereKey(array_keys($shown))->get(), $shown);
+        }
 
         // The customer's existing on-account credit = the gap between their open invoices
         // and their true GL AR balance (credit memos + unapplied payments + GL credits).
@@ -719,12 +728,14 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
 
         @if ($this->creditSummary)
             @php($summary = $this->creditSummary)
+            {{-- The rest of the form is in the payment's currency, so say which this is. --}}
+            @php($homeUnit = $this->exchangeRateCurrency() ? ' '.$company->currency_code : '')
             <div class="rounded-lg border border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-700/60 dark:bg-emerald-950/30" data-test="receipt-credit-summary">
                 <div class="flex items-start gap-3">
                     <flux:icon name="receipt-refund" class="mt-0.5 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     <div class="flex-1">
                         <flux:text class="font-medium text-emerald-800 dark:text-emerald-200">
-                            {{ __('This customer has :amount in available credit.', ['amount' => number_format($summary['credit'] / 100, 2)]) }}
+                            {{ __('This customer has :amount in available credit.', ['amount' => number_format($summary['credit'] / 100, 2).$homeUnit]) }}
                             <flux:link
                                 :href="route('reports.contact-statement', ['company' => $company->slug, 'contact' => $contact_id, 'kind' => 'ar'])"
                                 wire:navigate
@@ -737,15 +748,15 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
                         <div class="mt-2 grid grid-cols-3 gap-3 text-sm">
                             <div>
                                 <div class="text-muted-foreground">{{ __('Open invoices') }}</div>
-                                <div class="font-mono" data-test="receipt-credit-open">{{ number_format($summary['open_invoices'] / 100, 2) }}</div>
+                                <div class="font-mono" data-test="receipt-credit-open">{{ number_format($summary['open_invoices'] / 100, 2) }}{{ $homeUnit }}</div>
                             </div>
                             <div>
                                 <div class="text-muted-foreground">{{ __('Available credit') }}</div>
-                                <div class="font-mono">({{ number_format($summary['credit'] / 100, 2) }})</div>
+                                <div class="font-mono">({{ number_format($summary['credit'] / 100, 2) }}){{ $homeUnit }}</div>
                             </div>
                             <div>
                                 <div class="text-muted-foreground">{{ __('Net balance') }}</div>
-                                <div class="font-mono font-semibold" data-test="receipt-credit-net">{{ number_format($summary['net'] / 100, 2) }}</div>
+                                <div class="font-mono font-semibold" data-test="receipt-credit-net">{{ number_format($summary['net'] / 100, 2) }}{{ $homeUnit }}</div>
                             </div>
                         </div>
                     </div>

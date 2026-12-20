@@ -11,6 +11,7 @@ use App\Models\ChequeLine;
 use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
+use App\Support\Accounting\HomeCurrency;
 
 /**
  * Resolves an asset form's initial values from a source transaction line —
@@ -66,7 +67,7 @@ class AssetSourcePrefiller
             'description' => $line->description,
             'asset_account_id' => (int) $line->account_id,
             'acquired_date' => $line->bill?->bill_date?->toDateString(),
-            'cost_cents' => (int) $line->line_subtotal_cents,
+            'cost_cents' => HomeCurrency::of($company, $line->bill, (int) $line->line_subtotal_cents),
         ];
     }
 
@@ -91,7 +92,7 @@ class AssetSourcePrefiller
             'description' => $line->description,
             'asset_account_id' => (int) $line->account_id,
             'acquired_date' => $line->cheque?->cheque_date?->toDateString(),
-            'cost_cents' => (int) $line->amount_cents,
+            'cost_cents' => HomeCurrency::of($company, $line->cheque, (int) $line->amount_cents),
         ];
     }
 

@@ -226,6 +226,7 @@ new #[Title('Sales by Rep (Detail)')] class extends Component {
     <x-reports.control-bar
         :title="$this->effectiveTitle(__('Sales by Rep').' — '.$rep->display_name)"
         :subtitle="$company->name.' · '.$startDate.' '.__('to').' '.$endDate.($this->isAccountsView() ? $this->comparisonNote() : '')"
+        :note="\App\Support\Accounting\HomeCurrency::note($company)"
         mode="range"
         :comparison="$this->isAccountsView()"
         :tracks-classes="$this->tracksClasses"

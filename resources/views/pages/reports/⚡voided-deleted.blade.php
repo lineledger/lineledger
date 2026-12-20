@@ -45,7 +45,7 @@ new #[Title('Voided/Deleted Transactions')] class extends Component {
     }
 
     /**
-     * @return list<array{action: string, when: CarbonImmutable, by: ?string, type: string, number: ?string, date: ?string, name: ?string, memo: ?string, amount_cents: int, url: ?string, reason: ?string}>
+     * @return list<array{action: string, when: CarbonImmutable, by: ?string, type: string, number: ?string, date: ?string, name: ?string, memo: ?string, amount_cents: int, currency: ?string, url: ?string, reason: ?string}>
      */
     #[Computed]
     public function rows(): array
@@ -84,6 +84,7 @@ new #[Title('Voided/Deleted Transactions')] class extends Component {
                     'name' => $entry->lines->first(fn ($line) => $line->contact_id !== null)?->contact?->display_name,
                     'memo' => $entry->memo,
                     'amount_cents' => (int) $entry->lines->sum('debit_cents'),
+                    'currency' => null,
                     'url' => $resolver->urlFor($entry, $this->company),
                     'reason' => null,
                 ];
@@ -112,6 +113,8 @@ new #[Title('Voided/Deleted Transactions')] class extends Component {
                     'name' => $record->contact_name,
                     'memo' => $record->reason,
                     'amount_cents' => (int) $record->total_cents,
+                    // Kept as the document had it, so a foreign one needs its code.
+                    'currency' => $this->company->isHomeCurrency($record->currency_code) ? null : $record->currency_code,
                     'url' => route('deleted-transactions.show', ['company' => $this->company->slug, 'deletedTransaction' => $record->id]),
                     'reason' => $record->reason,
                 ];
@@ -179,7 +182,7 @@ new #[Title('Voided/Deleted Transactions')] class extends Component {
                         <td class="px-3 py-2 whitespace-nowrap">{{ $row['date'] ?? '—' }}</td>
                         <td class="px-3 py-2">{{ $row['name'] ?? '' }}</td>
                         <td class="px-3 py-2 text-muted-foreground">{{ $row['memo'] ?? '' }}</td>
-                        <td class="px-3 py-2 text-right font-mono">{{ number_format($row['amount_cents'] / 100, 2) }}</td>
+                        <td class="px-3 py-2 text-right font-mono">{{ number_format($row['amount_cents'] / 100, 2) }}{{ $row['currency'] ? ' '.$row['currency'] : '' }}</td>
                         <td class="px-3 py-2 text-right font-mono">{{ number_format(0, 2) }}</td>
                     </tr>
                 @empty

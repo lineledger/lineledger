@@ -33,6 +33,8 @@ use App\Models\TaxCode;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\InvoicePoster;
+use App\Support\Accounting\HomeCurrency;
+use App\Support\Currency;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -1171,11 +1173,15 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
         }
 
         $alreadyCounted = ($this->invoice && in_array($this->invoice->status, [InvoiceStatus::Posted, InvoiceStatus::Partial, InvoiceStatus::Paid], true))
-            ? (int) $this->invoice->total_cents
+            ? HomeCurrency::of($this->company, $this->invoice, (int) $this->invoice->total_cents)
             : 0;
 
+        // The customer's balance and limit are in home currency, so this invoice
+        // counts at the rate typed on it.
+        $total = HomeCurrency::cents($this->company, (int) $this->totals['total'], $this->exchangeRateCurrency(), Currency::normalizeRate($this->fx_rate));
+
         $balance = (int) $contact->ar_balance_cents;
-        $projected = $balance - $alreadyCounted + (int) $this->totals['total'];
+        $projected = $balance - $alreadyCounted + $total;
         $limit = (int) $contact->credit_limit_cents;
 
         return [

@@ -7,6 +7,7 @@ use App\Models\BankReconciliation;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\ReportGroup;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Reporting\GeneratedAt;
 use App\Support\Reporting\StatementLabels;
 use Carbon\CarbonImmutable;
@@ -1958,6 +1959,7 @@ class XlsxExporter
 
             $headerRowsUsed = $this->writeReportHeader($writer, 'Open Invoices', $company->name, [
                 'As of '.$asOf,
+                HomeCurrency::note($company),
             ], totalColumns: 7);
 
             $writer->addRow(Row::fromValuesWithStyle(
@@ -2015,6 +2017,7 @@ class XlsxExporter
 
             $headerRowsUsed = $this->writeReportHeader($writer, 'Open Bills', $company->name, [
                 'As of '.$asOf,
+                HomeCurrency::note($company),
             ], totalColumns: 7);
 
             $writer->addRow(Row::fromValuesWithStyle(
