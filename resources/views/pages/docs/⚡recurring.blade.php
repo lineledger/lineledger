@@ -129,7 +129,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Two things must be true before an email goes out') }}">
-            {{ __('Issue and email only sends to a customer who has an email address on file and whose Email invoices to this customer switch is turned on — and that switch is off for every new customer. Open the customer, go to the Payment & billing tab, and switch it on under Email preferences. When either condition is missing, the invoice is still posted but nothing is sent, and the app does not warn you; the invoice simply sits in the Generated documents table unsent. If an automatic post would land in a locked period, the app leaves that invoice as a draft (which is never emailed) and keeps the run going instead of failing. The email’s wording is the customer’s Default message on invoice emails, on that same tab, or the default message in Settings → Invoices when they have none.') }}
+            {{ __('Issue and email only sends to a customer who has an email address on file and whose Email invoices to this customer switch is turned on — and that switch is off for every new customer. Open the customer, go to the Payment & billing tab, and switch it on under Email preferences. When either condition is missing, the invoice is still posted but nothing is sent, and the app does not warn you; the invoice simply sits in the Generated documents table unsent. If the books refuse an automatic post (a locked or filed period, not enough stock), the app leaves that invoice as a draft, which is never emailed, and goes on with your other schedules. The email’s wording is the customer’s Default message on invoice emails, on that same tab, or the default message in Settings → Invoices when they have none.') }}
             {{ __('An invoice whose tax code has no tax agency is left as a draft too, and its schedule is marked Needs attention until you choose the agency in Settings → Lists → Tax codes.') }}
         </x-docs.callout>
 
@@ -184,6 +184,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Needs attention') }}">
             {{ __('If the contact or a line account a schedule depends on is deleted, the nightly run pauses the schedule automatically and records why, rather than failing silently. The list badges it Needs attention, and its page shows a "Paused — needs attention" notice with the reason ("The linked contact no longer exists." or "A line account no longer exists."). Fix or replace what is missing — usually with Actions → Edit — then choose Actions → Resume, which clears the notice. Schedules paused this way also surface as a daily insight, so they are hard to overlook; see ') }}<a class="underline" href="{{ route('docs.insights') }}" wire:navigate>{{ __('Insights') }}</a>{{ __('.') }}
+            {{ __('A schedule also needs attention when it is set to post its invoices and the books refused one: the invoice waits as a draft, and the schedule’s page says why until you post or delete that draft. The organization’s owners get one email when a schedule is paused or an invoice is left as a draft, and no more about it while the draft waits.') }}
         </x-docs.callout>
 
         <x-docs.figure

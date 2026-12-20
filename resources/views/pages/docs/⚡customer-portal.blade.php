@@ -65,7 +65,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         {{-- ───────────────────────── What they can do ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('What customers can do') }}</flux:heading>
         <flux:text>
-            {{ __('After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — the sum of every open invoice — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”') }}
+            {{ __('After signing in, the customer lands on a dashboard headed “Hello,” and their name. It shows their Total due — their open invoices less any credit on their account, such as a credit memo or a payment not yet applied to an invoice — a Pay now button whenever that total is above zero, a View statement button, and a table of their open invoices with the Invoice number, Date, Due, Total, and Balance of each, plus a PDF button on every row. Invoices paid in full drop off the list, and a customer who owes nothing sees “You have no open invoices. Thank you!”') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('See every open invoice with its balance, and open any of their invoice PDFs.') }}</li>
@@ -77,7 +77,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         <x-docs.figure
             src="{{ asset('docs/screenshots/customer-portal/dashboard.png') }}"
             alt="{{ __('The customer portal dashboard headed “Hello, Northwind Traders”, showing the Total due card with a Pay now button, a View statement button, a table of open invoices with a PDF button on each row, and the English · Français switcher in the header') }}"
-            caption="{{ __('The portal dashboard. Total due sums every open invoice; Pay now appears whenever there is a balance, and View statement opens the account statement.') }}"
+            caption="{{ __('The portal dashboard. Total due is the open invoices less any credit on the account; Pay now appears whenever there is a balance, and View statement opens the account statement.') }}"
         />
 
         {{-- ───────────────────────── Statement ───────────────────────── --}}
@@ -117,7 +117,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         {{-- ───────────────────────── Paying by card ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Paying by card') }}</flux:heading>
         <flux:text>
-            {{ __('Once you connect Stripe, customers can pay by card straight from the portal. Whichever Pay now button they use, the “Pay your balance” screen settles their whole outstanding balance — its subheading reads “Paying” followed by the total and currency, never a single invoice — because the app totals every open invoice on the server (never trusting the browser) and hands that amount to Stripe’s secure card form. The form loads in the page (“Loading secure payment form…” for a moment), the customer enters their card and selects Pay now, and Stripe returns them to the dashboard. Stripe then notifies the app, which records the payment and emails the customer a “Payment received” message quoting the receipt number, with a View your account link back to the portal. A customer who owes nothing is sent back to the dashboard instead of the pay screen.') }}
+            {{ __('Once you connect Stripe, customers can pay by card straight from the portal. Whichever Pay now button they use, the “Pay your balance” screen settles their whole outstanding balance — its subheading reads “Paying” followed by the total and currency, never a single invoice — because the app works out what the customer owes on the server, with any credit on their account taken off (never trusting the browser), and hands that amount to Stripe’s secure card form. The form loads in the page (“Loading secure payment form…” for a moment), the customer enters their card and selects Pay now, and Stripe returns them to the dashboard. Stripe then notifies the app, which records the payment and emails the customer a “Payment received” message quoting the receipt number, with a View your account link back to the portal. A customer who owes nothing is sent back to the dashboard instead of the pay screen.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('What a card payment does to your books') }}">
@@ -129,7 +129,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Foreign-currency invoices') }}">
-            {{ __('The portal is built for invoices in your home currency. An invoice you raised in another currency shows its amounts labelled with your home currency, and Pay now would charge that figure as-is. For customers you bill in a foreign currency, collect payment outside the portal — your payment instructions still show them how.') }}
+            {{ __('The portal is built for invoices in your home currency. An invoice you raised in another currency shows its amounts in that currency and has its own total on the dashboard, but it can’t be paid by card: Pay now charges your home currency only and leaves it out. For customers you bill in a foreign currency, collect payment outside the portal — your payment instructions still show them how.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Turning it on ───────────────────────── --}}
