@@ -16,6 +16,7 @@ use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\OrderLineLinks;
 use App\Support\Tax\BusinessUseShare;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -39,12 +40,15 @@ use Illuminate\Support\Facades\DB;
  *                              per 1 foreign unit; null → keep the saved rate, or lock
  *                              the rate on file when it first posts)
  *   lines: array<int, array{
- *     item_id: ?int, account_id: int, description: ?string,
+ *     item_id: ?int, purchase_order_line_id: ?int, account_id: int, description: ?string,
  *     quantity: string|int|float, unit_price_cents: int,
  *     line_discount_cents: ?int, line_discount_pct: ?string, tax_code_id: ?int,
  *     tax_override_cents: ?int, business_use_percent: string|int|float|null,
  *     class_id: ?int, location_id: ?int
  *   }>
+ *
+ * purchase_order_line_id is the order line this line bills. On an update it can be
+ * left out: the line keeps the link of the one it replaces ({@see OrderLineLinks}).
  *
  * tax_override_cents, when non-null, is the exact tax the user typed and wins
  * over the tax code's computed amount.
@@ -132,13 +136,15 @@ final class SaveBill
             // Subtotal, Discount and Payment items belong to sales forms only.
             app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
 
+            $lines = OrderLineLinks::forBill($bill, $data['lines']);
+
             $bill->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $bill->wasRecentlyCreated) {
                 $bill->bumpRowVersion();
             }
 
-            foreach (array_values($data['lines']) as $index => $line) {
+            foreach ($lines as $index => $line) {
                 $taxCode = isset($line['tax_code_id'])
                     ? TaxCode::withoutGlobalScopes()->where('company_id', $company->id)->find($line['tax_code_id'])
                     : null;

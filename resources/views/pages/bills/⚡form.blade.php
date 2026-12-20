@@ -144,6 +144,8 @@ new #[Title('Bill')] class extends NumberedDocumentForm
 
             $this->lines = $bill->lines->map(fn ($l) => [
                 'item_id' => $l->item_id,
+                // Not shown: the purchase order line this line bills.
+                'purchase_order_line_id' => $l->purchase_order_line_id,
                 'account_id' => $l->account_id,
                 'description' => $l->description ?? '',
                 'quantity' => Quantity::format($l->quantity),
@@ -598,6 +600,8 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             'memo' => ['nullable', 'string'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
+            // SaveBill takes only a line of the order this bill was made from.
+            'lines.*.purchase_order_line_id' => ['nullable', 'integer'],
             'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
             'lines.*.quantity' => ['required', 'numeric', 'min:0'],
@@ -626,6 +630,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn ($line) => [
                 'item_id' => $line['item_id'] ?? null,
+                'purchase_order_line_id' => $line['purchase_order_line_id'] ?? null,
                 'account_id' => $line['account_id'],
                 'description' => $line['description'] ?? '',
                 'quantity' => $line['quantity'],

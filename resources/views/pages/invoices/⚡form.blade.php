@@ -116,6 +116,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
     /**
      * @var array<int, array{
      *     item_id: ?int,
+     *     sales_order_line_id?: ?int,
      *     account_id: ?int,
      *     description: string,
      *     service_date: string,
@@ -195,6 +196,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
 
             $this->lines = $invoice->lines->map(fn ($l) => [
                 'item_id' => $l->item_id,
+                // Not shown: the sales order line this line invoices.
+                'sales_order_line_id' => $l->sales_order_line_id,
                 'account_id' => $l->account_id,
                 'description' => $l->description ?? '',
                 'service_date' => $l->service_date?->toDateString() ?? '',
@@ -847,6 +850,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             'prices_include_tax' => ['boolean'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
+            // SaveInvoice takes only a line of the order this invoice was made from.
+            'lines.*.sales_order_line_id' => ['nullable', 'integer'],
             'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string', 'max:8000'],
             'lines.*.service_date' => ['nullable', 'date'],
@@ -889,6 +894,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn (array $line, int $position): array => [
                 'item_id' => $line['item_id'] ?? null,
+                'sales_order_line_id' => $line['sales_order_line_id'] ?? null,
                 'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
                 'service_date' => ($line['service_date'] ?? '') ?: null,
