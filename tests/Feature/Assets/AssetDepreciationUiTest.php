@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\AccountSubtype;
+use App\Enums\AssetStatus;
 use App\Enums\CompanyRole;
 use App\Models\Account;
 use App\Models\Asset;
@@ -263,4 +264,34 @@ it('labels the schedule a projection when automatic depreciation is off', functi
         ->assertSee('this schedule is a projection')
         ->assertSee('Projected')
         ->assertDontSee('Pending');
+});
+
+it('shows the corrected schedule, and says what is left when no month can take it', function () {
+    CarbonImmutable::setTestNow('2026-07-05 12:00:00');
+    $asset = Asset::factory()->create([
+        'in_service_date' => '2026-01-10', 'cost_cents' => 120000, 'salvage_value_cents' => 0, 'useful_life_months' => 12, 'auto_depreciate' => true,
+        'accumulated_depreciation_account_id' => $this->accumDep->id, 'depreciation_expense_account_id' => $this->depExpense->id,
+    ]);
+    app(DepreciationGenerator::class)->generateDue($this->company, $this->company->currentDateTime()->startOfDay())
+        ->each(fn ($entry) => app(JournalPoster::class)->post($entry));
+    $page = fn () => Livewire::test('pages::assets.show', ['company' => $this->company, 'asset' => $asset->fresh()]);
+
+    $page()->assertDontSeeHtml('data-test="asset-depreciation-gap"');
+
+    $asset->update(['cost_cents' => 240000]);
+    $data = $page()->assertDontSeeHtml('data-test="asset-depreciation-gap"')->instance()->depreciationData();
+    expect(array_column($data['rows'], 'amount_cents'))->toBe([...array_fill(0, 6, 10000), ...array_fill(0, 6, 30000)])
+        ->and(end($data['rows'])['cumulative_cents'])->toBe(240000)
+        ->and($data['accumulated_cents'])->toBe(60000);
+
+    // The life is over with the six months already posted.
+    $asset->update(['useful_life_months' => 6]);
+    $page()->assertSeeHtml('data-test="asset-depreciation-gap"')->assertSee('come to 1,800.00 less than');
+
+    $asset->update(['useful_life_months' => 12, 'cost_cents' => 50000]);
+    $page()->assertSee('is 100.00 more than');
+
+    // A retired asset is written off by its disposal entry instead.
+    $asset->update(['status' => AssetStatus::Disposed->value, 'disposed_at' => '2026-07-01']);
+    $page()->assertDontSeeHtml('data-test="asset-depreciation-gap"');
 });

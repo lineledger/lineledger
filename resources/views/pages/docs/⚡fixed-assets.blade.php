@@ -175,6 +175,10 @@ new #[Title('Documentation — Fixed assets')] class extends Component {}; ?>
             {{ __('Find the drafts under Accounting → Journal — each is dated the last day of the month and memoed “Monthly depreciation —” followed by the month, for example “Monthly depreciation — August 2026.” Open one, select Edit to check the amounts, then select Post entry. If you void a posted entry, the month stays Voided and is never regenerated. A draft journal entry has no Delete action in the app; if one is deleted through the API, LineLedger drafts its months again the next night.') }}
         </x-docs.callout>
 
+        <x-docs.callout type="note" heading="{{ __('When you correct an asset') }}">
+            {{ __('If you change an asset’s cost, salvage value, or useful life after some of its depreciation has been drafted or posted, those entries stay as they are. What is left to depreciate is spread evenly over the months still to come, so the total still comes to the cost minus the salvage value. A voided month counts as not depreciated. When no months are left to take the difference, the Depreciation card tells you how much to record or correct with a journal entry.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="note" heading="{{ __('When a month is skipped') }}">
             {{ __('Retiring an asset stops its depreciation from the disposal month onward, and archiving one pauses it altogether until you restore it. A month whose share rounds to 0.00 is skipped — the final month still brings the schedule to the exact depreciable base. Catch-up for a backdated In-service date is capped at 60 months per asset per nightly run, so a long backlog fills in over a few nights. On a self-hosted install the nightly run depends on the scheduler — see') }}
             <a class="underline" href="{{ route('docs.self-hosting') }}" wire:navigate>{{ __('Self-hosting') }}</a>{{ __('.') }}

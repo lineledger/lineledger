@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Services\Recurring\RecurringJournalEntryGenerator;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -34,6 +35,9 @@ use Illuminate\Support\Facades\Log;
  * registered (see {@see DepreciationSchedule}). Voided entries keep their
  * pivot rows, so voided months never regenerate; deleted drafts cascade their
  * rows away and do.
+ *
+ * Correcting an asset's cost, salvage value or life never changes an entry that
+ * exists: the months still to come take what remains (DepreciationSchedule).
  */
 class DepreciationGenerator
 {
@@ -68,20 +72,13 @@ class DepreciationGenerator
             return $created;
         }
 
-        $covered = AssetDepreciationEntry::query()
-            ->withoutGlobalScopes()
-            ->where('company_id', $company->id)
-            ->whereIn('asset_id', $assets->pluck('id'))
-            ->get(['asset_id', 'period'])
-            ->groupBy('asset_id')
-            ->map(fn (Collection $rows): Collection => $rows
-                ->mapWithKeys(fn (AssetDepreciationEntry $row): array => [$row->period->format('Y-m-d') => true]));
+        $generated = $this->generatedMonths($company, $assets->pluck('id')->all());
 
         /** @var array<string, list<array{asset: Asset, amount_cents: int}>> $due keyed by first-of-month Y-m-d */
         $due = [];
 
         foreach ($assets as $asset) {
-            $months = $this->dueMonths($asset, $company, $today, $covered->get($asset->id, collect()));
+            $months = $this->dueMonths($asset, $company, $today, $generated[$asset->id] ?? []);
 
             if (count($months) > self::MAX_CATCHUP) {
                 Log::warning('Asset depreciation hit catch-up cap.', [
@@ -128,33 +125,45 @@ class DepreciationGenerator
             return [];
         }
 
-        $covered = $asset->exists
-            ? AssetDepreciationEntry::query()
-                ->withoutGlobalScopes()
-                ->where('company_id', $company->id)
-                ->where('asset_id', $asset->id)
-                ->get(['period'])
-                ->mapWithKeys(fn (AssetDepreciationEntry $row): array => [$row->period->format('Y-m-d') => true])
-            : collect();
+        $generated = $asset->exists ? $this->generatedMonths($company, [$asset->id])[$asset->id] ?? [] : [];
 
-        return $this->dueMonths($asset, $company, $today->startOfDay(), $covered);
+        return $this->dueMonths($asset, $company, $today->startOfDay(), $generated);
+    }
+
+    /**
+     * The months that already have an entry, by asset.
+     *
+     * @param  array<int, int>  $assetIds
+     * @return array<int, array<string, array{amount_cents: int, voided: bool}>>
+     */
+    protected function generatedMonths(Company $company, array $assetIds): array
+    {
+        return AssetDepreciationEntry::query()
+            ->withoutGlobalScopes()
+            ->where('company_id', $company->id)
+            ->whereIn('asset_id', $assetIds)
+            ->with(['journalEntry' => fn (Relation $entry) => $entry->withoutGlobalScopes()->select(['id', 'voided_at'])])
+            ->get(['id', 'asset_id', 'journal_entry_id', 'period', 'amount_cents'])
+            ->groupBy('asset_id')
+            ->map(fn (Collection $rows): array => AssetDepreciationEntry::byMonth($rows))
+            ->all();
     }
 
     /**
      * Every uncovered, ended, unlocked month of the asset's schedule before its
      * disposal month, oldest first.
      *
-     * @param  Collection<string, bool>  $coveredPeriods  keyed by first-of-month Y-m-d
+     * @param  array<string, array{amount_cents: int, voided: bool}>  $generated  keyed by first-of-month Y-m-d
      * @return list<array{period: CarbonImmutable, amount_cents: int}>
      */
-    protected function dueMonths(Asset $asset, Company $company, CarbonImmutable $today, Collection $coveredPeriods): array
+    protected function dueMonths(Asset $asset, Company $company, CarbonImmutable $today, array $generated): array
     {
         $disposalMonth = $asset->disposed_at !== null
             ? CarbonImmutable::parse($asset->disposed_at->toDateString())->startOfMonth()
             : null;
         $months = [];
 
-        foreach (DepreciationSchedule::for($asset) as $row) {
+        foreach (DepreciationSchedule::for($asset, $generated) as $row) {
             /** @var CarbonImmutable $period */
             $period = $row['period'];
 
@@ -169,7 +178,7 @@ class DepreciationGenerator
                 break;
             }
 
-            if ($coveredPeriods->has($period->format('Y-m-d'))) {
+            if (isset($generated[$period->format('Y-m-d')])) {
                 continue;
             }
 

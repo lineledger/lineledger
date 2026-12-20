@@ -215,3 +215,103 @@ it('generates via the artisan command with --sync', function () {
 
     expect(JournalEntry::query()->where('memo', 'Monthly depreciation — April 2026')->count())->toBe(1);
 });
+
+/** Drafts (and optionally posts) January to June of a 1,200.00 asset in service January 2026. */
+function halfDepreciatedAsset(bool $post = true, array $overrides = []): Asset
+{
+    CarbonImmutable::setTestNow('2026-07-05 12:00:00');
+    $asset = makeDepreciableAsset(['in_service_date' => '2026-01-10', 'cost_cents' => 120000, 'useful_life_months' => 12, ...$overrides]);
+
+    foreach (runDepreciation() as $entry) {
+        if ($post) {
+            app(JournalPoster::class)->post($entry);
+        }
+    }
+
+    return $asset;
+}
+
+/** @return array<string, int> cents by 'Y-m', for the months that are not voided */
+function bookedDepreciation(Asset $asset): array
+{
+    return $asset->depreciationEntries()->with('journalEntry')->orderBy('period')->get()
+        ->reject(fn (AssetDepreciationEntry $row): bool => $row->journalEntry->isVoided())
+        ->mapWithKeys(fn (AssetDepreciationEntry $row): array => [$row->period->format('Y-m') => (int) $row->amount_cents])->all();
+}
+
+it('depreciates a corrected asset to exactly its depreciable amount, leaving posted entries alone', function (array $correction, int $total) {
+    $asset = halfDepreciatedAsset();
+    $posted = JournalEntry::query()->with('lines')->orderBy('id')->get()->toArray();
+
+    $asset->update($correction);
+
+    // Month by month, as the nightly run does it.
+    foreach (range(8, 20) as $month) {
+        CarbonImmutable::setTestNow(CarbonImmutable::create(2026, 1, 5, 12)->addMonths($month - 1));
+        runDepreciation()->each(fn (JournalEntry $entry) => app(JournalPoster::class)->post($entry));
+    }
+
+    expect(array_sum(bookedDepreciation($asset)))->toBe($total)
+        ->and($this->accumDep->fresh()->balance_cents)->toBe(-$total)
+        ->and(JournalEntry::query()->with('lines')->orderBy('id')->limit(6)->get()->toArray())->toEqual($posted)
+        ->and(runDepreciation())->toHaveCount(0);
+})->with([
+    'a higher cost' => [['cost_cents' => 240000], 240000],
+    'a lower cost' => [['cost_cents' => 100001], 100001],
+    'a salvage value' => [['salvage_value_cents' => 20000], 100000],
+    'a longer life' => [['useful_life_months' => 18], 120000],
+    'a shorter life' => [['useful_life_months' => 9], 120000],
+]);
+
+it('gives the same amounts whether the remaining months are drafted one by one or all at once', function () {
+    $nightly = halfDepreciatedAsset(overrides: ['name' => 'Nightly']);
+    $nightly->update(['cost_cents' => 250003]);
+
+    foreach (range(8, 13) as $month) {
+        CarbonImmutable::setTestNow(CarbonImmutable::create(2026, 1, 5, 12)->addMonths($month - 1));
+        runDepreciation();
+    }
+
+    CarbonImmutable::setTestNow('2026-07-05 12:00:00');
+    $atOnce = halfDepreciatedAsset(overrides: ['name' => 'At once']);
+    $atOnce->update(['cost_cents' => 250003]);
+    CarbonImmutable::setTestNow('2027-01-05 12:00:00');
+    runDepreciation();
+
+    expect(bookedDepreciation($atOnce))->toBe(bookedDepreciation($nightly))
+        ->and(array_sum(bookedDepreciation($atOnce)))->toBe(250003);
+});
+
+it('keeps depreciation recorded before the asset was added out of what it spreads', function () {
+    // 600.00 recorded elsewhere covers January to June; July is the first month drafted.
+    $asset = halfDepreciatedAsset(overrides: ['prior_depreciation_cents' => 60000]);
+    expect(bookedDepreciation($asset))->toBe([]);
+
+    CarbonImmutable::setTestNow('2026-08-05 12:00:00');
+    runDepreciation();
+    $asset->update(['cost_cents' => 170000]);
+    CarbonImmutable::setTestNow('2027-01-05 12:00:00');
+    runDepreciation();
+
+    expect(bookedDepreciation($asset))->toBe([
+        '2026-07' => 10000, '2026-08' => 20000, '2026-09' => 20000, '2026-10' => 20000, '2026-11' => 20000, '2026-12' => 20000,
+    ])->and(array_sum(bookedDepreciation($asset)) + 60000)->toBe(170000);
+});
+
+it('spreads a correction over the whole remaining life of a disposed asset, and still stops at its disposal', function () {
+    $asset = halfDepreciatedAsset();
+    $asset->update(['cost_cents' => 240000, 'status' => AssetStatus::Disposed->value, 'disposed_at' => '2026-09-10']);
+    CarbonImmutable::setTestNow('2027-01-05 12:00:00');
+    runDepreciation();
+
+    expect(array_slice(bookedDepreciation($asset), 6))->toBe(['2026-07' => 30000, '2026-08' => 30000]);
+});
+
+it('drafts nothing more once a corrected asset is depreciated in full', function () {
+    $asset = halfDepreciatedAsset();
+    $asset->update(['cost_cents' => 50000]);
+    CarbonImmutable::setTestNow('2027-01-05 12:00:00');
+
+    expect(runDepreciation())->toHaveCount(0)
+        ->and(array_sum(bookedDepreciation($asset)))->toBe(60000);
+});
