@@ -17,7 +17,7 @@ class MissingExchangeRateException extends RuntimeException implements ClientSaf
 {
     public static function for(string $base, string $quote, string $date): self
     {
-        return new self("No exchange rate available for {$base}→{$quote} on or before {$date}.");
+        return new self(__('No exchange rate available for :base→:quote on or before :date.', ['base' => $base, 'quote' => $quote, 'date' => $date]));
     }
 
     public function clientSafeMessage(): string

@@ -126,7 +126,7 @@ new #[Title('Expense')] class extends Component {
                 @switch($expense->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\ExpenseStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($expense->journal_entry_id)
@@ -206,7 +206,7 @@ new #[Title('Expense')] class extends Component {
             <tbody class="divide-y divide-border">
                 @foreach ($expense->lines as $line)
                     <tr>
-                        <td class="px-4 py-2">{{ optional($line->account)->code }} — {{ optional($line->account)->name }}</td>
+                        <td class="px-4 py-2">{{ optional($line->account)->code }} — {{ optional($line->account)->displayName() }}</td>
                         <td class="px-4 py-2 text-muted-foreground">
                             {{ $line->description }}
                             <x-business-use-note :percent="$line->business_use_percent" :receipt-cents="$line->full_amount_cents" />

@@ -35,15 +35,15 @@ class SystemAccountMapper
     public function roles(): array
     {
         return [
-            new SystemAccountRole('accounts_receivable', 'Accounts Receivable', 'Where unpaid customer invoices land.', AccountSubtype::AccountsReceivable, 'is_system'),
-            new SystemAccountRole('accounts_payable', 'Accounts Payable', 'Where unpaid vendor bills land.', AccountSubtype::AccountsPayable, 'is_system'),
-            new SystemAccountRole('undeposited_funds', 'Undeposited Funds', 'Holds received payments before they are deposited.', AccountSubtype::UndepositedFunds, 'is_system'),
-            new SystemAccountRole('tax_payable', 'Sales Tax Payable', 'Where sales tax collected accumulates.', AccountSubtype::TaxPayable, 'is_system'),
-            new SystemAccountRole('employee_reimbursements', 'Employee Reimbursements Payable', 'Owed to employees for out-of-pocket expenses.', AccountSubtype::CurrentLiability, 'is_system+name', 'Employee Reimbursements Payable', acceptedNames: ['Employee Reimbursements Payable']),
-            new SystemAccountRole('inventory', 'Inventory Asset', 'Value of stock on hand.', AccountSubtype::Inventory, 'is_system', companyColumn: 'default_inventory_asset_account_id'),
-            new SystemAccountRole('cogs', 'Cost of Goods Sold', 'Cost of inventory sold.', AccountSubtype::CostOfGoodsSold, 'is_system', companyColumn: 'default_cogs_account_id'),
-            new SystemAccountRole('retained_earnings', 'Retained Earnings', 'Accumulated prior-year earnings.', AccountSubtype::RetainedEarnings, 'is_system'),
-            new SystemAccountRole('opening_balance_equity', 'Opening Balance Equity', 'Balancing account for opening balances.', AccountSubtype::Equity, 'name', Account::OPENING_BALANCE_EQUITY_NAME, acceptedNames: Account::OPENING_BALANCE_NAMES),
+            new SystemAccountRole('accounts_receivable', 'Accounts Receivable', __('Where unpaid customer invoices land.'), AccountSubtype::AccountsReceivable, 'is_system'),
+            new SystemAccountRole('accounts_payable', 'Accounts Payable', __('Where unpaid vendor bills land.'), AccountSubtype::AccountsPayable, 'is_system'),
+            new SystemAccountRole('undeposited_funds', 'Undeposited Funds', __('Holds received payments before they are deposited.'), AccountSubtype::UndepositedFunds, 'is_system'),
+            new SystemAccountRole('tax_payable', 'Sales Tax Payable', __('Where sales tax collected accumulates.'), AccountSubtype::TaxPayable, 'is_system'),
+            new SystemAccountRole('employee_reimbursements', 'Employee Reimbursements Payable', __('Owed to employees for out-of-pocket expenses.'), AccountSubtype::CurrentLiability, 'is_system+name', 'Employee Reimbursements Payable', acceptedNames: ['Employee Reimbursements Payable']),
+            new SystemAccountRole('inventory', 'Inventory Asset', __('Value of stock on hand.'), AccountSubtype::Inventory, 'is_system', companyColumn: 'default_inventory_asset_account_id'),
+            new SystemAccountRole('cogs', 'Cost of Goods Sold', __('Cost of inventory sold.'), AccountSubtype::CostOfGoodsSold, 'is_system', companyColumn: 'default_cogs_account_id'),
+            new SystemAccountRole('retained_earnings', 'Retained Earnings', __('Accumulated prior-year earnings.'), AccountSubtype::RetainedEarnings, 'is_system'),
+            new SystemAccountRole('opening_balance_equity', 'Opening Balance Equity', __('Balancing account for opening balances.'), AccountSubtype::Equity, 'name', Account::OPENING_BALANCE_EQUITY_NAME, acceptedNames: Account::OPENING_BALANCE_NAMES),
         ];
     }
 
@@ -120,7 +120,7 @@ class SystemAccountMapper
                 $chosen = $this->companyAccounts($company)->whereKey($accountId)->first();
 
                 if ($chosen === null) {
-                    throw new InvalidArgumentException("Account [{$accountId}] not found for role [{$roleKey}].");
+                    throw new InvalidArgumentException(__('Account [:account] not found for role [:role].', ['account' => $accountId, 'role' => $roleKey]));
                 }
 
                 $existing = $current[$roleKey] ?? null;
@@ -193,7 +193,7 @@ class SystemAccountMapper
         $dupes = array_keys(array_filter($counts, fn (int $n) => $n > 1));
 
         if ($dupes !== []) {
-            throw new InvalidArgumentException('The same account cannot fulfil more than one control role.');
+            throw new InvalidArgumentException(__('The same account cannot fulfil more than one control role.'));
         }
     }
 }

@@ -148,11 +148,11 @@ class ReceiptPoster
             $receipt->loadMissing('applications.invoice', 'company', 'journalEntry.lines', 'contact');
 
             if (! $receipt->journal_entry_id) {
-                throw new RuntimeException('Receipt has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Receipt has not been posted yet — call post() instead.'));
             }
 
             if ($receipt->status === ReceiptStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided receipt.');
+                throw new RuntimeException(__('Cannot repost a voided receipt.'));
             }
 
             InvoicePaymentLineSync::ensureChangedThroughInvoice($receipt);
@@ -646,11 +646,11 @@ class ReceiptPoster
             $receipt->loadMissing('journalEntry', 'applications.invoice');
 
             if (! $receipt->journal_entry_id) {
-                throw new RuntimeException('Receipt is not posted.');
+                throw new RuntimeException(__('Receipt is not posted.'));
             }
 
             if ($receipt->status === ReceiptStatus::Void) {
-                throw new RuntimeException('Receipt is already voided.');
+                throw new RuntimeException(__('Receipt is already voided.'));
             }
 
             InvoicePaymentLineSync::ensureChangedThroughInvoice($receipt);
@@ -764,29 +764,29 @@ class ReceiptPoster
         $amount = (int) $receipt->amount_cents;
 
         if ($amount === 0) {
-            throw PostingValidationException::zeroTotal('Receipt amount cannot be zero.');
+            throw PostingValidationException::zeroTotal(__('Receipt amount cannot be zero.'));
         }
 
         if ($receipt->isRefund()) {
             if ($amount > 0) {
-                throw new RuntimeException('Refund receipt amount must be negative.');
+                throw new RuntimeException(__('Refund receipt amount must be negative.'));
             }
 
             if ($receipt->applications->isNotEmpty()) {
-                throw new RuntimeException('A refund receipt cannot be applied to invoices.');
+                throw new RuntimeException(__('A refund receipt cannot be applied to invoices.'));
             }
 
             return;
         }
 
         if ($amount < 0) {
-            throw new RuntimeException('Receipt amount must be positive.');
+            throw new RuntimeException(__('Receipt amount must be positive.'));
         }
 
         $totalApplied = (int) $receipt->applications->sum('amount_cents');
 
         if ($totalApplied > $amount) {
-            throw new RuntimeException('Applied amount exceeds receipt total.');
+            throw new RuntimeException(__('Applied amount exceeds receipt total.'));
         }
     }
 
@@ -1106,7 +1106,7 @@ class ReceiptPoster
         $accountId = $receipt->company->exchange_gain_loss_account_id;
 
         if ($accountId === null) {
-            throw new RuntimeException("Company {$receipt->company_id} has no Exchange Gain/Loss account; enable a foreign currency first.");
+            throw new RuntimeException(__('Company :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $receipt->company_id]));
         }
 
         return (int) $accountId;

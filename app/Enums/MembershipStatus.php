@@ -3,6 +3,7 @@
 namespace App\Enums;
 
 use App\Models\Member;
+use App\Support\Translation\StatusCopy;
 
 /**
  * Derived lifecycle of a membership. Never persisted — computed from the member's
@@ -15,13 +16,14 @@ enum MembershipStatus: string
     case Expired = 'expired';
     case Cancelled = 'cancelled';
 
+    /** French agrees these with "adhésion", which is feminine. */
     public function label(): string
     {
         return match ($this) {
-            self::Active => 'Active',
-            self::Lapsed => 'Lapsed',
-            self::Expired => 'Expired',
-            self::Cancelled => 'Cancelled',
+            self::Active => StatusCopy::inContext('Active', __('Active (membership)')),
+            self::Lapsed => __('Lapsed'),
+            self::Expired => StatusCopy::inContext('Expired', __('Expired (membership)')),
+            self::Cancelled => StatusCopy::inContext('Cancelled', __('Cancelled (membership)')),
         };
     }
 

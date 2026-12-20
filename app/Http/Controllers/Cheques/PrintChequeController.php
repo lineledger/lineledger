@@ -13,7 +13,7 @@ class PrintChequeController extends Controller
     public function __invoke(Company $company, Cheque $cheque, ChequePdfRenderer $renderer): Response
     {
         abort_unless($cheque->company_id === $company->id, 404);
-        abort_if(blank($cheque->cheque_no), 404, 'Cheque # is required to print a cheque.');
+        abort_if(blank($cheque->cheque_no), 404, __('Cheque # is required to print a cheque.'));
 
         $filename = 'cheque-'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $cheque->cheque_no).'.pdf';
 

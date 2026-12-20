@@ -167,7 +167,7 @@ new #[Title('Staff calendar')] class extends Component {
     #[Computed]
     public function monthLabel(): string
     {
-        return $this->monthStart()->format('F Y');
+        return $this->monthStart()->isoFormat('MMMM YYYY');
     }
 
     /**
@@ -297,7 +297,7 @@ new #[Title('Staff calendar')] class extends Component {
     <flux:modal name="staff-day" class="max-w-md">
         <div class="space-y-4">
             <flux:heading size="lg">
-                {{ $dayDate ? \Carbon\CarbonImmutable::parse($dayDate)->format('l, F j, Y') : '' }}
+                {{ $dayDate ? \Carbon\CarbonImmutable::parse($dayDate)->isoFormat('dddd, LL') : '' }}
             </flux:heading>
 
             <ul class="divide-y divide-border" data-test="staff-day-list">

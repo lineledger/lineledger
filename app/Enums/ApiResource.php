@@ -88,7 +88,36 @@ enum ApiResource: string
      */
     public function label(): string
     {
-        return ucfirst(str_replace('-', ' ', $this->value));
+        return match ($this) {
+            self::Customers => __('Customers'),
+            self::SalesOrders => __('Sales orders'),
+            self::Invoices => __('Invoices'),
+            self::Receipts => __('Receipts'),
+            self::SalesReceipts => __('Sales receipts'),
+            self::CreditMemos => __('Credit memos'),
+            self::Vendors => __('Vendors'),
+            self::Employees => __('Employees'),
+            self::Bills => __('Bills'),
+            self::BillPayments => __('Bill payments'),
+            self::Cheques => __('Cheques'),
+            self::Deposits => __('Deposits'),
+            self::Transfers => __('Transfers'),
+            self::BankReconciliations => __('Bank reconciliations'),
+            self::Accounts => __('Accounts'),
+            self::JournalEntries => __('Journal entries'),
+            self::Assets => __('Assets'),
+            self::AssetCategories => __('Asset categories'),
+            self::Items => __('Items'),
+            self::StockAdjustments => __('Stock adjustments'),
+            self::TaxCodes => __('Tax codes'),
+            self::TaxAgencies => __('Tax agencies'),
+            self::TaxReturns => __('Tax returns'),
+            self::TaxReturnPayments => __('Tax return payments'),
+            self::PaymentTerms => __('Payment terms'),
+            self::PaymentMethods => __('Payment methods'),
+            self::WebhookEndpoints => __('Webhook endpoints'),
+            self::Reports => __('Reports'),
+        };
     }
 
     /**

@@ -202,11 +202,11 @@ class VendorOpeningBalanceSync
     protected function guardNumberFree(string $modelClass, string $column, Bill|VendorCredit $document, string $number, string $label): void
     {
         if (OpeningDocumentNumber::isTooLong($number)) {
-            throw new RuntimeException($label.' number is too long — '.OpeningDocumentNumber::MAX_LENGTH.' characters maximum.');
+            throw new RuntimeException(__(':label number is too long — :max characters maximum.', ['label' => __($label), 'max' => OpeningDocumentNumber::MAX_LENGTH]));
         }
 
         if ($this->numbers->isTaken($document->company, $modelClass, $column, $number, (int) $document->id)) {
-            throw new RuntimeException("{$label} number {$number} is already in use.");
+            throw new RuntimeException(__(':label number :number is already in use.', ['label' => __($label), 'number' => $number]));
         }
     }
 
@@ -262,11 +262,11 @@ class VendorOpeningBalanceSync
         $obe = $this->openingBalanceAccounts->resolveOrFail((int) $company->id);
 
         if (OpeningDocumentNumber::isTooLong($documentNumber)) {
-            throw new RuntimeException('Vendor credit number is too long — '.OpeningDocumentNumber::MAX_LENGTH.' characters maximum.');
+            throw new RuntimeException(__('Vendor credit number is too long — :max characters maximum.', ['max' => OpeningDocumentNumber::MAX_LENGTH]));
         }
 
         if ($documentNumber !== null && $this->numbers->isTaken($company, VendorCredit::class, 'vendor_credit_no', $documentNumber)) {
-            throw new RuntimeException("Vendor credit number {$documentNumber} is already in use.");
+            throw new RuntimeException(__('Vendor credit number :number is already in use.', ['number' => $documentNumber]));
         }
 
         $credit = VendorCredit::create([
@@ -303,7 +303,7 @@ class VendorOpeningBalanceSync
     {
         if ((int) $bill->amount_paid_cents + (int) ($bill->reconciled_cents ?? 0) > 0) {
             throw new RuntimeException(
-                "Opening bill {$bill->bill_no} already has payments applied — adjust it from the bill screen instead.",
+                __('Opening bill :number already has payments applied — adjust it from the bill screen instead.', ['number' => $bill->bill_no]),
             );
         }
     }

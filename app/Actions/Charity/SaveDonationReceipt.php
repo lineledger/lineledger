@@ -35,7 +35,7 @@ final class SaveDonationReceipt
     public function handle(array $data, ?DonationReceipt $receipt = null): DonationReceipt
     {
         if ($receipt && $receipt->exists && ! $receipt->isDraft()) {
-            throw new InvalidArgumentException('Only draft donation receipts can be edited.');
+            throw new InvalidArgumentException(__('Only draft donation receipts can be edited.'));
         }
 
         $company = app('current_company');
@@ -45,7 +45,7 @@ final class SaveDonationReceipt
         $donation = $donationId !== null ? Donation::query()->withTrashed()->find($donationId) : null;
 
         if (! $existing && $donationId !== null && $donation === null) {
-            throw new InvalidArgumentException('The donation for this receipt was not found.');
+            throw new InvalidArgumentException(__('The donation for this receipt was not found.'));
         }
 
         if ($donation !== null) {

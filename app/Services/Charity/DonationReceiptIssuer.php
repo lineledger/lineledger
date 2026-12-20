@@ -57,7 +57,7 @@ final class DonationReceiptIssuer
     public function issue(DonationReceipt $receipt): DonationReceipt
     {
         if (! $receipt->isDraft()) {
-            throw new InvalidArgumentException('Only draft donation receipts can be issued.');
+            throw new InvalidArgumentException(__('Only draft donation receipts can be issued.'));
         }
 
         $company = app('current_company');
@@ -120,7 +120,7 @@ final class DonationReceiptIssuer
     public function void(DonationReceipt $receipt, string $reason): DonationReceipt
     {
         if (! $receipt->isIssued()) {
-            throw new InvalidArgumentException('Only issued donation receipts can be voided.');
+            throw new InvalidArgumentException(__('Only issued donation receipts can be voided.'));
         }
 
         return DB::transaction(function () use ($receipt, $reason): DonationReceipt {
@@ -155,7 +155,7 @@ final class DonationReceiptIssuer
     public function voidDraft(DonationReceipt $receipt, string $reason): DonationReceipt
     {
         if (! $receipt->isDraft()) {
-            throw new InvalidArgumentException('Only draft donation receipts can be voided as drafts.');
+            throw new InvalidArgumentException(__('Only draft donation receipts can be voided as drafts.'));
         }
 
         return DB::transaction(function () use ($receipt, $reason): DonationReceipt {
@@ -181,7 +181,7 @@ final class DonationReceiptIssuer
     public function reissue(DonationReceipt $original, ?string $reason = null): DonationReceipt
     {
         if (! $original->isIssued()) {
-            throw new InvalidArgumentException('Only issued donation receipts can be reissued.');
+            throw new InvalidArgumentException(__('Only issued donation receipts can be reissued.'));
         }
 
         if ($original->isLinkedToDonation()) {
@@ -267,11 +267,11 @@ final class DonationReceiptIssuer
     protected function assertReceiptIsIssuable(DonationReceipt $receipt, int $eligible): void
     {
         if ($eligible <= 0) {
-            throw new InvalidArgumentException('The eligible amount must be greater than zero (the advantage cannot equal or exceed the gift).');
+            throw new InvalidArgumentException(__('The eligible amount must be greater than zero (the advantage cannot equal or exceed the gift).'));
         }
 
         if ($receipt->hasAdvantage() && blank($receipt->advantage_description)) {
-            throw new InvalidArgumentException('A description of the advantage is required when an advantage is present.');
+            throw new InvalidArgumentException(__('A description of the advantage is required when an advantage is present.'));
         }
 
         // It would raise the eligible amount above the gift.
@@ -286,12 +286,12 @@ final class DonationReceiptIssuer
 
         if ($receipt->isInKind()) {
             if (blank($receipt->in_kind_description)) {
-                throw new InvalidArgumentException('A description of the property is required for an in-kind receipt.');
+                throw new InvalidArgumentException(__('A description of the property is required for an in-kind receipt.'));
             }
 
             if ($receipt->amount_cents >= self::APPRAISAL_THRESHOLD_CENTS
                 && (blank($receipt->appraised_by) || $receipt->appraisal_date === null)) {
-                throw new InvalidArgumentException('An appraisal (appraiser and date) is required for an in-kind gift over $1,000.');
+                throw new InvalidArgumentException(__('An appraisal (appraiser and date) is required for an in-kind gift over $1,000.'));
             }
         }
     }
@@ -302,7 +302,7 @@ final class DonationReceiptIssuer
             ?? Account::withoutGlobalScopes()->where('company_id', $company->id)->where('type', AccountType::Income->value)->orderBy('code')->first();
 
         if ($account === null) {
-            throw new InvalidArgumentException('No donation income account is available to post the in-kind gift.');
+            throw new InvalidArgumentException(__('No donation income account is available to post the in-kind gift.'));
         }
 
         return $account->id;

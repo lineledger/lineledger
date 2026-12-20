@@ -387,7 +387,7 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
                             <tbody>
                                 @foreach ($byGroup as $group => $count)
                                     <tr class="border-t first:border-t-0 border-border">
-                                        <td class="px-3 py-2 text-muted-foreground">{{ ucfirst((string) $group) }}</td>
+                                        <td class="px-3 py-2 text-muted-foreground">{{ \App\Support\Translation\RecordCopy::backupGroup((string) $group) }}</td>
                                         <td class="px-3 py-2 text-right font-medium">{{ number_format((int) $count) }}</td>
                                     </tr>
                                 @endforeach
@@ -542,7 +542,7 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
                 <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="restore-failed">
                     <flux:callout.heading>{{ __('Something went wrong') }}</flux:callout.heading>
                     <flux:callout.text>
-                        {{ $restore->error_message ?? __('The restore could not be completed.') }}
+                        {{ \App\Support\Locales::name($restore->error_message) ?: __('The restore could not be completed.') }}
                     </flux:callout.text>
                 </flux:callout>
 

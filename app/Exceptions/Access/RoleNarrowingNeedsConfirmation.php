@@ -16,6 +16,6 @@ class RoleNarrowingNeedsConfirmation extends RuntimeException
      */
     public function __construct(public readonly array $affected)
     {
-        parent::__construct('Confirm taking access away from: '.implode(', ', $affected));
+        parent::__construct(__('Confirm taking access away from: :names', ['names' => implode(', ', $affected)]));
     }
 }

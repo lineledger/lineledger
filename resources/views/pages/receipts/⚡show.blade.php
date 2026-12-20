@@ -172,7 +172,7 @@ new #[Title('Receipt')] class extends Component {
                 @switch($receipt->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\ReceiptStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($receipt->journal_entry_id)

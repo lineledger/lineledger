@@ -65,7 +65,7 @@ new #[Title('Invoices')] class extends Component {
             <flux:select.option value="posted">{{ __('Posted') }}</flux:select.option>
             <flux:select.option value="partial">{{ __('Partial') }}</flux:select.option>
             <flux:select.option value="paid">{{ __('Paid') }}</flux:select.option>
-            <flux:select.option value="void">{{ __('Void') }}</flux:select.option>
+            <flux:select.option value="void">{{ \App\Enums\InvoiceStatus::Void->label() }}</flux:select.option>
         </flux:select>
     </div>
 
@@ -80,7 +80,7 @@ new #[Title('Invoices')] class extends Component {
                         @case('posted') <flux:badge color="blue" size="sm">{{ __('Posted') }}</flux:badge> @break
                         @case('partial') <flux:badge color="indigo" size="sm">{{ __('Partial') }}</flux:badge> @break
                         @case('paid') <flux:badge color="green" size="sm">{{ __('Paid') }}</flux:badge> @break
-                        @case('void') <flux:badge color="zinc" size="sm">{{ __('Void') }}</flux:badge> @break
+                        @case('void') <flux:badge color="zinc" size="sm">{{ \App\Enums\InvoiceStatus::Void->label() }}</flux:badge> @break
                     @endswitch
                 </div>
                 <div class="mt-1 text-sm text-muted-foreground">{{ optional($inv->contact)->display_name }}</div>
@@ -126,7 +126,7 @@ new #[Title('Invoices')] class extends Component {
                                 @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
                                 @case('partial') <flux:badge color="indigo">{{ __('Partial') }}</flux:badge> @break
                                 @case('paid') <flux:badge color="green">{{ __('Paid') }}</flux:badge> @break
-                                @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                @case('void') <flux:badge color="zinc">{{ \App\Enums\InvoiceStatus::Void->label() }}</flux:badge> @break
                             @endswitch
                         </td>
                     </tr>

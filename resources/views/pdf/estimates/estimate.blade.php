@@ -114,7 +114,7 @@
             <th>{{ __('Rep') }}</th>
         </tr>
         <tr>
-            <td>{{ optional($estimate->terms)->name ?? '—' }}</td>
+            <td>{{ $estimate->terms ? \App\Support\Locales::name($estimate->terms->name) : '—' }}</td>
             <td>{{ \App\Support\Locales::formatDate($estimate->expires_on, $dateFormat) }}</td>
             <td>{{ $estimate->customer_po ?: '—' }}</td>
             @if (filled($estimate->contract_contact))

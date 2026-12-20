@@ -74,7 +74,7 @@ final class SameMonthLastYearDetector implements InsightDetector
         $direction = $diff > 0 ? 'ahead' : 'behind';
         $score = min(40 + (abs($diff) * 100 >= $prior * 30 ? 5 : 0), 45);
 
-        $monthLabel = $today->format('F');
+        $monthLabel = $today->isoFormat('MMMM');
         $mtdDisplay = $this->formatWhole($mtd);
         $priorDisplay = $this->formatWhole($prior);
 

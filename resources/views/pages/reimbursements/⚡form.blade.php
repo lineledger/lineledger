@@ -76,7 +76,7 @@ new #[Title('Reimbursement')] class extends NumberedDocumentForm {
         $this->company = $company;
 
         if ($bill && $bill->exists) {
-            abort_if($bill->status === BillStatus::Void, 403, 'Voided reimbursements cannot be edited.');
+            abort_if($bill->status === BillStatus::Void, 403, __('Voided reimbursements cannot be edited.'));
             abort_if($bill->bill_type !== BillType::Reimbursement, 404);
 
             $this->bill = $bill->load('lines');

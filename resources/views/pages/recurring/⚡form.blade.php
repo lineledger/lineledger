@@ -547,7 +547,7 @@ new #[Title('Recurring')] class extends Component {
             <flux:select wire:model="terms_id" :label="__('Terms')">
                 <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                 @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                 @endforeach
             </flux:select>
         </div>

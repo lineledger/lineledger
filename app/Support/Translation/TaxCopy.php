@@ -44,6 +44,7 @@ final class TaxCopy
             __('Canada Revenue Agency'),
             __('Revenu Québec'),
             __('BC Ministry of Finance'),
+            __('Ontario Ministry of Finance'),
             __('Saskatchewan Ministry of Finance'),
             __('Manitoba Finance'),
             __('VAT-R'),

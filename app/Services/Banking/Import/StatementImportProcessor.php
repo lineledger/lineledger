@@ -19,6 +19,7 @@ use App\Services\Banking\Import\Mapping\ColumnMappingDetector;
 use App\Services\Banking\Import\Support\DateFormatGuesser;
 use App\Services\Banking\Import\Support\StatementDateParser;
 use App\Services\Banking\Import\Support\StatementFingerprint;
+use App\Support\Locales;
 use App\Support\Security\SensitiveFeatureGate;
 use App\Support\Storage\TemporaryLocalFile;
 use RuntimeException;
@@ -63,7 +64,10 @@ class StatementImportProcessor
         $attachment = $import->attachment()->first();
 
         if ($attachment === null || ! $attachment->hasOwnFile()) {
-            throw new RuntimeException("Statement import #{$import->id} has no uploaded file.");
+            throw new RuntimeException(Locales::using(
+                Locales::forDocument(null, $import->account?->company),
+                fn (): string => __('Statement import #:id has no uploaded file.', ['id' => $import->id]),
+            ));
         }
 
         // The parsers take a filesystem path — `pdftotext` is a separate process
@@ -89,10 +93,12 @@ class StatementImportProcessor
         $confirmed = $mapping !== null;
         $probe = null;
         $profile = null;
+        // What is wrong with a file is kept on the import, for everyone who opens it.
+        $language = Locales::forDocument(null, $import->account?->company);
 
         try {
             if ($tabular) {
-                $probe = $parser->sniff($path, $format, ParseOptions::forAccount($import->account));
+                $probe = Locales::using($language, fn () => $parser->sniff($path, $format, ParseOptions::forAccount($import->account)));
             }
 
             if ($probe !== null && $mapping === null) {
@@ -116,11 +122,11 @@ class StatementImportProcessor
                 }
             }
 
-            $statement = $parser->parse($path, $format, ParseOptions::forAccount($import->account, $mapping, $useAi));
+            $statement = Locales::using($language, fn () => $parser->parse($path, $format, ParseOptions::forAccount($import->account, $mapping, $useAi)));
         } catch (Throwable $e) {
             $import->forceFill([
                 'status' => BankStatementImportStatus::Failed->value,
-                'error_message' => $this->failureMessage($e),
+                'error_message' => Locales::storedMessage(Locales::using($language, fn (): string => $this->failureMessage($e)), $language),
             ])->save();
 
             return;

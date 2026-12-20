@@ -46,7 +46,7 @@ final class PostVendorOpeningBalance
     public function handle(Contact $contact, int $amountCents, CarbonImmutable $asOf, ?string $billNo = null): Bill
     {
         if ($amountCents <= 0) {
-            throw new InvalidArgumentException('Opening balance must be greater than zero.');
+            throw new InvalidArgumentException(__('Opening balance must be greater than zero.'));
         }
 
         return DB::transaction(function () use ($contact, $amountCents, $asOf, $billNo): Bill {
@@ -57,11 +57,11 @@ final class PostVendorOpeningBalance
             $billNo = OpeningDocumentNumber::normalize($billNo);
 
             if (OpeningDocumentNumber::isTooLong($billNo)) {
-                throw new RuntimeException('Bill number is too long — '.OpeningDocumentNumber::MAX_LENGTH.' characters maximum.');
+                throw new RuntimeException(__('Bill number is too long — :max characters maximum.', ['max' => OpeningDocumentNumber::MAX_LENGTH]));
             }
 
             if ($billNo !== null && $this->numbers->isTaken($company, Bill::class, 'bill_no', $billNo)) {
-                throw new RuntimeException("Bill number {$billNo} is already in use.");
+                throw new RuntimeException(__('Bill number :number is already in use.', ['number' => $billNo]));
             }
 
             $bill = Bill::create([

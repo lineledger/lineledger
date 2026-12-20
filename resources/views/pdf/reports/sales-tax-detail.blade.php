@@ -38,7 +38,7 @@
             <tr>
                 <td>{{ $line['entry_date']->toDateString() }}</td>
                 <td>
-                    {{ $line['doc_label'] }}
+                    {{ \App\Support\Translation\RecordCopy::taxDocument($line['doc_label']) }}
                     @if ($line['is_reversal'])
                         <span class="tag">({{ __('reversal') }})</span>
                     @endif

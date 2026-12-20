@@ -311,7 +311,7 @@ new #[Title('Currencies')] class extends Component {
                         <flux:select wire:model="f_currency_code" :label="__('Add a currency')" class="max-w-xs">
                             <flux:select.option value="">{{ __('— Select —') }}</flux:select.option>
                             @foreach ($this->availableOptions as $code => $label)
-                                <flux:select.option :value="$code">{{ $label }}</flux:select.option>
+                                <flux:select.option :value="$code">{{ $code }} — {{ Currency::name($code) }}</flux:select.option>
                             @endforeach
                         </flux:select>
                         <flux:button type="submit" variant="primary">{{ __('Enable') }}</flux:button>
@@ -359,7 +359,7 @@ new #[Title('Currencies')] class extends Component {
                                         <flux:table.cell>{{ $rate->base_code }} → {{ $rate->quote_code }}</flux:table.cell>
                                         <flux:table.cell variant="strong">{{ rtrim(rtrim($rate->rate, '0'), '.') }}</flux:table.cell>
                                         <flux:table.cell>
-                                            <flux:badge size="sm" :color="$rate->source === 'manual' ? 'blue' : 'zinc'">{{ ucfirst($rate->source) }}</flux:badge>
+                                            <flux:badge size="sm" :color="$rate->source === 'manual' ? 'blue' : 'zinc'">{{ match ($rate->source) { ExchangeRate::SOURCE_API => __('Automatic'), ExchangeRate::SOURCE_MANUAL => __('Manual'), ExchangeRate::SOURCE_OPENING => __('Opening'), default => ucfirst($rate->source) } }}</flux:badge>
                                         </flux:table.cell>
                                         <flux:table.cell>
                                             {{-- Only the organization's own manual rates: a fetched rate is shared by every organization. --}}

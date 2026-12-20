@@ -76,7 +76,7 @@ class VendorCreditPoster
             $credit->recalculateTotals();
 
             if ($credit->lines->isEmpty() || $credit->total_cents <= 0) {
-                throw new RuntimeException('Vendor credit has no lines or zero total; cannot post.');
+                throw new RuntimeException(__('Vendor credit has no lines or zero total; cannot post.'));
             }
 
             $entry = JournalEntry::create([
@@ -131,11 +131,11 @@ class VendorCreditPoster
             $credit->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'company', 'journalEntry.lines', 'contact');
 
             if (! $credit->journal_entry_id) {
-                throw new RuntimeException('Vendor credit has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Vendor credit has not been posted yet — call post() instead.'));
             }
 
             if ($credit->status === VendorCreditStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided vendor credit.');
+                throw new RuntimeException(__('Cannot repost a voided vendor credit.'));
             }
 
             $entry = $credit->journalEntry;
@@ -164,7 +164,7 @@ class VendorCreditPoster
             $credit->recalculateTotals();
 
             if ($credit->lines->isEmpty() || $credit->total_cents <= 0) {
-                throw new RuntimeException('Vendor credit has no lines or zero total; cannot repost.');
+                throw new RuntimeException(__('Vendor credit has no lines or zero total; cannot repost.'));
             }
 
             // The rebuild deletes and rewrites every line, so refuse it if a
@@ -226,11 +226,11 @@ class VendorCreditPoster
             $credit->loadMissing('journalEntry', 'contact');
 
             if (! $credit->journal_entry_id) {
-                throw new RuntimeException('Vendor credit is not posted.');
+                throw new RuntimeException(__('Vendor credit is not posted.'));
             }
 
             if ($credit->status === VendorCreditStatus::Void) {
-                throw new RuntimeException('Vendor credit is already voided.');
+                throw new RuntimeException(__('Vendor credit is already voided.'));
             }
 
             $this->journalPoster->void($credit->journalEntry, $voidDate, "Void of vendor credit {$credit->vendor_credit_no}");

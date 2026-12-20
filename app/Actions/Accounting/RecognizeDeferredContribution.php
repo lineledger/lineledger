@@ -39,7 +39,7 @@ final class RecognizeDeferredContribution
         ?string $memo = null,
     ): JournalEntry {
         if ($amountCents <= 0) {
-            throw new InvalidArgumentException('The amount to recognize must be greater than zero.');
+            throw new InvalidArgumentException(__('The amount to recognize must be greater than zero.'));
         }
 
         $date = CarbonImmutable::parse($date)->toDateString();
@@ -92,7 +92,7 @@ final class RecognizeDeferredContribution
     protected function ensureAccount(?Account $account, Company $company, int $accountId, AccountType $type): Account
     {
         if ($account === null || (int) $account->company_id !== (int) $company->id || $account->type !== $type) {
-            throw new InvalidArgumentException("Account {$accountId} is not a valid {$type->value} account for this company.");
+            throw new InvalidArgumentException(__('Account :account is not a valid :type account for this company.', ['account' => $accountId, 'type' => $type->value]));
         }
 
         return $account;

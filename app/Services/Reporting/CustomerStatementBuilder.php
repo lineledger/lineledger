@@ -6,6 +6,8 @@ use App\Enums\AccountSubtype;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
+use App\Support\Currency;
+use App\Support\Locales;
 use Carbon\CarbonImmutable;
 
 /**
@@ -77,7 +79,7 @@ class CustomerStatementBuilder
                 'invoice_no' => (string) $invoice->invoice_no,
                 'memo' => trim((string) $invoice->memo),
                 'customer_po' => trim((string) $invoice->customer_po),
-                'terms' => (string) $invoice->terms?->name,
+                'terms' => Locales::name($invoice->terms?->name),
                 'invoice_date' => $invoiceDate,
                 'due_date' => $invoice->due_date?->toDateString(),
                 'total' => $total,

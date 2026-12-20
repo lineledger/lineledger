@@ -53,7 +53,7 @@ final class Currency
 
     public static function name(string $code): string
     {
-        return self::CURRENCIES[mb_strtoupper($code)]['name'] ?? mb_strtoupper($code);
+        return Locales::name(self::CURRENCIES[mb_strtoupper($code)]['name'] ?? mb_strtoupper($code));
     }
 
     public static function symbol(string $code): string

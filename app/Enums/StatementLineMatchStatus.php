@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 /**
  * How a single parsed statement line relates to the existing general ledger.
  *
@@ -24,12 +26,12 @@ enum StatementLineMatchStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Unmatched => 'Unmatched',
-            self::Suggested => 'Suggested',
-            self::Matched => 'Matched',
-            self::Created => 'Add',
-            self::Ignored => 'Ignored',
-            self::Duplicate => 'Duplicate',
+            self::Unmatched => __('Unmatched'),
+            self::Suggested => __('Suggested'),
+            self::Matched => __('Matched'),
+            self::Created => __('Add'),
+            self::Ignored => __('Ignored'),
+            self::Duplicate => StatusCopy::duplicate(),
         };
     }
 

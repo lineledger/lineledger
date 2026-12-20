@@ -101,7 +101,7 @@ new #[Title('Tax return')] class extends NumberedDocumentForm {
         $this->company = $company;
 
         if ($tax_return && $tax_return->exists) {
-            abort_if($tax_return->status !== TaxReturnStatus::Draft, 403, 'Only draft returns can be edited.');
+            abort_if($tax_return->status !== TaxReturnStatus::Draft, 403, __('Only draft returns can be edited.'));
 
             $this->taxReturn = $tax_return;
             $this->tax_agency_id = $tax_return->tax_agency_id;
@@ -310,7 +310,7 @@ new #[Title('Tax return')] class extends NumberedDocumentForm {
             $gross = $documents->purchaseGrossCents($agency, $line['source_type'], $line['source_id']);
 
             if ($gross !== null && $gross < FlatRateScheme::CAPITAL_GOODS_MINIMUM_CENTS) {
-                $small[] = ['label' => (string) $line['doc_label'], 'gross_cents' => $gross];
+                $small[] = ['label' => \App\Support\Translation\RecordCopy::taxDocument((string) $line['doc_label']), 'gross_cents' => $gross];
             }
         }
 
@@ -612,7 +612,7 @@ new #[Title('Tax return')] class extends NumberedDocumentForm {
                             @endif
                             <td class="px-4 py-2 whitespace-nowrap">{{ $line['entry_date']->toDateString() }}</td>
                             <td class="px-4 py-2 font-mono">{{ $line['entry_no'] }}</td>
-                            <td class="px-4 py-2">{{ $line['doc_label'] }}</td>
+                            <td class="px-4 py-2">{{ \App\Support\Translation\RecordCopy::taxDocument($line['doc_label']) }}</td>
                             <td class="px-4 py-2"><x-tax-return.bucket-badge :bucket="$line['bucket']" /></td>
                             <td class="px-4 py-2 text-right font-mono">{{ number_format($line['amount_cents'] / 100, 2) }}</td>
                         </tr>

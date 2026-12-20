@@ -29,17 +29,17 @@ class EnableCompanyCurrency
         $currencyCode = mb_strtoupper($currencyCode);
 
         if (! Currency::isSelectable($currencyCode)) {
-            throw new DomainException("Currency [{$currencyCode}] is not available for multi-currency.");
+            throw new DomainException(__('Currency [:currency] is not available for multi-currency.', ['currency' => $currencyCode]));
         }
 
         // Conversion assumes both sides share two-decimal cents, so a company
         // whose home currency predates that rule (e.g. JPY) can't add others.
         if (! Currency::isSelectable((string) $company->currency_code)) {
-            throw new DomainException("Multi-currency is not available with home currency [{$company->currency_code}].");
+            throw new DomainException(__('Multi-currency is not available with home currency [:currency].', ['currency' => $company->currency_code]));
         }
 
         if ($company->isHomeCurrency($currencyCode)) {
-            throw new DomainException('The home currency is always enabled and cannot be added as a foreign currency.');
+            throw new DomainException(__('The home currency is always enabled and cannot be added as a foreign currency.'));
         }
 
         return DB::transaction(function () use ($company, $currencyCode): CompanyCurrency {

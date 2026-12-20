@@ -226,7 +226,7 @@ final class CompanyImporter
             $rawCompanyRow = $this->readCompaniesFirstRow($extractedDir);
             if ($rawCompanyRow === null) {
                 throw new BundleValidationException(
-                    'Bundle data/companies.jsonl is empty — no source company row to restore.'
+                    __('Bundle data/companies.jsonl is empty — no source company row to restore.')
                 );
             }
 
@@ -682,11 +682,7 @@ final class CompanyImporter
             }
 
             if (! is_file($extractedDir.'/data/'.$tableName.'.jsonl')) {
-                throw new BundleValidationException(sprintf(
-                    'The backup is damaged: its manifest lists table %s, but data/%s.jsonl is missing.',
-                    $tableName,
-                    $tableName,
-                ));
+                throw new BundleValidationException(__('The backup is damaged: its manifest lists table :table, but data/:table.jsonl is missing.', ['table' => $tableName]));
             }
         }
 
@@ -694,10 +690,7 @@ final class CompanyImporter
             $tableName = basename($file, '.jsonl');
 
             if (! array_key_exists($tableName, $manifestTables)) {
-                throw new BundleValidationException(sprintf(
-                    'The backup is damaged: data/%s.jsonl is not listed in its manifest.',
-                    $tableName,
-                ));
+                throw new BundleValidationException(__('The backup is damaged: data/:table.jsonl is not listed in its manifest.', ['table' => $tableName]));
             }
         }
     }
@@ -720,11 +713,7 @@ final class CompanyImporter
         $actual = is_file($path) ? hash_file('sha256', $path) : false;
 
         if ($actual === false || ! hash_equals($expected, $actual)) {
-            throw new BundleValidationException(sprintf(
-                'Integrity check failed for users.json (expected sha256 %s, got %s).',
-                $expected,
-                $actual === false ? 'missing' : $actual,
-            ));
+            throw new BundleValidationException(__('Integrity check failed for users.json (expected sha256 :expected, got :actual).', ['expected' => $expected, 'actual' => $actual === false ? 'missing' : $actual]));
         }
     }
 
@@ -755,12 +744,7 @@ final class CompanyImporter
             $actual = hash_file('sha256', $jsonlPath);
 
             if ($actual === false || ! hash_equals($expected, $actual)) {
-                throw new BundleValidationException(sprintf(
-                    'Integrity check failed for table %s (expected sha256 %s, got %s).',
-                    $tableName,
-                    $expected,
-                    $actual === false ? 'unreadable' : $actual,
-                ));
+                throw new BundleValidationException(__('Integrity check failed for table :table (expected sha256 :expected, got :actual).', ['table' => $tableName, 'expected' => $expected, 'actual' => $actual === false ? 'unreadable' : $actual]));
             }
         }
     }

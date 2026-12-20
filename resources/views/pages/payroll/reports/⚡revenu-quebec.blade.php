@@ -242,10 +242,10 @@ new #[Title('Revenu Québec — Payroll remittance')] class extends Component {
         <flux:badge :color="$recorded ? 'green' : 'amber'" size="lg">
             {{ $recorded ? __('Remitted') : __('Not remitted') }}
         </flux:badge>
-        <flux:text class="text-sm text-muted-foreground">{{ __('Due :date', ['date' => $period['due']->format('M j, Y')]) }}</flux:text>
+        <flux:text class="text-sm text-muted-foreground">{{ __('Due :date', ['date' => $period['due']->isoFormat('ll')]) }}</flux:text>
         @if ($recorded)
             <flux:text class="text-sm text-muted-foreground">
-                · {{ __('Paid :date', ['date' => $recorded->payment_date->format('M j, Y')]) }}
+                · {{ __('Paid :date', ['date' => $recorded->payment_date->isoFormat('ll')]) }}
                 @if ($recorded->reference) · {{ $recorded->reference }} @endif
             </flux:text>
         @endif

@@ -47,15 +47,15 @@ class RecognizeDeferredContribution
             LockedRecord::reload($grant);
 
             if (! $grant->award_journal_entry_id || $grant->status === GrantStatus::Void) {
-                throw new RuntimeException('Only a posted, active grant can recognize revenue.');
+                throw new RuntimeException(__('Only a posted, active grant can recognize revenue.'));
             }
 
             if ($amountCents <= 0) {
-                throw new RuntimeException('The recognition amount must be greater than zero.');
+                throw new RuntimeException(__('The recognition amount must be greater than zero.'));
             }
 
             if ($grant->recognized_to_date_cents + $amountCents > $grant->award_amount_cents) {
-                throw new RuntimeException('Recognition would exceed the grant award.');
+                throw new RuntimeException(__('Recognition would exceed the grant award.'));
             }
 
             $liability = $this->deferred->lock($this->deferredAccountId($grant))
@@ -188,7 +188,7 @@ class RecognizeDeferredContribution
                 ->first();
 
         if ($account === null) {
-            throw new RuntimeException('No grant revenue account is available.');
+            throw new RuntimeException(__('No grant revenue account is available.'));
         }
 
         return $account->id;

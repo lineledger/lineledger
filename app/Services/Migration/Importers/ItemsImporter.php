@@ -132,7 +132,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                 $name = $row['name'];
 
                 if (! $name) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'name is required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('name is required.')];
 
                     continue;
                 }
@@ -169,7 +169,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                     $typeValue = self::QUICKBOOKS_TYPES[mb_strtolower(trim($row['type']))] ?? strtolower($row['type']);
 
                     if (! in_array($typeValue, $validTypes, true)) {
-                        $errors[] = ['row' => $rowNum, 'message' => "Unknown type '{$typeValue}'. Valid values: ".implode(', ', $validTypes)];
+                        $errors[] = ['row' => $rowNum, 'message' => __('Unknown type \':type\'. Valid values: :values', ['type' => $typeValue, 'values' => implode(', ', $validTypes)])];
                     } else {
                         $type = ItemType::from($typeValue);
                     }
@@ -183,7 +183,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                     }
 
                     if (! isset($accountByCode[$code])) {
-                        $errors[] = ['row' => $rowNum, 'message' => "Account code '{$code}' for {$field} not found."];
+                        $errors[] = ['row' => $rowNum, 'message' => __('Account code \':code\' for :field not found.', ['code' => $code, 'field' => $field])];
 
                         return null;
                     }
@@ -199,7 +199,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                 $taxCodeId = null;
                 if ($row['default_tax_code']) {
                     if (! isset($taxCodeByCode[$row['default_tax_code']])) {
-                        $errors[] = ['row' => $rowNum, 'message' => "Tax code '{$row['default_tax_code']}' not found."];
+                        $errors[] = ['row' => $rowNum, 'message' => __('Tax code \':code\' not found.', ['code' => $row['default_tax_code']])];
                     } else {
                         $taxCodeId = (int) $taxCodeByCode[$row['default_tax_code']];
                     }
@@ -293,7 +293,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 

@@ -97,7 +97,7 @@ new #[Title('Vendor credit')] class extends NumberedDocumentForm
         $this->company = $company;
 
         if ($vendor_credit && $vendor_credit->exists) {
-            abort_if($vendor_credit->status === VendorCreditStatus::Void, 403, 'Voided vendor credits cannot be edited.');
+            abort_if($vendor_credit->status === VendorCreditStatus::Void, 403, __('Voided vendor credits cannot be edited.'));
 
             $this->vendorCredit = $vendor_credit->load('lines');
             $this->contact_id = $vendor_credit->contact_id;

@@ -69,7 +69,7 @@ class ExpensePoster
             $expense->recalculateAmount();
 
             if ($expense->lines->isEmpty() || $expense->amount_cents <= 0) {
-                throw new RuntimeException('Expense has no lines or zero amount; cannot post.');
+                throw new RuntimeException(__('Expense has no lines or zero amount; cannot post.'));
             }
 
             $entry = JournalEntry::create([
@@ -121,11 +121,11 @@ class ExpensePoster
             $expense->loadMissing('journalEntry');
 
             if (! $expense->journal_entry_id) {
-                throw new RuntimeException('Expense is not posted.');
+                throw new RuntimeException(__('Expense is not posted.'));
             }
 
             if ($expense->status === ExpenseStatus::Void) {
-                throw new RuntimeException('Expense is already voided.');
+                throw new RuntimeException(__('Expense is already voided.'));
             }
 
             $this->journalPoster->void($expense->journalEntry, $voidDate, "Void of expense {$expense->reference}");

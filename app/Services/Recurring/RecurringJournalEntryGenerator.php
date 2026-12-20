@@ -10,6 +10,7 @@ use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Models\RecurringJournalEntry;
 use App\Scopes\CompanyScope;
+use App\Support\Locales;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Support\Collection;
@@ -78,13 +79,16 @@ class RecurringJournalEntryGenerator
 
             $company = Company::query()->findOrFail($row->company_id);
 
-            $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($row));
+            $reason = $this->withCompany($company, fn (): ?string => Locales::using('en', fn (): ?string => $this->blockingReason($row)));
             if ($reason !== null) {
                 $this->pause($company, $row, $reason);
 
                 return;
             }
 
+            // A refusal is kept, so it is raised in the language the organization
+            // shares, not the worker's.
+            $language = Locales::forDocument(null, $company);
             $iterations = 0;
 
             while ($row->is_active
@@ -101,12 +105,12 @@ class RecurringJournalEntryGenerator
                 $date = CarbonImmutable::parse($row->next_run_date->toDateString());
 
                 try {
-                    $created->push(DB::transaction(fn (): JournalEntry => $this->generateStep($row, $company, $date)));
+                    $created->push(Locales::using($language, fn (): JournalEntry => DB::transaction(fn (): JournalEntry => $this->generateStep($row, $company, $date))));
                 } catch (Throwable $e) {
                     // The draft could not be built — e.g. a line on a foreign-currency
                     // account and no exchange rate on file for the date. The date
                     // stays due, so it is drafted once the schedule is resumed.
-                    $reason = ScheduleRefusal::reasonOrThrow($e);
+                    $reason = ScheduleRefusal::storedReasonOrThrow($e, $language);
                     $row->refresh();
                     $this->pause($company, $row, $reason);
 
@@ -133,7 +137,7 @@ class RecurringJournalEntryGenerator
             $row = $this->lockFresh($schedule);
 
             if ($row === null || ! $row->is_active) {
-                throw new RuntimeException('This recurring schedule is paused or ended.');
+                throw new RuntimeException(__('This recurring schedule is paused or ended.'));
             }
 
             $company = Company::query()->findOrFail($row->company_id);
@@ -243,13 +247,13 @@ class RecurringJournalEntryGenerator
         $accountIds = $row->lines->pluck('account_id')->filter()->unique();
 
         if ($accountIds->isEmpty()) {
-            return 'The schedule has no lines.';
+            return __('The schedule has no lines.');
         }
 
         $foundIds = Account::query()->whereIn('id', $accountIds)->pluck('id');
 
         if ($foundIds->count() !== $accountIds->count()) {
-            return 'A line account no longer exists.';
+            return __('A line account no longer exists.');
         }
 
         return null;

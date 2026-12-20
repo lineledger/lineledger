@@ -75,7 +75,7 @@ class TrialBalanceImporter implements Importer
             return new ImportResult(
                 isDryRun: $dryRun,
                 previewRows: [],
-                errors: [['row' => 0, 'message' => "Missing 'Opening Balance Equity' account."]],
+                errors: [['row' => 0, 'message' => __('Missing \'Opening Balance Equity\' account.')]],
             );
         }
 
@@ -98,7 +98,7 @@ class TrialBalanceImporter implements Importer
             $credit = CsvParser::parseCents($row['credit'], $mark);
 
             if (! $code) {
-                $errors[] = ['row' => $rowNum, 'message' => 'account_code is required.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('account_code is required.')];
 
                 continue;
             }
@@ -120,7 +120,7 @@ class TrialBalanceImporter implements Importer
             }
 
             if ($debit !== 0 && $credit !== 0) {
-                $errors[] = ['row' => $rowNum, 'message' => 'a row cannot have both debit and credit values.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('a row cannot have both debit and credit values.')];
 
                 continue;
             }
@@ -134,13 +134,13 @@ class TrialBalanceImporter implements Importer
             $account = $accounts->get($code);
 
             if (! $account) {
-                $errors[] = ['row' => $rowNum, 'message' => "Account code '{$code}' not found."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Account code \':code\' not found.', ['code' => $code])];
 
                 continue;
             }
 
             if (in_array($account->subtype->value, $blockedValues, true)) {
-                $errors[] = ['row' => $rowNum, 'message' => "Account '{$account->name}' is a {$account->subtype->label()} control account — its balance must come from sub-ledger imports (AR, AP, Inventory), not the trial balance."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Account \':name\' is a :subtype control account — its balance must come from sub-ledger imports (AR, AP, Inventory), not the trial balance.', ['name' => $account->name, 'subtype' => $account->subtype->label()])];
 
                 continue;
             }
@@ -148,7 +148,7 @@ class TrialBalanceImporter implements Importer
             // Accumulated Depreciation is a contra-asset under fixed_asset subtype.
             // We detect it by name since the schema doesn't have a dedicated subtype.
             if (str_contains(strtolower($account->name), 'accumulated depreciation')) {
-                $errors[] = ['row' => $rowNum, 'message' => "Account '{$account->name}' should be populated via the Fixed Assets import, not the trial balance."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Account \':name\' should be populated via the Fixed Assets import, not the trial balance.', ['name' => $account->name])];
 
                 continue;
             }
@@ -221,7 +221,7 @@ class TrialBalanceImporter implements Importer
                 $createdIds[] = $entry->id;
             });
         } catch (Throwable $e) {
-            $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+            $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
         }
 
         return new ImportResult(

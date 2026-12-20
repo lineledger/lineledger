@@ -50,7 +50,7 @@ new #[Title('Item history')] class extends Component {
         </div>
         <div class="text-right">
             <flux:heading size="lg" class="font-mono">{{ rtrim(rtrim(number_format((float) $item->qty_on_hand_cached, 4, '.', ''), '0'), '.') }}</flux:heading>
-            <flux:text class="text-muted-foreground">{{ __('on hand @') }} {{ number_format($item->unit_cost_cents_cached / 100, 2) }}/unit</flux:text>
+            <flux:text class="text-muted-foreground">{{ __('on hand @') }} {{ number_format($item->unit_cost_cents_cached / 100, 2) }}/{{ __('unit') }}</flux:text>
         </div>
     </div>
 

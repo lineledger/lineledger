@@ -112,8 +112,12 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
             <li>{{ __('The official donation receipt.') }}</li>
             <li>{{ __('Slips printed on the government’s own form: the CRA’s T4 is bilingual, and the RL-1 slip and summary are in French, as Revenu Québec publishes them.') }}</li>
             <li>{{ __('The way most amounts are written. Totals on screen and on printed documents keep the 1,234.56 style in French too, with the currency symbol in front.') }}</li>
+            <li>{{ __('Most headings in Excel and CSV exports. The report PDFs are translated.') }}</li>
             <li>{{ __('The screenshots on these documentation pages, which were taken in English.') }}</li>
         </ul>
+        <flux:text>
+            {{ __('When something stops, such as a recurring invoice, the page that says why translates the reason for each person. A reason that quotes a name, a date or an amount, such as opening balances dated in a closed period, is written once instead, in the organization’s document language.') }}
+        </flux:text>
 
         {{-- ───────────────────────── Related pages ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Related pages') }}</flux:heading>

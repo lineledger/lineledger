@@ -86,7 +86,7 @@ class OpenInvoicesImporter implements Importer
             return new ImportResult(
                 isDryRun: $dryRun,
                 previewRows: [],
-                errors: [['row' => 0, 'message' => "Missing 'Opening Balance Equity' account — chart of accounts must include an Equity account named 'Opening Balance Equity'."]],
+                errors: [['row' => 0, 'message' => __('Missing \'Opening Balance Equity\' account — chart of accounts must include an Equity account named \'Opening Balance Equity\'.')]],
             );
         }
 
@@ -104,13 +104,13 @@ class OpenInvoicesImporter implements Importer
                 $balanceCents = CsvParser::parseCents($row['balance_remaining'], $mark);
 
                 if (! $name || ! $invoiceNo || $balanceCents === null) {
-                    $errors[] = ['row' => $rowNum, 'message' => CsvParser::unreadable($row, ['balance_remaining' => $balanceCents]) ?? 'customer_display_name, invoice_no and balance_remaining are required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => CsvParser::unreadable($row, ['balance_remaining' => $balanceCents]) ?? __('customer_display_name, invoice_no and balance_remaining are required.')];
 
                     continue;
                 }
 
                 if ($balanceCents <= 0) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'balance_remaining must be greater than zero.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('balance_remaining must be greater than zero.')];
 
                     continue;
                 }
@@ -134,7 +134,7 @@ class OpenInvoicesImporter implements Importer
                     // Native template: require the customer to exist (catches typos).
                     // QuickBooks report: the customer name is authoritative — create it.
                     if (! $this->autoCreateMissingCustomers) {
-                        $errors[] = ['row' => $rowNum, 'message' => "Customer '{$name}' not found. Import customers before open invoices."];
+                        $errors[] = ['row' => $rowNum, 'message' => __('Customer \':name\' not found. Import customers before open invoices.', ['name' => $name])];
 
                         continue;
                     }
@@ -204,7 +204,7 @@ class OpenInvoicesImporter implements Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 
@@ -289,7 +289,7 @@ class OpenInvoicesImporter implements Importer
             }
 
             if ($cols === null) {
-                throw new \RuntimeException('Could not find a header row. Use the template (customer_display_name, invoice_no, balance_remaining) or a QuickBooks "Open Invoices" report.');
+                throw new \RuntimeException(__('Could not find a header row. Use the template (customer_display_name, invoice_no, balance_remaining) or a QuickBooks "Open Invoices" report.'));
             }
 
             // Group rows under their customer section header (the leftmost column).

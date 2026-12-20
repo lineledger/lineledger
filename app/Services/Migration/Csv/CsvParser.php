@@ -42,7 +42,7 @@ class CsvParser
             $headerRow = fgetcsv($handle, escape: '');
 
             if ($headerRow === false) {
-                throw new RuntimeException('CSV file is empty.');
+                throw new RuntimeException(__('CSV file is empty.'));
             }
 
             $headers = array_map(fn ($h) => strtolower(trim(self::toUtf8((string) $h))), $headerRow);
@@ -53,7 +53,7 @@ class CsvParser
             );
 
             if ($missing !== []) {
-                throw new RuntimeException('CSV is missing required column(s): '.implode(', ', $missing));
+                throw new RuntimeException(__('CSV is missing required column(s): :columns', ['columns' => implode(', ', $missing)]));
             }
 
             $allExpected = array_unique(array_merge(

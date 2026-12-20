@@ -31,7 +31,7 @@ new #[Title('VAT Return')] class extends Component {
     public function mount(Company $company): void
     {
         // The nine-box return is HMRC's — it means nothing to other jurisdictions.
-        abort_unless($company->supports(JurisdictionCapability::VatReturn), 403, 'The VAT return is only available for UK companies.');
+        abort_unless($company->supports(JurisdictionCapability::VatReturn), 403, __('The VAT return is only available for UK companies.'));
 
         $this->company = $company;
 

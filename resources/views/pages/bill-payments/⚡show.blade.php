@@ -103,9 +103,9 @@ new #[Title('Payment')] class extends Component {
                 @switch($payment->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\BillPaymentStatus::Void->label() }}</flux:badge> @break
                 @endswitch
-                <flux:badge color="zinc">{{ $payment->payment_type->label() }}</flux:badge>
+                <flux:badge color="zinc">{{ __($payment->payment_type->label()) }}</flux:badge>
 
                 @if ($payment->journal_entry_id)
                     <flux:badge color="zinc">

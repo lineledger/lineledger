@@ -115,7 +115,7 @@ final class RecordRevenueMonthDetector implements InsightDetector
         // ≥ 6 positive history months guarantee $previousBest > 0 here.
         $score = min(50 + (($completed - $previousBest) * 100 >= $previousBest * 20 ? 10 : 0), 60);
 
-        $monthLabel = $completedStart->format('F');
+        $monthLabel = $completedStart->isoFormat('MMMM');
         $windowLabel = $windowMonths === self::WINDOW_MONTHS
             ? __('2 years')
             : __(':count months', ['count' => $windowMonths]);

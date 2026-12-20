@@ -66,7 +66,7 @@ class PdfExporter
         if (file_put_contents($tmp, $pdfBytes) === false) {
             @unlink($tmp);
 
-            throw new \RuntimeException('Could not write the PDF to a temporary file.');
+            throw new \RuntimeException(__('Could not write the PDF to a temporary file.'));
         }
 
         return response()
@@ -124,7 +124,7 @@ class PdfExporter
         $tmp = tempnam(sys_get_temp_dir(), 'pdf-');
 
         if ($tmp === false) {
-            throw new \RuntimeException('Could not create a temporary file for the PDF.');
+            throw new \RuntimeException(__('Could not create a temporary file for the PDF.'));
         }
 
         return $tmp;

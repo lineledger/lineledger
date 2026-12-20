@@ -58,11 +58,11 @@ class TransferPoster
             }
 
             if ($transfer->from_account_id === $transfer->to_account_id) {
-                throw new RuntimeException('A transfer must move money between two different accounts.');
+                throw new RuntimeException(__('A transfer must move money between two different accounts.'));
             }
 
             if ($transfer->from_amount_cents <= 0 || $transfer->to_amount_cents <= 0) {
-                throw new RuntimeException('Transfer has a zero amount; cannot post.');
+                throw new RuntimeException(__('Transfer has a zero amount; cannot post.'));
             }
 
             // For a draft saved before SaveTransfer checked this.
@@ -117,11 +117,11 @@ class TransferPoster
             $transfer->loadMissing('journalEntry');
 
             if (! $transfer->journal_entry_id) {
-                throw new RuntimeException('Transfer is not posted.');
+                throw new RuntimeException(__('Transfer is not posted.'));
             }
 
             if ($transfer->status === TransferStatus::Void) {
-                throw new RuntimeException('Transfer is already voided.');
+                throw new RuntimeException(__('Transfer is already voided.'));
             }
 
             $this->journalPoster->void($transfer->journalEntry, $voidDate, "Void of transfer {$transfer->transfer_no}");
@@ -263,7 +263,7 @@ class TransferPoster
         $accountId = $transfer->company->exchange_gain_loss_account_id;
 
         if ($accountId === null) {
-            throw new RuntimeException("Company {$transfer->company_id} has no Exchange Gain/Loss account; enable a foreign currency first.");
+            throw new RuntimeException(__('Company :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $transfer->company_id]));
         }
 
         return (int) $accountId;

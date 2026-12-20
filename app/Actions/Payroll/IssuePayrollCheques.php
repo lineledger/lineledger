@@ -35,7 +35,7 @@ final class IssuePayrollCheques
             $payRun->loadMissing('lines.contact', 'cheques');
 
             if (! $payRun->isPosted()) {
-                throw new RuntimeException('Post the pay run before writing cheques.');
+                throw new RuntimeException(__('Post the pay run before writing cheques.'));
             }
 
             $bankAccountId ??= $payRun->bank_account_id;
@@ -46,7 +46,7 @@ final class IssuePayrollCheques
                 ->find($bankAccountId);
 
             if ($bank === null) {
-                throw new RuntimeException('Select a bank account before writing cheques.');
+                throw new RuntimeException(__('Select a bank account before writing cheques.'));
             }
 
             $alreadyIssued = $payRun->cheques->pluck('pay_run_line_id')->all();

@@ -136,7 +136,7 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
         $this->loadFieldVisibility();
 
         if ($credit_memo && $credit_memo->exists) {
-            abort_if($credit_memo->status === CreditMemoStatus::Void, 403, 'Voided credit memos cannot be edited.');
+            abort_if($credit_memo->status === CreditMemoStatus::Void, 403, __('Voided credit memos cannot be edited.'));
 
             $this->creditMemo = $credit_memo->load('lines');
             $this->contact_id = $credit_memo->contact_id;

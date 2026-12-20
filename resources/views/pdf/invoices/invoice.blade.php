@@ -147,7 +147,7 @@
             <th>{{ __('Rep') }}</th>
         </tr>
         <tr>
-            <td>{{ optional($invoice->terms)->name ?? '—' }}</td>
+            <td>{{ $invoice->terms ? \App\Support\Locales::name($invoice->terms->name) : '—' }}</td>
             <td>{{ \App\Support\Locales::formatDate($invoice->due_date, $dateFormat) }}</td>
             <td>{{ $invoice->customer_po ?: '—' }}</td>
             @if (filled($invoice->contract_contact))

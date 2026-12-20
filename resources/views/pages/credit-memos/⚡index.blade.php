@@ -58,7 +58,7 @@ new #[Title('Credit memos')] class extends Component {
             <flux:select.option value="all">{{ __('All') }}</flux:select.option>
             <flux:select.option value="draft">{{ __('Draft') }}</flux:select.option>
             <flux:select.option value="posted">{{ __('Posted') }}</flux:select.option>
-            <flux:select.option value="void">{{ __('Void') }}</flux:select.option>
+            <flux:select.option value="void">{{ \App\Enums\CreditMemoStatus::Void->label() }}</flux:select.option>
         </flux:select>
     </div>
 
@@ -71,7 +71,7 @@ new #[Title('Credit memos')] class extends Component {
                     @switch($memo->status->value)
                         @case('draft') <flux:badge color="amber" size="sm">{{ __('Draft') }}</flux:badge> @break
                         @case('posted') <flux:badge color="blue" size="sm">{{ __('Posted') }}</flux:badge> @break
-                        @case('void') <flux:badge color="zinc" size="sm">{{ __('Void') }}</flux:badge> @break
+                        @case('void') <flux:badge color="zinc" size="sm">{{ \App\Enums\CreditMemoStatus::Void->label() }}</flux:badge> @break
                     @endswitch
                 </div>
                 <div class="mt-1 text-sm text-muted-foreground">{{ optional($memo->contact)->display_name }}</div>
@@ -109,7 +109,7 @@ new #[Title('Credit memos')] class extends Component {
                             @switch($memo->status->value)
                                 @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                                 @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
-                                @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                @case('void') <flux:badge color="zinc">{{ \App\Enums\CreditMemoStatus::Void->label() }}</flux:badge> @break
                             @endswitch
                         </td>
                     </tr>

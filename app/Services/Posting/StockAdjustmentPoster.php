@@ -63,12 +63,12 @@ class StockAdjustmentPoster
             }
 
             if ($adjustment->lines->isEmpty()) {
-                throw new RuntimeException('Stock adjustment has no lines; cannot post.');
+                throw new RuntimeException(__('Stock adjustment has no lines; cannot post.'));
             }
 
             foreach ($adjustment->lines as $line) {
                 if (! $line->item->track_inventory) {
-                    throw new RuntimeException("Item '{$line->item->name}' is not tracked as inventory.");
+                    throw new RuntimeException(__('Item \':name\' is not tracked as inventory.', ['name' => $line->item->name]));
                 }
             }
 
@@ -152,7 +152,7 @@ class StockAdjustmentPoster
             $entry->refresh();
 
             if (! $entry->isBalanced()) {
-                throw new RuntimeException('Stock adjustment journal entry is unbalanced.');
+                throw new RuntimeException(__('Stock adjustment journal entry is unbalanced.'));
             }
 
             $this->journalPoster->post($entry);
@@ -196,11 +196,11 @@ class StockAdjustmentPoster
             $adjustment->loadMissing('journalEntry');
 
             if (! $adjustment->journal_entry_id) {
-                throw new RuntimeException('Stock adjustment is not posted.');
+                throw new RuntimeException(__('Stock adjustment is not posted.'));
             }
 
             if ($adjustment->voided_at) {
-                throw new RuntimeException('Stock adjustment is already voided.');
+                throw new RuntimeException(__('Stock adjustment is already voided.'));
             }
 
             $costing = $this->costingFactory->for($adjustment->company);
@@ -258,7 +258,7 @@ class StockAdjustmentPoster
         $id = $item->inventory_asset_account_id ?? $adjustment->company->default_inventory_asset_account_id;
 
         if (! $id) {
-            throw new RuntimeException("No inventory asset account configured for item '{$item->name}'.");
+            throw new RuntimeException(__('No inventory asset account configured for item \':name\'.', ['name' => $item->name]));
         }
 
         return (int) $id;
@@ -273,7 +273,7 @@ class StockAdjustmentPoster
         $id = $item->cogs_account_id ?? $adjustment->company->default_cogs_account_id;
 
         if (! $id) {
-            throw new RuntimeException("No COGS / adjustment account configured for item '{$item->name}'.");
+            throw new RuntimeException(__('No COGS / adjustment account configured for item \':name\'.', ['name' => $item->name]));
         }
 
         return (int) $id;
@@ -284,7 +284,7 @@ class StockAdjustmentPoster
         $account = app(OpeningBalanceAccountResolver::class)->resolve((int) $adjustment->company_id);
 
         if (! $account) {
-            throw new RuntimeException("Missing 'Opening Balance Equity' account for company {$adjustment->company_id}.");
+            throw new RuntimeException(__('Missing \'Opening Balance Equity\' account for company :company.', ['company' => $adjustment->company_id]));
         }
 
         return $account;

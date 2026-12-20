@@ -66,13 +66,13 @@ class BillPaymentPoster
             }
 
             if ((int) $payment->amount_cents <= 0) {
-                throw new RuntimeException('Payment amount must be positive.');
+                throw new RuntimeException(__('Payment amount must be positive.'));
             }
 
             $totalApplied = (int) $payment->applications->sum('amount_cents');
 
             if ($totalApplied > (int) $payment->amount_cents) {
-                throw new RuntimeException('Applied amount exceeds payment total.');
+                throw new RuntimeException(__('Applied amount exceeds payment total.'));
             }
 
             $this->ensureApplicationsPayable((int) $payment->company_id, (int) $payment->contact_id, $payment->getAttribute('payment_type'), $payment->applications, $payment);
@@ -135,11 +135,11 @@ class BillPaymentPoster
             $payment->loadMissing('applications.bill', 'contact', 'company', 'journalEntry.lines');
 
             if (! $payment->journal_entry_id) {
-                throw new RuntimeException('Payment has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Payment has not been posted yet — call post() instead.'));
             }
 
             if ($payment->status === BillPaymentStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided payment.');
+                throw new RuntimeException(__('Cannot repost a voided payment.'));
             }
 
             $entry = $payment->journalEntry;
@@ -158,13 +158,13 @@ class BillPaymentPoster
             }
 
             if ((int) $payment->amount_cents <= 0) {
-                throw new RuntimeException('Payment amount must be positive.');
+                throw new RuntimeException(__('Payment amount must be positive.'));
             }
 
             $totalApplied = (int) $payment->applications->sum('amount_cents');
 
             if ($totalApplied > (int) $payment->amount_cents) {
-                throw new RuntimeException('Applied amount exceeds payment total.');
+                throw new RuntimeException(__('Applied amount exceeds payment total.'));
             }
 
             // Every bill whose paid amount this edit can change: the ones the
@@ -544,11 +544,11 @@ class BillPaymentPoster
             $payment->loadMissing('journalEntry', 'applications.bill');
 
             if (! $payment->journal_entry_id) {
-                throw new RuntimeException('Payment is not posted.');
+                throw new RuntimeException(__('Payment is not posted.'));
             }
 
             if ($payment->status === BillPaymentStatus::Void) {
-                throw new RuntimeException('Payment is already voided.');
+                throw new RuntimeException(__('Payment is already voided.'));
             }
 
             $this->journalPoster->void($payment->journalEntry, $voidDate, "Void of payment {$payment->payment_no}");
@@ -739,7 +739,7 @@ class BillPaymentPoster
         $accountId = $payment->company->exchange_gain_loss_account_id;
 
         if ($accountId === null) {
-            throw new RuntimeException("Company {$payment->company_id} has no Exchange Gain/Loss account; enable a foreign currency first.");
+            throw new RuntimeException(__('Company :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $payment->company_id]));
         }
 
         return (int) $accountId;
@@ -799,7 +799,7 @@ class BillPaymentPoster
             ->first();
 
         if (! $account) {
-            throw new RuntimeException("Missing system control account for payment type [{$payment->payment_type->value}].");
+            throw new RuntimeException(__('Missing system control account for payment type [:type].', ['type' => $payment->payment_type->value]));
         }
 
         return $account;

@@ -5,8 +5,10 @@ namespace App\Jobs;
 use App\Enums\CompanyRestoreStatus;
 use App\Models\CompanyRestore;
 use App\Services\Restore\CompanyImporter;
+use App\Support\Locales;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -50,7 +52,11 @@ class RestoreCompanyDataJob implements ShouldQueue
             'started_at' => $this->restore->started_at ?? now(),
         ])->save();
 
-        $importer->import($this->restore);
+        // Only the person who asked for the restore sees why it failed.
+        Locales::using(
+            $this->restore->requestedBy?->preferredLocale() ?? App::getLocale(),
+            fn () => $importer->import($this->restore),
+        );
     }
 
     public function failed(Throwable $e): void

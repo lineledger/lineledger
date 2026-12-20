@@ -149,11 +149,11 @@ class QuickBooksMigrationService
     public function rollbackFullHistory(DataMigrationRun $run): int
     {
         if ($run->status !== DataMigrationStatus::InProgress) {
-            throw new RuntimeException('Can only roll back a full-history import while the migration is in progress.');
+            throw new RuntimeException(__('Can only roll back a full-history import while the migration is in progress.'));
         }
 
         if ($run->company->lock_date !== null) {
-            throw new RuntimeException('Cannot roll back: the company is locked.');
+            throw new RuntimeException(__('Cannot roll back: the company is locked.'));
         }
 
         $companyId = (int) $run->company->id;

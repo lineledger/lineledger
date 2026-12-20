@@ -10,12 +10,12 @@ class AlreadyPostedException extends RuntimeException implements ClientSafeExcep
 {
     public static function for(int $entryId): self
     {
-        return new self("Journal entry #{$entryId} is already posted; corrections must be made via void/reverse.");
+        return new self(__('Journal entry #:id is already posted; corrections must be made via void/reverse.', ['id' => $entryId]));
     }
 
     public function clientSafeMessage(): string
     {
-        return 'This document is already posted; corrections must be made via void or reverse.';
+        return __('This document is already posted; corrections must be made via void or reverse.');
     }
 
     public function problemType(): ProblemType

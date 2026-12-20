@@ -105,7 +105,7 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
         $this->company = $company;
 
         if ($salesOrder && $salesOrder->exists) {
-            abort_unless($salesOrder->effectiveStatus()->isEditable(), 403, 'This sales order can no longer be edited.');
+            abort_unless($salesOrder->effectiveStatus()->isEditable(), 403, __('This sales order can no longer be edited.'));
 
             $this->salesOrder = $salesOrder->load('lines');
             $this->contact_id = $salesOrder->contact_id;
@@ -567,7 +567,7 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
             <flux:select wire:model="terms_id" :label="__('Terms')">
                 <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                 @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                 @endforeach
             </flux:select>
 

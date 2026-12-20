@@ -45,7 +45,7 @@ final class PostCustomerOpeningBalance
     public function handle(Contact $contact, int $amountCents, CarbonImmutable $asOf, ?string $invoiceNo = null): Invoice
     {
         if ($amountCents <= 0) {
-            throw new InvalidArgumentException('Opening balance must be greater than zero.');
+            throw new InvalidArgumentException(__('Opening balance must be greater than zero.'));
         }
 
         return DB::transaction(function () use ($contact, $amountCents, $asOf, $invoiceNo): Invoice {
@@ -56,11 +56,11 @@ final class PostCustomerOpeningBalance
             $invoiceNo = OpeningDocumentNumber::normalize($invoiceNo);
 
             if (OpeningDocumentNumber::isTooLong($invoiceNo)) {
-                throw new RuntimeException('Invoice number is too long — '.OpeningDocumentNumber::MAX_LENGTH.' characters maximum.');
+                throw new RuntimeException(__('Invoice number is too long — :max characters maximum.', ['max' => OpeningDocumentNumber::MAX_LENGTH]));
             }
 
             if ($invoiceNo !== null && $this->numbers->isTaken($company, Invoice::class, 'invoice_no', $invoiceNo)) {
-                throw new RuntimeException("Invoice number {$invoiceNo} is already in use.");
+                throw new RuntimeException(__('Invoice number :number is already in use.', ['number' => $invoiceNo]));
             }
 
             $invoice = Invoice::create([

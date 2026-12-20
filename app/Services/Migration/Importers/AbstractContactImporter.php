@@ -84,7 +84,7 @@ abstract class AbstractContactImporter implements Importer
                 $rowNum = $i + 2; // +1 for 1-based, +1 for header
 
                 if (! $row['display_name']) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'display_name is required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('display_name is required.')];
 
                     continue;
                 }
@@ -158,7 +158,7 @@ abstract class AbstractContactImporter implements Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 
@@ -203,7 +203,7 @@ abstract class AbstractContactImporter implements Importer
             }
 
             if ($cols === null) {
-                throw new \RuntimeException('Could not find a header row. Use the template columns (display_name, …) or a QuickBooks "Customer List" / "Vendor List" export (with a Customer or Vendor column).');
+                throw new \RuntimeException(__('Could not find a header row. Use the template columns (display_name, …) or a QuickBooks "Customer List" / "Vendor List" export (with a Customer or Vendor column).'));
             }
 
             $base = array_fill_keys($this->templateHeaders(), null);

@@ -60,7 +60,7 @@ class OpeningVendorBalancesCsvImporter implements CompanyCsvImporter, HasOptiona
         $state = OpeningBalanceState::for($company);
 
         if (! $state) {
-            return new ImportResult($dryRun, [], [['row' => 0, 'message' => 'Open the Opening Balances workspace first.']]);
+            return new ImportResult($dryRun, [], [['row' => 0, 'message' => __('Open the Opening Balances workspace first.')]]);
         }
 
         try {
@@ -87,7 +87,7 @@ class OpeningVendorBalancesCsvImporter implements CompanyCsvImporter, HasOptiona
             $balance = CsvParser::parseCents($row['balance'], $mark);
 
             if (! $name || $balance === null) {
-                $errors[] = ['row' => $rowNum, 'message' => CsvParser::unreadable($row, ['balance' => $balance]) ?? 'vendor_display_name and balance are required.'];
+                $errors[] = ['row' => $rowNum, 'message' => CsvParser::unreadable($row, ['balance' => $balance]) ?? __('vendor_display_name and balance are required.')];
 
                 continue;
             }
@@ -95,13 +95,13 @@ class OpeningVendorBalancesCsvImporter implements CompanyCsvImporter, HasOptiona
             $contact = $contacts->get($name);
 
             if (! $contact) {
-                $errors[] = ['row' => $rowNum, 'message' => "Vendor '{$name}' not found. Create vendors before importing balances."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Vendor \':name\' not found. Create vendors before importing balances.', ['name' => $name])];
 
                 continue;
             }
 
             if (isset($accepted[$contact->id])) {
-                $errors[] = ['row' => $rowNum, 'message' => "Vendor '{$name}' appears more than once."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Vendor \':name\' appears more than once.', ['name' => $name])];
 
                 continue;
             }
@@ -109,7 +109,7 @@ class OpeningVendorBalancesCsvImporter implements CompanyCsvImporter, HasOptiona
             $documentNo = OpeningDocumentNumber::normalize($row['document_no'] ?? null);
 
             if (OpeningDocumentNumber::isTooLong($documentNo)) {
-                $errors[] = ['row' => $rowNum, 'message' => 'document_no is longer than '.OpeningDocumentNumber::MAX_LENGTH.' characters.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('document_no is longer than :max characters.', ['max' => OpeningDocumentNumber::MAX_LENGTH])];
 
                 continue;
             }
@@ -143,7 +143,7 @@ class OpeningVendorBalancesCsvImporter implements CompanyCsvImporter, HasOptiona
                 }
             });
         } catch (Throwable $e) {
-            $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+            $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
         }
 
         return new ImportResult($dryRun, $preview, $errors, [], $summary);

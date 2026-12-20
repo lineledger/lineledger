@@ -113,8 +113,8 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
         $this->company = $company;
 
         if ($receipt && $receipt->exists) {
-            abort_if($receipt->status === ReceiptStatus::Void, 403, 'Voided receipts cannot be edited.');
-            abort_if($receipt->isRefund(), 403, 'A refund can\'t be edited. Remove it and record it again.');
+            abort_if($receipt->status === ReceiptStatus::Void, 403, __('Voided receipts cannot be edited.'));
+            abort_if($receipt->isRefund(), 403, __('A refund can\'t be edited. Remove it and record it again.'));
 
             // A payment received on an invoice (its Payment line) is edited on the invoice.
             if ($receipt->isFromInvoicePaymentLine()) {

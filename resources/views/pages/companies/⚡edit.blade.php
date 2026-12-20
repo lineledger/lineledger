@@ -710,7 +710,9 @@ new class extends Component
     #[Computed]
     public function currencyOptions(): array
     {
-        $options = Currency::selectable();
+        $options = collect(Currency::selectable())
+            ->map(fn (string $label, string $code): string => $code.' — '.Currency::name($code))
+            ->all();
         $current = mb_strtoupper((string) $this->companyModel->currency_code);
 
         if ($current !== '' && ! isset($options[$current])) {
@@ -800,7 +802,7 @@ new class extends Component
                                     <flux:select wire:model="region" :label="$jurisdiction->regionLabel()" data-test="company-region-select">
                                         <flux:select.option value="">{{ __('—') }}</flux:select.option>
                                         @foreach ($regionOptions as $code => $name)
-                                            <flux:select.option value="{{ $code }}">{{ $name }}</flux:select.option>
+                                            <flux:select.option value="{{ $code }}">{{ \App\Support\Locales::name($name) }}</flux:select.option>
                                         @endforeach
                                     </flux:select>
                                 @else

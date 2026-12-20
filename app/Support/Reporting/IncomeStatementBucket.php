@@ -45,9 +45,9 @@ class IncomeStatementBucket
     public static function labels(): array
     {
         return [
-            'income' => 'Income',
-            'cogs' => 'Cost of Goods Sold',
-            'expense' => 'Expenses',
+            'income' => __('Income'),
+            'cogs' => __('Cost of Goods Sold'),
+            'expense' => __('Expenses'),
         ];
     }
 }

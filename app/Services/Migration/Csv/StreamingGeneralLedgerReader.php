@@ -48,7 +48,7 @@ class StreamingGeneralLedgerReader
         return match ($format) {
             self::FORMAT_CSV => $this->readCsv($path),
             self::FORMAT_IIF => $this->readIif($path),
-            default => throw new RuntimeException("Unsupported source format '{$format}'."),
+            default => throw new RuntimeException(__('Unsupported source format \':format\'.', ['format' => $format])),
         };
     }
 
@@ -253,7 +253,7 @@ class StreamingGeneralLedgerReader
                         break;
                     case 'TRNS':
                         if ($trnsCols === null) {
-                            throw new RuntimeException('IIF file has a TRNS row before its !TRNS header.');
+                            throw new RuntimeException(__('IIF file has a TRNS row before its !TRNS header.'));
                         }
                         $current = [
                             'key' => $this->cell($cells, $trnsCols, 'TRNSID') ?? '',

@@ -18,6 +18,7 @@ use App\Models\Member;
 use App\Models\RecurringDocument;
 use App\Scopes\CompanyScope;
 use App\Services\Posting\InvoicePoster;
+use App\Support\Locales;
 use App\Support\Mail\Recipients;
 use App\Support\Security\SensitiveFeatureGate;
 use Carbon\CarbonImmutable;
@@ -93,13 +94,16 @@ class RecurringDocumentGenerator
 
             $company = Company::query()->findOrFail($doc->company_id);
 
-            $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($doc));
+            $reason = $this->withCompany($company, fn (): ?string => Locales::using('en', fn (): ?string => $this->blockingReason($doc)));
             if ($reason !== null) {
                 $this->pause($company, $doc, $reason);
 
                 return;
             }
 
+            // The books' refusals are kept, so they are raised in the language
+            // the organization shares, not the worker's.
+            $language = Locales::forDocument(null, $company);
             $iterations = 0;
             $ownersKnow = $doc->refusedDrafts()->exists();
 
@@ -117,11 +121,11 @@ class RecurringDocumentGenerator
                 $date = CarbonImmutable::parse($doc->next_run_date->toDateString());
 
                 try {
-                    $created->push(DB::transaction(fn (): Invoice|Bill => $this->generateStep($doc, $company, $date)));
+                    $created->push(Locales::using($language, fn (): Invoice|Bill => DB::transaction(fn (): Invoice|Bill => $this->generateStep($doc, $company, $date))));
                 } catch (Throwable $e) {
                     // The draft could not be built. The date stays due, so it is
                     // generated once the schedule is fixed and resumed.
-                    $reason = ScheduleRefusal::reasonOrThrow($e);
+                    $reason = ScheduleRefusal::storedReasonOrThrow($e, $language);
                     $doc->refresh();
                     $this->pause($company, $doc, $reason);
 
@@ -159,7 +163,7 @@ class RecurringDocumentGenerator
             $doc = $this->lockFresh($document);
 
             if ($doc === null || ! $doc->is_active) {
-                throw new RuntimeException('This recurring schedule is paused or ended.');
+                throw new RuntimeException(__('This recurring schedule is paused or ended.'));
             }
 
             $company = Company::query()->findOrFail($doc->company_id);
@@ -280,10 +284,12 @@ class RecurringDocumentGenerator
      */
     protected function autoPost(Company $company, Invoice $invoice): void
     {
+        $language = Locales::forDocument(null, $company);
+
         try {
-            $this->withCompany($company, fn () => app(InvoicePoster::class)->post($invoice));
+            $this->withCompany($company, fn () => Locales::using($language, fn () => app(InvoicePoster::class)->post($invoice)));
         } catch (Throwable $e) {
-            $reason = ScheduleRefusal::reasonOrThrow($e);
+            $reason = ScheduleRefusal::storedReasonOrThrow($e, $language);
             // The poster's transaction was rolled back; so is what it left on the model.
             $invoice->refresh();
             $invoice->forceFill(['auto_post_problem' => $reason])->save();
@@ -393,14 +399,14 @@ class RecurringDocumentGenerator
         // matches the schedule's own tenant, so it never hides a live reference.
         $contact = Contact::query()->find($doc->contact_id);
         if ($contact === null) {
-            return 'The linked contact no longer exists.';
+            return __('The linked contact no longer exists.');
         }
 
         $accountIds = $doc->lines->pluck('account_id')->filter()->unique();
         $foundIds = Account::query()->whereIn('id', $accountIds)->pluck('id');
 
         if ($foundIds->count() !== $accountIds->count()) {
-            return 'A line account no longer exists.';
+            return __('A line account no longer exists.');
         }
 
         return null;

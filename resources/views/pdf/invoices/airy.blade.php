@@ -173,7 +173,7 @@
                         <tr><td class="k label">{{ __('Due date') }}</td><td>{{ \App\Support\Locales::formatDate($invoice->due_date, $dateFormat) }}</td></tr>
                     @endif
                     @if ($invoice->terms)
-                        <tr><td class="k label">{{ __('Terms') }}</td><td>{{ $invoice->terms->name }}</td></tr>
+                        <tr><td class="k label">{{ __('Terms') }}</td><td>{{ \App\Support\Locales::name($invoice->terms->name) }}</td></tr>
                     @endif
                     @if (filled($invoice->customer_po))
                         <tr><td class="k label">{{ __('P.O. #') }}</td><td>{{ $invoice->customer_po }}</td></tr>

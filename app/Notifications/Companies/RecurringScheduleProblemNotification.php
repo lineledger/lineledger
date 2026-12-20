@@ -7,6 +7,7 @@ use App\Models\RecurringDocument;
 use App\Models\RecurringJournalEntry;
 use App\Services\Recurring\ScheduleProblemAlert;
 use App\Support\Http\CanonicalUrl;
+use App\Support\Locales;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -62,7 +63,7 @@ class RecurringScheduleProblemNotification extends Notification implements Shoul
             ->line($this->paused
                 ? __('The schedule ":name" at :company could not create its next document, so it was paused.', $values)
                 : trans_choice('The schedule ":name" at :company created an invoice but could not post it, so the invoice was left as a draft. It has not been sent to the customer.|The schedule ":name" at :company created :count invoices but could not post them, so they were left as drafts. They have not been sent to the customer.', $this->drafts, $values))
-            ->line(__('Reason: :reason', ['reason' => $this->reason]))
+            ->line(__('Reason: :reason', ['reason' => Locales::name($this->reason)]))
             ->line($this->paused
                 ? __('Your other schedules carried on. Fix the cause, then resume the schedule: it creates what it missed on its next run.')
                 : trans_choice('Your other schedules carried on. Fix the cause, then post the draft. You get no more emails about this schedule while the draft is waiting.|Your other schedules carried on. Fix the cause, then post the drafts. You get no more emails about this schedule while a draft is waiting.', $this->drafts))

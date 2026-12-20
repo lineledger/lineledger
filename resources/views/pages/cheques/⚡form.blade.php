@@ -669,7 +669,7 @@ new #[Title('Cheque')] class extends Component
 
         $label = $this->company->jurisdiction->cheque('singular');
 
-        Flux::toast(variant: 'success', text: $wasPosted ? $label.' updated.' : $label.' posted.');
+        Flux::toast(variant: 'success', text: $wasPosted ? __(':cheque updated.', ['cheque' => $label]) : __(':cheque posted.', ['cheque' => $label]));
         $this->redirectRoute('cheques.show', ['company' => $this->company->slug, 'cheque' => $this->cheque->id], navigate: true);
     }
 

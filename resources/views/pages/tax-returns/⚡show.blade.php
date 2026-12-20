@@ -214,7 +214,7 @@ new #[Title('Tax return')] class extends Component {
                 @switch($taxReturn->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('filed') <flux:badge color="blue">{{ __('Filed') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\TaxReturnStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($taxReturn->filing_reference)
@@ -351,7 +351,7 @@ new #[Title('Tax return')] class extends Component {
                                 {{ $line['entry_no'] }}
                             @endif
                         </td>
-                        <td class="px-4 py-2">{{ $line['doc_label'] }}</td>
+                        <td class="px-4 py-2">{{ \App\Support\Translation\RecordCopy::taxDocument($line['doc_label']) }}</td>
                         <td class="px-4 py-2">
                             <x-tax-return.bucket-badge :bucket="$line['bucket']" />
                             @if (FlatRateTreatment::tryFrom((string) ($line['scheme'] ?? ''))?->isOutside())
@@ -462,7 +462,7 @@ new #[Title('Tax return')] class extends Component {
                                     @switch($payment->status->value)
                                         @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                                         @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
-                                        @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                        @case('void') <flux:badge color="zinc">{{ \App\Enums\TaxReturnPaymentStatus::Void->label() }}</flux:badge> @break
                                     @endswitch
                                 </td>
                             </tr>
