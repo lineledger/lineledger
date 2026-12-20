@@ -6,6 +6,7 @@ import {
     formatAmount,
     isAmountExpression,
     roundHalfUp,
+    withDecimalPoints,
 } from '../../resources/js/amount-expression.js';
 
 const plain = (input, decimals = 2) => evaluateAmountExpression(input, decimals)?.plain;
@@ -191,4 +192,34 @@ test('operand rows keep typed precision without padding past 2dp', () => {
 test('operator glyphs per row', () => {
     assert.deepEqual(ops('2+3*4'), ['', '+', '×']);
     assert.deepEqual(ops('10-2/5'), ['', '−', '÷']);
+});
+
+// --- decimal commas --------------------------------------------------------------
+
+for (const [input, expected] of [
+    ['50,00+10', '60.00'],
+    ['1234,56*2', '2469.12'],
+    ['1 234,56+1', '1235.56'],
+    ['1\u202f234,56+1', '1235.56'],
+    ['1.234,56+1', '1235.56'],
+    ['100-12,5', '87.50'],
+    ['-12,50*2', '-25.00'],
+    ['1,234+1', '1235.00'],
+    ['1,234,567.89+1', '1234568.89'],
+]) {
+    test(`decimal comma: ${input} = ${expected}`, () => {
+        assert.equal(plain(input), expected);
+    });
+}
+
+for (const input of ['1,234,56+1', '1,2345+1', '12,34,567+1']) {
+    test(`a comma that separates neither thousands nor cents is not a number: ${input}`, () => {
+        assert.equal(evaluateAmountExpression(input), null);
+    });
+}
+
+test('a pasted amount keeps its decimals', () => {
+    assert.equal(withDecimalPoints('50,00 $'), '50.00$');
+    assert.equal(withDecimalPoints('$1,234.56'), '$1234.56');
+    assert.equal(withDecimalPoints('CA$50,00'), 'CA$50.00');
 });

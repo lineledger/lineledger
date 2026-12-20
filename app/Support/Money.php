@@ -30,8 +30,8 @@ final readonly class Money implements Stringable
     }
 
     /**
-     * Parse a decimal string like "1,234.56" or "1234.56" into cents. A bare
-     * fraction such as ".05" is accepted (people type cents that way), so the
+     * Parse a decimal string like "1,234.56", "1234.56" or "1 234,56" into cents.
+     * A bare fraction such as ".05" is accepted (people type cents that way), so the
      * only shapes rejected are non-numeric text, a trailing dot, and more than
      * two decimals.
      * Two-decimal currencies only (covers CAD/USD/EUR/GBP and most). For
@@ -51,7 +51,7 @@ final readonly class Money implements Stringable
      */
     public static function tryFromString(string $value, string $currency = 'CAD'): ?self
     {
-        $clean = preg_replace('/[\s,]/', '', trim($value));
+        $clean = self::withDecimalPoint($value);
 
         if ($clean === null || $clean === '' || ! preg_match('/^-?(\d+(\.\d{1,2})?|\.\d{1,2})$/', $clean)) {
             return null;
@@ -67,6 +67,29 @@ final readonly class Money implements Stringable
         $cents = ((int) $whole) * 100 + (int) $fraction;
 
         return new self($negative ? -$cents : $cents, $currency);
+    }
+
+    /**
+     * The amount without spaces or thousands separators, its decimals after a
+     * point. A comma with one or two digits after it is a decimal comma, as in
+     * "50,00" or "1 234,56": thousands always come in threes, so it can't be
+     * anything else. "1,234" is a thousand, in every language. Null when a comma
+     * is neither. resources/js/amount-expression.js reads amounts the same way.
+     */
+    private static function withDecimalPoint(string $value): ?string
+    {
+        // French groups thousands with a no-break or narrow no-break space.
+        $clean = preg_replace('/[\s\x{00A0}\x{202F}]/u', '', $value);
+
+        if ($clean === null) {
+            return null;
+        }
+
+        if (preg_match('/^(-?(?:\d*|\d{1,3}(?:\.\d{3})+)),(\d{1,2})$/', $clean, $parts) === 1) {
+            return str_replace('.', '', $parts[1]).'.'.$parts[2];
+        }
+
+        return preg_match('/,(?!\d{3}(?!\d))/', $clean) === 1 ? null : str_replace(',', '', $clean);
     }
 
     public function add(self $other): self
