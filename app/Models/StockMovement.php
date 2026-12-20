@@ -21,7 +21,7 @@ use RuntimeException;
     'qty_change', 'unit_cost_cents', 'total_cost_cents',
     'source_type', 'source_id', 'source_line_id',
     'journal_entry_id', 'reversal_of_movement_id',
-    'inventory_account_id', 'cogs_account_id',
+    'inventory_account_id', 'cogs_account_id', 'item_account_id',
     'consumed_layers', 'notes',
 ])]
 class StockMovement extends Model
@@ -58,10 +58,47 @@ class StockMovement extends Model
     }
 
     /**
-     * Write the movement that undoes this one, dated and described like
-     * itself unless $ctx says otherwise.
+     * The inventory account the value of this stock went into or came out of:
+     * the one it was posted to, unless `item_account_id` says otherwise. A
+     * movement from before 1.6.0 went by the account its item had.
      */
-    public function writeReversal(?MovementContext $ctx = null): self
+    public function valueAccount(int $itemHasNow): int
+    {
+        return (int) ($this->item_account_id ?? $this->inventory_account_id ?? $itemHasNow);
+    }
+
+    /**
+     * Write a movement of an item.
+     *
+     * @param  list<array<string, mixed>>|null  $consumedLayers  the FIFO layers a sale took its units from
+     */
+    public static function write(Item $item, string $qty, int $unitCostCents, int $totalCostCents, MovementContext $ctx, ?array $consumedLayers = null): self
+    {
+        return self::create([
+            'company_id' => $item->company_id,
+            'item_id' => $item->id,
+            'movement_date' => $ctx->movementDate->toDateString(),
+            'qty_change' => $qty,
+            'unit_cost_cents' => $unitCostCents,
+            'total_cost_cents' => $totalCostCents,
+            'source_type' => $ctx->sourceType,
+            'source_id' => $ctx->sourceId,
+            'source_line_id' => $ctx->sourceLineId,
+            'journal_entry_id' => $ctx->journalEntryId,
+            'inventory_account_id' => $ctx->accounts?->inventory ?: null,
+            'cogs_account_id' => $ctx->accounts?->cogs ?: null,
+            'consumed_layers' => $consumedLayers,
+            'notes' => $ctx->notes,
+        ]);
+    }
+
+    /**
+     * Write the movement that undoes this one, dated and described like
+     * itself unless $ctx says otherwise. $accounts are the document's, for a
+     * movement from before 1.6.0, which didn't keep them: its reversal does,
+     * so that only the older version's own movements go without.
+     */
+    public function writeReversal(?MovementContext $ctx = null, ?StockAccounts $accounts = null): self
     {
         // Undoing the same movement twice would count its stock twice.
         if (self::withoutGlobalScopes()->where('item_id', $this->item_id)->where('reversal_of_movement_id', $this->id)->exists()) {
@@ -79,8 +116,8 @@ class StockMovement extends Model
             'source_id' => $ctx->sourceId ?? $this->source_id,
             'source_line_id' => $ctx->sourceLineId ?? $this->source_line_id,
             'journal_entry_id' => $ctx->journalEntryId ?? $this->journal_entry_id,
-            'inventory_account_id' => $this->inventory_account_id,
-            'cogs_account_id' => $this->cogs_account_id,
+            'inventory_account_id' => $this->inventory_account_id ?? ($accounts?->inventory ?: null),
+            'cogs_account_id' => $this->cogs_account_id ?? ($this->inventory_account_id === null ? $accounts?->cogs ?: null : null),
             'reversal_of_movement_id' => $this->id,
             'notes' => $ctx->notes ?? "Reversal of movement {$this->id}",
         ]);

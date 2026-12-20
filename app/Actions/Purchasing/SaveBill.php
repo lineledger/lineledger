@@ -11,6 +11,7 @@ use App\Models\Contact;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Inventory\LinesBeforeEdit;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Tax\TaxAgencyGuard;
@@ -130,6 +131,7 @@ final class SaveBill
             // Subtotal, Discount and Payment items belong to sales forms only.
             app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
 
+            app(LinesBeforeEdit::class)->note($bill);
             $bill->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $bill->wasRecentlyCreated) {

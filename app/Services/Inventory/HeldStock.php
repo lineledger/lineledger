@@ -19,12 +19,20 @@ final readonly class HeldStock
      * @param  list<int>  $itemIds  items the document has moved
      * @param  array<int, StockAccounts>  $accounts  item id => the accounts the document posted it to
      * @param  array<int, StockMovement>  $kept  line id => the movement it keeps, for lines whose stock doesn't change
+     * @param  list<int>  $neverMoved  items the document was posted with before they were tracked
      */
     public function __construct(
         private array $itemIds = [],
         private array $accounts = [],
         private array $kept = [],
+        private array $neverMoved = [],
     ) {}
+
+    /** @param  array<int, StockAccounts>  $accounts */
+    public function with(array $accounts): self
+    {
+        return new self($this->itemIds, $accounts, $this->kept, $this->neverMoved);
+    }
 
     /**
      * The accounts to post an item's stock to: the ones the document already
@@ -39,12 +47,17 @@ final readonly class HeldStock
     /**
      * Whether a line moves stock: its item is tracked, or the document already
      * holds stock of it. Without the second, editing a document from before an
-     * item stopped being tracked would leave that stock with no document.
+     * item stopped being tracked would leave that stock with no document. And
+     * one from before its item was tracked never moved its stock: an edit
+     * doesn't either, or a memo fix would count those units a second time.
      */
     public function covers(BillLine|InvoiceLine|SalesReceiptLine $line): bool
     {
-        return $line->item !== null
-            && ($line->item->track_inventory || in_array((int) $line->item_id, $this->itemIds, true));
+        if ($line->item === null || in_array((int) $line->item_id, $this->itemIds, true)) {
+            return $line->item !== null;
+        }
+
+        return $line->item->track_inventory && ! in_array((int) $line->item_id, $this->neverMoved, true);
     }
 
     public function keeps(InvoiceLine|SalesReceiptLine $line): bool

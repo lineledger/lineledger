@@ -483,6 +483,7 @@ final class RowTransformer
             'reversal_of_movement_id' => 'stock_movements',
             'inventory_account_id' => 'accounts',
             'cogs_account_id' => 'accounts',
+            'item_account_id' => 'accounts',
         ],
         'stock_layers' => [
             'item_id' => 'items',

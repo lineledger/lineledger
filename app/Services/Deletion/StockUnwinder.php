@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\Item;
 use App\Models\StockMovement;
 use App\Services\Inventory\InventoryCostingFactory;
+use App\Services\Inventory\StockAccounts;
 use App\Services\Inventory\WeightedAverageCostingService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -37,7 +38,7 @@ final class StockUnwinder
      */
     public function blockers(Company $company, array $entryIds, string $noun): array
     {
-        $own = $this->movements($company, $entryIds)->get(['id', 'item_id', 'movement_date', 'qty_change', 'reversal_of_movement_id']);
+        $own = $this->movements($company, $entryIds)->get();
 
         $blockers = [];
 
@@ -63,6 +64,15 @@ final class StockUnwinder
                 continue;
             }
 
+            if ($item !== null && $this->accountChanged($item, $moves)) {
+                $blockers[] = new DeletionBlocker(__('The inventory account of :item has changed since this :document was posted, and only a void moves the value of its stock to the new one. So it can be voided, but not deleted.', [
+                    'item' => $item->name,
+                    'document' => $noun,
+                ]));
+
+                continue;
+            }
+
             // What the document still brings in: nothing once it is voided. On
             // hand can only fall short of it for an item an older version let
             // go below zero.
@@ -77,6 +87,22 @@ final class StockUnwinder
     }
 
     /**
+     * Whether deleting these movements would leave value in an inventory
+     * account the item had before: they brought it in or took it out there, or
+     * moved it to the item's new account when they were undone.
+     *
+     * @param  Collection<int, StockMovement>  $movements
+     */
+    private function accountChanged(Item $item, Collection $movements): bool
+    {
+        $now = StockAccounts::inventoryOf($item);
+
+        return $this->inEffect($movements)
+            ->groupBy(fn (StockMovement $m): int => $m->valueAccount($now))
+            ->contains(fn (Collection $ofAccount, int $accountId): bool => $accountId !== $now && (int) $ofAccount->sum('total_cost_cents') !== 0);
+    }
+
+    /**
      * The quantity these movements come to, leaving out the ones that were
      * undone, whether once or, by an older version, twice.
      *
@@ -84,11 +110,18 @@ final class StockUnwinder
      */
     private function stillBringsIn(Collection $movements): float
     {
+        return (float) $this->inEffect($movements)->sum(fn (StockMovement $m): float => (float) $m->qty_change);
+    }
+
+    /**
+     * @param  Collection<int, StockMovement>  $movements
+     * @return Collection<int, StockMovement>
+     */
+    private function inEffect(Collection $movements): Collection
+    {
         $undone = $movements->pluck('reversal_of_movement_id')->filter()->all();
 
-        return (float) $movements
-            ->filter(fn (StockMovement $m): bool => $m->reversal_of_movement_id === null && ! in_array($m->id, $undone, true))
-            ->sum(fn (StockMovement $m): float => (float) $m->qty_change);
+        return $movements->filter(fn (StockMovement $m): bool => $m->reversal_of_movement_id === null && ! in_array($m->id, $undone, true));
     }
 
     /**

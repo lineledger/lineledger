@@ -191,7 +191,7 @@ class BillPoster
             $oldAccountIds = $entry->lines->pluck('account_id')->all();
 
             // What the bill brought into stock, to compare with what it brings now.
-            $held = $this->stock->held($bill->company, $entry);
+            $held = $this->stock->held($bill->company, $entry, $this->charges($bill), $bill->isForeignCurrency());
             $oldLines = $entry->lines;
 
             $entry->forceFill([
@@ -548,6 +548,27 @@ class BillPoster
         }
 
         return $receipts;
+    }
+
+    /**
+     * Everything the bill posts, in its own currency: each line to the account
+     * typed on it, the tax that can be claimed back, and the payable.
+     *
+     * @return list<array{line: BillLine|null, account_id: int, part: string, cents: int}>
+     */
+    protected function charges(Bill $bill): array
+    {
+        $charges = [['line' => null, 'account_id' => (int) $this->controlAccount($bill)->id, 'part' => DocumentStock::WHOLE_DOCUMENT, 'cents' => -(int) $bill->total_cents]];
+
+        foreach ($this->recoverableTaxByPayableAccount($bill) as $accountId => $cents) {
+            $charges[] = ['line' => null, 'account_id' => $accountId, 'part' => DocumentStock::WHOLE_DOCUMENT, 'cents' => $cents];
+        }
+
+        foreach ($bill->lines as $line) {
+            $charges[] = ['line' => $line, 'account_id' => (int) $line->account_id, 'part' => DocumentStock::part($line), 'cents' => $this->lineCost($line)];
+        }
+
+        return $charges;
     }
 
     /**

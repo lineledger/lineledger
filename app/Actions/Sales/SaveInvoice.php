@@ -9,6 +9,7 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\PaymentTerm;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Inventory\LinesBeforeEdit;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Tax\TaxAgencyGuard;
@@ -136,6 +137,7 @@ final class SaveInvoice
                 ]);
             }
 
+            app(LinesBeforeEdit::class)->note($invoice);
             $invoice->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $invoice->wasRecentlyCreated) {

@@ -6,6 +6,7 @@ use App\Enums\AccountSubtype;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\TaxAgency;
+use App\Services\Inventory\ItemInventoryAccount;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -162,6 +163,17 @@ class SystemAccountMapper
                 }
 
                 $chosen->save();
+
+                if ($roleKey === 'inventory' && $company->default_inventory_asset_account_id !== null) {
+                    $inventoryAccount = app(ItemInventoryAccount::class);
+
+                    // Items with stock keep the account its value is in.
+                    foreach ($inventoryAccount->heldByDefault($company, (int) $chosen->getKey()) as $item) {
+                        $item->update(['inventory_asset_account_id' => $company->default_inventory_asset_account_id]);
+                    }
+
+                    $inventoryAccount->changeDefault($company, (int) $chosen->getKey());
+                }
 
                 if ($role->companyColumn !== null) {
                     $company->forceFill([$role->companyColumn => $chosen->getKey()])->saveQuietly();

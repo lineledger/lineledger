@@ -2503,14 +2503,16 @@ Three consequences worth designing around:
   with `422 insufficient-stock` once the stock is needed elsewhere: under FIFO when any of
   it has been sold, under weighted average when less than that is left on hand. The same
   goes for voiding a stock adjustment. Void the sales that used it first.
-- **An item with stock on hand keeps its type (since 1.6.0).** `PUT /items/{id}` with
-  another `type`, or with `track_inventory: false`, is a `422 validation-failed` until its
-  stock is zero.
-- **An item's inventory account is fixed once stock is posted to it (since 1.6.0).** Another
-  `inventory_asset_account_id` is a `422 validation-failed`, at zero on hand too: the
-  documents already posted keep the old account. `cogs_account_id` can change. An update
-  that leaves them out keeps them, and so does one that stops tracking the item. Both are
-  required when you send `track_inventory: true`.
+- **A bill or sale from before its item was tracked stays out of stock (since 1.6.0).** An
+  edit doesn't start moving stock for a line's item that was on the document already.
+- **An item with stock on hand keeps its type and its inventory account (since 1.6.0).**
+  `PUT /items/{id}` with another `type`, `track_inventory: false` or another
+  `inventory_asset_account_id` is a `422 validation-failed` until its stock is zero.
+  Documents posted before a change keep the old account; when one is voided or edited, the
+  value of the units that come back is moved to the new account on the document's own
+  entry. Such a document can be voided, not deleted. `cogs_account_id` can always change.
+  An update that leaves the two accounts out keeps them, and so does one that stops
+  tracking the item. Both are required when you send `track_inventory: true`.
 - **A record open in the web app is off-limits.** While a member is editing an
   invoice, contact, account, … in LineLedger, writes to that record through the API
   return `423` with a `Retry-After` header. Reads and creates are never affected.

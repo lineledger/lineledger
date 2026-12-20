@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\SalesReceipt;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Inventory\LinesBeforeEdit;
 use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptRowLocks;
@@ -136,6 +137,7 @@ final class SaveSalesReceipt
                 ]);
             }
 
+            app(LinesBeforeEdit::class)->note($receipt);
             $receipt->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $receipt->wasRecentlyCreated) {
