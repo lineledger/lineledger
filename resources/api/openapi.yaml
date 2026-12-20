@@ -4352,17 +4352,26 @@ components:
         description: { type: [string, "null"] }
         quantity: { type: string, description: "Decimal quantity as a string." }
         unit_price_cents: { type: integer }
+        line_discount_pct: { type: [string, "null"], description: "The line's discount as a percentage, a decimal string such as \"10.0000\"; null when the line has none." }
+        line_discount_cents: { type: integer, description: "The discount taken off quantity × unit price before tax, already out of line_subtotal_cents: what line_discount_pct works out to. 0 when there is none." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"] }
         line_subtotal_cents: { type: integer }
         line_tax_cents: { type: integer }
         secondary_tax_cents: { type: integer }
+        tax_override_cents: { type: [integer, "null"], description: "The tax for tax_code_id as it was typed from the vendor's bill, used in place of the amount worked out from the rate; null when it was worked out. Send it back with the line and the line keeps exactly this tax. line_tax_cents is the same amount, or the business share of it with business_use_percent." }
+        secondary_tax_override_cents: { type: [integer, "null"], description: "The same for secondary_tax_code_id." }
         line_total_cents: { type: integer }
         business_use_percent: { type: [string, "null"], description: "Mixed-use expense: the business share this line books, e.g. \"60.00\". Null when the whole line is business. line_subtotal_cents and the tax amounts are then that share of the bill's figures." }
         full_amount_cents: { type: [integer, "null"], description: "With business_use_percent: the line's subtotal as billed (quantity × price, less any discount), before the share. Null otherwise." }
+        class_id: { type: [integer, "null"], description: "The class the line is tracked under, when the organization uses classes." }
+        location_id: { type: [integer, "null"], description: "The location the line is tracked under, when the organization uses locations." }
     BillLineInput:
       type: object
-      description: A line on a bill or reimbursement. Between 1 and 1000 lines per bill.
+      description: >
+        A line on a bill or reimbursement. Between 1 and 1000 lines per bill. An
+        update replaces the lines, so a field left out of one is cleared. Sent back
+        as it was read, a line keeps its amounts.
       required: [quantity, unit_price_cents, account_id]
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
@@ -4373,6 +4382,12 @@ components:
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
         business_use_percent: { type: [number, string, "null"], description: "Mixed-use expense (e.g. a home phone used 60% for work): above 0 and at most 100. The line books only this share of its subtotal and of each tax, so the input tax credit and the amount owed are prorated too. Expense accounts only, and not on an inventory item (422 otherwise). Null, omitted or 100 books the whole line." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422." }
+        tax_override_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The tax for tax_code_id exactly as the vendor's bill shows it, used in place of the amount LineLedger would work out from the rate. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one); 0 with no tax code is taken as nothing stated and reads back null. The line itself may be 0.00, for a bill of tax alone. With business_use_percent, send the whole bill's tax: the line books its share." }
+        secondary_tax_override_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The tax for secondary_tax_code_id, on the same terms as tax_override_cents." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     BillInput:
       type: object
       required: [contact_id, bill_date, lines]

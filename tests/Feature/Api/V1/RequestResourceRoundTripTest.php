@@ -250,6 +250,12 @@ it('covers every API resource, and reads real rules and real fields', function (
         }
     }
 
+    // So does a bill line, which the web form saves with these.
+    foreach (['line_discount_pct', 'line_discount_cents', 'tax_override_cents', 'secondary_tax_override_cents', 'class_id', 'location_id'] as $field) {
+        expect(roundTripAccepted('Bill'))->toContain("lines.*.{$field}")
+            ->and(roundTripReturned('Bill'))->toContain("lines.*.{$field}");
+    }
+
     // The scan sees nested objects and lines, and would see the bug it was written for.
     expect(roundTripAccepted('Contact'))->toContain('account_no', 'default_expense_account_id', 'billing_address.line1')
         ->and(roundTripReturned('Contact'))->toContain('account_no', 'default_expense_account_id', 'billing_address.line1', 'shipping_address.country')

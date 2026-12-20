@@ -48,15 +48,23 @@ class BillResource extends JsonResource
                 'description' => $line->description,
                 'quantity' => (string) $line->quantity,
                 'unit_price_cents' => (int) $line->unit_price_cents,
+                'line_discount_pct' => $line->line_discount_pct,
+                'line_discount_cents' => (int) $line->line_discount_cents,
                 'tax_code_id' => $line->tax_code_id,
                 'secondary_tax_code_id' => $line->secondary_tax_code_id,
                 'line_subtotal_cents' => (int) $line->line_subtotal_cents,
                 'line_tax_cents' => (int) $line->line_tax_cents,
                 'secondary_tax_cents' => (int) $line->secondary_tax_cents,
+                // As typed on the line, in place of the computed tax: what the bill says,
+                // before any business_use_percent.
+                'tax_override_cents' => $line->tax_override_cents,
+                'secondary_tax_override_cents' => $line->secondary_tax_override_cents,
                 'line_total_cents' => (int) $line->line_total_cents,
                 // Mixed-use expense: the share booked, and the receipt's subtotal it came from.
                 'business_use_percent' => $line->business_use_percent,
                 'full_amount_cents' => $line->full_amount_cents !== null ? (int) $line->full_amount_cents : null,
+                'class_id' => $line->class_id,
+                'location_id' => $line->location_id,
             ])->all(),
             ...$this->versionFields(),
         ];

@@ -266,6 +266,13 @@ The spec also got stricter and more complete. Everything that changed:
   or an amount with no percentage where only a percentage is taken (see the next
   item), is a `422`. See
   [What a sales line carries](#what-a-sales-line-carries).
+- **A bill line's discount, tax, class and location.** Bill lines accept and return
+  `line_discount_pct` / `line_discount_cents`, `tax_override_cents`,
+  `secondary_tax_override_cents`, `class_id` and `location_id`. The web app has always
+  saved these, but the API neither returned nor accepted them, so a bill with a discount
+  or a typed tax amount changed its total, and was posted again at it, when a client read
+  it and sent it back. **If you already send any of these fields**, they were ignored
+  before: they take effect now. See [Bill lines](#bill-lines).
 - **An invoice's discount lowers its tax.** `document_discount_pct` came off an invoice's
   total but not its tax: 1,000.00 less 10% with 13% HST was charged 130.00 of HST
   instead of 117.00. The discount is now shared over the lines and each line's tax worked
@@ -276,8 +283,8 @@ The spec also got stricter and more complete. Everything that changed:
 - **Quantity × unit price is rounded to the cent.** On every document, half a cent rounds
   up (away from zero when it is negative); before, the fraction was dropped, so
   2.5 × 33.33 was 83.32 and is now 83.33. **Check this if you work totals out yourself.**
-  A document saved before keeps its amounts when you send it back: only a line whose
-  quantity or price is new to it is rounded.
+  A document saved before keeps its amounts when you send it back with everything you read:
+  only a line whose quantity or price is new to it is rounded.
 - **Tax as it was charged.** For a sale another system has already taxed, such as an
   online order, invoices, sales receipts and credit memos take the tax as that system
   worked it out. A line's `tax_override_cents` and `secondary_tax_override_cents` are
@@ -2351,13 +2358,30 @@ Quantity × unit price can't come to more than 9,999,999,999.99 on one line, and
 discount or markup percentage can't come to more than 21,474,836.47; either is a
 `422` naming the field.
 
+#### Bill lines
+
+A bill or reimbursement line takes and returns these fields under the same names, and a
+line you send back as you read it keeps its amounts:
+
+- `line_discount_pct`, with `line_discount_cents` the amount it works out to. Only a
+  percentage is taken, as on the web form: an amount with no percentage is a `422`.
+- `tax_override_cents` and `secondary_tax_override_cents`: the tax as the vendor's bill
+  shows it, zero or more, in place of the computed amount. A non-zero amount needs its tax
+  code on the same line. The line may come to 0.00, for a bill of tax alone, such as a
+  customs broker's. With `business_use_percent`, it is the whole bill's tax, and the line
+  books its share.
+- `class_id` and `location_id`.
+
+Leave one out of an update and it is cleared.
+
 ### Recording tax as it was charged
 
 An online shop has already charged its customer by the time the order reaches
 LineLedger. Worked out again from net prices, the tax can land a cent away from what
 the shop charged, and a price that includes tax may have no exact net price to send.
 Invoices, sales receipts and credit memos therefore take the shop's own figures, in
-three fields. Sales orders, and everything on the purchase side, are unchanged.
+three fields. Sales orders don't. A bill takes the tax as the vendor charged it, but no
+prices that include tax: see [Bill lines](#bill-lines).
 
 - **`prices_include_tax`** on the document, default `false`. Each `unit_price_cents`
   is the price the customer paid, tax included. A line's amount (quantity × price,
