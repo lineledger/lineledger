@@ -285,15 +285,16 @@ describe('the transaction history step', function () {
     });
 });
 
-it('imports a QuickBooks item list but for the items priced as a percentage, and names them', function () {
+it('imports a QuickBooks item list but for the rows there is no item for, and names them first', function () {
     $company = ($this->ownedCompany)();
 
     Livewire::test('pages::migration.import', ['company' => $company])
         ->call('jumpTo', 6)
         ->assertSet('stepKey', 'items')
-        ->set('upload', UploadedFile::fake()->createWithContent('items.csv', "name,type,default_price\nConsulting,Service,150.00\nFuel surcharge,Other Charge,5.0%\nLoyalty,Discount,-10.0%\n"))
+        ->set('upload', UploadedFile::fake()->createWithContent('items.csv', "name,type,default_price\nConsulting,Service,150.00\nFuel surcharge,Other Charge,5.0%\nHST,Sales Tax Item,13.0%\nLoyalty,Discount,-10.0%\n"))
         ->call('commitUpload')
         ->assertSee('Fuel surcharge (5.0%)')
+        ->assertSee('HST (Sales Tax Item)')
         ->assertSet('stepKey', 'items')
         ->call('commitUpload')
         ->assertSet('stepKey', 'open_invoices');

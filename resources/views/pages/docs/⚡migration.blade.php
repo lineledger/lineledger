@@ -127,7 +127,7 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
             <li>{{ __('Chart of accounts — optional; add your QuickBooks accounts on top of the seeded chart. Existing codes are skipped and new ones added. In Full transaction history mode, do not skip this if you plan to reconstruct documents.') }}</li>
             <li>{{ __('Control accounts — confirm which accounts act as Accounts Receivable, Accounts Payable, Undeposited Funds, Sales Tax Payable, Employee Reimbursements Payable, Inventory Asset, Cost of Goods Sold, Retained Earnings, and Opening Balance Equity.') }}</li>
             <li>{{ __('Customers and Vendors — import the contact lists.') }}</li>
-            <li>{{ __('Items — Opening balances only, and optional: import products and services with their accounts.') }}</li>
+            <li>{{ __('Items — Opening balances only, and optional: import products and services with their accounts. A QuickBooks item list can keep its own type names. Rows LineLedger has no item for (sales tax items and groups, fixed assets, and anything but a discount with a percentage for its price) are left out and named.') }}</li>
             <li>{{ __('Transaction history — Full transaction history only: replay every transaction as a balanced journal entry, de-duplicated and reconciled for rounding.') }}</li>
             <li>{{ __('Open invoices and Open bills — load the unpaid documents outstanding at the conversion date so you have live AR and AP aging.') }}</li>
             <li>{{ __('Inventory on hand and Fixed assets — Opening balances only: seed stock quantities and costs, and the asset register with cost and accumulated depreciation.') }}</li>
