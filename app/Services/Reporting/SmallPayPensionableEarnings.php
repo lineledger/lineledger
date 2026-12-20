@@ -20,7 +20,9 @@ use Illuminate\Support\Facades\DB;
  * (pay_periods_per_year) and stores the right amount, so only runs without that
  * count are looked at. A pay is left out when its zero has another reason: it is
  * over the exemption, the employee is CPP/QPP exempt or outside the plan's ages,
- * or the year's maximum was already reached.
+ * or the year's maximum was already reached. The exempt switch is the profile's
+ * as it is today, so it doesn't count for an employee with pensionable earnings
+ * posted that year: it was turned on later (an RR-50-V election, say).
  */
 class SmallPayPensionableEarnings
 {
@@ -46,18 +48,17 @@ class SmallPayPensionableEarnings
             ->whereNull('pr.pay_periods_per_year')
             ->where('prl.cpp_pensionable_cents', 0)
             ->where('e.is_pensionable', true)
-            ->where('epp.cpp_exempt', false)
-            ->groupBy('prl.id', 'prl.contact_id', 'prl.province_of_employment', 'pr.id', 'pr.pay_date', 'ps.periods_per_year', 'epp.date_of_birth', 'epp.cpt30_election_date', 'epp.opening_balances_as_of', 'epp.opening_pensionable_cents')
+            ->groupBy('prl.id', 'prl.contact_id', 'prl.province_of_employment', 'pr.id', 'pr.pay_date', 'ps.periods_per_year', 'epp.cpp_exempt', 'epp.date_of_birth', 'epp.cpt30_election_date', 'epp.opening_balances_as_of', 'epp.opening_pensionable_cents')
             ->orderBy('pr.pay_date')
             ->orderBy('pr.id')
-            ->selectRaw('prl.contact_id, prl.province_of_employment AS province, pr.pay_date, ps.periods_per_year AS periods, epp.date_of_birth, epp.cpt30_election_date, epp.opening_balances_as_of, epp.opening_pensionable_cents, SUM(e.amount_cents) AS pensionable')
+            ->selectRaw('prl.contact_id, prl.province_of_employment AS province, pr.pay_date, ps.periods_per_year AS periods, epp.cpp_exempt, epp.date_of_birth, epp.cpt30_election_date, epp.opening_balances_as_of, epp.opening_pensionable_cents, SUM(e.amount_cents) AS pensionable')
             ->get();
 
         if ($pays->isEmpty()) {
             return [];
         }
 
-        $used = DB::table('pay_run_lines as prl')
+        $posted = DB::table('pay_run_lines as prl')
             ->join('pay_runs as pr', 'pr.id', '=', 'prl.pay_run_id')
             ->where('prl.company_id', $company->id)
             ->whereIn('pr.status', self::POSTED)
@@ -69,6 +70,7 @@ class SmallPayPensionableEarnings
             ->map(fn ($cents): int => (int) $cents)
             ->all();
 
+        $used = $posted;
         $missing = [];
 
         foreach ($pays as $pay) {
@@ -78,7 +80,7 @@ class SmallPayPensionableEarnings
             $constants = $this->constants->resolve($province, $payDate);
             $cents = (int) $pay->pensionable;
 
-            $exempt = PensionPlanAges::exempts(
+            $exempt = ((bool) $pay->cpp_exempt && ($posted[$contactId] ?? 0) === 0) || PensionPlanAges::exempts(
                 $payDate,
                 $constants->isQuebec(),
                 $pay->date_of_birth !== null ? CarbonImmutable::parse($pay->date_of_birth) : null,

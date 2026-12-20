@@ -242,9 +242,9 @@ class T4XmlGenerator
                 'given' => CraXml::fit($contact?->first_name, 12),
                 'address' => CraAddress::fromContact($contact),
                 'sin' => $sin,
-                'cpp_exempt' => $profile?->cpp_exempt ? '1' : '0',
-                'ei_exempt' => $profile?->ei_exempt ? '1' : '0',
-                'ppip_exempt' => $province === 'QC' ? ($profile?->qpip_exempt ? '1' : '0') : null,
+                'cpp_exempt' => $this->exemptCode((bool) $profile?->cpp_exempt, $slip, ['box16', 'box16a', 'box17', 'box17a', 'box26']),
+                'ei_exempt' => $this->exemptCode((bool) $profile?->ei_exempt, $slip, ['box18', 'box24']),
+                'ppip_exempt' => $province === 'QC' ? $this->exemptCode((bool) $profile?->qpip_exempt, $slip, ['box55', 'box56']) : null,
                 'province' => $province,
                 'dental' => $dental?->value,
             ];
@@ -262,6 +262,25 @@ class T4XmlGenerator
         }
 
         return ['records' => $records, 'totals' => $totals, 'errors' => $errors, 'warnings' => $warnings];
+    }
+
+    /**
+     * An exempt code (box 28): 1 only for an employee exempt for the slip's whole
+     * period. The profile holds today's switch, which may have been turned on
+     * partway through the year, and the CRA doesn't allow the exemption on a slip
+     * with an amount in that plan's boxes (T4 slip – Information for employers,
+     * box 28).
+     *
+     * @param  array<string, mixed>  $slip
+     * @param  array<int, string>  $boxes
+     */
+    private function exemptCode(bool $exempt, array $slip, array $boxes): string
+    {
+        foreach ($boxes as $box) {
+            $exempt = $exempt && (int) ($slip[$box] ?? 0) === 0;
+        }
+
+        return $exempt ? '1' : '0';
     }
 
     /** @param  array<string, mixed>  $record */

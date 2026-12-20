@@ -150,7 +150,31 @@ class T4SlipCalculator
 
         usort($slips, fn ($a, $b) => [$a['name'], $a['contact_id'], $a['province']] <=> [$b['name'], $b['contact_id'], $b['province']]);
 
-        return $slips;
+        return $this->withoutEmptySlips($slips);
+    }
+
+    /**
+     * Leave out a slip with nothing on it (a pay run line with no pay) when the
+     * employee has another slip that year. Their only slip stays.
+     *
+     * @param  array<int, array<string, mixed>>  $slips
+     * @return array<int, array<string, mixed>>
+     */
+    private function withoutEmptySlips(array $slips): array
+    {
+        $hasAmount = fn (array $slip): bool => array_filter([
+            ...array_filter($slip, fn (string $key): bool => str_starts_with($key, 'box'), ARRAY_FILTER_USE_KEY),
+            ...array_values($slip['other']),
+        ]) !== [];
+
+        $kept = [];
+
+        foreach (collect($slips)->groupBy('contact_id') as $own) {
+            $filled = $own->filter($hasAmount);
+            $kept = [...$kept, ...($filled->isNotEmpty() ? $filled : $own->take(1))];
+        }
+
+        return $kept;
     }
 
     /**

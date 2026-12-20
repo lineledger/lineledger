@@ -81,7 +81,7 @@ function payrollSlipsMove(Contact $employee, string $province): void
         ->forceFill(['province_of_employment' => $province])->save();
 }
 
-function payrollSlipsPost(Contact $employee, string $payDate, ?float $hours = null): PayRun
+function payrollSlipsPost(Contact $employee, string $payDate, ?float $hours = null, ?Contact $coworker = null): PayRun
 {
     $run = app(SavePayRun::class)->handle([
         'payroll_schedule_id' => test()->schedule->id,
@@ -89,7 +89,10 @@ function payrollSlipsPost(Contact $employee, string $payDate, ?float $hours = nu
         'period_end_date' => $payDate,
         'pay_date' => $payDate,
         'bank_account_id' => test()->bank,
-        'lines' => [['contact_id' => $employee->id, 'hours_worked' => $hours]],
+        'lines' => [
+            ['contact_id' => $employee->id, 'hours_worked' => $hours],
+            ...($coworker !== null ? [['contact_id' => $coworker->id]] : []),
+        ],
     ]);
     app(CalculatePayRun::class)->calculate($run);
     app(PayRunPoster::class)->post($run->fresh());
@@ -228,6 +231,84 @@ it('files both T4s in the CRA XML, valid against the CRA schema', function () {
         ->and($x->evaluate("string($t4/T4Slip[1]/sin)"))->toBe($x->evaluate("string($t4/T4Slip[2]/sin)"))
         ->and($x->evaluate("string($t4/T4Summary/slp_cnt)"))->toBe('2')
         ->and($x->evaluate("string($t4/T4Summary/T4_TAMT/tot_empt_incamt)"))->toBe('6000.00');
+});
+
+it('reports an exemption in the CRA XML only on a slip with no contributions or earnings under that plan', function () {
+    // CRA, "T4 slip – Information for employers", box 28: exempt for the full
+    // reporting period, and never with an amount in boxes 16 to 17A or 26 (CPP/QPP),
+    // 18 or 24 (EI), 55 or 56 (PPIP).
+    $codes = function (string $province): array {
+        $calc = app(T4SlipCalculator::class);
+        $slips = $calc->slipsForYear($this->company, 2026);
+        $doc = new DOMDocument;
+        $doc->loadXML(app(T4XmlGenerator::class)->generate($this->company, 2026, $slips, $calc->summary($this->company, 2026)));
+        $x = new DOMXPath($doc);
+        $slip = "/Submission/Return/T4/T4Slip[empt_prov_cd='{$province}']";
+
+        return array_map(fn (string $code): string => $x->evaluate("string({$slip}/{$code})"), ['cpp_qpp_xmpt_cd', 'ei_xmpt_cd', 'prov_pip_xmpt_cd']);
+    };
+
+    // Paid in Quebec, then exempted partway through the year.
+    $employee = payrollSlipsEmployee('Stopper', 'QC');
+    payrollSlipsPost($employee, '2026-03-06');
+    $employee->payrollProfile->forceFill(['cpp_exempt' => true, 'ei_exempt' => true, 'qpip_exempt' => true])->save();
+    payrollSlipsPost($employee, '2026-03-20');
+
+    expect($codes('QC'))->toBe(['0', '0', '0']);
+
+    // The Ontario pay after that has no CPP or EI at all, so that slip is exempt.
+    payrollSlipsMove($employee, 'ON');
+    payrollSlipsPost($employee, '2026-04-03');
+
+    expect($codes('QC'))->toBe(['0', '0', '0'])
+        ->and($codes('ON'))->toBe(['1', '1', '']);
+});
+
+it('keeps a QPIP exemption for the Quebec slip when the employee moves away', function () {
+    $employee = payrollSlipsEmployee('Exempt Mover', 'QC', ['qpip_exempt' => true]);
+    payrollSlipsPost($employee, '2026-03-06');
+
+    Livewire::test('pages::payroll.employees.form', ['company' => $this->company, 'contact' => $employee])
+        ->set('province_of_employment', 'ON')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $calc = app(T4SlipCalculator::class);
+    $xml = app(T4XmlGenerator::class)->generate($this->company, 2026, $calc->slipsForYear($this->company, 2026), $calc->summary($this->company, 2026));
+
+    expect($employee->payrollProfile->fresh()->province_of_employment)->toBe('ON')
+        ->and($xml)->toContain('<prov_pip_xmpt_cd>1</prov_pip_xmpt_cd>');
+});
+
+it('makes no slip for a province with no pay when the employee has another', function () {
+    $employee = payrollSlipsEmployee('On Leave', 'ON', ['pay_basis' => PayBasis::Hourly->value, 'hourly_rate_cents' => 2000, 'annual_salary_cents' => null]);
+    payrollSlipsPost($employee, '2026-03-20', 80);
+    payrollSlipsMove($employee, 'QC');
+    payrollSlipsPost($employee, '2026-04-03', 0, payrollSlipsEmployee('Coworker', 'ON'));
+
+    expect(array_column(payrollSlipsT4($employee), 'province'))->toBe(['ON'])
+        ->and(app(T4SlipCalculator::class)->summary($this->company, 2026)['slip_count'])->toBe(2)
+        ->and(app(Rl1SlipCalculator::class)->slipsForYear($this->company, 2026))->toBe([])
+        ->and(app(FinalizeSlipFiling::class)->handle($this->company, SlipType::T4, 2026)->lines)->toHaveCount(2);
+});
+
+it('keeps the only slip of an employee with no pay, and one with nothing but other information', function () {
+    $employee = payrollSlipsEmployee('No Pay', 'QC', ['pay_basis' => PayBasis::Hourly->value, 'hourly_rate_cents' => 2000, 'annual_salary_cents' => null]);
+    $coworker = payrollSlipsEmployee('Coworker', 'ON');
+    payrollSlipsPost($employee, '2026-03-20', 0, $coworker);
+
+    expect(payrollSlipsT4($employee))->toHaveCount(1)
+        ->and(app(Rl1SlipCalculator::class)->slipsForYear($this->company, 2026))->toHaveCount(1);
+
+    $member = payrollSlipsEmployee('Pension Member', 'AB', ['pay_basis' => PayBasis::Hourly->value, 'hourly_rate_cents' => 2000, 'annual_salary_cents' => null]);
+    payrollSlipsPost($member, '2026-03-20', 80);
+    payrollSlipsMove($member, 'BC');
+    // The employer still pays into the pension plan (box 52) while there is no pay.
+    $member->payrollProfile->recurringItems()->create(['kind' => 'contribution', 'code' => 'pa', 'name' => 'Pension adjustment', 'calc_type' => 'fixed', 'amount_cents' => 5000, 't4_box' => '52', 'is_active' => true,
+        'line_order' => 0, 'taxable_federal' => false, 'taxable_provincial' => false, 'cpp_qpp' => false, 'ei_insurable_earnings' => false, 'wcb_eligible' => false]);
+    payrollSlipsPost($member, '2026-04-03', 0, $coworker);
+
+    expect(array_column(payrollSlipsT4($member), 'province'))->toBe(['AB', 'BC']);
 });
 
 it('finalizes both slips and gives the employee both in the portal', function () {
@@ -371,6 +452,31 @@ describe('pay runs calculated before 1.6.0, which stored no pensionable earnings
 
             expect(payrollSlipsT4($employee)[0]['box26'])->toBe(0);
         }
+    });
+
+    it('still counts a small pay after the employee becomes exempt, or moves to Quebec with a CPT30 on file', function () {
+        // QPP exempt is turned on when the employee files an RR-50-V, after these pays.
+        $elected = payrollSlipsPartTimer('QC');
+        payrollSlipsAsOldRun(payrollSlipsPost($elected, '2026-03-06', 5));
+        payrollSlipsPost($elected, '2026-03-20', 50);
+        $elected->payrollProfile->forceFill(['cpp_exempt' => true])->save();
+
+        expect(payrollSlipsT4($elected)[0]['box26'])->toBe(10000 + 100000)
+            ->and(app(Rl1SlipCalculator::class)->slipsForYear($this->company, 2026)[0]['boxG'])->toBe(10000 + 100000);
+
+        // A CPT30 stopped CPP on February 1, so this Ontario pay isn't pensionable.
+        $stopped = payrollSlipsPartTimer('ON', ['date_of_birth' => '1959-05-01', 'cpt30_election_date' => '2026-01-10', 'qpip_exempt' => false]);
+        payrollSlipsAsOldRun(payrollSlipsPost($stopped, '2026-03-06', 5));
+
+        Livewire::test('pages::payroll.employees.form', ['company' => $this->company, 'contact' => $stopped->fresh()])
+            ->set('province_of_employment', 'QC')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        expect($stopped->payrollProfile->fresh())
+            ->province_of_employment->toBe('QC')
+            ->cpt30_election_date->toDateString()->toBe('2026-01-10')
+            ->and(payrollSlipsT4($stopped)[0]['box26'])->toBe(0);
     });
 
     it('leaves out a larger pay with no pensionable earnings, and stops at the year’s maximum', function () {

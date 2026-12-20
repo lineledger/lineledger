@@ -3,6 +3,7 @@
 namespace App\Support\Payroll\Constants;
 
 use App\Exceptions\Payroll\MissingPayrollConstantsException;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 
 /**
@@ -33,6 +34,16 @@ class PayrollConstantsRepository
         }
 
         return new PayrollConstantSet($date, $province, $federal, $provincial);
+    }
+
+    /**
+     * The constants on the other side of Quebec's border on the same date: Quebec's
+     * QPP and EI for another province, and for Quebec the CPP and EI every other
+     * province shares.
+     */
+    public function acrossQuebecBorder(PayrollConstantSet $c): PayrollConstantSet
+    {
+        return $this->resolve($c->isQuebec() ? 'ON' : 'QC', CarbonImmutable::parse($c->payDate));
     }
 
     public function isSupportedProvince(string $province, CarbonInterface $payDate): bool

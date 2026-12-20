@@ -26,6 +26,11 @@ final readonly class YtdTotals
         public int $bonusTaxableCents = 0,
         // The same for provincial tax; null means the federal figure.
         public ?int $provincialBonusTaxableCents = null,
+        // The part of insurableCents known to have been paid in Quebec, and outside
+        // it: the year's EI maximum depends on it after a move. Any rest counts as
+        // the pay's own province.
+        public int $quebecInsurableCents = 0,
+        public int $outsideQuebecInsurableCents = 0,
     ) {}
 
     public static function none(): self
@@ -56,6 +61,11 @@ final readonly class YtdTotals
         // Only when it differs, so fingerprints stored before it existed still match.
         if ($this->provincialBonusTaxableCents !== null && $this->provincialBonusTaxableCents !== $this->bonusTaxableCents) {
             $totals[] = $this->provincialBonusTaxableCents;
+        }
+
+        // Only for an employee paid on both sides, for the same reason.
+        if ($this->quebecInsurableCents > 0 && $this->outsideQuebecInsurableCents > 0) {
+            $totals[] = 'qc:'.$this->quebecInsurableCents;
         }
 
         return hash('sha256', implode('|', $totals));
