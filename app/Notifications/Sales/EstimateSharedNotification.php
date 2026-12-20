@@ -97,7 +97,7 @@ class EstimateSharedNotification extends Notification implements CustomerFacingN
     {
         $values = [
             'no' => $this->estimate->estimate_no,
-            'amount' => DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number($this->estimate->total_cents / 100, 2)).' '.$this->company->currency_code,
+            'amount' => DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number($this->estimate->total_cents / 100, 2)).' '.$this->estimate->currencyCode(),
         ];
 
         return $this->estimate->expires_on === null

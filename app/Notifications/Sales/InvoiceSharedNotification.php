@@ -68,7 +68,7 @@ class InvoiceSharedNotification extends Notification implements CustomerFacingNo
     {
         $companyName = $this->company->brand_name ?: $this->company->name;
         $senderName = $this->senderName ?: $companyName;
-        $amount = DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number($this->invoice->total_cents / 100, 2)).' '.$this->company->currency_code;
+        $amount = DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number($this->invoice->total_cents / 100, 2)).' '.$this->company->currencyCodeFor($this->invoice->currency_code);
         $renderer = app(InvoicePdfRenderer::class);
 
         // We can't send *as* the company's own address (that domain isn't one

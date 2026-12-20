@@ -6,11 +6,14 @@ use App\Contracts\CompanyAccess;
 use App\Models\Company;
 use App\Models\RecurringDocument;
 use App\Models\RecurringJournalEntry;
+use App\Scopes\CompanyScope;
 use App\Services\Recurring\RecurringDocumentGenerator;
 use App\Services\Recurring\RecurringJournalEntryGenerator;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
+use Throwable;
 
 /**
  * Generates all due recurring documents and journal entries for one company.
@@ -43,24 +46,54 @@ class GenerateRecurringDocumentsForCompany implements ShouldQueue
             return;
         }
 
+        $failed = $this->generateDue($company, $generator, $journalGenerator)['failed'];
+
+        // Each error is in the log already. The job still fails, so the failed
+        // jobs alert tells the operator; running it again repeats nothing.
+        if ($failed !== []) {
+            throw new RuntimeException(sprintf('Recurring generation failed for company %d: %s.', $company->id, implode(', ', $failed)));
+        }
+    }
+
+    /**
+     * Generate everything due today for one organization. Each schedule stands
+     * alone: when one fails unexpectedly its work is undone, the error is
+     * reported, and the rest go on. It is still due, so the next run tries again.
+     *
+     * @return array{generated: int, failed: list<string>}
+     */
+    public function generateDue(Company $company, RecurringDocumentGenerator $generator, RecurringJournalEntryGenerator $journalGenerator): array
+    {
         $today = $company->currentDateTime()->startOfDay();
+        $generated = 0;
+        $failed = [];
 
         RecurringDocument::query()
-            ->withoutGlobalScopes()
+            ->withoutGlobalScope(CompanyScope::class)
             ->where('company_id', $company->id)
             ->due($today->toDateString())
-            ->orderBy('id')
-            ->each(function (RecurringDocument $document) use ($generator, $today): void {
-                $generator->generateDue($document, $today);
+            ->eachById(function (RecurringDocument $document) use ($generator, $today, &$generated, &$failed): void {
+                try {
+                    $generated += $generator->generateDue($document, $today)->count();
+                } catch (Throwable $e) {
+                    report($e);
+                    $failed[] = 'recurring document '.$document->id;
+                }
             });
 
         RecurringJournalEntry::query()
-            ->withoutGlobalScopes()
+            ->withoutGlobalScope(CompanyScope::class)
             ->where('company_id', $company->id)
             ->due($today->toDateString())
-            ->orderBy('id')
-            ->each(function (RecurringJournalEntry $schedule) use ($journalGenerator, $today): void {
-                $journalGenerator->generateDue($schedule, $today);
+            ->eachById(function (RecurringJournalEntry $schedule) use ($journalGenerator, $today, &$generated, &$failed): void {
+                try {
+                    $generated += $journalGenerator->generateDue($schedule, $today)->count();
+                } catch (Throwable $e) {
+                    report($e);
+                    $failed[] = 'recurring journal entry '.$schedule->id;
+                }
             });
+
+        return ['generated' => $generated, 'failed' => $failed];
     }
 }

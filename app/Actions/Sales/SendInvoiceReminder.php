@@ -10,6 +10,7 @@ use App\Models\Invoice;
 use App\Models\InvoiceReminderLog;
 use App\Models\ReminderTier;
 use App\Notifications\Sales\InvoiceReminderNotification;
+use App\Services\Sales\CustomerAmountDue;
 use App\Support\Mail\Recipients;
 use App\Support\Security\SensitiveFeatureGate;
 use Illuminate\Support\Carbon;
@@ -31,12 +32,14 @@ final class SendInvoiceReminder
     public function __construct(
         protected IssuePortalLoginToken $tokens,
         protected SensitiveFeatureGate $gate,
+        protected CustomerAmountDue $amountDue,
     ) {}
 
     /**
      * @param  bool  $bypassOptIn  Set only on human-initiated sends.
      * @return bool Whether a reminder was sent (false when skipped — no email, the
-     *              customer has not opted in, or this tier was already logged).
+     *              customer has not opted in, their credit on account covers the
+     *              invoice, or this tier was already logged).
      *
      * @throws TwoFactorRequiredException when the installation keeps customer
      *                                    email behind two-factor authentication and it isn't on
@@ -57,6 +60,14 @@ final class SendInvoiceReminder
         }
 
         if (! $bypassOptIn && ! $contact->reminder_emails_enabled) {
+            return false;
+        }
+
+        // Never ask for what the customer's credit already covers. Checked before
+        // the tier is claimed, so it can still go out if the credit is used up.
+        $amountDue = $this->amountDue->byInvoice($company, [(int) $contact->id])[$invoice->id] ?? 0;
+
+        if ($amountDue <= 0) {
             return false;
         }
 
@@ -90,13 +101,14 @@ final class SendInvoiceReminder
             invoice: $invoice,
             company: $company,
             payUrl: $payUrl,
-            subject: $tier->renderSubject($invoice),
-            body: $tier->renderBody($invoice),
+            subject: $tier->renderSubject($invoice, $amountDue),
+            body: $tier->renderBody($invoice, $amountDue),
             replyToAddress: $settings->email_from_address,
             senderName: $settings->email_from_name,
             cc: $cc,
         );
         $reminder->reminderLogId = (int) $log->id;
+        $reminder->amountDueCents = $amountDue;
 
         Notification::route('mail', [$email])->notify($reminder);
 

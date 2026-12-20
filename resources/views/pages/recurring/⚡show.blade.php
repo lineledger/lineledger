@@ -10,6 +10,7 @@ use App\Models\Company;
 use App\Models\Invoice;
 use App\Models\RecurringDocument;
 use App\Services\Recurring\RecurringDocumentGenerator;
+use App\Services\Recurring\ScheduleRefusal;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\Computed;
@@ -60,8 +61,8 @@ new #[Title('Recurring schedule')] class extends Component {
     {
         try {
             $document = $generator->generateOne($this->recurring);
-        } catch (RuntimeException $e) {
-            Flux::toast(variant: 'danger', text: $e->getMessage());
+        } catch (Throwable $e) {
+            Flux::toast(variant: 'danger', text: ScheduleRefusal::reasonOrThrow($e));
 
             return;
         }
@@ -101,15 +102,20 @@ new #[Title('Recurring schedule')] class extends Component {
     }
 
     /**
-     * Why this schedule's invoices are left as drafts although it is set to post
-     * them, or null.
+     * Why invoices of this schedule are left as drafts although it is set to
+     * post them, or null. Stays until the last of them is posted or deleted.
      */
     #[Computed]
     public function autoPostProblem(): ?string
     {
-        $code = $this->recurring->taxCodeBlockingAutoPost();
+        $refused = $this->recurring->waitingPostProblem();
+        $code = $this->recurring->is_active || $refused !== null ? $this->recurring->taxCodeBlockingAutoPost() : null;
 
-        return $code === null ? null : __('Tax code :code has no tax agency, so this schedule\'s invoices are left as drafts instead of being posted. Choose its agency in Settings → Lists → Tax codes, then post those drafts.', ['code' => $code->code]);
+        return match (true) {
+            $code !== null => __('Tax code :code has no tax agency, so this schedule\'s invoices are left as drafts instead of being posted. Choose its agency in Settings → Lists → Tax codes, then post those drafts.', ['code' => $code->code]),
+            $refused !== null => trans_choice('An invoice could not be posted, so it was left as a draft. Fix the cause, then post the draft below. Reason: :reason|:count invoices could not be posted, so they were left as drafts. Fix the cause, then post the drafts below. Latest reason: :reason', $this->recurring->refusedDrafts()->count(), ['reason' => $refused]),
+            default => null,
+        };
     }
 
     #[Computed]
@@ -177,7 +183,8 @@ new #[Title('Recurring schedule')] class extends Component {
         <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Paused — needs attention')">
             {{ $recurring->paused_reason }}
         </flux:callout>
-    @elseif ($recurring->is_active && $this->autoPostProblem)
+    @endif
+    @if ($this->autoPostProblem)
         <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Needs attention')" data-test="auto-post-problem">
             {{ $this->autoPostProblem }}
         </flux:callout>
@@ -199,7 +206,7 @@ new #[Title('Recurring schedule')] class extends Component {
         <div>
             <flux:text size="sm" class="text-muted-foreground">{{ __('Status') }}</flux:text>
             <flux:heading>
-                @if ($recurring->paused_reason || ($recurring->is_active && $this->autoPostProblem))
+                @if ($recurring->paused_reason || $this->autoPostProblem)
                     {{ __('Needs attention') }}
                 @elseif ($recurring->hasEnded())
                     {{ __('Ended') }}

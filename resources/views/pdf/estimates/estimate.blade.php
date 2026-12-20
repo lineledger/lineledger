@@ -36,7 +36,7 @@
 </head>
 <body>
     @php
-        $currencySymbol = \App\Support\Currency::symbol($company->currency_code);
+        $currencySymbol = \App\Support\Currency::symbol($estimate->currencyCode());
         $dateFormat = $company->jurisdiction->shortDateFormat();
     @endphp
     @php

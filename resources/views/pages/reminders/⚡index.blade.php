@@ -36,7 +36,7 @@ new #[Title('Payment Reminders')] class extends Component {
      * exactly what the morning run will send; flipping $showOptedOut also lists
      * customers it will skip.
      *
-     * @return Collection<int, array{invoice: Invoice, tier: \App\Models\ReminderTier, days: int}>
+     * @return Collection<int, array{invoice: Invoice, tier: \App\Models\ReminderTier, amount_cents: int, days: int}>
      */
     #[Computed]
     public function dueItems(): Collection
@@ -47,7 +47,7 @@ new #[Title('Payment Reminders')] class extends Component {
             ->map(function (array $row) use ($today): array {
                 $due = CarbonImmutable::parse($row['invoice']->due_date->toDateString());
 
-                return [...$row, 'days' => (int) $due->startOfDay()->diffInDays($today, false)];
+                return [...$row, 'days' => (int) $due->diffInDays($today->toDateString(), false)];
             });
     }
 
@@ -153,8 +153,8 @@ new #[Title('Payment Reminders')] class extends Component {
                                 @endif
                             </span>
                         </td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->balanceCents() / 100, 2) }}</td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ $item['tier']->renderSubject($invoice) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ number_format($item['amount_cents'] / 100, 2) }}@unless ($company->isHomeCurrency($invoice->currency_code)) {{ $invoice->currency_code }}@endunless</td>
+                        <td class="px-4 py-2 text-muted-foreground">{{ $item['tier']->renderSubject($invoice, $item['amount_cents']) }}</td>
                         <td class="px-4 py-2">
                             <div class="flex justify-end gap-2">
                                 @callable($this, 'sendNow')

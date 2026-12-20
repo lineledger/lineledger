@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Notifications\Portal\PortalLoginLinkNotification;
 use App\Notifications\Sales\InvoiceReminderNotification;
 use App\Notifications\Sales\InvoiceSharedNotification;
+use App\Services\Posting\InvoicePoster;
 use App\Support\Mail\Recipients;
 use App\Support\Security\PortalLinkThrottle;
 use Carbon\CarbonImmutable;
@@ -159,6 +160,7 @@ it('gives a reminder\'s claim back when the mail is cancelled', function () {
     $invoice = editLockDraftInvoice($this->company);
     $invoice->contact->update(['email' => 'buyer2@acme.test', 'reminder_emails_enabled' => true]);
     $invoice->update(['reminders_enabled' => true]);
+    app(InvoicePoster::class)->post($invoice);
     $tier = ReminderTier::create(['name' => 'First', 'offset_days' => 1, 'subject' => 'Overdue', 'body' => 'Please pay.', 'is_active' => true]);
 
     expect(app(SendInvoiceReminder::class)->handle($this->company, $invoice->refresh(), $tier))->toBeTrue();

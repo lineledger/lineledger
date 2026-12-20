@@ -329,3 +329,18 @@ it('keeps the answer when the email to staff cannot be sent', function () {
 
     expect($this->estimate->fresh()->status)->toBe(EstimateStatus::Accepted);
 });
+
+it('keeps an estimate open all through its last day, wherever the organization is', function (string $timezone, string $lastMoment, string $nextDay) {
+    $company = Company::factory()->create(['timezone' => $timezone]);
+    $estimate = emailableEstimate($company, data: ['estimate_date' => '2026-07-01', 'expires_on' => '2026-07-15']);
+
+    $this->travelTo($lastMoment);
+    expect($estimate->isPastExpiryDate())->toBeFalse();
+
+    $this->travelTo($nextDay);
+    expect($estimate->isPastExpiryDate())->toBeTrue();
+})->with([
+    'Vancouver' => ['America/Vancouver', '2026-07-16 06:59:00', '2026-07-16 07:01:00'],
+    'London in summer' => ['Europe/London', '2026-07-15 22:59:00', '2026-07-15 23:01:00'],
+    'Tokyo' => ['Asia/Tokyo', '2026-07-15 14:59:00', '2026-07-15 15:01:00'],
+]);

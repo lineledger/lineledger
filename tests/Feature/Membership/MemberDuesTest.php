@@ -231,3 +231,17 @@ test('dues whose tax has no agency are refused when posting, and drafted otherwi
 
     expect(app(BillMemberDues::class)->handle($member)->status)->toBe(InvoiceStatus::Draft);
 });
+
+test('a membership is active all through its last day, wherever the organization is', function (string $timezone, string $lastMoment, string $nextDay) {
+    $this->company->forceFill(['timezone' => $timezone])->save();
+    $member = Member::factory()->create(['expires_on' => '2026-07-15']);
+
+    $this->travelTo($lastMoment);
+    expect($member->fresh()->effectiveStatus())->toBe(MembershipStatus::Active);
+
+    $this->travelTo($nextDay);
+    expect($member->fresh()->effectiveStatus())->toBe(MembershipStatus::Lapsed);
+})->with([
+    'Vancouver' => ['America/Vancouver', '2026-07-16 06:59:00', '2026-07-16 07:01:00'],
+    'Tokyo' => ['Asia/Tokyo', '2026-07-15 14:59:00', '2026-07-15 15:01:00'],
+]);

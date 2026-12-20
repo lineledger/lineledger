@@ -94,12 +94,22 @@ class Estimate extends Model
     }
 
     /**
-     * Whether its expiry date has gone by, whatever its status.
+     * Whether its expiry date has gone by, whatever its status. It is good all
+     * through that day, wherever the organization is.
      */
     public function isPastExpiryDate(): bool
     {
         return $this->expires_on !== null
-            && $this->expires_on->lt($this->company->currentDateTime()->startOfDay());
+            && $this->expires_on->toDateString() < $this->company->currentDateTime()->toDateString();
+    }
+
+    /**
+     * The currency its amounts are in: the customer's, as on the invoice it
+     * becomes. An estimate has no currency column of its own.
+     */
+    public function currencyCode(): string
+    {
+        return $this->company->currencyCodeFor($this->contact?->currency_code);
     }
 
     /**
