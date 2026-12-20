@@ -331,3 +331,25 @@ it('leaves room for the closed months it told people to record by hand when an a
     expect(array_slice(bookedDepreciation($asset), 2))->toBe(array_fill_keys(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'], 10002))
         ->and(20000 + 20000 + array_sum(bookedDepreciation($asset)))->toBe(120012);
 });
+
+it('drafts nothing for a deleted asset', function () {
+    $deleted = makeDepreciableAsset(['name' => 'Sold van']);
+    $kept = makeDepreciableAsset(['name' => 'Kept van']);
+    $deleted->delete();
+
+    $entries = runDepreciation();
+
+    expect($entries)->toHaveCount(1)
+        ->and($entries->first()->lines->pluck('memo')->unique()->values()->all())->toBe([$kept->asset_no.' — Kept van'])
+        ->and($deleted->depreciationEntries()->count())->toBe(0);
+});
+
+it('drafts a month only once it has ended on the organization\'s own calendar', function (string $timezone) {
+    $this->company->update(['timezone' => $timezone]);
+    makeDepreciableAsset(['in_service_date' => '2026-05-10']);
+
+    foreach (['2026-05-31 00:30' => 0, '2026-05-31 23:30' => 0, '2026-06-01 00:30' => 1] as $localTime => $drafts) {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse($localTime, $timezone));
+        expect(runDepreciation())->toHaveCount($drafts, "{$localTime} in {$timezone}");
+    }
+})->with(['America/Vancouver', 'America/St_Johns', 'UTC', 'Europe/London', 'Pacific/Auckland']);

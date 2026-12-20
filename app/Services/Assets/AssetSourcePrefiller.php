@@ -11,6 +11,7 @@ use App\Models\ChequeLine;
 use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
+use App\Scopes\CompanyScope;
 
 /**
  * Resolves an asset form's initial values from a source transaction line —
@@ -126,7 +127,7 @@ class AssetSourcePrefiller
             return false;
         }
 
-        $account = Account::query()->withoutGlobalScopes()->where('company_id', $company->id)->find($accountId);
+        $account = Account::query()->withoutGlobalScope(CompanyScope::class)->where('company_id', $company->id)->find($accountId);
 
         return $account && $account->subtype === AccountSubtype::FixedAsset;
     }

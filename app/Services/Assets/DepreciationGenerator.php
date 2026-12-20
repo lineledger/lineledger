@@ -7,6 +7,7 @@ use App\Models\Asset;
 use App\Models\AssetDepreciationEntry;
 use App\Models\Company;
 use App\Models\JournalEntry;
+use App\Scopes\CompanyScope;
 use App\Services\Recurring\RecurringJournalEntryGenerator;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -59,8 +60,9 @@ class DepreciationGenerator
         $created = collect();
         $today = $today->startOfDay();
 
+        // Only the company scope is dropped: a deleted asset no longer depreciates.
         $assets = Asset::query()
-            ->withoutGlobalScopes()
+            ->withoutGlobalScope(CompanyScope::class)
             ->where('company_id', $company->id)
             ->where('auto_depreciate', true)
             ->where('is_active', true)
@@ -167,9 +169,11 @@ class DepreciationGenerator
             /** @var CarbonImmutable $period */
             $period = $row['period'];
 
-            // Only months that have fully ended (company-timezone) are due;
-            // schedule rows are ascending so the rest are unfinished too.
-            if ($period->endOfMonth()->startOfDay()->greaterThanOrEqualTo($today)) {
+            // Only months that have fully ended on the organization's calendar
+            // are due; schedule rows are ascending so the rest are unfinished
+            // too. Compared as dates: $today is midnight in the organization's
+            // time zone and the schedule's months are in the app's.
+            if ($period->endOfMonth()->toDateString() >= $today->toDateString()) {
                 break;
             }
 
