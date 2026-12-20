@@ -280,7 +280,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
         </x-docs.callout>
 
         <flux:text>
-            {{ __('Revaluation also clears what settled balances left behind: home-currency cents still on a foreign bank or credit-card account, or on one customer’s or vendor’s balance, that is at zero in its own currency. These go to Exchange Gain or Loss in the same entry and are not reversed. A customer or vendor with an open invoice or bill still to settle is estimated like any other open balance. An amount recorded without its foreign amount is left as it is, because it may be a real balance.') }}
+            {{ __('Revaluation also clears what settled balances left behind: home-currency cents still on a foreign bank or credit-card account, or on one customer’s or vendor’s balance, that is at zero in its own currency. These go to Exchange Gain or Loss in the same entry and are not reversed. A customer or vendor who still had an invoice or bill to settle on the As of date is estimated like any other open balance, even if it has been settled since. An amount recorded without its foreign amount, such as a cheque in home currency, is left as it is, because it may be a real balance. Only a journal entry that took off part of what a settled customer or vendor had left doesn’t stand in the way: the rest is cleared.') }}
         </flux:text>
 
         <flux:text>
