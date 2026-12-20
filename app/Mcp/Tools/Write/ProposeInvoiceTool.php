@@ -2,8 +2,10 @@
 
 namespace App\Mcp\Tools\Write;
 
+use App\Actions\Sales\SalesLineBuilder;
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
+use App\Enums\SalesDocumentKind;
 use App\Mcp\Concerns\ProposesWrites;
 use App\Models\Account;
 use Carbon\CarbonImmutable;
@@ -39,9 +41,9 @@ class ProposeInvoiceTool extends Tool
             return $denied;
         }
 
-        $contact = $this->resolveContact($request->get('contact_id') ?? $request->get('customer'));
-        if ($contact === null) {
-            return Response::error('No matching customer was found. Provide an existing customer name or id.');
+        $contact = $this->resolveContact((string) ($request->get('contact_id') ?? $request->get('customer')), 'customer');
+        if (is_string($contact)) {
+            return Response::error($contact);
         }
 
         $invoiceDate = $request->get('invoice_date');
@@ -56,38 +58,41 @@ class ProposeInvoiceTool extends Tool
 
         $accounts = [];
         $dataLines = [];
-        $subtotal = 0;
-        $previewRows = [];
 
         foreach (array_values($rawLines) as $i => $line) {
             $lineNo = $i + 1;
             $account = $this->resolveAccount($line['account'] ?? $line['account_id'] ?? null);
             $accounts[$lineNo] = $account;
 
-            $qty = (string) ($line['quantity'] ?? 1);
             $unitCents = $this->toCents($line['unit_price'] ?? null, $line['unit_price_cents'] ?? null);
             if ($unitCents === null) {
                 return Response::error("Line {$lineNo}: a numeric \"unit_price\" is required.");
             }
 
+            $taxCode = $this->resolveTaxCode($line['tax_code_id'] ?? null, $lineNo);
+            if (is_string($taxCode)) {
+                return Response::error($taxCode);
+            }
+
             $dataLines[] = [
                 'account_id' => $account?->id,
                 'description' => $line['description'] ?? null,
-                'quantity' => $qty,
+                'quantity' => (string) ($line['quantity'] ?? 1),
                 'unit_price_cents' => $unitCents,
-                'tax_code_id' => $line['tax_code_id'] ?? null,
+                'tax_code_id' => $taxCode?->id,
             ];
-
-            $lineSubtotal = (int) round((float) $qty * $unitCents);
-            $subtotal += $lineSubtotal;
-            $desc = $line['description'] ?? 'Line item';
-            $previewRows[] = "  - {$desc}: {$qty} x ".$this->money($unitCents).' = '.$this->money($lineSubtotal)
-                .($account !== null ? " [{$account->code} {$account->name}]" : '');
         }
 
         if ($denied = $this->rejectSystemAccounts($accounts)) {
             return $denied;
         }
+
+        // The same calculation SaveInvoice makes on confirm.
+        $computed = app(SalesLineBuilder::class)->build($dataLines, SalesDocumentKind::Invoice, withMarkup: true);
+        $amounts = array_map(fn (array $row): array => [
+            'subtotal_cents' => (int) $row['line_subtotal_cents'],
+            'tax_cents' => (int) $row['line_tax_cents'] + (int) $row['secondary_tax_cents'],
+        ], $computed);
 
         $post = $request->get('post', true) !== false;
 
@@ -99,16 +104,17 @@ class ProposeInvoiceTool extends Tool
             'customer_message' => $request->get('customer_message') ?: null,
             'lines' => $dataLines,
             '_post' => $post,
+            '_total_cents' => array_sum(array_column($amounts, 'subtotal_cents')) + array_sum(array_column($amounts, 'tax_cents')),
         ];
 
         $preview = [
             'PROPOSED INVOICE'.($post ? ' (will be posted on confirm)' : ' (draft only)'),
             "Customer: {$contact->display_name}",
             "Invoice date: {$payload['invoice_date']}",
-            'Lines:',
-            ...$previewRows,
-            'Subtotal (before tax): '.$this->money($subtotal),
-            'Taxes and the final total are computed exactly when you confirm.',
+            ...$this->previewAmounts(array_map(
+                fn (array $line, array $amount, ?Account $account): array => [...$line, ...$amount, 'account' => $account],
+                $dataLines, $amounts, $accounts,
+            ), $contact->currency_code),
         ];
 
         if ($post && ($warning = $this->lockWarning(CarbonImmutable::parse($invoiceDate)))) {

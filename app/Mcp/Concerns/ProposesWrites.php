@@ -6,8 +6,8 @@ use App\Enums\AccountSubtype;
 use App\Enums\McpProposalStatus;
 use App\Models\Account;
 use App\Models\CompanyApiKey;
-use App\Models\Contact;
 use App\Models\McpWriteProposal;
+use App\Models\TaxCode;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
@@ -125,28 +125,47 @@ trait ProposesWrites
     }
 
     /**
-     * Resolve a caller-supplied contact reference (numeric id or display name) to a
-     * tenant contact, scoped by CompanyScope. Returns null when nothing matches.
+     * The tax code a line names by id. Null when it names none; a message when
+     * there is no such code, so a line is never staged with its tax left out.
      */
-    protected function resolveContact(mixed $ref): ?Contact
+    protected function resolveTaxCode(mixed $id, int $lineNo): TaxCode|string|null
     {
-        if ($ref === null || $ref === '') {
+        if ($id === null || $id === '') {
             return null;
         }
 
-        if (is_int($ref) || (is_string($ref) && ctype_digit($ref))) {
-            $byId = Contact::query()->whereKey((int) $ref)->first();
-            if ($byId !== null) {
-                return $byId;
-            }
+        $taxCode = is_numeric($id) ? TaxCode::query()->find((int) $id) : null;
+
+        return $taxCode ?? "Line {$lineNo}: no tax code with that id was found. Use a tax_code_id from the tax codes listing.";
+    }
+
+    /**
+     * The preview rows for a document's lines and totals, in its own currency.
+     *
+     * @param  list<array{description: ?string, quantity: string, unit_price_cents: int, account: ?Account, subtotal_cents: int, tax_cents: int}>  $lines  as the Save action will work them out
+     * @return list<string>
+     */
+    protected function previewAmounts(array $lines, ?string $currency): array
+    {
+        $rows = $currency !== null && ! $this->company()->isHomeCurrency($currency)
+            ? ["Currency: {$currency}", 'Lines:']
+            : ['Lines:'];
+
+        foreach ($lines as $line) {
+            $rows[] = '  - '.($line['description'] ?? 'Line item').": {$line['quantity']} x "
+                .$this->moneyIn($line['unit_price_cents'], $currency).' = '.$this->moneyIn($line['subtotal_cents'], $currency)
+                .($line['account'] !== null ? " [{$line['account']->code} {$line['account']->name}]" : '');
         }
 
-        $value = trim((string) $ref);
+        $subtotal = array_sum(array_column($lines, 'subtotal_cents'));
+        $tax = array_sum(array_column($lines, 'tax_cents'));
 
-        return Contact::query()
-            ->where('display_name', 'like', "%{$value}%")
-            ->orderBy('display_name')
-            ->first();
+        return [
+            ...$rows,
+            'Subtotal (before tax): '.$this->moneyIn($subtotal, $currency),
+            'Tax: '.$this->moneyIn($tax, $currency),
+            'Total: '.$this->moneyIn($subtotal + $tax, $currency),
+        ];
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Mcp\Concerns\ProposesWrites;
 use App\Models\Bill;
+use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\McpWriteProposal;
@@ -90,13 +91,17 @@ class ConfirmProposalTool extends Tool
         if ($denied = $this->revalidateAccounts($proposal)) {
             return $denied;
         }
+        if ($denied = $this->revalidateContact($proposal)) {
+            return $denied;
+        }
 
-        $payload = Arr::except($proposal->payload, ['_post']);
+        $payload = Arr::except($proposal->payload, ['_post', '_total_cents']);
         $post = (bool) ($proposal->payload['_post'] ?? true);
+        $approvedTotal = isset($proposal->payload['_total_cents']) ? (int) $proposal->payload['_total_cents'] : null;
 
         try {
-            $journalEntry = DB::transaction(function () use ($proposal, $payload, $post): ?JournalEntry {
-                $journalEntry = $this->commit($proposal->tool, $payload, $post);
+            $journalEntry = DB::transaction(function () use ($proposal, $payload, $post, $approvedTotal): ?JournalEntry {
+                $journalEntry = $this->commit($proposal->tool, $payload, $post, $approvedTotal);
 
                 $proposal->forceFill([
                     'status' => McpProposalStatus::Confirmed,
@@ -123,12 +128,13 @@ class ConfirmProposalTool extends Tool
      * returning the posted JournalEntry (or null for a draft-only commit).
      *
      * @param  array<string, mixed>  $payload
+     * @param  ?int  $approvedTotal  the total an invoice or bill was previewed with
      */
-    private function commit(string $tool, array $payload, bool $post): ?JournalEntry
+    private function commit(string $tool, array $payload, bool $post, ?int $approvedTotal): ?JournalEntry
     {
         return match ($tool) {
-            'invoice' => $this->commitInvoice($payload, $post),
-            'bill' => $this->commitBill($payload, $post),
+            'invoice' => $this->commitInvoice($payload, $post, $approvedTotal),
+            'bill' => $this->commitBill($payload, $post, $approvedTotal),
             'journal_entry', 'expense' => $this->commitJournalEntry($payload, $post),
             default => throw new \RuntimeException("Unknown proposal type [{$tool}]."),
         };
@@ -137,10 +143,11 @@ class ConfirmProposalTool extends Tool
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function commitInvoice(array $payload, bool $post): ?JournalEntry
+    private function commitInvoice(array $payload, bool $post, ?int $approvedTotal): ?JournalEntry
     {
         /** @var Invoice $invoice */
         $invoice = app(SaveInvoice::class)->handle($payload);
+        $this->assertTotalApproved((int) $invoice->total_cents, $approvedTotal, $invoice->getAttribute('currency_code'));
 
         return $post ? app(InvoicePoster::class)->post($invoice) : null;
     }
@@ -148,12 +155,28 @@ class ConfirmProposalTool extends Tool
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function commitBill(array $payload, bool $post): ?JournalEntry
+    private function commitBill(array $payload, bool $post, ?int $approvedTotal): ?JournalEntry
     {
         /** @var Bill $bill */
         $bill = app(SaveBill::class)->handle($payload);
+        $this->assertTotalApproved((int) $bill->total_cents, $approvedTotal, $bill->getAttribute('currency_code'));
 
         return $post ? app(BillPoster::class)->post($bill) : null;
+    }
+
+    /**
+     * Only the total the preview showed may be committed: a tax rate changed since
+     * would make it another one. Null on a proposal staged before 1.6.0, whose
+     * preview showed no total. Throwing rolls the document back.
+     */
+    private function assertTotalApproved(int $totalCents, ?int $approvedCents, ?string $currency): void
+    {
+        if ($approvedCents !== null && $totalCents !== $approvedCents) {
+            throw new \RuntimeException(
+                'it now comes to '.$this->moneyIn($totalCents, $currency).', not the '.$this->moneyIn($approvedCents, $currency)
+                .' in the preview. Propose it again to see the new amounts.'
+            );
+        }
     }
 
     /**
@@ -208,6 +231,31 @@ class ConfirmProposalTool extends Tool
 
         return $this->rejectSystemAccounts($accounts)
             ?? ($proposal->tool === 'expense' ? $this->rejectIneligiblePaidFrom($paidFrom) : null);
+    }
+
+    /**
+     * The customer or vendor may have stopped being one, or been deleted, since the
+     * proposal was staged.
+     */
+    private function revalidateContact(McpWriteProposal $proposal): ?Response
+    {
+        $role = match ($proposal->tool) {
+            'invoice' => 'customer',
+            'bill' => 'vendor',
+            default => null,
+        };
+
+        if ($role === null) {
+            return null;
+        }
+
+        $contact = Contact::query()->find((int) ($proposal->payload['contact_id'] ?? 0));
+
+        return match (true) {
+            $contact === null => Response::error("The {$role} on this proposal no longer exists. Nothing was written."),
+            ! $contact->getAttribute("is_{$role}") => Response::error("\"{$contact->display_name}\" is no longer a {$role}. Nothing was written."),
+            default => null,
+        };
     }
 
     private function confirmedSummary(McpWriteProposal $proposal, bool $replay): string
