@@ -24,6 +24,7 @@ use App\Services\Migration\Importers\GeneralLedgerReplayImporter;
 use App\Services\Migration\QuickBooksDocumentReconstructor;
 use App\Services\Migration\QuickBooksMigrationService;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -91,6 +92,21 @@ it('reconstructs an invoice with its journal entry and account-level line', func
 
     $this->ar->recomputeBalance();
     expect((int) $this->ar->balance_cents)->toBe(100000);
+});
+
+it('stores the dates of imported documents without a time of day', function () {
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Invoice,2024-03-31,INV-1,Acme Co,,{$this->ar->name},500.00,\n"
+        .",,,,,,{$this->income->name},,500.00\n"
+        ."2,Check,2024-03-31,101,Office Supply,,{$this->expense->name},40.00,\n"
+        .",,,,,,{$this->bank->name},,40.00\n"
+    );
+
+    // SQLite keeps what it is given, and a report's last day is a plain date.
+    expect(DB::table('invoices')->first(['invoice_date', 'due_date']))->toEqual((object) ['invoice_date' => '2024-03-31', 'due_date' => '2024-03-31'])
+        ->and(DB::table('cheques')->value('cheque_date'))->toBe('2024-03-31')
+        ->and(DB::table('journal_entries')->pluck('entry_date')->unique()->all())->toBe(['2024-03-31']);
 });
 
 it('reconstructs a receipt even when the deposit account is mistyped (QuickBooks Undeposited Funds = Other Current Asset)', function () {

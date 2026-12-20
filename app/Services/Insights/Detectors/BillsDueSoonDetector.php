@@ -10,6 +10,7 @@ use App\Services\Insights\Contracts\InsightDetector;
 use App\Services\Insights\Detectors\Concerns\FormatsInsightFacts;
 use App\Services\Insights\InsightCandidate;
 use App\Support\Accounting\HomeCurrency;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 
 /**
@@ -48,9 +49,9 @@ final class BillsDueSoonDetector implements InsightDetector
             ->whereNull('deleted_at')
             ->vendor()
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
-            ->where('bill_date', '<=', $windowStart)
+            ->where('bill_date', '<=', DateBounds::through($windowStart))
             ->whereRaw('total_cents - amount_paid_cents > 0')
-            ->whereBetween('due_date', [$windowStart, $windowEnd])
+            ->whereBetween('due_date', DateBounds::between($windowStart, $windowEnd))
             ->get();
 
         $billCount = 0;

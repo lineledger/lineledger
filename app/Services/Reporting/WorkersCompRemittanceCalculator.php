@@ -4,6 +4,7 @@ namespace App\Services\Reporting;
 
 use App\Enums\PayRunStatus;
 use App\Models\Company;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -76,6 +77,6 @@ class WorkersCompRemittanceCalculator
             ->join('pay_runs as pr', 'pr.id', '=', 'prl.pay_run_id')
             ->where('prl.company_id', $company->id)
             ->whereIn('pr.status', self::POSTED)
-            ->whereBetween('pr.pay_date', [$start->toDateString(), $end->toDateString()]);
+            ->whereBetween('pr.pay_date', DateBounds::between($start, $end));
     }
 }

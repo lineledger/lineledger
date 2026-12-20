@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\DonationReceipt;
 use App\Services\Reporting\Form1099Calculator;
 use App\Services\Reporting\ReportCalculator;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonInterface;
 
 /**
@@ -35,7 +36,7 @@ final class T3010Calculator
             ->where('company_id', $company->id)
             ->where('status', DonationReceiptStatus::Issued->value)
             ->where('is_consolidated', false)
-            ->whereBetween('gift_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('gift_date', DateBounds::between($start, $end))
             ->sum('eligible_amount_cents');
 
         $totalRevenue = $this->calculator->totalForType($company, AccountType::Income, $start, $end);

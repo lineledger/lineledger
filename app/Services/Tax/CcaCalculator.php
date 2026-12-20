@@ -7,6 +7,7 @@ use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\CcaPool;
 use App\Models\Company;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 
 /**
@@ -97,7 +98,7 @@ class CcaCalculator
         Asset::query()
             ->where('company_id', $company->id)
             ->whereIn('asset_category_id', $categoryClasses->keys())
-            ->whereBetween('in_service_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('in_service_date', DateBounds::between($start, $end))
             ->get(['asset_category_id', 'cost_cents'])
             ->each(function (Asset $asset) use (&$additions, $categoryClasses) {
                 $class = $categoryClasses[$asset->asset_category_id];

@@ -4,6 +4,7 @@ namespace App\Services\Reporting;
 
 use App\Enums\PayRunStatus;
 use App\Models\Company;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -124,6 +125,6 @@ class QuebecRemittanceCalculator
             ->where('prl.company_id', $company->id)
             ->where('prl.province_of_employment', 'QC')
             ->whereIn('pr.status', self::POSTED)
-            ->whereBetween('pr.pay_date', [$start->toDateString(), $end->toDateString()]);
+            ->whereBetween('pr.pay_date', DateBounds::between($start, $end));
     }
 }

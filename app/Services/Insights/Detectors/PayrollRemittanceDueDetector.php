@@ -14,6 +14,7 @@ use App\Services\Insights\Contracts\InsightDetector;
 use App\Services\Insights\Detectors\Concerns\FormatsInsightFacts;
 use App\Services\Insights\InsightCandidate;
 use App\Services\Payroll\RemittancePeriodResolver;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 
 /**
@@ -143,7 +144,7 @@ final class PayrollRemittanceDueDetector implements InsightDetector
             ->where('company_id', $company->id)
             ->whereNull('deleted_at')
             ->whereIn('status', [PayRunStatus::Posted->value, PayRunStatus::Paid->value])
-            ->whereBetween('pay_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('pay_date', DateBounds::between($start, $end))
             ->exists();
     }
 

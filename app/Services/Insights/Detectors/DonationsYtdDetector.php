@@ -10,6 +10,7 @@ use App\Services\Insights\Contracts\InsightDetector;
 use App\Services\Insights\Detectors\Concerns\FormatsInsightFacts;
 use App\Services\Insights\InsightCandidate;
 use App\Services\Reporting\ReportCalculator;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -122,6 +123,6 @@ final class DonationsYtdDetector implements InsightDetector
             ->where('company_id', $company->id)
             ->whereNull('deleted_at')
             ->where('status', DonationStatus::Posted->value)
-            ->whereBetween('donation_date', [$start->toDateString(), $end->toDateString()]);
+            ->whereBetween('donation_date', DateBounds::between($start, $end));
     }
 }

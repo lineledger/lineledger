@@ -7,6 +7,7 @@ use App\Enums\ChequeStatus;
 use App\Enums\ExpenseStatus;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -76,7 +77,7 @@ class T4ASlipCalculator
         $byBillPayment = DB::table('bill_payments')
             ->whereIn('contact_id', $ids)
             ->where('status', BillPaymentStatus::Posted->value)
-            ->whereBetween('payment_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('payment_date', DateBounds::between($start, $end))
             ->groupBy('contact_id')
             ->selectRaw('contact_id, SUM(COALESCE(home_amount_cents, amount_cents)) AS total')
             ->pluck('total', 'contact_id');
@@ -86,7 +87,7 @@ class T4ASlipCalculator
             ->whereNull('credit_memo_id')
             ->whereNull('refunded_receipt_id')
             ->where('status', ChequeStatus::Posted->value)
-            ->whereBetween('cheque_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('cheque_date', DateBounds::between($start, $end))
             ->groupBy('payee_contact_id')
             // No rate: a home-currency cheque, whatever home amount it kept from
             // a foreign bank account it was moved from.
@@ -101,7 +102,7 @@ class T4ASlipCalculator
             ->whereIn('payee_contact_id', $ids)
             ->where('status', ExpenseStatus::Posted->value)
             ->whereNull('deleted_at')
-            ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('expense_date', DateBounds::between($start, $end))
             ->groupBy('payee_contact_id')
             ->selectRaw('payee_contact_id, SUM(COALESCE(home_amount_cents, amount_cents)) AS total')
             ->pluck('total', 'payee_contact_id');

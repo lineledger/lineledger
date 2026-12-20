@@ -1050,8 +1050,7 @@ class ReportCalculator
         $lines = JournalLine::query()
             ->where('account_id', $agency->payable_account_id)
             ->where('is_posted', true)
-            ->where('entry_date', '>=', CarbonImmutable::parse($start)->toDateString())
-            ->where('entry_date', '<=', CarbonImmutable::parse($end)->toDateString())
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->with(['journalEntry.source', 'journalEntry.reverses.source'])
             ->orderBy('entry_date')
             ->orderBy('id')
@@ -1112,7 +1111,7 @@ class ReportCalculator
         $row = JournalLine::query()
             ->where('account_id', $agency->payable_account_id)
             ->where('is_posted', true)
-            ->where('entry_date', $operator, CarbonImmutable::parse($date)->toDateString())
+            ->where('entry_date', $operator, $operator === '<' ? DateBounds::from($date) : DateBounds::through($date))
             ->selectRaw('COALESCE(SUM(credit_cents), 0) AS credits, COALESCE(SUM(debit_cents), 0) AS debits')
             ->first();
 

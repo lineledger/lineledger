@@ -1,19 +1,36 @@
 <?php
 
+use App\Actions\Banking\SaveCheque;
 use App\Actions\Budgeting\BuildBudgetFromActuals;
+use App\Actions\Purchasing\SaveExpense;
+use App\Actions\Sales\SaveSalesReceipt;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
+use App\Enums\InvoiceStatus;
+use App\Mcp\Tools\ListInvoicesTool;
+use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\Member;
+use App\Models\TaxAgency;
 use App\Services\Charity\T3010Calculator;
+use App\Services\Insights\Detectors\BillsDueSoonDetector;
+use App\Services\Posting\ChequePoster;
+use App\Services\Posting\ExpensePoster;
+use App\Services\Posting\InvoicePoster;
+use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Reporting\CashBasisCalculator;
 use App\Services\Reporting\ContactStatementBuilder;
+use App\Services\Reporting\Form1099Calculator;
 use App\Services\Reporting\GifiStatementBuilder;
 use App\Services\Reporting\ReportCalculator;
+use App\Services\Reporting\Reports\InvoiceLineSearch;
+use App\Services\Reporting\T4ASlipCalculator;
 use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\ReportCatalog;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Laravel\Mcp\Request;
 use Livewire\Livewire;
 use Tests\Support\Reporting\ReportBooks;
 use Tests\Support\Reporting\TimedDateBounds;
@@ -120,7 +137,7 @@ it('gives bounds that hold however a date was stored', function () {
         ->and(DB::table('journal_entries')->where('entry_date', '>', DateBounds::through($this->end))->count())->toBe(1);
 });
 
-it('never compares a date with a time of day in any report', function (array $attributes) {
+it('bounds dates the same way on both databases in every report', function (array $attributes) {
     $company = Company::factory()->create($attributes + [
         'features_inventory' => true, 'features_purchase_orders' => true, 'features_membership' => true,
         'features_fundraising' => true, 'features_funds' => true, 'features_payroll' => true, 'features_budgets' => true,
@@ -163,15 +180,100 @@ it('never compares a date with a time of day in any report', function (array $at
     'a US company' => [['address_country' => 'US', 'organization_type' => 'corporation']],
 ]);
 
-it('notices a date compared with a time of day', function () {
+it('notices a bound that reads differently on the two databases', function () {
     $watch = TimedDateBounds::watch();
 
+    // A first day with a time of day, and a last day without one.
     DB::table('journal_entries')->whereBetween('entry_date', [$this->start, $this->end])->count();
     DB::table('journal_entries')->where('entry_date', '<', $this->start->toDateTimeString())->count();
     expect($watch->found)->toHaveCount(2);
 
-    // Not a lower bound, not a date column, or a date written by an update.
+    DB::table('journal_entries')->whereBetween('entry_date', ['2026-03-01', '2026-03-31'])->count();
+    DB::table('journal_entries')->where('entry_date', '<=', '2026-03-31')->count();
+    DB::table('journal_entries')->where('entry_date', '>', '2026-03-31')->count();
+    expect($watch->found)->toHaveCount(5);
+
+    // Bounds that hold for both, not a date column, or a date written by an update.
+    DB::table('journal_entries')->whereBetween('entry_date', DateBounds::between($this->start, '2026-03-31'))->count();
     DB::table('journal_entries')->where('entry_date', '<=', $this->end)->where('posted_at', '>=', $this->start)->count();
     DB::table('journal_entries')->where('id', 0)->update(['entry_date' => $this->start]);
-    expect($watch->found)->toHaveCount(2);
+    expect($watch->found)->toHaveCount(5);
+});
+
+/** Give a date column a time of day, as a date object did on SQLite. MySQL keeps the date. */
+function reportBoundsTimed(string $table, string $column, string $date): void
+{
+    DB::table($table)->whereDate($column, $date)->update([$column => $date.' 00:00:00']);
+}
+
+it('counts the last day of the period for documents whose date was stored with a time', function () {
+    $this->company->update(['features_membership' => true]);
+    $customer = Contact::create(['display_name' => 'Customer', 'is_customer' => true]);
+    $vendor = Contact::create(['display_name' => 'Contractor', 'is_vendor' => true, 'track_t4a' => true, 'track_1099' => true]);
+    $expense = ReportBooks::account(AccountSubtype::Expense);
+    $member = Member::factory()->create(['company_id' => $this->company->id, 'contact_id' => $customer->id]);
+
+    $invoice = ReportBooks::invoice($customer, '2026-03-31', '2026-03-31', 5000);
+    $invoice->update(['member_id' => $member->id]);
+    ReportBooks::creditMemo($customer, '2026-03-31', 700);
+    $sale = app(SaveSalesReceipt::class)->handle(['contact_id' => $customer->id, 'receipt_date' => '2026-03-31', 'deposit_to_account_id' => $this->bank->id, 'lines' => [['account_id' => $this->income->id, 'description' => 'Sale', 'quantity' => '1', 'unit_price_cents' => 300]]]);
+    app(SalesReceiptPoster::class)->post($sale);
+
+    $bill = ReportBooks::bill($vendor, '2026-03-31', '2026-03-31', 80000);
+    ReportBooks::pay($bill, '2026-03-31', 80000);
+    $cheque = app(SaveCheque::class)->handle(['bank_account_id' => $this->bank->id, 'cheque_no' => '7', 'cheque_date' => '2026-03-31', 'payee_contact_id' => $vendor->id, 'lines' => [['account_id' => $expense->id, 'description' => 'Work', 'amount_cents' => 9000]]]);
+    app(ChequePoster::class)->post($cheque);
+    $spent = app(SaveExpense::class)->handle(['payment_account_id' => $this->bank->id, 'expense_date' => '2026-03-31', 'payee_contact_id' => $vendor->id, 'lines' => [['account_id' => $expense->id, 'description' => 'Work', 'amount_cents' => 600]]]);
+    app(ExpensePoster::class)->post($spent);
+
+    foreach (['invoices' => 'invoice_date', 'credit_memos' => 'credit_memo_date', 'sales_receipts' => 'receipt_date', 'bills' => 'bill_date', 'bill_payments' => 'payment_date', 'cheques' => 'cheque_date', 'expenses' => 'expense_date', 'journal_entries' => 'entry_date'] as $table => $column) {
+        reportBoundsTimed($table, $column, '2026-03-31');
+    }
+    DB::table('bills')->update(['due_date' => '2026-04-07 00:00:00', 'status' => 'posted', 'amount_paid_cents' => 0]);
+
+    $page = fn (string $name): object => Livewire::test("pages::reports.{$name}", ['company' => $this->company->fresh()])
+        ->set('startDate', '2026-03-01')->set('endDate', '2026-03-31')->instance();
+
+    expect($page('sales-by-customer')->rows->sum('amountCents'))->toBe(4600)
+        ->and($page('sales-by-customer-detail')->rows->sum('amount_cents'))->toBe(4600)
+        ->and($page('purchases-by-vendor')->rows->sum('amountCents'))->toBe(80600) // not the cheque
+        ->and(app(T4ASlipCalculator::class)->rows($this->company, $this->start, $this->end)[0]['box048_cents'])->toBe(89600)
+        ->and(app(Form1099Calculator::class)->rows($this->company, $this->start, $this->end)[0]['total_cents'])->toBe(89600);
+
+    $dues = Livewire::test('pages::reports.membership-revenue-by-level', ['company' => $this->company->fresh()])
+        ->set('from', '2026-03-01')->set('to', '2026-03-31')->instance();
+    expect(array_sum(array_column($dues->rows, 'total_cents')))->toBe(5000)
+        ->and((new InvoiceLineSearch)->query([], InvoiceStatus::cases(), ['start' => '2026-03-01', 'end' => '2026-03-31'])->count())->toBe(1);
+
+    // Dated today and due on the last day of the week ahead.
+    [$dueSoon] = app(BillsDueSoonDetector::class)->detect($this->company, $this->end);
+    expect($dueSoon->facts['bill_count'])->toBe(1);
+
+    bindMcpTenant($this->company->fresh());
+    expect((string) (new ListInvoicesTool)->handle(new Request(['start' => '2026-03-01', 'end' => '2026-03-31']))->content())->toContain($invoice->invoice_no);
+});
+
+it('counts sales tax on the first and last day of the period', function () {
+    $agency = TaxAgency::query()->whereNotNull('payable_account_id')->firstOrFail();
+    foreach (['2026-02-28' => 1, '2026-03-01' => 10, '2026-03-31' => 100, '2026-04-01' => 1000] as $date => $cents) {
+        ReportBooks::journal($date, $this->income, Account::query()->findOrFail($agency->payable_account_id), $cents);
+    }
+    $calc = app(ReportCalculator::class);
+
+    expect($calc->salesTaxOpeningBalance($agency, $this->start))->toBe(1)
+        ->and($calc->salesTaxForAgency($agency, $this->start, $this->end)['collected'])->toBe(110)
+        ->and($calc->salesTaxClosingBalance($agency, $this->end))->toBe(111);
+});
+
+it('stores a posted entry\'s date without a time of day', function () {
+    $customer = Contact::create(['display_name' => 'Customer', 'is_customer' => true]);
+    $invoice = ReportBooks::invoice($customer, '2026-03-31', '2026-03-31', 5000);
+    $stored = fn (): string => DB::table('journal_entries')->where('id', $invoice->journal_entry_id)->value('entry_date');
+
+    expect($stored())->toBe('2026-03-31');
+
+    $invoice->update(['invoice_date' => '2026-03-30']);
+    app(InvoicePoster::class)->repost($invoice->fresh());
+
+    expect($stored())->toBe('2026-03-30');
 });
