@@ -445,7 +445,7 @@ it('documents sales receipts, the deposit lines that take them, and what a sales
     }
 
     expect($schemas['SalesOrderLineInput']['properties'])->toHaveKey('qty_ordered')
-        ->and($schemas['DocumentLine']['description'])->toContain('ONE EXCEPTION')->toContain('sales_order_id');
+        ->and($schemas['DocumentLine']['description'])->toContain('an update keeps it')->toContain('sales_order_id');
 });
 
 /**

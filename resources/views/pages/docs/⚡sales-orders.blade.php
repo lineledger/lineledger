@@ -123,6 +123,10 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
             {{ __('If an order line carries two tax codes, the draft invoice bills only the first one, so a GST-plus-PST order needs its provincial tax ticked again on the invoice. Likewise, add the Sales rep back if you rely on the Sales by Rep report, re-apply any line discount, and set Class or Location again if you slice your reports by them. Do this while the invoice is still a Draft — it is far easier than voiding and re-issuing.') }}
         </x-docs.callout>
 
+        <x-docs.callout type="note" heading="{{ __('The order follows its invoices') }}">
+            {{ __('Each line on the invoice stays linked to the order line it came from, however often you edit the invoice. Change a quantity and the order’s Invoiced and Backordered quantities follow; remove a line, or pick another item on it, and that quantity is on order again. Versions before 1.6.0 dropped the link when the invoice was saved from the invoice form, so an older order can still show quantities as backordered that you have already invoiced: check its Invoices table before you invoice it again.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="note" heading="{{ __('What posting the invoice does') }}">
             {{ __('No posting or inventory movement happens at fulfillment — it all happens when you post the resulting invoice, which debits Accounts Receivable for the total, credits your revenue accounts, and credits the sales tax collected to its tax account. If a line uses an inventory-tracked item, posting also reduces that item\'s quantity on hand and books its cost to cost-of-goods-sold. Voiding an invoice automatically drops it back out of the order\'s fulfilled total, so the backorder quantity stays accurate.') }}
         </x-docs.callout>

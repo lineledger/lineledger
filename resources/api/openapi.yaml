@@ -1075,6 +1075,7 @@ paths:
       operationId: updateBill
       tags: [Purchasing]
       summary: Update / repost a bill
+      description: "A full update: send the whole header and every line. A posted bill is reposted. A total below what its payments have applied is a 422: reduce the amount applied on the bill payment first."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Bill' }
@@ -3738,13 +3739,12 @@ components:
         a QuickBooks-style Subtotal, Discount or (on an invoice) Payment line
         (line_type). Every field here that the matching input schema accepts can
         be sent back as it was read: a full update with the lines unchanged keeps
-        each line as it is. ONE EXCEPTION: an invoice made by fulfilling a sales
-        order (sales_order_id is set). Each of its lines is tied to the order line
-        it invoices, the API neither returns nor accepts that tie, and any update
-        of the invoice rewrites its lines without it, so the order shows those
-        quantities as not yet invoiced and can be fulfilled again. Do not update
-        the lines of an invoice that came from a sales order; delete it (void it,
-        once posted) and fulfil the order again instead.
+        each line as it is. On an invoice made by fulfilling a sales order
+        (sales_order_id is set) each line is tied to the order line it invoices.
+        The API neither returns nor accepts that tie, and an update keeps it: a
+        line takes the tie of the one it replaces, which is the one with the same
+        item_id and description, or else the same item_id, or else, on a line
+        without an item, the one in the same place on the same account.
       properties:
         id: { type: integer }
         line_type: { type: string, enum: [standard, subtotal, discount, payment], description: "Taken from the line's item: a Subtotal, Discount or Payment item makes that kind of line, anything else (or no item) a standard one." }

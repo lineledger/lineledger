@@ -92,7 +92,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
             <li>{{ __('Select Create bill in the top-right corner — on a phone, open the Actions menu and choose Create bill instead. A “Create bill for these quantities” panel opens showing each line with its Ordered, Billed, and Backordered quantities.') }}</li>
             <li>{{ __('In the Bill now column — prefilled with the quantity still outstanding — adjust each line to match what actually arrived. Set a line to 0 to leave it out. You cannot bill more than the outstanding quantity.') }}</li>
             <li>{{ __('Select Create draft bill. The app builds a draft bill dated today, linked to the order, and opens it in the bill form so you can review it. The order counts the draft’s quantities as billed straight away, before you post anything.') }}</li>
-            <li>{{ __('Review the draft, then select Post bill to record the purchase and receive any stock. Read “Saving the bill resets the order’s billed quantities,” below, first.') }}</li>
+            <li>{{ __('Review the draft, then select Post bill to record the purchase and receive any stock.') }}</li>
         </ol>
 
         <x-docs.figure
@@ -111,8 +111,12 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
             {{ __('The draft bill copies each line’s item, account, description, quantity, unit price, first tax code, class, and location, plus the order’s terms and memo. It does not carry over a Disc % or a second tax code — if the vendor’s invoice shows either, add it on the bill before posting.') }}
         </x-docs.callout>
 
-        <x-docs.callout type="warning" heading="{{ __('Saving the bill resets the order’s billed quantities') }}">
-            {{ __('When you select Save draft or Post bill on a bill raised from a purchase order, the bill stays attached to the order — it is still listed in the order’s Bills table — but its lines lose their link to the order’s lines, so the order stops counting them. Billed drops back, Backordered goes up by the same amount, and the status can return to Open, which brings Create bill and Edit back. Before you create another bill from the same order, check its Bills table so you do not bill the same goods twice. Once everything on an order has arrived and been billed, you can select Cancel order so it cannot be billed again.') }}
+        <x-docs.callout type="note" heading="{{ __('The order follows its bills') }}">
+            {{ __('Each line on the bill stays linked to the order line it came from, however often you edit the bill. Change a quantity and the order’s Billed and Backordered quantities follow; remove a line, or pick another item on it, and those goods are on order again. Lines you add yourself do not count toward the order.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="warning" heading="{{ __('Orders billed before version 1.6.0') }}">
+            {{ __('Earlier versions dropped that link when the bill was saved from the bill form, so an older order can still show goods as backordered that you have already been billed for. Check the order’s Bills table before you create another bill from it. Once everything on it has arrived and been billed, select Cancel order so it cannot be billed again.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('What posting the bill does to your books') }}">
@@ -154,7 +158,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         </ul>
 
         <x-docs.callout type="warning">
-            {{ __('Because editing an order rebuilds its lines, only an Open order can be edited; the order locks as soon as any quantity is counted as billed. An order whose bills have been saved can show Open, and be editable, again — see “Saving the bill resets the order’s billed quantities,” above. Cancelling an order is permanent.') }}
+            {{ __('Because editing an order rebuilds its lines, only an Open order can be edited; the order locks as soon as any quantity is counted as billed. Cancelling an order is permanent.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Reports ───────────────────────── --}}
