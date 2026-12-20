@@ -349,5 +349,5 @@ it('says what is wrong with an unpaid invoice that comes to less than zero', fun
     app(InvoicePoster::class)->post($invoice);
 
     expect(fn () => DB::transaction(fn () => app(InvoicePoster::class)->repost(app(SaveInvoice::class)->handle($data(-500), $invoice->fresh()))))
-        ->toThrow(PostingValidationException::class, 'Invoice has no lines or zero total');
+        ->toThrow(PostingValidationException::class, 'The invoice total is below zero');
 });
