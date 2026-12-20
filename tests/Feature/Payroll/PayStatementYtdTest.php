@@ -14,6 +14,9 @@ use App\Models\User;
 use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Reporting\PayStatementYtdCalculator;
+use Livewire\Livewire;
+
+use function Pest\Laravel\actingAs;
 
 beforeEach(function () {
     $this->user = User::factory()->create();
@@ -112,4 +115,47 @@ it('shows only the current run when nothing else is posted in the year', functio
 
     expect($ytd['gross_ytd'])->toBe($ytd['gross_current'])
         ->and($ytd['deductions']['union']['ytd_cents'])->toBe($ytd['deductions']['union']['current_cents']);
+});
+
+it('shows year-to-date as of the statement when it is printed again after later runs', function () {
+    $lines = [];
+    foreach (['2025-06-06', '2025-06-20', '2025-07-04'] as $payDate) {
+        $run = ytdRun($payDate);
+        app(CalculatePayRun::class)->calculate($run);
+        app(PayRunPoster::class)->post($run->fresh());
+        $lines[] = $run->fresh()->lines->first();
+    }
+
+    $first = app(PayStatementYtdCalculator::class)->forLine($lines[0]);
+    $second = app(PayStatementYtdCalculator::class)->forLine($lines[1]);
+    $third = app(PayStatementYtdCalculator::class)->forLine($lines[2]);
+
+    expect($first['gross_ytd'])->toBe((int) $lines[0]->gross_cents)
+        ->and($first['net_ytd'])->toBe((int) $lines[0]->net_cents)
+        ->and($first['statutory']['cpp_employee']['ytd'])->toBe($lines[0]->cppEmployeeCents())
+        ->and($first['earnings']['regular']['ytd_cents'])->toBe((int) $lines[0]->gross_cents)
+        ->and($first['deductions']['union']['ytd_cents'])->toBe(10000)
+        ->and($first['accruals']['sick']['ytd_hours'])->toBe(4.0)
+        ->and($second['gross_ytd'])->toBe((int) $lines[0]->gross_cents + (int) $lines[1]->gross_cents)
+        ->and($second['deductions']['union']['ytd_cents'])->toBe(20000)
+        ->and($third['deductions']['union']['ytd_cents'])->toBe(30000)
+        ->and($third['net_ytd'])->toBe(array_sum(array_map(fn ($line): int => (int) $line->net_cents, $lines)));
+});
+
+it('counts two runs on one pay date in the order they were made, and shows the later total in the portal', function () {
+    $lines = [];
+    foreach (['2025-06-20', '2025-06-20'] as $payDate) {
+        $run = ytdRun($payDate);
+        app(CalculatePayRun::class)->calculate($run);
+        app(PayRunPoster::class)->post($run->fresh());
+        $lines[] = $run->fresh()->lines->first();
+    }
+
+    expect(app(PayStatementYtdCalculator::class)->forLine($lines[0])['gross_ytd'])->toBe((int) $lines[0]->gross_cents)
+        ->and(app(PayStatementYtdCalculator::class)->forLine($lines[1])['gross_ytd'])->toBe(2 * (int) $lines[0]->gross_cents);
+
+    actingAs($this->employee, 'customer');
+
+    Livewire::test('pages::employee-portal.dashboard', ['company' => $this->company])
+        ->assertSet('ytd.gross_ytd', 2 * (int) $lines[0]->gross_cents);
 });
