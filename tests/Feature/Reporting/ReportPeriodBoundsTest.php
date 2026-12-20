@@ -11,6 +11,7 @@ use App\Mcp\Tools\ListInvoicesTool;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\JournalEntry;
 use App\Models\Member;
 use App\Models\TaxAgency;
 use App\Services\Charity\T3010Calculator;
@@ -201,9 +202,11 @@ it('notices a bound that reads differently on the two databases', function () {
 });
 
 /** Give a date column a time of day, as a date object did on SQLite. MySQL keeps the date. */
-function reportBoundsTimed(string $table, string $column, string $date): void
+function reportBoundsTimed(string $table, string $column, string $date, ?int $every = null): void
 {
-    DB::table($table)->whereDate($column, $date)->update([$column => $date.' 00:00:00']);
+    DB::table($table)->whereDate($column, $date)
+        ->when($every !== null, fn ($q) => $q->whereRaw("id % {$every} = 0"))
+        ->update([$column => $date.' 00:00:00']);
 }
 
 it('counts the last day of the period for documents whose date was stored with a time', function () {
@@ -263,6 +266,42 @@ it('counts sales tax on the first and last day of the period', function () {
     expect($calc->salesTaxOpeningBalance($agency, $this->start))->toBe(1)
         ->and($calc->salesTaxForAgency($agency, $this->start, $this->end)['collected'])->toBe(110)
         ->and($calc->salesTaxClosingBalance($agency, $this->end))->toBe(111);
+});
+
+it('exports every ledger entry once and in order, however its date was stored', function () {
+    $entries = [];
+
+    // More than two chunks on one day, then a few the day after.
+    for ($i = 1; $i <= 650; $i++) {
+        $entries[] = ['company_id' => $this->company->id, 'entry_no' => "BULK-{$i}", 'entry_date' => $i <= 640 ? '2026-03-10' : '2026-03-11', 'is_posted' => true, 'created_at' => now(), 'updated_at' => now()];
+    }
+
+    DB::table('journal_entries')->insert($entries);
+    DB::table('journal_lines')->insertUsing(
+        ['journal_entry_id', 'account_id', 'debit_cents', 'credit_cents', 'line_order', 'is_posted', 'entry_date'],
+        DB::table('journal_entries')->where('entry_no', 'like', 'BULK-%')->selectRaw("id, {$this->bank->id}, 100, 0, 0, 1, entry_date"),
+    );
+    reportBoundsTimed('journal_entries', 'entry_date', '2026-03-10', every: 2);
+
+    $report = app(ReportCalculator::class)->generalLedgerAllAccountsStreamReport($this->start, $this->end);
+    $exported = [];
+
+    foreach ($report['entries'] as $entry) {
+        $exported[] = $entry['entry_no'];
+
+        if (count($exported) > 1000) {
+            break; // repeating itself, perhaps without end
+        }
+    }
+
+    $expected = JournalEntry::query()->whereDate('entry_date', '>=', '2026-03-01')->whereDate('entry_date', '<=', '2026-03-31')->get()
+        ->sortBy([fn ($a, $b): int => [$a->entry_date->toDateString(), $a->id] <=> [$b->entry_date->toDateString(), $b->id]])->pluck('entry_no')->values()->all();
+
+    expect($exported)->toHaveCount($report['entry_count'])
+        ->and($exported)->toBe($expected);
+
+    // The pages on screen are in the same order.
+    expect(app(ReportCalculator::class)->generalLedgerAllAccountsPaginated($this->start, $this->end, 1000)['entries']->pluck('entry_no')->all())->toBe($expected);
 });
 
 it('stores a posted entry\'s date without a time of day', function () {
