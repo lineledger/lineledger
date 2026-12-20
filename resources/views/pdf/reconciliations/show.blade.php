@@ -4,7 +4,7 @@
     'metaLines' => array_filter([
         ($rec->account?->code ?? '').' — '.($rec->account?->displayName() ?? ''),
         __('Status: :status', ['status' => $rec->status->label()]),
-        $rec->completed_at ? __('Completed: :date', ['date' => $rec->completed_at->toDateTimeString()]).($rec->completedBy ? ' — '.$rec->completedBy->name : '') : null,
+        $rec->completed_at ? __('Completed: :date', ['date' => $company->localTime($rec->completed_at)]).($rec->completedBy ? ' — '.$rec->completedBy->name : '') : null,
         ($currency ?? null) !== null ? __('Amounts in :currency', ['currency' => $currency]) : null,
     ]),
 ])

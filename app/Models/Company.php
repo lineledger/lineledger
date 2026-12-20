@@ -504,6 +504,17 @@ class Company extends Model
     }
 
     /**
+     * A stored UTC time (when a return was filed, a reconciliation completed)
+     * on this company's clock, for showing on a page or a printout.
+     */
+    public function localTime(?CarbonInterface $at): ?string
+    {
+        return $at === null
+            ? null
+            : CarbonImmutable::instance($at)->setTimezone($this->timezone ?: 'UTC')->toDateTimeString();
+    }
+
+    /**
      * Curated timezone choices for the company settings picker, label => IANA
      * identifier, ordered roughly west-to-east by UTC offset. A popular subset
      * covering the major business regions worldwide — any valid IANA id is
