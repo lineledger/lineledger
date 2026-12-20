@@ -6581,6 +6581,7 @@
   "Receipt :no was not received into Undeposited Funds, so it can't be deposited from there.": "L’encaissement :no n’a pas été reçu aux Fonds non déposés, il ne peut donc pas en être déposé.",
   "Receipt :number has been issued for this donation. Changing the donor, gift type, date or amount voids it and opens a corrected draft in its place.": "Le reçu :number a été émis pour ce don. Changer le donateur, le type de don, la date ou le montant l’annule et ouvre un brouillon corrigé à sa place.",
   "Receipt :number is no longer a draft, so nothing was changed. Check where it stands and try again.": "Le reçu :number n’est plus un brouillon, donc rien n’a été modifié. Vérifiez où il en est et réessayez.",
+  "Receipt :number is no longer issued, so nothing was changed. Check where it stands and try again.": "Le reçu :number n’est plus émis, donc rien n’a été modifié. Vérifiez où il en est et réessayez.",
   "Receipt issued.": "Reçu délivré.",
   "Receipt number: :no": "N° de reçu : :no",
   "Receipt reading preference saved.": "Préférence de lecture des reçus enregistrée.",
