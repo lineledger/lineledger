@@ -5,6 +5,7 @@ namespace App\Actions\Companies;
 use App\Models\Attachment;
 use App\Models\Company;
 use App\Models\CompanyBackup;
+use App\Models\CompanyRestore;
 use App\Services\Backup\BackupTableRegistry;
 use App\Support\Storage\StorageDisks;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,8 @@ class PurgeCompany
     /**
      * Company-scoped tables deliberately left behind. All three are nullOnDelete
      * so the rows survive with a null company_id: the purge must not be able to
-     * erase the audit trail of itself, nor a user's support history.
+     * erase the audit trail of itself, nor a user's support history. A restore's
+     * row stays, but not the backup it was restored from, if that is still here.
      *
      * @var list<string>
      */
@@ -79,6 +81,11 @@ class PurgeCompany
             ->map(fn (CompanyBackup $b): array => ['disk' => $b->storageDisk(), 'path' => (string) $b->file_path])
             ->all();
 
+        $restores = CompanyRestore::query()
+            ->where('company_id', $companyId)
+            ->whereNotNull('file_path')
+            ->pluck('id');
+
         $logoPaths = array_values(array_filter([$company->logo_path, $company->document_logo_path]));
 
         DB::transaction(function () use ($company, $companyId) {
@@ -122,7 +129,13 @@ class PurgeCompany
         }
 
         foreach ($logoPaths as $path) {
-            Storage::disk(StorageDisks::logos())->delete($path);
+            $company->deleteLogoFile($path);
+        }
+
+        // The organization's whole books, as uploaded to restore it. Last: if the
+        // disk refuses, the daily backups:prune-expired tries these again.
+        foreach (CompanyRestore::query()->findMany($restores) as $restore) {
+            $restore->discardUpload();
         }
     }
 
