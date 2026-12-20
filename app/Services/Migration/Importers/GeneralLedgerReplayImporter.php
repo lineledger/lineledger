@@ -16,6 +16,7 @@ use App\Services\Migration\Csv\StreamingGeneralLedgerReader;
 use App\Services\Migration\ImportContext;
 use App\Services\Migration\ImportResult;
 use App\Services\Migration\QuickBooksDocumentReconstructor;
+use App\Services\Posting\ContactBalances;
 use App\Services\Posting\JournalPoster;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -48,6 +49,7 @@ class GeneralLedgerReplayImporter implements Importer
     public function __construct(
         protected StreamingGeneralLedgerReader $reader,
         protected JournalPoster $journalPoster,
+        protected ContactBalances $contactBalances,
         protected QuickBooksDocumentReconstructor $reconstructor,
         protected ChartOfAccountsImporter $accountListing,
     ) {}
@@ -290,15 +292,18 @@ class GeneralLedgerReplayImporter implements Importer
             $this->addError($errors, 0, $e->getMessage());
         }
 
-        // One balance recomputation pass for every account we touched.
+        // One balance recomputation pass for every account we touched, and one for
+        // the customers and vendors.
         if (! $dryRun && $affectedAccountIds !== []) {
             $this->journalPoster->recomputeAccounts(array_keys($affectedAccountIds));
+            $this->contactBalances->refresh((int) $ctx->company->id);
         }
 
         // Apply reconstructed receipts/payments to their invoices/bills, oldest-first.
         if (! $dryRun && $ctx->reconstructDocuments && $documentsCreated > 0) {
             $this->applyPaymentsFifo($ctx->company->id);
         }
+
         $stats['documents_created'] = $documentsCreated;
 
         if ($onProgress !== null) {

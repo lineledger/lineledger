@@ -15,7 +15,6 @@ use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\BillPaymentApplication;
-use App\Models\Contact;
 use App\Models\JournalEntry;
 use App\Scopes\CompanyScope;
 use App\Services\Audit\AccountingAuditRecorder;
@@ -100,8 +99,6 @@ class BillPaymentPoster
             ])->save();
 
             $this->applyToBills($payment);
-
-            $payment->contact->recomputeApBalance();
 
             $entry = $entry->fresh();
 
@@ -190,7 +187,7 @@ class BillPaymentPoster
                 'memo' => 'Payment '.$payment->payment_no.' — '.$payment->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->buildPaymentLines($entry, $payment, $control);
 
@@ -222,11 +219,6 @@ class BillPaymentPoster
 
             // Safety net for anything the explicit list missed.
             $this->recomputeDriftedBillsForContacts((int) $payment->company_id, [(int) $payment->contact_id, $payment->previousContactId()]);
-
-            $payment->contact->recomputeApBalance();
-            if ($payment->previousContactId() !== null && $payment->previousContactId() !== (int) $payment->contact_id) {
-                Contact::withoutGlobalScopes()->find($payment->previousContactId())?->recomputeApBalance();
-            }
 
             $entry = $entry->fresh();
 
@@ -392,7 +384,6 @@ class BillPaymentPoster
         ])->save();
 
         $this->refreshBillStatus($bill);
-        $bill->contact?->recomputeApBalance();
     }
 
     /**
@@ -528,8 +519,6 @@ class BillPaymentPoster
                     $this->recomputeBillPaidFromAllPayments($app->bill);
                 }
             }
-
-            $payment->contact->recomputeApBalance();
 
             $this->auditRecorder->record(
                 (int) $payment->company_id,

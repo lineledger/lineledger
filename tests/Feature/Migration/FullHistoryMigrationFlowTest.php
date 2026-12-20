@@ -5,6 +5,7 @@ use App\Enums\DataMigrationMode;
 use App\Enums\DataMigrationStatus;
 use App\Models\Account;
 use App\Models\Company;
+use App\Models\Contact;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Services\Migration\ImportContext;
@@ -83,18 +84,23 @@ it('rolls back exactly the replayed entries and recomputes balances to zero', fu
 
     $csv = "trans_no,type,date,num,name,memo,account,debit,credit\n"
         ."1,Deposit,2024-01-01,,,,{$bank->name},500.00,\n"
-        .",,,,,,{$income->name},,500.00\n";
+        .",,,,,,{$income->name},,500.00\n"
+        ."2,Journal,2024-01-02,,Acme Co,,Accounts Receivable,80.00,\n"
+        .",,,,,,{$income->name},,80.00\n";
     $path = tempnam(sys_get_temp_dir(), 'gl').'.csv';
     file_put_contents($path, $csv);
 
+    $customer = Contact::create(['display_name' => 'Acme Co', 'is_customer' => true]);
     app(GeneralLedgerReplayImporter::class)->commit($path, $ctx);
 
     $bank->recomputeBalance();
-    expect((int) $bank->balance_cents)->toBe(50000);
+    expect((int) $bank->balance_cents)->toBe(50000)
+        ->and($customer->fresh()->ar_balance_cents)->toBe(8000);
 
     $removed = $service->rollbackFullHistory($run->fresh());
 
-    expect($removed)->toBe(1)
+    expect($removed)->toBe(2)
+        ->and($customer->fresh()->ar_balance_cents)->toBe(0)
         ->and(JournalEntry::withoutGlobalScopes()->where('company_id', $this->company->id)->where('source_type', 'qbd_import')->count())->toBe(0);
 
     $bank->refresh()->recomputeBalance();

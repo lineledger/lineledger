@@ -12,7 +12,6 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
-use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
@@ -48,7 +47,6 @@ class ReceiptPoster
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
         protected CustomerRefundGuard $refundGuard,
-        protected InvoiceReconciler $invoiceReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected DepositedReceipts $depositedReceipts,
         protected ReceiptRowLocks $locks,
@@ -101,15 +99,6 @@ class ReceiptPoster
 
             $this->applyToInvoices($receipt);
 
-            // A refund raises the customer's GL AR. If the credit it pays back had
-            // closed an invoice via "Close settled balance", re-open that invoice,
-            // the way voiding a credit memo does.
-            if ($receipt->isRefund()) {
-                $this->invoiceReconciler->releaseExcessReconciliation($receipt->company, (int) $receipt->contact_id);
-            }
-
-            $receipt->contact->recomputeArBalance();
-
             $entry = $entry->fresh();
 
             $this->auditRecorder->record(
@@ -146,7 +135,7 @@ class ReceiptPoster
      *   3. Safety net: recompute any other invoice of the contact(s) involved
      *      whose cached paid amount disagrees with its live applications, so
      *      historic drift heals the next time the receipt is touched.
-     *   4. Recompute affected account balances and the contact's AR balance.
+     *   4. Recompute affected account balances.
      *
      * Lock-date is enforced on both the original posting date and the (possibly
      * new) receipt date — neither side can fall in a closed period. All of it
@@ -215,7 +204,7 @@ class ReceiptPoster
                 'memo' => 'Receipt '.$receipt->receipt_no.' — '.$receipt->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->buildReceiptLines($entry, $receipt, $ar);
 
@@ -252,11 +241,6 @@ class ReceiptPoster
             // left behind before previous applications were tracked).
             $contactIds = [(int) $receipt->contact_id, $receipt->previousContactId()];
             $this->recomputeDriftedInvoicesForContacts((int) $receipt->company_id, $contactIds);
-
-            $receipt->contact->recomputeArBalance();
-            if ($receipt->previousContactId() !== null && $receipt->previousContactId() !== (int) $receipt->contact_id) {
-                Contact::withoutGlobalScopes()->find($receipt->previousContactId())?->recomputeArBalance();
-            }
 
             $entry = $entry->fresh();
 
@@ -452,7 +436,6 @@ class ReceiptPoster
         ])->save();
 
         $this->refreshInvoiceStatus($invoice);
-        $invoice->contact?->recomputeArBalance();
     }
 
     /**
@@ -696,8 +679,6 @@ class ReceiptPoster
                     $this->recomputeInvoicePaidFromAllReceipts($app->invoice);
                 }
             }
-
-            $receipt->contact->recomputeArBalance();
 
             $this->auditRecorder->record(
                 (int) $receipt->company_id,

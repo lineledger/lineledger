@@ -187,7 +187,7 @@ class DepositPoster
                 'memo' => 'Deposit '.$deposit->deposit_no,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->buildDepositLines($deposit, $entry, $undeposited);
 

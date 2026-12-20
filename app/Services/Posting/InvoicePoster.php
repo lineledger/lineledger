@@ -115,8 +115,6 @@ class InvoicePoster
                 $this->autoApplyCustomerCredits($invoice);
             }
 
-            $invoice->contact->recomputeArBalance();
-
             $entry = $entry->fresh();
 
             $this->auditRecorder->record(
@@ -220,7 +218,7 @@ class InvoicePoster
                 'memo' => 'Invoice '.$invoice->invoice_no.' — '.$invoice->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $order = $this->writeArAndRevenueLines($invoice, $entry, 0);
 
@@ -249,8 +247,6 @@ class InvoicePoster
 
             // Bring the payments behind its Payment lines in step with the edit.
             $this->paymentLines->sync($invoice);
-
-            $invoice->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
 
@@ -305,8 +301,6 @@ class InvoicePoster
                 'voided_at' => now(),
                 'voided_by_user_id' => Auth::id(),
             ])->save();
-
-            $invoice->contact->recomputeArBalance();
 
             $this->auditRecorder->record(
                 (int) $invoice->company_id,

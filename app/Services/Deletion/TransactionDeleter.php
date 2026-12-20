@@ -10,7 +10,6 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\ReconciliationLockedException;
 use App\Exceptions\Posting\TaxPeriodFiledException;
 use App\Models\Company;
-use App\Models\Contact;
 use App\Models\CurrencyRevaluation;
 use App\Models\DeletedTransaction;
 use App\Models\Deposit;
@@ -21,6 +20,7 @@ use App\Models\User;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\EditLocks\EditLockManager;
+use App\Services\Posting\ContactBalances;
 use App\Services\Posting\JournalPoster;
 use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
@@ -82,6 +82,7 @@ final class TransactionDeleter
         private readonly BankReconciliationLockGuard $reconciliationGuard,
         private readonly TaxPeriodLockGuard $taxGuard,
         private readonly JournalPoster $journalPoster,
+        private readonly ContactBalances $contactBalances,
         private readonly StockUnwinder $stock,
         private readonly DeletionCleanup $cleanup,
         private readonly ReceiptRowLocks $rowLocks,
@@ -218,10 +219,9 @@ final class TransactionDeleter
                 AuditMute::silence(function () use ($handler, $company, $work): void {
                     $this->journalPoster->recomputeAccounts(array_keys($work->accountIds));
 
-                    foreach (Contact::withoutGlobalScopes()->where('company_id', $company->id)->whereIn('id', array_keys($work->contactIds))->get() as $contact) {
-                        $contact->recomputeArBalance();
-                        $contact->recomputeApBalance();
-                    }
+                    // Balances now, and once the delete has committed what "Close
+                    // settled balance" closed against it opens again.
+                    $this->contactBalances->changed((int) $company->id, array_keys($work->contactIds));
 
                     $handler->afterPurge($work, (int) $company->id);
                 });

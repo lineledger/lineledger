@@ -39,7 +39,7 @@ class UpgradeCommand extends Command
         {--verify : Run integrity:check afterwards}
         {--company= : Limit the backfills to one company ID or slug}';
 
-    protected $description = 'Run every post-release step in order: migrate, backfill bank line memos and reconciliation stamps, encrypt SINs that restores stored unencrypted, backfill reversal currency memos, and optionally verify ledger integrity.';
+    protected $description = 'Run every post-release step in order: migrate, backfill bank line memos and reconciliation stamps, encrypt SINs that restores stored unencrypted, backfill reversal currency memos, recompute customer and vendor balances, and optionally verify ledger integrity.';
 
     /** The company --company resolved to, when given. */
     private ?Company $company = null;
@@ -125,6 +125,10 @@ class UpgradeCommand extends Command
             // Finish the deletes earlier releases only hid (soft delete): purge
             // drafts and unused list records, restore used ones as inactive.
             ['Soft-deleted records', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('deletions:purge-soft-deleted', $dryRun)],
+            // Balances a manual entry, an expense or a change of customer left
+            // behind before the ledger core kept them. Last, so that it sees the
+            // ledger as the steps above leave it.
+            ['Customer and vendor balances', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('contacts:recompute-balances', $dryRun)],
         ];
 
         if ($this->option('verify')) {

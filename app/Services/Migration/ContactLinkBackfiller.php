@@ -9,6 +9,7 @@ use App\Models\BillPayment;
 use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
 use App\Models\Invoice;
+use App\Services\Posting\ContactBalances;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -19,7 +20,8 @@ use Illuminate\Support\Facades\DB;
  *
  * This backfills `journal_lines.contact_id` on AR/AP control-account lines from their source
  * document's contact, wherever the line is currently untagged. It is purely an attribution fix:
- * debits/credits and account balances are untouched. Set-based and idempotent.
+ * debits/credits and account balances are untouched, and the cached customer and vendor
+ * balances follow. Set-based and idempotent.
  */
 class ContactLinkBackfiller
 {
@@ -35,6 +37,8 @@ class ContactLinkBackfiller
         Bill::class => [AccountSubtype::AccountsPayable, 'bills'],
         BillPayment::class => [AccountSubtype::AccountsPayable, 'bill_payments'],
     ];
+
+    public function __construct(private ContactBalances $contactBalances) {}
 
     /**
      * @return array{updated: int}
@@ -82,6 +86,11 @@ class ContactLinkBackfiller
                         .' where je.id = journal_lines.journal_entry_id)'
                     ),
                 ]);
+        }
+
+        // The lines count towards these customers and vendors from now on.
+        if ($updated > 0) {
+            $this->contactBalances->changed($companyId, null);
         }
 
         return ['updated' => $updated];
