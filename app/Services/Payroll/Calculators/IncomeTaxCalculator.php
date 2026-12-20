@@ -17,6 +17,10 @@ use App\Support\Payroll\RoundingPolicy;
  * calls this calculator twice (with and without the lump) and withholds the
  * annual-tax DELTA from the bonus — see PayrollDeductionEngine.
  *
+ * Provincial (and Quebec) tax is on its own taxable income, which differs from
+ * the federal one only when a pay item is taxable, or deducted before tax, on one
+ * side alone.
+ *
  * The provincial low-income tax reduction (factor S) is applied for British
  * Columbia (see taxReduction()) and, from 2027, for Ontario (see
  * ontarioTaxReduction()). Ontario's dependant amount (Y) isn't modelled, so an
@@ -44,6 +48,8 @@ class IncomeTaxCalculator
         int $qpipEmployeePerPeriodCents = 0, // employee QPIP for the Quebec credit (0 for ROC)
         bool $incomeTaxExempt = false,       // status-Indian / treaty exempt employment
         int $annualLumpCents = 0,            // bonus-method lump added to A AFTER annualization (B + YTD bonuses)
+        ?int $provincialPeriodIncomeCents = null, // provincial taxable income less F and enhanced CPP; null = the federal figure
+        ?int $provincialAnnualLumpCents = null,   // provincial bonus-method lump; null = the federal lump
     ): IncomeTaxResult {
         $p = $payPeriodsPerYear;
         $isQuebec = $c->isQuebec();
@@ -51,8 +57,10 @@ class IncomeTaxCalculator
         // A — annualized taxable income (enhanced CPP/QPP and F are deductible).
         // A bonus-method lump is one-time income: it joins A without being
         // multiplied by the number of periods.
-        $a = $p * ($taxableIncomePeriodCents - $deductionsPerPeriodCents - $enhancedCppPerPeriodCents) - $annualDeductionsCents + $annualLumpCents;
-        $a = max(0, $a);
+        $periodIncome = $taxableIncomePeriodCents - $deductionsPerPeriodCents - $enhancedCppPerPeriodCents;
+        $a = max(0, $p * $periodIncome - $annualDeductionsCents + $annualLumpCents);
+        // The same for provincial or Quebec tax.
+        $aProv = max(0, $p * ($provincialPeriodIncomeCents ?? $periodIncome) - $annualDeductionsCents + ($provincialAnnualLumpCents ?? $annualLumpCents));
 
         // Credit bases shared by the federal and provincial/Quebec credits
         // (annualized, capped). QPIP is included only for Quebec (0 elsewhere).
@@ -78,10 +86,10 @@ class IncomeTaxCalculator
         if ($isQuebec) {
             // Quebec "deduction for workers" reduces income before the bracket tax.
             $workerDeduction = min(
-                RoundingPolicy::centsTimesRate($a, $c->quebecWorkerDeductionRate()),
+                RoundingPolicy::centsTimesRate($aProv, $c->quebecWorkerDeductionRate()),
                 $c->quebecWorkerDeductionMaxCents(),
             );
-            $aQc = max(0, $a - $workerDeduction);
+            $aQc = max(0, $aProv - $workerDeduction);
             $t4Basic = $this->bracketTax($aQc, $c->provincialBrackets());
             // Quebec non-refundable credits at the lowest Quebec rate (14%): ONLY
             // the employee's personal amount (line 10 of TP-1015.3-V, see
@@ -94,19 +102,19 @@ class IncomeTaxCalculator
             $kQc = RoundingPolicy::centsTimesRate($quebecPersonalAmount, $c->provincialLowestRate());
             $provincialAnnual = max(0, $t4Basic - $kQc);
         } else {
-            $t4Basic = $this->bracketTax($a, $c->provincialBrackets());
+            $t4Basic = $this->bracketTax($aProv, $c->provincialBrackets());
             // K1P — provincial personal credit, from TCP (provincialTotalClaim()).
-            $tcp = $this->provincialTotalClaim($c, $provincialClaimCents, $c->provincialBpaForIncome($a));
+            $tcp = $this->provincialTotalClaim($c, $provincialClaimCents, $c->provincialBpaForIncome($aProv));
             $k1p = RoundingPolicy::centsTimesRate($tcp, $c->provincialLowestRate());
             $k2p = RoundingPolicy::centsTimesRate($cppEiCreditBase, $c->provincialLowestRate());
             // K4P — Yukon's credit for the Canada employment amount (0 elsewhere).
-            $k4p = RoundingPolicy::centsTimesRate(min($a, $c->provincialEmploymentAmountMaxCents()), $c->provincialLowestRate());
+            $k4p = RoundingPolicy::centsTimesRate(min($aProv, $c->provincialEmploymentAmountMaxCents()), $c->provincialLowestRate());
             // Factor S — provincial low-income tax reduction (BC). Subtracted with
             // the credits here, which is correct for provinces with no surtax.
-            $s = $this->taxReduction($c, $a, $t4Basic);
+            $s = $this->taxReduction($c, $aProv, $t4Basic);
             $provincialBasic = max(0, $t4Basic - $k1p - $k2p - $k4p - $s);
             $surtax = $this->surtax($provincialBasic, $c->provincialSurtax());
-            $healthPremium = $this->healthPremium($a, $c->provincialHealthPremium());
+            $healthPremium = $this->healthPremium($aProv, $c->provincialHealthPremium());
             // Ontario's factor S comes off T4 + V1 and never touches the health premium.
             $provincialAnnual = $provincialBasic + $surtax
                 - $this->ontarioTaxReduction($c, $provincialBasic + $surtax)

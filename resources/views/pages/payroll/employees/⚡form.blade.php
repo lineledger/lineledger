@@ -973,6 +973,8 @@ new #[Title('Employee payroll setup')] class extends Component {
                             @endif
                         </div>
 
+                        {{-- Only the boxes a pay run or slip reads. Insurable hours, primary earnings
+                             and the stat holiday flags are stored but nothing calculates from them. --}}
                         @if (in_array($kind, ['earning', 'deduction', 'contribution']))
                             <div class="mt-3 rounded-md border border-border/60 p-3">
                                 <flux:text class="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{{ __('Tax treatment') }}</flux:text>
@@ -988,13 +990,9 @@ new #[Title('Employee payroll setup')] class extends Component {
                                         <flux:checkbox wire:model="recurring_items.{{ $i }}.ei_insurable_earnings" :label="__('EI insurable — earnings')" />
                                         <flux:checkbox wire:model="recurring_items.{{ $i }}.wcb_eligible" :label="__('WCB eligible')" />
                                         @if ($kind === 'earning')
-                                            <flux:checkbox wire:model="recurring_items.{{ $i }}.ei_insurable_hours" :label="__('EI insurable — hours')" />
                                             <flux:checkbox wire:model="recurring_items.{{ $i }}.add_to_net_pay_only" :label="__('Add to net pay only')" />
                                             <flux:checkbox wire:model="recurring_items.{{ $i }}.tax_as_bonus" :label="__('Tax as bonus')" />
-                                            <flux:checkbox wire:model="recurring_items.{{ $i }}.primary_earnings" :label="__('Primary earnings')" />
                                             <flux:checkbox wire:model="recurring_items.{{ $i }}.subtract_from_salary" :label="__('Subtract from salary')" />
-                                            <flux:checkbox wire:model="recurring_items.{{ $i }}.stat_holiday_eligible" :label="__('Stat holiday eligible')" />
-                                            <flux:checkbox wire:model="recurring_items.{{ $i }}.stat_holiday_payout" :label="__('Stat holiday payout')" />
                                         @endif
                                     @endif
                                 </div>

@@ -16,8 +16,8 @@ use DOMElement;
 
 /**
  * Generates the CRA T4 return as an Internet File Transfer XML file: the T619
- * electronic transmittal, one T4Slip per employee and the T4Summary, laid out
- * to the CRA's T4 XML specification 2027V2 and T619 2027V1 and valid against
+ * electronic transmittal, one T4Slip per employee and province of employment,
+ * and the T4Summary, laid out to the CRA's T4 XML specification 2027V2 and T619 2027V1 and valid against
  * the CRA schema package 1-27-1 (vendored for the tests under
  * tests/fixtures/cra-xml). Amounts are dollars and cents.
  *
@@ -187,7 +187,8 @@ class T4XmlGenerator
             $cpp = (int) ($slip['box16'] ?? 0) + (int) ($slip['box16a'] ?? 0);
             $qpp = (int) ($slip['box17'] ?? 0) + (int) ($slip['box17a'] ?? 0);
             if ($cpp > 0 && $qpp > 0) {
-                $errors[] = __(':name has both CPP and QPP contributions for :year. The CRA needs a separate T4 slip for each province of employment, which this file can’t produce yet.', ['name' => $name, 'year' => $year]);
+                // Only a filing finalized before T4s were split by province has this.
+                $errors[] = __(':name has both CPP and QPP contributions on one T4 slip for :year. The CRA needs a separate T4 slip for each province of employment. Unlock the slips and finalize them again.', ['name' => $name, 'year' => $year]);
             }
 
             // T4_AMT: box 14 and the required boxes 24 and 26 always; the rest

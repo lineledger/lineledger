@@ -12,7 +12,7 @@ use App\Services\Payroll\Data\PayrollDeductionResult;
 use App\Services\Payroll\Data\QpipResult;
 use App\Services\Payroll\Data\YtdTotals;
 use App\Support\Payroll\Constants\PayrollConstantsRepository;
-use Carbon\CarbonImmutable;
+use App\Support\Payroll\PensionPlanAges;
 
 /**
  * The single entry point for Canadian source-deduction calculation. Given an
@@ -55,7 +55,7 @@ class PayrollDeductionEngine
             $ytd->pensionableCents,
             $isQc ? $ytd->qppEmployeeCents : $ytd->cppEmployeeCents,
             $isQc ? $ytd->qpp2EmployeeCents : $ytd->cpp2EmployeeCents,
-            $context->cppExempt || $this->pensionAgeExempt($context, $isQc),
+            $context->cppExempt || PensionPlanAges::exempts($context->payDate, $isQc, $context->dateOfBirth, $context->cpt30ElectionDate),
         );
 
         // EI: one call; the rate is the Quebec reduced rate for QC.
@@ -78,15 +78,19 @@ class PayrollDeductionEngine
         // lump; the lump's withholding is the annual-tax delta it causes on
         // top of (annualized regular income + bonuses already paid this year).
         // The deductible enhanced CPP is apportioned between the two shares
-        // (T4127's F5A/F5B split).
-        $bonus = min(max(0, $earnings->bonusTaxableCents), $earnings->taxableCents);
+        // (T4127's F5A/F5B split). Federal and provincial income are worked out
+        // apart: a pay item can be taxable on one side only.
+        [$bonus, $enhancedBonus] = $this->bonusShare($earnings->taxableCents, $earnings->bonusTaxableCents, $pension->enhancedDeductibleCents);
         $regularTaxable = $earnings->taxableCents - $bonus;
-        $enhancedBonus = $earnings->taxableCents > 0
-            ? (int) round($pension->enhancedDeductibleCents * $bonus / $earnings->taxableCents)
-            : 0;
         $enhancedRegular = $pension->enhancedDeductibleCents - $enhancedBonus;
 
-        $taxArgs = fn (int $annualLump) => $this->tax->compute(
+        $provincialTaxable = $earnings->provincialTaxableCents ?? $earnings->taxableCents;
+        [$bonusProv, $enhancedBonusProv] = $this->bonusShare($provincialTaxable, $earnings->provincialBonusTaxableCents ?? $earnings->bonusTaxableCents, $pension->enhancedDeductibleCents);
+        $provincialPeriodIncome = $provincialTaxable - $bonusProv
+            - ($earnings->provincialDeductionsPerPeriodCents ?? $earnings->deductionsPerPeriodCents)
+            - ($pension->enhancedDeductibleCents - $enhancedBonusProv);
+
+        $taxArgs = fn (int $annualLump, int $provincialAnnualLump) => $this->tax->compute(
             $c,
             $regularTaxable,
             $context->payPeriodsPerYear,
@@ -100,17 +104,21 @@ class PayrollDeductionEngine
             $qpip->qpipEmployeeCents,
             $context->incomeTaxExempt,
             $annualLump,
+            $provincialPeriodIncome,
+            $provincialAnnualLump,
         );
 
-        $tax = $taxArgs(0);
+        $tax = $taxArgs(0, 0);
 
         $bonusFederal = 0;
         $bonusProvincial = 0;
         $bonusQuebec = 0;
 
-        if ($bonus > 0 && ! $context->incomeTaxExempt) {
-            $with = $taxArgs(max(0, $ytd->bonusTaxableCents) + $bonus - $enhancedBonus);
-            $without = $taxArgs(max(0, $ytd->bonusTaxableCents));
+        if (($bonus > 0 || $bonusProv > 0) && ! $context->incomeTaxExempt) {
+            $ytdBonus = max(0, $ytd->bonusTaxableCents);
+            $ytdBonusProv = max(0, $ytd->provincialBonusTaxableCents ?? $ytd->bonusTaxableCents);
+            $with = $taxArgs($ytdBonus + $bonus - $enhancedBonus, $ytdBonusProv + $bonusProv - $enhancedBonusProv);
+            $without = $taxArgs($ytdBonus, $ytdBonusProv);
 
             $bonusFederal = max(0, $with->federalAnnualTaxCents - $without->federalAnnualTaxCents);
             $bonusProvincial = max(0, $with->provincialAnnualTaxCents - $without->provincialAnnualTaxCents);
@@ -144,46 +152,15 @@ class PayrollDeductionEngine
     }
 
     /**
-     * CRA T4127 age rules for CPP/QPP contributions:
-     *  - neither plan applies before the month AFTER the employee turns 18;
-     *  - CPP stops the month after the employee turns 70, and a CPT30 election
-     *    (ages 65–70) stops it the first of the month after it is filed;
-     *  - QPP has no upper-age stop and no CPT30 equivalent, so for Quebec only
-     *    the under-18 boundary applies.
+     * The bonus-method part of $taxable, and the share of the deductible enhanced
+     * CPP/QPP that goes with it.
      *
-     * v1 limitation: the on/off boundary is applied per pay date; the annual
-     * basic exemption and maximum are not month-prorated for the transition year
-     * (a small, safe simplification, mirroring the factor-S note in the tax
-     * calculator).
+     * @return array{0: int, 1: int}
      */
-    private function pensionAgeExempt(EmployeePayrollContext $context, bool $isQuebec): bool
+    private function bonusShare(int $taxable, int $bonusTaxable, int $enhanced): array
     {
-        $payDate = CarbonImmutable::parse($context->payDate);
+        $bonus = min(max(0, $bonusTaxable), $taxable);
 
-        if ($context->dateOfBirth !== null) {
-            $dob = CarbonImmutable::parse($context->dateOfBirth);
-
-            // Contributions begin the month after the 18th birthday.
-            if ($payDate->lt($dob->addYears(18)->addMonthNoOverflow()->startOfMonth())) {
-                return true;
-            }
-
-            // CPP (not QPP) stops the month after the 70th birthday.
-            if (! $isQuebec && $payDate->gte($dob->addYears(70)->addMonthNoOverflow()->startOfMonth())) {
-                return true;
-            }
-        }
-
-        // CPT30 election to stop CPP (ROC only), effective the first of the month
-        // after it is filed.
-        if (! $isQuebec && $context->cpt30ElectionDate !== null) {
-            $effective = CarbonImmutable::parse($context->cpt30ElectionDate)->addMonthNoOverflow()->startOfMonth();
-
-            if ($payDate->gte($effective)) {
-                return true;
-            }
-        }
-
-        return false;
+        return [$bonus, $taxable > 0 ? (int) round($enhanced * $bonus / $taxable) : 0];
     }
 }

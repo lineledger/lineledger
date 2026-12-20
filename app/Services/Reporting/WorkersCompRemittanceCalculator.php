@@ -26,7 +26,7 @@ class WorkersCompRemittanceCalculator
         $totals = $this->lineQuery($company, $start, $end)
             ->selectRaw('
                 COALESCE(SUM(prl.wc_employer_computed_cents), 0) AS wc,
-                COALESCE(SUM(CASE WHEN prl.wc_employer_computed_cents > 0 THEN prl.gross_cents ELSE 0 END), 0) AS assessable,
+                COALESCE(SUM(CASE WHEN prl.wc_employer_computed_cents > 0 THEN COALESCE(prl.wc_assessable_cents, prl.gross_cents) ELSE 0 END), 0) AS assessable,
                 COUNT(DISTINCT CASE WHEN prl.wc_employer_computed_cents > 0 THEN prl.contact_id END) AS employees
             ')
             ->first();
@@ -55,7 +55,7 @@ class WorkersCompRemittanceCalculator
                 pr.run_no AS run_no,
                 pr.pay_date AS pay_date,
                 COUNT(DISTINCT CASE WHEN prl.wc_employer_computed_cents > 0 THEN prl.contact_id END) AS employees,
-                COALESCE(SUM(CASE WHEN prl.wc_employer_computed_cents > 0 THEN prl.gross_cents ELSE 0 END), 0) AS assessable,
+                COALESCE(SUM(CASE WHEN prl.wc_employer_computed_cents > 0 THEN COALESCE(prl.wc_assessable_cents, prl.gross_cents) ELSE 0 END), 0) AS assessable,
                 COALESCE(SUM(prl.wc_employer_computed_cents), 0) AS wc
             ')
             ->get()

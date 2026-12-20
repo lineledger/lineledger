@@ -31,6 +31,12 @@ use RuntimeException;
  */
 class CalculatePayRun
 {
+    /**
+     * T4 "Other information" codes the CRA's T4 slip guide has reported "and box 14"
+     * (unlike codes 31 and 33, which stay out of box 14).
+     */
+    private const CODES_IN_BOX_14 = ['30', '32', '34', '36', '38', '40', '90'];
+
     public function __construct(
         private EarningsAggregator $aggregator,
         private PayrollDeductionEngine $engine,
@@ -128,7 +134,9 @@ class CalculatePayRun
                 'is_insurable' => ! $netOnly && (bool) $item->ei_insurable_earnings,
                 // QPIP's base can diverge from EI's per the item flag.
                 'is_qpip_insurable' => ! $netOnly && (bool) $item->qpip,
-                'is_taxable' => ! $netOnly && ((bool) $item->taxable_federal || (bool) $item->taxable_provincial),
+                'taxable_federal' => ! $netOnly && (bool) $item->taxable_federal,
+                'taxable_provincial' => ! $netOnly && (bool) $item->taxable_provincial,
+                'is_wcb_eligible' => (bool) $item->wcb_eligible,
                 // tax_as_bonus routes the item through the T4127 bonus method.
                 'is_bonus_method' => ! $netOnly && (bool) $item->tax_as_bonus,
                 'add_to_net_pay_only' => $netOnly,
@@ -136,7 +144,7 @@ class CalculatePayRun
                 // it feeds the source-deduction bases above but is paid no cash.
                 'add_to_bases_only' => $basesOnly,
                 'expense_account_id' => $item->expense_account_id,
-                't4_box' => $item->t4_box,
+                't4_box' => $this->t4Box($item),
             ];
         }
 
@@ -295,8 +303,9 @@ class CalculatePayRun
                 'code' => $item->code,
                 'name' => $item->name,
                 'amount_cents' => $this->cappedItemAmount($item, $this->itemAmount($item, $grossForPercent), (int) $line->contact_id, $payDate),
-                // Pre-tax (federal or provincial) deductions reduce the taxable base.
-                'reduces_taxable' => ((bool) $item->pre_tax_federal || (bool) $item->pre_tax_provincial),
+                // Each box takes the deduction off that income tax's base alone.
+                'pre_tax_federal' => (bool) $item->pre_tax_federal,
+                'pre_tax_provincial' => (bool) $item->pre_tax_provincial,
                 'liability_account_id' => $item->liability_account_id,
                 't4_box' => $item->t4_box,
             ];
@@ -305,6 +314,7 @@ class CalculatePayRun
         // 4b. Employer contributions (benefit/health, RPP match). Employer cost
         // only — computed here but kept out of the aggregator and net pay.
         $contributions = [];
+        $wcbBenefits = 0;
 
         foreach ($profile->recurringItems->where('kind', 'contribution')->where('is_active', true) as $item) {
             $amount = $this->cappedItemAmount($item, $this->itemAmount($item, $grossForPercent), (int) $line->contact_id, $payDate);
@@ -319,8 +329,11 @@ class CalculatePayRun
                 'amount_cents' => $amount,
                 'expense_account_id' => $item->expense_account_id,
                 'liability_account_id' => $item->liability_account_id,
-                't4_box' => $item->t4_box,
+                't4_box' => $this->t4Box($item),
             ];
+
+            // Not cash, so not in the assessable pay yet: in when its box is ticked.
+            $wcbBenefits += (bool) $item->wcb_eligible ? $amount : 0;
 
             // A taxable employer benefit must raise the employee's source-deduction
             // bases so the tax/CPP/EI on it is taken out of net pay — without being
@@ -341,7 +354,9 @@ class CalculatePayRun
                     'hours' => 0.0,
                     'is_pensionable' => (bool) $item->cpp_qpp,
                     'is_insurable' => (bool) $item->ei_insurable_earnings,
-                    'is_taxable' => ((bool) $item->taxable_federal || (bool) $item->taxable_provincial),
+                    'taxable_federal' => (bool) $item->taxable_federal,
+                    'taxable_provincial' => (bool) $item->taxable_provincial,
+                    'is_wcb_eligible' => (bool) $item->wcb_eligible,
                     'add_to_bases_only' => true,
                     'expense_account_id' => null,
                     't4_box' => null,
@@ -426,10 +441,7 @@ class CalculatePayRun
         }
 
         // 5. Aggregate to the deduction bases and run the engine.
-        $breakdown = $this->aggregator->aggregate(
-            $earnings,
-            array_map(fn (array $d) => ['amount_cents' => $d['amount_cents'], 'reduces_taxable' => $d['reduces_taxable']], $deductions),
-        );
+        $breakdown = $this->aggregator->aggregate($earnings, $deductions);
 
         // Year-to-date from every run that counts before this one (posted runs,
         // and calculated runs earlier by pay date then id); its fingerprint is
@@ -446,6 +458,9 @@ class CalculatePayRun
         $line->earnings()->delete();
 
         foreach ($earnings as $i => $earning) {
+            $taxableFederal = $earning['taxable_federal'] ?? $earning['is_taxable'];
+            $taxableProvincial = $earning['taxable_provincial'] ?? $earning['is_taxable'];
+
             $line->earnings()->create([
                 'code' => $earning['code'],
                 'name' => $earning['name'],
@@ -453,7 +468,9 @@ class CalculatePayRun
                 'hours' => $earning['hours'],
                 'is_pensionable' => $earning['is_pensionable'],
                 'is_insurable' => $earning['is_insurable'],
-                'is_taxable' => $earning['is_taxable'],
+                'is_taxable' => $taxableFederal || $taxableProvincial,
+                'taxable_federal' => $taxableFederal,
+                'taxable_provincial' => $taxableProvincial,
                 'is_bonus_method' => $earning['is_bonus_method'] ?? false,
                 'add_to_net_pay_only' => $earning['add_to_net_pay_only'] ?? false,
                 'add_to_bases_only' => $earning['add_to_bases_only'] ?? false,
@@ -467,12 +484,12 @@ class CalculatePayRun
 
         $line->deductions()->delete();
 
-        foreach (array_values($deductions) as $i => $deduction) {
+        foreach ($deductions as $i => $deduction) {
             $line->deductions()->create([
                 'code' => $deduction['code'],
                 'name' => $deduction['name'],
                 'amount_cents' => $deduction['amount_cents'],
-                'reduces_taxable' => $deduction['reduces_taxable'],
+                'reduces_taxable' => $deduction['pre_tax_federal'] || $deduction['pre_tax_provincial'],
                 'liability_account_id' => $deduction['liability_account_id'],
                 't4_box' => $deduction['t4_box'],
                 'line_order' => $i,
@@ -530,19 +547,30 @@ class CalculatePayRun
             : (float) ($profile->default_hours_per_period ?? 0)) + $manualInsurableHours;
 
         // Employer Quebec levies (depend on company settings, not the pure engine).
-        // QHSF is on Quebec gross; CNESST on Quebec insurable earnings; both 0 for non-QC lines.
+        // QHSF is on Quebec gross; CNESST on Quebec insurable earnings that are WCB
+        // eligible; both 0 for non-QC lines.
         $isQuebec = mb_strtoupper((string) $line->province_of_employment) === 'QC';
         $qhsf = $isQuebec ? (int) round($result->grossCents * (int) $company->qhsf_rate_bp / 10000) : 0;
-        $cnesst = $isQuebec ? (int) round($result->insurableUsedCents * (int) $company->cnesst_rate_bp / 10000) : 0;
+        $cnesstBase = min($result->insurableUsedCents, max(0, $breakdown->workersCompInsurableCents ?? $result->insurableUsedCents));
+        $cnesst = $isQuebec ? (int) round($cnesstBase * (int) $company->cnesst_rate_bp / 10000) : 0;
 
-        // Rest-of-Canada workers' comp (WSIB/WCB): the province's rate on assessable
-        // gross, capped per worker per year. 0 for Quebec (CNESST) and exempt workers.
+        // Rest-of-Canada workers' comp (WSIB/WCB): the province's rate on the WCB
+        // eligible pay and benefits, capped per worker per year. 0 for Quebec (CNESST)
+        // and exempt workers.
+        $assessable = ($breakdown->workersCompCents ?? $result->grossCents) + $wcbBenefits;
+
+        // A net-pay-only amount (a reimbursement) with the box ticked is charged, but it
+        // isn't payroll: the report and the annual maximum have never counted it.
+        $netOnly = (int) array_sum(array_map(
+            fn (array $e): int => ($e['add_to_net_pay_only'] ?? false) && $e['is_wcb_eligible'] ? (int) $e['amount_cents'] : 0,
+            $earnings,
+        ));
         $wc = $this->workersComp->compute(
             $company,
             $profile,
             (string) $line->province_of_employment,
-            $result->grossCents,
-            $this->ytdGrossCents((int) $line->contact_id, $payDate),
+            $assessable,
+            $this->ytdAssessableCents((int) $line->contact_id, $payDate),
         );
 
         $line->forceFill([
@@ -577,6 +605,7 @@ class CalculatePayRun
             'qhsf_employer_computed_cents' => $qhsf,
             'cnesst_employer_computed_cents' => $cnesst,
             'wc_employer_computed_cents' => $wc,
+            'wc_assessable_cents' => $assessable - $netOnly,
             'vacation_accrued_cents' => $vacationAccrued,
             'vacation_paid_cents' => $vacationPaid,
         ])->save();
@@ -638,6 +667,18 @@ class CalculatePayRun
         }
 
         return 0;
+    }
+
+    /**
+     * The T4 box an item's amount goes to. A taxable-benefit code reports part of
+     * box 14, so an item taxable provincially only, which box 14 leaves out, isn't
+     * reported under one.
+     */
+    private function t4Box(EmployeeRecurringItem $item): ?string
+    {
+        return $item->taxable_provincial && ! $item->taxable_federal && in_array((string) $item->t4_box, self::CODES_IN_BOX_14, true)
+            ? null
+            : $item->t4_box;
     }
 
     private function itemAmount(EmployeeRecurringItem $item, int $base): int
@@ -733,10 +774,11 @@ class CalculatePayRun
     }
 
     /**
-     * Sum of an employee's posted gross earlier in the same calendar year — the
-     * assessable-earnings base for the workers'-comp annual maximum cap.
+     * Sum of an employee's posted assessable earnings earlier in the same calendar
+     * year, for the workers'-comp annual maximum. Lines calculated before they were
+     * recorded were charged on gross.
      */
-    private function ytdGrossCents(int $contactId, CarbonImmutable $payDate): int
+    private function ytdAssessableCents(int $contactId, CarbonImmutable $payDate): int
     {
         return (int) DB::table('pay_run_lines as prl')
             ->join('pay_runs as pr', 'pr.id', '=', 'prl.pay_run_id')
@@ -744,7 +786,7 @@ class CalculatePayRun
             ->whereIn('pr.status', [PayRunStatus::Posted->value, PayRunStatus::Paid->value])
             ->whereYear('pr.pay_date', $payDate->year)
             ->whereDate('pr.pay_date', '<', $payDate->toDateString())
-            ->sum('prl.gross_cents');
+            ->sum(DB::raw('COALESCE(prl.wc_assessable_cents, prl.gross_cents)'));
     }
 
     /**
