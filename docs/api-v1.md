@@ -2280,10 +2280,15 @@ and it is cleared, like any other optional field.
 > **An invoice that came from a sales order** (`sales_order_id` is set). Each of its
 > lines is tied to the order line it invoices, which is how the order knows what is
 > left to invoice. The API neither returns nor accepts that tie; an update keeps it.
-> Each line takes the tie of the line it replaces: the one with the same `item_id` and
-> `description`, or else the same `item_id`, or else, on a line without an item, the one
-> in the same place on the same account. A line you drop, or that now sells another
-> item, is on order again. A bill made from a purchase order works the same way.
+> Each line takes the tie of the line it replaces, the closest match first: the same
+> `item_id`, `description`, `quantity` and `unit_price_cents`, then fewer of these, down
+> to the same `item_id` alone (or, on a line without an item, the same place and
+> account). So lines can be sent in any order. Split a line, say 10 into 6 and 4, and
+> every piece is tied to the same order line, as long as the pieces come to no more than
+> the line had; a piece that goes past that is taken as new and isn't tied. Two lines
+> merged into one keep the tie of only one of them, so the other's quantity is on order
+> again. So is a line you drop, or that now sells another item. A bill made from a
+> purchase order works the same way.
 
 | Field | On | Meaning |
 |---|---|---|

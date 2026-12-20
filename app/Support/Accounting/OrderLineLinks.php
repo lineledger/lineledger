@@ -20,8 +20,8 @@ use Illuminate\Support\Collection;
  *
  * A line that names its order line (the web forms do) keeps it. One that says
  * nothing (an API client never sees the link) takes the link of the saved line it
- * replaces: the one with the same item and description, else the same item, else,
- * for a line without an item, the one in the same place on the same account.
+ * replaces, the closest match first: see {@see self::carry()}. The pieces of a line
+ * that was split share its link, up to the quantity it had.
  *
  * A link only ever goes to a line of the order the document was made from, and not
  * from a line that now sells another item.
@@ -34,11 +34,12 @@ final class OrderLineLinks
      */
     public static function forInvoice(Invoice $invoice, array $lines): array
     {
-        $saved = $invoice->lines()->whereNotNull('sales_order_line_id')->get();
+        $saved = $invoice->lines()->get();
+        $links = $saved->pluck('sales_order_line_id')->filter();
 
-        $orderItems = $invoice->sales_order_id === null && $saved->isEmpty() ? [] : SalesOrderLine::query()
+        $orderItems = $invoice->sales_order_id === null && $links->isEmpty() ? [] : SalesOrderLine::query()
             ->where('sales_order_id', $invoice->sales_order_id)
-            ->orWhereIn('id', $saved->pluck('sales_order_line_id'))
+            ->orWhereIn('id', $links)
             ->pluck('item_id', 'id')
             ->all();
 
@@ -51,11 +52,12 @@ final class OrderLineLinks
      */
     public static function forBill(Bill $bill, array $lines): array
     {
-        $saved = $bill->lines()->whereNotNull('purchase_order_line_id')->get();
+        $saved = $bill->lines()->get();
+        $links = $saved->pluck('purchase_order_line_id')->filter();
 
-        $orderItems = $bill->purchase_order_id === null && $saved->isEmpty() ? [] : PurchaseOrderLine::query()
+        $orderItems = $bill->purchase_order_id === null && $links->isEmpty() ? [] : PurchaseOrderLine::query()
             ->where('purchase_order_id', $bill->purchase_order_id)
-            ->orWhereIn('id', $saved->pluck('purchase_order_line_id'))
+            ->orWhereIn('id', $links)
             ->pluck('item_id', 'id')
             ->all();
 
@@ -63,58 +65,82 @@ final class OrderLineLinks
     }
 
     /**
+     * Matches the lines that say nothing to the saved ones. All of them are tried
+     * on one rule before any is tried on a looser one, so a line that was only
+     * moved never loses its link to one that was changed. Saved lines without a
+     * link take part too: the line that replaces one is not from the order either.
+     *
      * @param  list<array<string, mixed>>  $lines
-     * @param  Collection<int, InvoiceLine>|Collection<int, BillLine>  $saved  the linked lines being replaced
+     * @param  Collection<int, InvoiceLine>|Collection<int, BillLine>  $saved  the lines being replaced
      * @param  array<int, mixed>  $orderItems  the item of each order line a link may go to
      * @return list<array<string, mixed>>
      */
     private static function carry(string $column, array $lines, Collection $saved, array $orderItems): array
     {
-        $left = $saved->sortBy('line_order')->values()->all();
+        $saved = $orderItems === [] ? [] : $saved->sortBy('line_order')->values()->all();
 
-        foreach ($lines as $line) {
-            foreach ($left as $key => $was) {
-                if (isset($line[$column]) && (int) $line[$column] === (int) $was->getAttribute($column)) {
-                    unset($left[$key]);
+        // Saved lines nothing has replaced yet, and what each still has of its
+        // quantity (in ten-thousandths, as stored) once something has.
+        $free = array_fill_keys(array_keys($saved), true);
+        $room = array_map(fn (InvoiceLine|BillLine $was): int => self::quantity($was->getAttribute('quantity')), $saved);
+
+        $take = function (int $i, int $key) use (&$lines, &$free, &$room, $saved, $column): void {
+            $lines[$i][$column] ??= $saved[$key]->getAttribute($column);
+            $room[$key] -= self::quantity($lines[$i]['quantity'] ?? 1);
+            unset($free[$key]);
+        };
+
+        foreach ($lines as $i => $line) {
+            foreach ($saved as $key => $was) {
+                if (isset($line[$column], $free[$key]) && (int) $line[$column] === (int) $was->getAttribute($column)) {
+                    $take($i, $key);
 
                     break;
                 }
             }
         }
 
-        $item = fn (mixed $id): ?int => is_numeric($id) ? (int) $id : null;
-        $text = fn (mixed $description): string => trim((string) $description);
-
-        /** @var list<callable(int, array<string, mixed>, InvoiceLine|BillLine): bool> $sameLine */
-        $sameLine = [
-            fn (int $i, array $line, InvoiceLine|BillLine $was): bool => $item($line['item_id'] ?? null) === $item($was->getAttribute('item_id'))
-                && $text($line['description'] ?? null) !== ''
-                && $text($line['description'] ?? null) === $text($was->getAttribute('description')),
-            fn (int $i, array $line, InvoiceLine|BillLine $was): bool => $item($line['item_id'] ?? null) !== null
-                && $item($line['item_id'] ?? null) === $item($was->getAttribute('item_id')),
-            fn (int $i, array $line, InvoiceLine|BillLine $was): bool => $item($line['item_id'] ?? null) === null
-                && $item($was->getAttribute('item_id')) === null
-                && $i === (int) $was->getAttribute('line_order')
-                && (int) ($line['account_id'] ?? 0) === (int) $was->getAttribute('account_id'),
-        ];
-
-        foreach ($sameLine as $isSame) {
-            foreach ($left as $key => $was) {
+        // One new line for one saved line.
+        $replace = function (array $on) use (&$lines, &$free, $saved, $column, $take): void {
+            foreach ($saved as $key => $was) {
                 foreach ($lines as $i => $line) {
-                    if (! array_key_exists($column, $line) && $isSame($i, $line, $was)) {
-                        $lines[$i][$column] = (int) $was->getAttribute($column);
-                        unset($left[$key]);
+                    if (isset($free[$key]) && ! array_key_exists($column, $line) && self::matches($i, $line, $was, $on)) {
+                        $take($i, $key);
+                    }
+                }
+            }
+        };
+
+        // More pieces of a saved line that already has its replacement.
+        $split = function (array $on) use (&$lines, &$free, &$room, $saved, $column, $take): void {
+            foreach ($lines as $i => $line) {
+                foreach ($saved as $key => $was) {
+                    $quantity = self::quantity($line['quantity'] ?? 1);
+
+                    if (! isset($free[$key]) && ! array_key_exists($column, $line) && $quantity > 0 && $quantity <= $room[$key] && self::matches($i, $line, $was, $on)) {
+                        $take($i, $key);
 
                         break;
                     }
                 }
             }
+        };
+
+        foreach ([['item', 'description'], ['item']] as $same) {
+            $replace([...$same, 'quantity', 'price']);
+            $replace([...$same, 'price']);
+            $replace([...$same, 'quantity']);
+            $split([...$same, 'price']);
+            $replace($same);
+            $split($same);
         }
 
+        $replace(['place']);
+
         foreach ($lines as $i => $line) {
-            $link = $item($line[$column] ?? null);
-            $now = $item($line['item_id'] ?? null);
-            $ordered = $link !== null ? $item($orderItems[$link] ?? null) : null;
+            $link = self::id($line[$column] ?? null);
+            $now = self::id($line['item_id'] ?? null);
+            $ordered = $link !== null ? self::id($orderItems[$link] ?? null) : null;
 
             $lines[$i][$column] = $link !== null
                 && array_key_exists($link, $orderItems)
@@ -122,5 +148,57 @@ final class OrderLineLinks
         }
 
         return $lines;
+    }
+
+    /**
+     * Whether a new line is like a saved one in every way named. A line without an
+     * item is only known by its description or, as a last resort, by its place and
+     * account.
+     *
+     * @param  array<string, mixed>  $line
+     * @param  list<string>  $on  item, description, quantity, price or place
+     */
+    private static function matches(int $i, array $line, InvoiceLine|BillLine $was, array $on): bool
+    {
+        $item = self::id($line['item_id'] ?? null);
+        $description = trim((string) ($line['description'] ?? null));
+
+        if ($item !== self::id($was->getAttribute('item_id'))) {
+            return false;
+        }
+
+        if ($on === ['place']) {
+            return $item === null
+                && $i === (int) $was->getAttribute('line_order')
+                && self::sameAccount($line, $was);
+        }
+
+        // Two lines with neither are alike only if something else says so.
+        if ($item === null && (! in_array('description', $on, true) || ($description === '' && (count($on) < 3 || ! self::sameAccount($line, $was))))) {
+            return false;
+        }
+
+        return (! in_array('description', $on, true) || $description === trim((string) $was->getAttribute('description')))
+            && (! in_array('quantity', $on, true) || self::quantity($line['quantity'] ?? 1) === self::quantity($was->getAttribute('quantity')))
+            && (! in_array('price', $on, true) || (isset($line['unit_price_cents']) && (int) $line['unit_price_cents'] === (int) $was->getAttribute('unit_price_cents')));
+    }
+
+    /**
+     * @param  array<string, mixed>  $line
+     */
+    private static function sameAccount(array $line, InvoiceLine|BillLine $was): bool
+    {
+        return self::id($line['account_id'] ?? null) === self::id($was->getAttribute('account_id'));
+    }
+
+    private static function id(mixed $id): ?int
+    {
+        return is_numeric($id) ? (int) $id : null;
+    }
+
+    /** A quantity in ten-thousandths, the four decimals it is stored with. */
+    private static function quantity(mixed $quantity): int
+    {
+        return is_numeric($quantity) ? (int) round((float) $quantity * 10000) : 0;
     }
 }

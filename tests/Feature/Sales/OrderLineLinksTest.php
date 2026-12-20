@@ -177,3 +177,84 @@ it('leaves the link out of the actions that make a document of no order', functi
 
     expect(($this->links)($bill))->toBe([null]);
 });
+
+/**
+ * An order for 10 widgets at 10.00 and 5 at 20.00, under one description, all on
+ * one document, and what a full update over the API does to the links.
+ *
+ * @return array{0: int, 1: int, 2: Closure(list<array<string, mixed>>): list<int|null>, 3: Closure(): array<int, float>}
+ */
+function formSavesTwoPriceOrder(object $test, string $kind): array
+{
+    $sales = $kind === 'invoices';
+    $account = $sales ? $test->income : $test->expense;
+    $line = fn (string $quantity, int $cents): array => ['item_id' => $test->widget, 'account_id' => $account, 'description' => 'Widget', 'quantity' => $quantity, 'unit_price_cents' => $cents];
+    $data = ['contact_id' => $sales ? $test->customer : $test->vendor, $sales ? 'order_date' : 'po_date' => '2026-05-20', 'lines' => [$line('10', 1000), $line('5', 2000)]];
+
+    $order = app($sales ? SaveSalesOrder::class : SavePurchaseOrder::class)->handle($data);
+    $document = app($sales ? FulfillSalesOrder::class : FulfillPurchaseOrder::class)->handle($order, $order->lines->pluck('quantity', 'id')->all());
+    ['plaintext' => $key] = CompanyApiKey::mint($test->company, 'Test');
+
+    $put = function (array $lines) use ($test, $kind, $sales, $document, $account, $key): array {
+        $test->putJson("/api/v1/{$kind}/{$document->id}", [
+            'contact_id' => $document->contact_id, $sales ? 'invoice_date' : 'bill_date' => '2026-05-21',
+            'lines' => array_map(fn (array $line): array => $line + ['item_id' => $test->widget, 'account_id' => $account, 'description' => 'Widget'], $lines),
+        ], ['Authorization' => "Bearer {$key}"])->assertOk();
+        app()->instance('current_company', $test->company);
+
+        return ($test->links)($document);
+    };
+    $outstanding = fn (): array => $order->fresh('lines')->lines->map(fn ($line): float => $line->qtyBackordered())->all();
+
+    return [...$order->lines->pluck('id')->all(), $put, $outstanding];
+}
+
+it('tells two lines of one item apart by price and quantity when they come back in another order', function (string $kind) {
+    [$cheap, $dear, $put, $outstanding] = formSavesTwoPriceOrder($this, $kind);
+
+    expect($put([['quantity' => '5', 'unit_price_cents' => 2000], ['quantity' => '10', 'unit_price_cents' => 1000]]))->toBe([$dear, $cheap])
+        ->and($outstanding())->toBe([0.0, 0.0])
+        // Fewer of each, told apart by price; then new prices, told apart by quantity.
+        ->and($put([['quantity' => '8', 'unit_price_cents' => 1000], ['quantity' => '4', 'unit_price_cents' => 2000]]))->toBe([$cheap, $dear])
+        ->and($put([['quantity' => '4', 'unit_price_cents' => 2100], ['quantity' => '8', 'unit_price_cents' => 1100]]))->toBe([$dear, $cheap])
+        ->and($outstanding())->toBe([2.0, 1.0])
+        // Reworded as well.
+        ->and($put([['quantity' => '8', 'unit_price_cents' => 1100, 'description' => 'Standard'], ['quantity' => '4', 'unit_price_cents' => 2100, 'description' => 'Deluxe']]))->toBe([$cheap, $dear])
+        // The first line is gone: the one that is left keeps its own link.
+        ->and($put([['quantity' => '4', 'unit_price_cents' => 2100]]))->toBe([$dear])
+        ->and($outstanding())->toBe([10.0, 1.0]);
+})->with(['invoices', 'bills']);
+
+it('gives a loose match no link that a closer one needs', function (string $kind) {
+    [$cheap, $dear, $put] = formSavesTwoPriceOrder($this, $kind);
+
+    // The first line matches either only by its item; the second is the first as it was.
+    expect($put([['quantity' => '3', 'unit_price_cents' => 1500, 'description' => 'Reworded'], ['quantity' => '10', 'unit_price_cents' => 1000]]))->toBe([$dear, $cheap]);
+})->with(['invoices', 'bills']);
+
+it('links every piece of a line that is split, up to the quantity it had', function (string $kind) {
+    [$cheap, $dear, $put, $outstanding] = formSavesTwoPriceOrder($this, $kind);
+    $dearLine = ['quantity' => '5', 'unit_price_cents' => 2000];
+
+    expect($put([['quantity' => '6', 'unit_price_cents' => 1000], ['quantity' => '4', 'unit_price_cents' => 1000], $dearLine]))->toBe([$cheap, $cheap, $dear])
+        ->and($outstanding())->toBe([0.0, 0.0])
+        // Sent back as it is now, and then in three, one of them at another price.
+        ->and($put([['quantity' => '6', 'unit_price_cents' => 1000], ['quantity' => '4', 'unit_price_cents' => 1000], $dearLine]))->toBe([$cheap, $cheap, $dear])
+        ->and($put([['quantity' => '5.5', 'unit_price_cents' => 1000], ['quantity' => '0.5', 'unit_price_cents' => 900], ['quantity' => '4', 'unit_price_cents' => 1000], $dearLine]))->toBe([$cheap, $cheap, $cheap, $dear])
+        ->and($outstanding())->toBe([0.0, 0.0]);
+
+    // What goes past it is new, not from the order.
+    [$cheap, $dear, $put, $outstanding] = formSavesTwoPriceOrder($this, $kind);
+    expect($put([['quantity' => '10', 'unit_price_cents' => 1000], $dearLine, ['quantity' => '1', 'unit_price_cents' => 1000]]))->toBe([$cheap, $dear, null])
+        ->and($put([['quantity' => '7', 'unit_price_cents' => 1000], $dearLine, ['quantity' => '4', 'unit_price_cents' => 1000]]))->toBe([$cheap, $dear, null]);
+})->with(['invoices', 'bills']);
+
+it('gives no link to a line that was on the document but never on the order', function (string $kind) {
+    [$cheap, $dear, $put, $outstanding] = formSavesTwoPriceOrder($this, $kind);
+    $extra = ['quantity' => '3', 'unit_price_cents' => 1000, 'description' => 'Extra widgets'];
+
+    expect($put([['quantity' => '10', 'unit_price_cents' => 1000], ['quantity' => '5', 'unit_price_cents' => 2000], $extra]))->toBe([$cheap, $dear, null])
+        ->and($put([['quantity' => '7', 'unit_price_cents' => 1000], $extra]))->toBe([$cheap, null])
+        ->and($put([$extra]))->toBe([null])
+        ->and($outstanding())->toBe([10.0, 5.0]);
+})->with(['invoices', 'bills']);
