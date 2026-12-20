@@ -11,6 +11,7 @@ use App\Models\PaymentTerm;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
+use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -167,9 +168,11 @@ final class SaveInvoice
             $invoice->recalculateTotals();
 
             // Rejected inside this transaction, so an edit to a paid invoice that
-            // would drop it below its receipts writes nothing at all.
+            // would drop it below its receipts writes nothing at all. Nor does one
+            // whose tax has no agency, which could not be reposted.
             if ($invoice->journal_entry_id !== null) {
                 $this->receipts->ensureTotalCoversApplications($invoice);
+                TaxAgencyGuard::ensureSaleTaxCanPost($invoice->lines);
             }
 
             return $invoice;

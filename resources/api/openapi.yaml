@@ -5022,7 +5022,7 @@ components:
         code: { type: string }
         name: { type: string }
         rate_basis_points: { type: number, description: "Rate in basis points (500 = 5%). Whole rates are integers; fractional rates such as QST's 997.5 keep their decimals." }
-        agency_id: { type: [integer, "null"] }
+        agency_id: { type: [integer, "null"], description: "The tax agency the tax is owed to or claimed from; it posts to that agency's payable account. Null on a code that needs none, and on one saved before 1.6.0 without it: posting tax on such a code is a 422 (posting-rejected) until it has one." }
         applies_to: { type: string, enum: [sale_only, purchase_only, both] }
         is_recoverable: { type: boolean }
         is_active: { type: boolean }
@@ -5037,7 +5037,7 @@ components:
         code: { type: string, maxLength: 20, description: "Unique within the company." }
         name: { type: string, maxLength: 255 }
         rate_basis_points: { type: number, minimum: 0, maximum: 100000, description: "Rate in basis points (500 = 5%); decimals allowed." }
-        agency_id: { type: [integer, "null"] }
+        agency_id: { type: [integer, "null"], description: "The tax agency the tax is owed to or claimed from. Required (422 without it) on an active code with a rate above zero that applies to sales, or that is recoverable: its tax posts to the agency's payable account. A zero rate, or a purchase_only code that is not recoverable, needs none. Omit it on an update to keep the saved agency." }
         applies_to: { type: string, enum: [sale_only, purchase_only, both] }
         is_recoverable: { type: boolean }
         is_active: { type: boolean }

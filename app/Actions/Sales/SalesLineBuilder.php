@@ -38,8 +38,8 @@ use Illuminate\Validation\ValidationException;
  *    first / second tax code, used and stored in place of the computed amount, so
  *    a repost or an edit of another line keeps it. One with no tax code beside it
  *    is refused, and so is one whose tax code has no tax agency: either way there
- *    is no payable account to post the tax to, so the poster would skip it and
- *    its rounding plug would push it into income. A stated 0 with no tax code
+ *    is no payable account to post the tax to. (Computed tax on such a code is
+ *    refused when the document posts.) A stated 0 with no tax code
  *    states nothing and is dropped (a connector that always sends the shop's
  *    per-line tax sends 0 for an untaxed line). Its sign must agree with the
  *    line's amount.
@@ -160,9 +160,9 @@ final class SalesLineBuilder
                     ]);
                 }
 
-                // The posters credit a line's tax to its tax code's agency. A
-                // code with no agency has no payable account, so the tax would
-                // be left out of the entry and plugged into income instead.
+                // The posters credit a line's tax to its tax code's agency and
+                // refuse a code with none. A stated tax can be refused here,
+                // before a draft is saved that could never post.
                 if ($input[$key] !== 0 && $input[$code]->agency_id === null) {
                     throw ValidationException::withMessages([
                         "lines.{$index}.{$key}" => __('Tax code :code has no tax agency, so a tax amount on it has nowhere to post. Give the tax code a tax agency first.', ['code' => $input[$code]->code]),

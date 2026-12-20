@@ -9,6 +9,7 @@ use App\Enums\RecurrenceEndType;
 use App\Enums\RecurringAutomationMode;
 use App\Enums\SensitiveFeature;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
@@ -32,9 +33,9 @@ use RuntimeException;
  * SaveInvoice / SaveBill actions. By default each occurrence is a Draft a human
  * reviews and posts. An invoice schedule may instead opt to post automatically,
  * or post and email the customer — see {@see RecurringAutomationMode}. Posting
- * that would land in a locked period degrades back to a draft rather than failing
- * the run, and on a multi-occurrence catch-up only the most recent invoice is
- * emailed. Bill schedules always draft.
+ * that would land in a locked period, or whose tax has no tax agency to go to,
+ * degrades back to a draft rather than failing the run, and on a multi-occurrence
+ * catch-up only the most recent invoice is emailed. Bill schedules always draft.
  *
  * Runs safely outside an HTTP request: the SaveX actions read app('current_company'),
  * which is not bound in a job/command, so generation binds it for the duration of
@@ -226,8 +227,9 @@ class RecurringDocumentGenerator
     }
 
     /**
-     * Post a freshly generated invoice to the books. A locked posting period
-     * leaves it as a draft (logged) instead of aborting the whole run.
+     * Post a freshly generated invoice to the books. A locked posting period, or
+     * tax on a code with no tax agency, leaves it as a draft (logged) instead of
+     * aborting the whole run; the schedule's page says so for the tax code.
      */
     protected function autoPost(Company $company, Invoice $invoice): void
     {
@@ -237,6 +239,12 @@ class RecurringDocumentGenerator
             Log::warning('Recurring auto-post skipped: posting period is locked; left as a draft.', [
                 'invoice_id' => $invoice->id,
                 'company_id' => $company->id,
+            ]);
+        } catch (TaxCodeWithoutAgencyException $e) {
+            Log::warning('Recurring auto-post skipped: a tax code has no tax agency; left as a draft.', [
+                'invoice_id' => $invoice->id,
+                'company_id' => $company->id,
+                'reason' => $e->getMessage(),
             ]);
         }
     }

@@ -13,6 +13,7 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\McpWriteProposal;
+use App\Models\TaxCode;
 use Laravel\Mcp\Request;
 
 /*
@@ -287,4 +288,28 @@ it('Propose: refused when agentic writes are not enabled for the company', funct
     expect($response->isError())->toBeTrue();
     expect((string) $response->content())->toContain('not enabled agentic writes');
     expect(McpWriteProposal::count())->toBe(0);
+});
+
+it('Confirm: says why when an invoice\'s tax has no agency, writes nothing, and works once it has one', function () {
+    writableTenant();
+    $levy = TaxCode::create(['code' => 'LEVY', 'name' => 'Local levy', 'rate_basis_points' => 300, 'agency_id' => null]);
+
+    (new ProposeInvoiceTool)->handle(new Request([
+        'contact_id' => Contact::factory()->customer()->create()->id,
+        'invoice_date' => '2026-03-01',
+        'lines' => [['account' => firstAccount(AccountType::Income)->id, 'quantity' => 1, 'unit_price' => 100, 'tax_code_id' => $levy->id]],
+    ]));
+    $token = McpWriteProposal::firstOrFail()->idempotency_key;
+
+    $refused = (new ConfirmProposalTool)->handle(new Request(['token' => $token]));
+
+    expect($refused->isError())->toBeTrue()
+        ->and((string) $refused->content())->toContain('nothing was written')->toContain('Tax code LEVY has no tax agency')
+        ->and(Invoice::count())->toBe(0)
+        ->and(McpWriteProposal::firstOrFail()->status)->toBe(McpProposalStatus::Pending);
+
+    $levy->update(['agency_id' => TaxCode::query()->whereNotNull('agency_id')->value('agency_id')]);
+
+    expect((new ConfirmProposalTool)->handle(new Request(['token' => $token]))->isError())->toBeFalse()
+        ->and(Invoice::sole()->journal_entry_id)->not->toBeNull();
 });
