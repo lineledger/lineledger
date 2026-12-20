@@ -4,6 +4,7 @@ use App\Enums\AccountSubtype;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Services\Insights\Detectors\OverdueReceivablesDetector;
+use App\Services\Insights\Detectors\RecordRevenueMonthDetector;
 use App\Services\Reporting\CustomerStatementBuilder;
 use App\Services\Reporting\ReportCalculator;
 use App\Support\Reporting\ReportDatePresets;
@@ -73,3 +74,29 @@ it('leaves an invoice due today out of overdue money', function () {
     expect($candidates)->toHaveCount(1)
         ->and($candidates[0]->facts)->toMatchArray(['invoice_count' => 1, 'overdue_cents' => 50000]);
 });
+
+it('counts the days the oldest invoice is overdue on the calendar', function (string $timezone) {
+    $company = Company::factory()->create(['timezone' => $timezone]);
+    app()->instance('current_company', $company);
+    ReportBooks::invoice(Contact::create(['display_name' => 'Customer', 'is_customer' => true]), '2026-09-01', '2026-10-01', 50000);
+
+    foreach (['2026-10-29 00:30:00', '2026-10-29 23:30:00'] as $now) {
+        [$insight] = app(OverdueReceivablesDetector::class)->detect($company, CarbonImmutable::parse($now, $timezone));
+
+        expect($insight->facts['oldest_days_overdue'])->toBe(28);
+    }
+})->with(['Asia/Tokyo', 'Europe/London', 'UTC', 'America/Vancouver']);
+
+it('keeps every month of history apart when it looks for a record month', function (string $timezone) {
+    $company = Company::factory()->create(['timezone' => $timezone]);
+    app()->instance('current_company', $company);
+    $bank = ReportBooks::account(AccountSubtype::Bank);
+    $income = ReportBooks::account(AccountSubtype::Income);
+
+    // 1,000.00 a month from January, then 1,500.00 in September.
+    foreach (range(1, 9) as $month) {
+        ReportBooks::journal(sprintf('2026-%02d-10', $month), $bank, $income, $month === 9 ? 150000 : 100000);
+    }
+
+    expect(app(RecordRevenueMonthDetector::class)->detect($company, CarbonImmutable::parse('2026-10-02 08:00:00', $timezone)))->toHaveCount(1);
+})->with(['Asia/Tokyo', 'UTC', 'America/Vancouver']);
