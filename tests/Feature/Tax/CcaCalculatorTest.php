@@ -213,21 +213,53 @@ it('points to the bill that may change property acquired from September 15, 2026
     'a computer already written off in full' => [CcaClass::Class50, '2026-10-01', false],
 ]);
 
-it('warns when the period is not a 12-month fiscal period', function (string $start, string $end, ?string $warning) {
+it('says how to prorate the claim when it cannot know the day the business started', function () {
+    addAsset($this->company, CcaClass::Class10, 20_000_00, '2026-06-01');
+
+    $schedule = app(CcaCalculator::class)->schedule($this->company, 2026);
+
+    expect($schedule['total_cca_cents'])->toBe(9_000_00)
+        ->and($schedule['prorated_days'])->toBeNull()
+        ->and($schedule['total_prorated_cents'])->toBeNull()
+        ->and($schedule['rows'][0]['prorated_cents'])->toBeNull()
+        ->and($schedule['notes'][0])->toContain('started or ended during this period, multiply the claim by the number of days it was in business ÷ 365')
+        ->and($schedule['notes'][1])->toContain('recapture of CCA or a terminal loss');
+});
+
+it('shows the most a fiscal period shorter than 12 months can claim', function () {
+    addAsset($this->company, CcaClass::Class10, 20_000_00, '2026-06-01');
     addAsset($this->company, CcaClass::Class8, 1_000_00, '2026-06-01');
 
-    $notes = implode(' ', app(CcaCalculator::class)->schedule(
-        $this->company, (int) substr($end, 0, 4), CarbonImmutable::parse($start), CarbonImmutable::parse($end),
-    )['notes']);
+    $schedule = app(CcaCalculator::class)->schedule(
+        $this->company, 2026, CarbonImmutable::parse('2026-06-01'), CarbonImmutable::parse('2026-12-31'),
+    );
 
-    $warning === null
-        ? expect($notes)->not->toContain('than 12 months')
-        : expect($notes)->toContain($warning);
+    // CRA guide T4002 (2025), page 70: June 1 to December 31 is 214 days of 365.
+    expect($schedule['prorated_days'])->toBe(214)
+        ->and(ccaRow($schedule, '10'))->toMatchArray(['cca_cents' => 9_000_00, 'prorated_cents' => 5_276_71])
+        ->and(ccaRow($schedule, '8'))->toMatchArray(['cca_cents' => 300_00, 'prorated_cents' => 175_89])
+        ->and($schedule['total_prorated_cents'])->toBe(5_452_60)
+        ->and($schedule['notes'][0])->toContain('× 214 ÷ 365')
+        ->not->toContain('started or ended during this period');
+});
+
+it('prorates only a period shorter than 12 months', function (string $start, string $end, ?int $days, bool $tooLong = false) {
+    addAsset($this->company, CcaClass::Class8, 1_000_00, $start);
+
+    $schedule = app(CcaCalculator::class)->schedule(
+        $this->company, (int) substr($end, 0, 4), CarbonImmutable::parse($start), CarbonImmutable::parse($end),
+    );
+
+    expect($schedule['prorated_days'])->toBe($days)
+        ->and(str_contains(implode(' ', $schedule['notes']), 'longer than 12 months'))->toBe($tooLong);
 })->with([
     'a calendar year' => ['2026-01-01', '2026-12-31', null],
+    'a leap year' => ['2028-01-01', '2028-12-31', null],
     'April to March' => ['2026-04-01', '2027-03-31', null],
-    'a first year from May' => ['2026-05-01', '2026-12-31', 'shorter than 12 months'],
-    'two years' => ['2026-01-01', '2027-12-31', 'longer than 12 months'],
+    'all but one day' => ['2026-01-02', '2026-12-31', 364],
+    'all but one day of a leap year' => ['2028-01-02', '2028-12-31', 365],
+    'one day' => ['2026-12-31', '2026-12-31', 1],
+    'two years' => ['2026-01-01', '2027-12-31', null, true],
 ]);
 
 it('flags an opening UCC below zero', function () {
