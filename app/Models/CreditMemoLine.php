@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $line_discount_pct
  * @property int|null $class_id
  * @property int|null $location_id
+ * @property int|null $fund_id
  * @property DocumentLineType $line_type
  * @property string|null $rate_pct
  * @property int|null $tax_override_cents

@@ -15,6 +15,7 @@ use App\Models\Location;
 use App\Models\PaymentTerm;
 use App\Models\SalesOrder;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Money;
@@ -340,7 +341,7 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
             'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
             'lines.*.service_date' => ['nullable', 'date'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.line_type' => ['nullable', 'string'],
             'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],

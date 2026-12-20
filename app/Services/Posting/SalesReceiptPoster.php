@@ -326,11 +326,11 @@ class SalesReceiptPoster
             ...Currency::lineMemo($currency, $rate, $totalForeign, 0),
         ]);
 
-        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
+        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
         $legs = [];
 
         foreach ($this->incomeByAccount($receipt) as $income) {
-            $legs[] = ['account_id' => $income['account_id'], 'class_id' => $income['class_id'], 'location_id' => $income['location_id'], 'foreign' => $income['cents'], 'home' => Currency::toHomeCents($income['cents'], $rate), 'memo' => null];
+            $legs[] = ['account_id' => $income['account_id'], 'class_id' => $income['class_id'], 'location_id' => $income['location_id'], 'fund_id' => $income['fund_id'], 'foreign' => $income['cents'], 'home' => Currency::toHomeCents($income['cents'], $rate), 'memo' => null];
         }
 
         foreach ($this->taxByAgencyPayableAccount($receipt) as $payableAccountId => $foreignCents) {
@@ -338,7 +338,7 @@ class SalesReceiptPoster
                 continue;
             }
 
-            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax'];
+            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'fund_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax'];
         }
 
         $this->applyRoundingPlug($legs, $cashHome);
@@ -356,6 +356,7 @@ class SalesReceiptPoster
                 'line_order' => $order++,
                 'class_id' => $leg['class_id'],
                 'location_id' => $leg['location_id'],
+                'fund_id' => $leg['fund_id'],
                 ...($isDebit
                     ? Currency::lineMemo($currency, $rate, -$leg['foreign'], 0)
                     : Currency::lineMemo($currency, $rate, 0, $leg['foreign'])),
@@ -391,9 +392,9 @@ class SalesReceiptPoster
     }
 
     /**
-     * Revenue grouped by the composite (account, class, location).
+     * Revenue grouped by the composite (account, class, location, fund).
      *
-     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, cents: int}>
+     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, cents: int}>
      */
     protected function incomeByAccount(SalesReceipt $receipt): array
     {
@@ -405,11 +406,12 @@ class SalesReceiptPoster
                 continue;
             }
 
-            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
+            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '').':'.($line->fund_id ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,
                 'class_id' => $line->class_id,
                 'location_id' => $line->location_id,
+                'fund_id' => $line->fund_id,
                 'cents' => 0,
             ];
             $grouped[$key]['cents'] += (int) $line->line_subtotal_cents;
@@ -466,7 +468,7 @@ class SalesReceiptPoster
 
     /**
      * For each tracked-inventory line record a stock issue and accumulate cost
-     * grouped by (cogs_account, inventory_account, class, location), then write
+     * grouped by (cogs_account, inventory_account, class, location, fund), then write
      * the COGS/Inventory journal lines. Returns the next line_order.
      */
     protected function writeCogsAndIssues(SalesReceipt $receipt, JournalEntry $entry, int $order): int
@@ -501,8 +503,8 @@ class SalesReceiptPoster
 
             $result = $costing->recordIssue($item, (string) $line->quantity, $ctx);
 
-            $key = $cogsAccountId.':'.$invAccountId.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
-            $byPair[$key] ??= ['cogs' => $cogsAccountId, 'inv' => $invAccountId, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'cost' => 0];
+            $key = $cogsAccountId.':'.$invAccountId.':'.($line->class_id ?? '').':'.($line->location_id ?? '').':'.($line->fund_id ?? '');
+            $byPair[$key] ??= ['cogs' => $cogsAccountId, 'inv' => $invAccountId, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'fund_id' => $line->fund_id, 'cost' => 0];
             $byPair[$key]['cost'] += (int) $result['cost_cents'];
         }
 
@@ -519,6 +521,7 @@ class SalesReceiptPoster
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
                 'location_id' => $pair['location_id'],
+                'fund_id' => $pair['fund_id'],
             ]);
             $entry->lines()->create([
                 'account_id' => $pair['inv'],
@@ -528,6 +531,7 @@ class SalesReceiptPoster
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
                 'location_id' => $pair['location_id'],
+                'fund_id' => $pair['fund_id'],
             ]);
         }
 

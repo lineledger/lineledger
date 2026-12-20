@@ -70,6 +70,9 @@ in these cases only:
   in 1.5.8.
 - **It put tax on a tax code that has no tax agency, or saved such a code.** Both are a
   `422` now (see "Tax codes need an agency"). Already so in 1.5.8.
+- **It took a journal entry out of the books a second time.** A second reversal, or a
+  void of an entry whose reversal is posted, is a `422` (see "A journal entry is
+  reversed once").
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
 - **It ticked a line that another bank reconciliation had already cleared**, or took back
@@ -314,6 +317,14 @@ The spec also got stricter and more complete. Everything that changed:
   Before, those requests succeeded and left the bank holding money for a sale that
   was gone or another size. `row_version` and `updated_at` now move when a deposit
   takes or releases a receipt, so `If-Match`, `updated_since` and webhooks see it.
+- **A sales receipt line's `fund_id` reaches the ledger.** The income of the line posts to
+  its fund, and so do the cost of a tracked item and the credit memo of a refund. Before,
+  the fund was kept with the line only. A receipt posted before this keeps its entry as it
+  was until it is updated, and until then its refunds post outside the fund too.
+- **A journal entry is reversed once.** Posting a draft made with **Reverse** is a
+  `422` when the entry it reverses has been voided or another reversal of it is posted,
+  and so is voiding an entry while its reversal is posted: void the reversal first.
+  Before, each went through and took the entry out of the books twice.
 - **Foreign-currency receipts don't go through Undeposited Funds (since 1.5.8).** Putting
   a foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
   could only clear the foreign figure, not the home value Undeposited Funds holds, and
@@ -333,7 +344,8 @@ The spec also got stricter and more complete. Everything that changed:
 - **Impossible figures are a `422`, not a `500`.** On invoices, sales receipts, credit
   memos and sales orders: a quantity × unit price above 9,999,999,999.99; a line
   discount, markup or invoice discount that comes to more than 21,474,836.47; and an
-  `fx_rate` that gives the document no home value. Each names the field.
+  `fx_rate` that gives the document no home value. Each names the field. A bill line too
+  large to work out is a `422` on `lines`.
 - **Invoices and bills made from an order keep their links.** Updating an invoice made by
   `POST /sales-orders/{id}/fulfill`, or a bill made from a purchase order in the web app,
   used to rewrite its lines without their link to the order's lines, so the order showed
@@ -2069,8 +2081,8 @@ curl -X POST https://your-host/api/v1/sales-receipts \
   ([An order that comes to 0.00](#an-order-that-comes-to-000)), and Subtotal and
   Discount item lines work as they do on an invoice (a Payment item is refused). A
   line also takes everything in
-  [What a sales line carries](#what-a-sales-line-carries), plus `fund_id`, which is
-  kept with the line and returned but does not split the ledger entry by fund.
+  [What a sales line carries](#what-a-sales-line-carries), plus `fund_id`: the line's
+  income posts to that fund, and so does the cost of a tracked item on it.
 - **Foreign currency.** `currency_code` on create is the home currency or a foreign
   currency the organization has turned on; left out, it is the customer's currency,
   or the home currency when there is no customer. A receipt keeps its currency: an
@@ -2332,7 +2344,7 @@ and it is cleared, like any other optional field.
 | `service_date` | all four | When the work or goods on the line were provided. |
 | `class_id`, `location_id` | all four | The class and location the line is tracked under. No endpoint lists classes or locations yet, so use ids read from lines that already have them. |
 | `line_markup_pct`, `line_markup_cents` | invoices | A markup added before the discount and tax: a percentage (up to 999.9999), and the amount it works out to, on the same terms as the discount. |
-| `fund_id` | sales receipts | The fund recorded on the line. |
+| `fund_id` | sales receipts | The fund the line's income, and the cost of a tracked item on it, posts to. |
 
 `line_subtotal_cents` is already net of the discount and includes the markup, and tax
 is worked out on that. An invoice also has a discount on the whole document:

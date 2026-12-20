@@ -11,6 +11,7 @@ use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Livewire\DocumentSave;
+use App\Livewire\LineAmountCheck;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Attachment;
@@ -22,6 +23,7 @@ use App\Models\Item;
 use App\Models\Location;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\AttachmentService;
 use App\Services\Posting\BillPoster;
@@ -428,6 +430,10 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             $unitCents = 0;
         }
 
+        if (! LineAmountCheck::fits($this, $i, (string) $qty, $unitCents)) {
+            $qty = '0';
+        }
+
         $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
         $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
 
@@ -604,7 +610,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             'lines.*.purchase_order_line_id' => ['nullable', 'integer'],
             'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
@@ -946,6 +952,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit cost') }}</span>
                                 <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="line-unit-price" />
+                                <x-line-amount-error :index="$i" />
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>

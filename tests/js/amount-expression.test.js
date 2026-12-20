@@ -154,6 +154,20 @@ for (const [input, expected] of [
     });
 }
 
+test('a total past what the server takes is an error, never committed', () => {
+    for (const input of ['9999999999999.99+0.01', '99999999999999999999*1', '-9999999999999.99-1', '9'.repeat(30) + '+1']) {
+        const result = evaluateAmountExpression(input);
+        assert.equal(result.ok, false, input);
+        assert.equal(result.plain, null, input);
+        assert.equal(result.display, 'Error', input);
+    }
+
+    assert.equal(plain('9999999999999.98+0.01'), '9999999999999.99');
+    assert.equal(plain('-9999999999999.98-0.01'), '-9999999999999.99');
+    // Only the total counts: what it passes through on the way may be larger.
+    assert.equal(plain('99999999999999*2/100'), '1999999999999.98');
+});
+
 test('roundHalfUp', () => {
     assert.equal(roundHalfUp(2.5, 0), 3);
     assert.equal(roundHalfUp(-2.5, 0), -3);

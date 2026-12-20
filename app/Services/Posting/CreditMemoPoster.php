@@ -14,6 +14,8 @@ use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\CreditMemo;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
+use App\Models\SalesReceipt;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Currency\ExchangeRateService;
@@ -324,11 +326,11 @@ class CreditMemoPoster
         $totalForeign = (int) $memo->total_cents;
         $arHome = Currency::toHomeCents($totalForeign, $rate);
 
-        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
+        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
         $legs = [];
 
         foreach ($this->incomeByAccount($memo) as $income) {
-            $legs[] = ['account_id' => $income['account_id'], 'class_id' => $income['class_id'], 'location_id' => $income['location_id'], 'foreign' => $income['cents'], 'home' => Currency::toHomeCents($income['cents'], $rate), 'memo' => null];
+            $legs[] = ['account_id' => $income['account_id'], 'class_id' => $income['class_id'], 'location_id' => $income['location_id'], 'fund_id' => $income['fund_id'], 'foreign' => $income['cents'], 'home' => Currency::toHomeCents($income['cents'], $rate), 'memo' => null];
         }
 
         foreach ($this->taxByAgencyPayableAccount($memo) as $payableAccountId => $foreignCents) {
@@ -337,7 +339,7 @@ class CreditMemoPoster
             }
 
             // Tax payable is a system/aggregate leg — never dimension-tagged.
-            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax reversal'];
+            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'fund_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax reversal'];
         }
 
         $this->applyRoundingPlug($legs, $arHome);
@@ -356,6 +358,7 @@ class CreditMemoPoster
                 'line_order' => $order++,
                 'class_id' => $leg['class_id'],
                 'location_id' => $leg['location_id'],
+                'fund_id' => $leg['fund_id'],
                 ...($isCredit
                     ? Currency::lineMemo($currency, $rate, 0, -$leg['foreign'])
                     : Currency::lineMemo($currency, $rate, $leg['foreign'], 0)),
@@ -400,14 +403,18 @@ class CreditMemoPoster
     }
 
     /**
-     * Revenue grouped by the composite (account, class, location); collapses to the
+     * Revenue grouped by the composite (account, class, location, fund); collapses to the
      * account when no dimensions are set, preserving pre-dimension grouping.
      *
-     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, cents: int}>
+     * The refund of a sales receipt only takes out of a fund what the sale put in:
+     * a receipt posted before 1.6.0 has the fund on its lines and not in its entry.
+     *
+     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, cents: int}>
      */
     protected function incomeByAccount(CreditMemo $memo): array
     {
         $grouped = [];
+        $fundsOfSale = $this->fundsInEntryOfSale($memo);
 
         foreach ($memo->lines as $line) {
             // Subtotal and Payment lines carry no income of their own.
@@ -415,17 +422,43 @@ class CreditMemoPoster
                 continue;
             }
 
-            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
+            $fundId = $fundsOfSale === null || in_array((int) $line->fund_id, $fundsOfSale, true) ? $line->fund_id : null;
+            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '').':'.($fundId ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,
                 'class_id' => $line->class_id,
                 'location_id' => $line->location_id,
+                'fund_id' => $fundId,
                 'cents' => 0,
             ];
             $grouped[$key]['cents'] += (int) $line->line_subtotal_cents;
         }
 
         return array_values($grouped);
+    }
+
+    /**
+     * The funds the entry of the sales receipt this credit memo refunds posts to;
+     * null when the credit memo isn't such a refund.
+     *
+     * @return list<int>|null
+     */
+    private function fundsInEntryOfSale(CreditMemo $memo): ?array
+    {
+        if ($memo->sales_receipt_id === null) {
+            return null;
+        }
+
+        return JournalLine::query()
+            ->whereNotNull('fund_id')
+            ->where('journal_entry_id', SalesReceipt::query()->withoutGlobalScopes()
+                ->where('company_id', $memo->company_id)
+                ->whereKey($memo->sales_receipt_id)
+                ->value('journal_entry_id'))
+            ->distinct()
+            ->pluck('fund_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
     }
 
     /**

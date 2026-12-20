@@ -79,7 +79,7 @@ final class DonationReceiptIssuer
         $this->assertReceiptIsIssuable($receipt, $eligible);
 
         return DB::transaction(function () use ($receipt, $company, $eligible): DonationReceipt {
-            $this->assertStillDraft($receipt);
+            $this->assertStill(DonationReceiptStatus::Draft, $receipt);
 
             $entry = null;
 
@@ -124,6 +124,8 @@ final class DonationReceiptIssuer
         }
 
         return DB::transaction(function () use ($receipt, $reason): DonationReceipt {
+            $this->assertStill(DonationReceiptStatus::Issued, $receipt);
+
             if ($receipt->journal_entry_id !== null && $receipt->journalEntry !== null) {
                 $this->poster->void($receipt->journalEntry);
             }
@@ -157,7 +159,7 @@ final class DonationReceiptIssuer
         }
 
         return DB::transaction(function () use ($receipt, $reason): DonationReceipt {
-            $this->assertStillDraft($receipt);
+            $this->assertStill(DonationReceiptStatus::Draft, $receipt);
 
             $receipt->forceFill([
                 'status' => DonationReceiptStatus::Void,
@@ -224,16 +226,17 @@ final class DonationReceiptIssuer
      * Issue and a draft's Void are both offered on the same page: without
      * this, a draft void could land on a receipt someone had just issued and
      * leave the entry it posted unreversed, or an issue could revive a receipt
-     * just voided. Whichever commits second finds the receipt changed and stops.
+     * just voided. Two people reissuing one receipt would each get a corrected
+     * receipt for it. Whichever commits second finds the receipt changed and stops.
      */
-    protected function assertStillDraft(DonationReceipt $receipt): void
+    protected function assertStill(DonationReceiptStatus $expected, DonationReceipt $receipt): void
     {
         $status = $receipt->newQuery()->whereKey($receipt->getKey())->lockForUpdate()->value('status');
 
-        if ($status !== DonationReceiptStatus::Draft) {
-            throw new InvalidArgumentException(__('Receipt :number is no longer a draft, so nothing was changed. Check where it stands and try again.', [
-                'number' => $receipt->receipt_no,
-            ]));
+        if ($status !== $expected) {
+            throw new InvalidArgumentException($expected === DonationReceiptStatus::Draft
+                ? __('Receipt :number is no longer a draft, so nothing was changed. Check where it stands and try again.', ['number' => $receipt->receipt_no])
+                : __('Receipt :number is no longer issued, so nothing was changed. Check where it stands and try again.', ['number' => $receipt->receipt_no]));
         }
     }
 

@@ -8,6 +8,7 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CreditMemo;
+use App\Models\CreditMemoLine;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DocumentNumberGenerator;
@@ -45,9 +46,10 @@ use Illuminate\Validation\ValidationException;
  *     fund_id: ?int
  *   }>
  *
- * fund_id is kept with the line as given (a refund of a sales receipt carries
- * the fund of the line it gives back); the credit memo's entry is not split by
- * fund.
+ * fund_id is the fund the line posts to (a refund of a sales receipt carries the
+ * fund of the line it gives back; see CreditMemoPoster::incomeByAccount()). The
+ * credit memo form and the API have no field for it, so a line sent without the
+ * key keeps the fund of the saved line it stands for.
  *
  * line_discount_pct wins over line_discount_cents; the amount alone is a fixed
  * amount off the line. tax_override_cents / secondary_tax_override_cents, when
@@ -137,13 +139,15 @@ final class SaveCreditMemo
             }
 
             $memo->rememberTaxCodesBeingReplaced();
+            $lines = $existing ? $this->withSavedFunds($existing, $data['lines']) : $data['lines'];
+
             $memo->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $memo->wasRecentlyCreated) {
                 $memo->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax) as $row) {
+            foreach ($this->lineBuilder->build($lines, SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax) as $row) {
                 $memo->lines()->create($row);
             }
 
@@ -164,6 +168,41 @@ final class SaveCreditMemo
 
             return $memo;
         });
+    }
+
+    /**
+     * The lines of an edit, each without a fund_id key given the fund of the
+     * saved line it stands for: the first one left with the same item, account
+     * and description, or else the same item and account.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return array<int, array<string, mixed>>
+     */
+    private function withSavedFunds(CreditMemo $memo, array $lines): array
+    {
+        $saved = $memo->lines()->orderBy('line_order')->orderBy('id')->get();
+
+        if ($saved->whereNotNull('fund_id')->isEmpty()) {
+            return $lines;
+        }
+
+        foreach ([true, false] as $sameDescription) {
+            foreach ($lines as $i => $line) {
+                if (array_key_exists('fund_id', $line)) {
+                    continue;
+                }
+
+                $match = $saved->search(fn (CreditMemoLine $old): bool => (int) $old->item_id === (int) ($line['item_id'] ?? 0)
+                    && (! isset($line['account_id']) || (int) $old->account_id === (int) $line['account_id'])
+                    && (! $sameDescription || (string) $old->description === (string) ($line['description'] ?? '')));
+
+                if ($match !== false) {
+                    $lines[$i]['fund_id'] = $saved->pull($match)->fund_id;
+                }
+            }
+        }
+
+        return $lines;
     }
 
     /**

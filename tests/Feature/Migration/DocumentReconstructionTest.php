@@ -297,6 +297,23 @@ it('uniquifies duplicate QuickBooks document numbers', function () {
         ->and($invoices[1]->invoice_no)->toBe('32/96-2');
 });
 
+it('keeps a repeated document number within the 40 characters its column holds', function () {
+    $num = str_repeat('7', 40);
+
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Invoice,2024-01-01,{$num},Acme Co,,{$this->ar->name},100.00,\n"
+        .",,,,,,{$this->income->name},,100.00\n"
+        ."2,Invoice,2024-02-01,{$num},Acme Co,,{$this->ar->name},200.00,\n"
+        .",,,,,,{$this->income->name},,200.00\n"
+        ."3,Invoice,2024-03-01,{$num}89,Acme Co,,{$this->ar->name},300.00,\n"
+        .",,,,,,{$this->income->name},,300.00\n"
+    );
+
+    expect(Invoice::withoutGlobalScopes()->where('company_id', $this->company->id)->orderBy('id')->pluck('invoice_no')->all())
+        ->toBe([$num, str_repeat('7', 38).'-2', str_repeat('7', 38).'-3']);
+});
+
 it('still posts the journal entry when document reconstruction fails', function () {
     // Reconstruction is best-effort: whatever goes wrong building the document,
     // the replayed GL entry has to survive it. Stand in a reconstructor that

@@ -65,6 +65,17 @@ it('continues a user-adopted custom format', function (string $last, string $exp
     ['27/999', '27/1000'],
 ]);
 
+it('falls back to the default numbering when the next number would not fit or cannot be counted', function (string $last) {
+    dngMakeInvoice('INV-000041');
+    dngMakeInvoice($last);
+
+    expect(dngNextInvoiceNo())->toBe('INV-000042');
+})->with([
+    'the column is full (40 characters)' => [str_repeat('A', 37).'999'],
+    'more digits than an integer holds' => ['ORDER '.str_repeat('9', 25)],
+    'the same, behind our own prefix' => ['INV-'.str_repeat('9', 25)],
+]);
+
 it('continues the most recent format when the user switches mid-stream', function () {
     dngMakeInvoice('INV-000005');
     dngMakeInvoice('27/001');

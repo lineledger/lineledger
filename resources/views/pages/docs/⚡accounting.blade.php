@@ -310,6 +310,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
 
         <x-docs.callout type="note">
             {{ __('The reversal is created as a Draft so you can review it before it hits your books. The draft shows a Reverses badge linking to the original straight away; the original gains its Reversed by badge, linking back to the reversal, only once you post the reversal. Reverse is only offered on manual entries — back out a source-linked entry from its document.') }}
+            {{ __('An entry is reversed once: while its reversal is posted, Reverse is no longer offered, a second draft can’t be posted, and the entry can be voided only after its reversal is. A draft whose original has since been voided can’t be posted either; delete the draft.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Journal entry templates ───────────────────────── --}}
@@ -362,7 +363,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
             <li>{{ __('Enter a Schedule name and the Memo applied to each generated entry.') }}</li>
             <li>{{ __('Choose a Frequency — Weekly, Monthly, Quarterly, Semi-annual, or Annual — and a Start date. For monthly and longer cadences, Runs on decides the day: “A specific day of the month” (with a Day of month; days past the end of a short month fall on its last day), “Last day of the month”, or “Last business day of the month” (the last Monday to Friday; statutory holidays are not skipped). The first run falls in the Start date’s own month — on the Start date itself for a specific day, or on that month’s last day or last business day — and each later run comes one period after the one before, so a Quarterly schedule on day 10 that starts January 10 runs on January 10, then April 10, then July 10.') }}</li>
             <li>{{ __('Under Ends, leave it on “Never (until paused)”, or choose On date with an End date, or “After number of occurrences” with a Number of occurrences.') }}</li>
-            <li>{{ __('Add the Template lines: an Account, a Debit or Credit, and an optional Line memo on each, plus Class and Location selectors when your organization tracks them. The grid is simpler than the one-off entry form — there is no Tax code column, Fund selector, or customer and vendor picker. Unlike a template, a schedule must balance before you can save it; select Save schedule when the Totals row reads Balanced.') }}</li>
+            <li>{{ __('Add the Template lines: an Account, a Debit or Credit, and an optional Line memo on each, plus Class, Location and Fund selectors when your organization tracks them. The grid is simpler than the one-off entry form — there is no Tax code column or customer and vendor picker. Unlike a template, a schedule must balance before you can save it; select Save schedule when the Totals row reads Balanced.') }}</li>
         </ol>
 
         <x-docs.figure

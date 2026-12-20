@@ -2,6 +2,7 @@
 
 namespace App\Actions\Accounting;
 
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Services\Posting\EntryNumberGenerator;
@@ -18,15 +19,24 @@ use Illuminate\Support\Facades\DB;
  * the original and posts its reversal), this leaves the original posted and untouched
  * and produces a draft for the user to review and post by hand. The original's
  * reversed_by_entry_id is set when that draft is eventually posted (see JournalPoster::post()).
+ *
+ * An entry is reversed once: one that has been voided, or that a posted reversal
+ * already takes back, is refused here and again when the draft is posted.
  */
 final class ReverseJournalEntry
 {
-    public function __construct(protected EntryNumberGenerator $numbers) {}
+    public function __construct(protected EntryNumberGenerator $numbers, protected JournalPoster $poster) {}
 
     public function handle(JournalEntry $original, CarbonImmutable $date, ?string $memo = null): JournalEntry
     {
         return DB::transaction(function () use ($original, $date, $memo): JournalEntry {
             $original->loadMissing('lines', 'company');
+
+            if (! $original->isPosted()) {
+                throw new PostingValidationException(__('Only a posted entry can be reversed.'));
+            }
+
+            $this->poster->ensureReversible((int) $original->id, (int) $original->company_id);
 
             $reversal = JournalEntry::query()->create([
                 'company_id' => $original->company_id,

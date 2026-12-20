@@ -4,8 +4,10 @@ namespace App\Livewire\Concerns;
 
 use App\Enums\DocumentLineType;
 use App\Http\Requests\Api\V1\SalesLineRules;
+use App\Livewire\LineAmountCheck;
 use App\Models\Item;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Services\Posting\TaxCalculator;
 use App\Support\Money;
 use App\Support\Sales\DocumentLineSequence;
@@ -67,6 +69,9 @@ trait ComputesSalesLines
             if (($line['discount_pct'] ?? '') !== '' && (int) ($line['discount_cents'] ?? 0) !== 0) {
                 $this->lines[$i]['discount_cents'] = 0;
             }
+
+            [$quantity, $cents] = self::salesLineFactors($line);
+            LineAmountCheck::fits($this, $i, $quantity, $cents);
         }
 
         $inputs = $this->salesLineInputs($this->lines);
@@ -134,12 +139,17 @@ trait ComputesSalesLines
 
         foreach ($lines as $position => $line) {
             $type = DocumentLineType::fromLine($line['line_type'] ?? null);
-            $quantity = (string) ($line['quantity'] ?? '');
+            [$quantity, $cents] = self::salesLineFactors($line);
+
+            // Too large to work out: the line comes to nothing, and says why.
+            if (LineAmountFits::problem($quantity, $cents) !== null) {
+                [$quantity, $cents] = ['0', 0];
+            }
 
             $inputs[] = [
                 'line_type' => $type->value,
-                'quantity' => $quantity === '' ? '0' : $quantity,
-                'unit_price_cents' => self::salesLineCents($line['unit_price'] ?? ''),
+                'quantity' => $quantity,
+                'unit_price_cents' => $cents,
                 'rate_pct' => ($line['rate_pct'] ?? '') === '' ? null : (string) $line['rate_pct'],
                 'tax_code' => ($line['tax_code_id'] ?? null) ? $codes->get((int) $line['tax_code_id']) : null,
                 'secondary_tax_code' => ($line['secondary_tax_code_id'] ?? null) ? $codes->get((int) $line['secondary_tax_code_id']) : null,
@@ -248,7 +258,7 @@ trait ComputesSalesLines
      */
     protected function statedTaxBasis(array $line, int $amountCents): string
     {
-        $number = fn (mixed $value): string => is_numeric($value) ? (string) (int) round(((float) $value) * 10000) : '';
+        $number = fn (mixed $value): string => is_numeric($value) ? number_format(((float) $value) * 10000, 0, '', '') : '';
 
         return implode('|', [
             DocumentLineType::fromLine($line['line_type'] ?? null)->value,
@@ -512,6 +522,20 @@ trait ComputesSalesLines
         }
 
         return $total;
+    }
+
+    /**
+     * The two numbers a line's amount is worked out from: its quantity (1 for a
+     * Discount or a Payment, which have none) and its price in cents.
+     *
+     * @param  array<string, mixed>  $line
+     * @return array{0: string, 1: int}
+     */
+    private static function salesLineFactors(array $line): array
+    {
+        $quantity = DocumentLineType::fromLine($line['line_type'] ?? null) === DocumentLineType::Standard ? (string) ($line['quantity'] ?? '') : '1';
+
+        return [$quantity === '' ? '0' : $quantity, self::salesLineCents($line['unit_price'] ?? '')];
     }
 
     private static function salesLineCents(mixed $value): int

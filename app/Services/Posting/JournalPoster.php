@@ -42,6 +42,9 @@ use Illuminate\Support\Facades\DB;
  */
 class JournalPoster
 {
+    /** The most characters journal_entries.entry_no holds. */
+    private const int ENTRY_NO_LENGTH = 40;
+
     /** Depth of allowingReadOnly() calls in progress. */
     private static int $readOnlyAllowed = 0;
 
@@ -124,6 +127,10 @@ class JournalPoster
             $this->ensureLineAccountsInCompany($entry);
             $this->ensureDocumentUnposted($entry);
 
+            // An accrual-style reversal (Reverse) waits as a draft, and the entry it
+            // takes back may have been voided or reversed another way since.
+            $original = $entry->reverses_entry_id !== null ? $this->ensureReversible((int) $entry->reverses_entry_id, (int) $entry->company_id) : null;
+
             // No reconciliation check here: a new entry has no lines a completed
             // reconciliation has claimed, so a back-dated posting changes no
             // reconciliation — it shows up as uncleared on the account's next one.
@@ -134,17 +141,10 @@ class JournalPoster
                 'posted_by_user_id' => Auth::id(),
             ])->save());
 
-            // When this entry reverses another (an accrual-style draft reversal that
-            // has now been posted), stamp the original so its "Reversed by" link
-            // resolves. Voids set this themselves; guard against clobbering.
-            if ($entry->reverses_entry_id !== null) {
-                $original = JournalEntry::withoutGlobalScopes()
-                    ->where('company_id', $entry->company_id)
-                    ->find($entry->reverses_entry_id);
-
-                if ($original && ! $original->isVoided() && $original->reversed_by_entry_id === null) {
-                    AuditMute::silence(fn () => $original->forceFill(['reversed_by_entry_id' => $entry->id])->save());
-                }
+            // Stamp the original so its "Reversed by" link resolves. A link that is
+            // already there names a reversal that has been voided itself.
+            if ($original !== null) {
+                AuditMute::silence(fn () => $original->forceFill(['reversed_by_entry_id' => $entry->id])->save());
             }
 
             if ($recompute) {
@@ -200,6 +200,13 @@ class JournalPoster
                 throw PostingValidationException::alreadyVoided(__('This has already been voided.'));
             }
 
+            if (($reversal = $this->standingReversalOf($current)) !== null) {
+                throw new PostingValidationException(__('Entry :reversal already reverses entry :no. Void entry :reversal first.', [
+                    'reversal' => $reversal->entry_no,
+                    'no' => $current->entry_no,
+                ]));
+            }
+
             $voidDate ??= $entry->company->currentDateTime();
 
             if ($entry->company->isLockedFor($voidDate)) {
@@ -252,6 +259,56 @@ class JournalPoster
 
             return $reversal->fresh(['lines.account']);
         });
+    }
+
+    /**
+     * Lock an entry that is about to be reversed, and refuse if a reversal would
+     * take it out of the books a second time: it has been voided, or another
+     * reversal of it is posted. Reverse asks before it writes its draft, and
+     * post() again before that draft reaches the ledger. Null when the entry is
+     * gone, with nothing left to reverse twice.
+     *
+     * @throws PostingValidationException
+     */
+    public function ensureReversible(int $originalId, int $companyId): ?JournalEntry
+    {
+        $original = JournalEntry::query()->withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->whereKey($originalId)
+            ->lockForUpdate()
+            ->first();
+
+        if ($original === null) {
+            return null;
+        }
+
+        if ($original->isVoided()) {
+            throw new PostingValidationException(__('Entry :no has been voided, so there is nothing left to reverse.', ['no' => $original->entry_no]));
+        }
+
+        if (($reversal = $this->standingReversalOf($original)) !== null) {
+            throw new PostingValidationException(__('Entry :no has already been reversed by entry :reversal.', [
+                'no' => $original->entry_no,
+                'reversal' => $reversal->entry_no,
+            ]));
+        }
+
+        return $original;
+    }
+
+    /**
+     * The posted, unvoided reversal of an entry whose row this transaction has
+     * locked. The one its link names is read as it is now (it may have been
+     * posted while this waited for the row), then any other one.
+     */
+    private function standingReversalOf(JournalEntry $locked): ?JournalEntry
+    {
+        $named = $locked->reversed_by_entry_id === null ? null : JournalEntry::query()->withoutGlobalScopes()
+            ->whereKey($locked->reversed_by_entry_id)
+            ->lockForUpdate()
+            ->first();
+
+        return $named !== null && ! $named->isVoided() ? $named : $locked->standingReversal();
     }
 
     /**
@@ -410,8 +467,26 @@ class JournalPoster
         }
     }
 
+    /**
+     * The number of the entry a void writes: REV-, the original's number and the
+     * time. A long number is cut short to fit (the memo and the link still name
+     * the original in full), so two that start alike and are voided in the same
+     * second are told apart by a count.
+     */
     protected function nextEntryNo(JournalEntry $original): string
     {
-        return 'REV-'.$original->entry_no.'-'.now()->format('YmdHis');
+        $time = '-'.now()->format('YmdHis');
+        $count = 1;
+
+        do {
+            $end = $count === 1 ? $time : $time.'-'.$count;
+            $number = 'REV-'.mb_substr((string) $original->entry_no, 0, self::ENTRY_NO_LENGTH - strlen('REV-'.$end)).$end;
+            $count++;
+        } while (JournalEntry::query()->withoutGlobalScopes()
+            ->where('company_id', $original->company_id)
+            ->where('entry_no', $number)
+            ->exists());
+
+        return $number;
     }
 }

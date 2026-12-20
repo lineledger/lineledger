@@ -21,3 +21,4 @@
     @default
         <x-amount-input model="lines.{{ $index }}.unit_price" class="lg:text-right" :data-test="$test" />
 @endswitch
+<x-line-amount-error :index="$index" />

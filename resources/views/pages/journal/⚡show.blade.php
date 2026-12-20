@@ -112,6 +112,17 @@ new #[Title('Journal entry')] class extends Component {
     }
 
     /**
+     * Whether Reverse is offered: a posted entry the journal manages that is
+     * neither voided nor already reversed.
+     */
+    #[Computed]
+    public function canReverse(): bool
+    {
+        return $this->entry->isPosted() && ! $this->entry->isVoided()
+            && $this->isManagedHere() && $this->entry->standingReversal() === null;
+    }
+
+    /**
      * Codes for any tax codes tagged on the lines, keyed by id. The tag is for
      * tax reporting only — no amounts are derived from it. Empty when no line
      * carries one, which hides the column entirely.
@@ -162,7 +173,13 @@ new #[Title('Journal entry')] class extends Component {
 
         $this->validate(['reverseDate' => ['required', 'date']]);
 
-        $reversal = $action->handle($this->entry, CarbonImmutable::parse($this->reverseDate));
+        try {
+            $reversal = $action->handle($this->entry, CarbonImmutable::parse($this->reverseDate));
+        } catch (ClientSafeException $e) {
+            Flux::toast(variant: 'danger', text: $e->clientSafeMessage());
+
+            return;
+        }
 
         Flux::toast(variant: 'success', text: __('Draft reversal :no created. Review and post it.', ['no' => $reversal->entry_no]));
         $this->redirectRoute(RecordRedirect::route('journal.edit'), ['company' => $this->company->slug, 'entry' => $reversal->id], navigate: true);
@@ -260,11 +277,13 @@ new #[Title('Journal entry')] class extends Component {
                     </flux:menu.item>
                     @if ($entry->isPosted() && ! $entry->isVoided() && $this->isManagedHere())
                         <flux:menu.separator />
-                        <flux:modal.trigger name="reverse-entry">
-                            <flux:menu.item icon="arrow-uturn-left" data-test="reverse-entry-button">
-                                {{ __('Reverse') }}
-                            </flux:menu.item>
-                        </flux:modal.trigger>
+                        @if ($this->canReverse)
+                            <flux:modal.trigger name="reverse-entry">
+                                <flux:menu.item icon="arrow-uturn-left" data-test="reverse-entry-button">
+                                    {{ __('Reverse') }}
+                                </flux:menu.item>
+                            </flux:modal.trigger>
+                        @endif
                         <flux:menu.item icon="x-circle" variant="danger" wire:click="void" wire:confirm="{{ __('Void this entry? A reversing entry will be posted.') }}" data-test="void-entry-button">
                             {{ __('Void') }}
                         </flux:menu.item>
@@ -284,7 +303,7 @@ new #[Title('Journal entry')] class extends Component {
         </div>
     </div>
 
-    @if ($entry->isPosted() && ! $entry->isVoided() && $this->isManagedHere())
+    @if ($this->canReverse)
         <flux:modal name="reverse-entry" focusable class="max-w-md">
             <form wire:submit="reverse" class="space-y-6">
                 <div>

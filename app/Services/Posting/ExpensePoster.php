@@ -166,11 +166,11 @@ class ExpensePoster
         $totalForeign = (int) $expense->amount_cents;
         $payHome = Currency::toHomeCents($totalForeign, $rate);
 
-        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
+        /** @var list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, foreign: int, home: int, memo: ?string}> $legs */
         $legs = [];
 
         foreach ($this->expenseByAccount($expense) as $leg) {
-            $legs[] = ['account_id' => $leg['account_id'], 'class_id' => $leg['class_id'], 'location_id' => $leg['location_id'], 'foreign' => $leg['cents'], 'home' => Currency::toHomeCents($leg['cents'], $rate), 'memo' => $this->descriptionMemo($leg['descriptions'])];
+            $legs[] = ['account_id' => $leg['account_id'], 'class_id' => $leg['class_id'], 'location_id' => $leg['location_id'], 'fund_id' => $leg['fund_id'], 'foreign' => $leg['cents'], 'home' => Currency::toHomeCents($leg['cents'], $rate), 'memo' => $this->descriptionMemo($leg['descriptions'])];
         }
 
         foreach ($this->recoverableTaxByPayableAccount($expense) as $payableAccountId => $foreignCents) {
@@ -179,7 +179,7 @@ class ExpensePoster
             }
 
             // Input tax credit is a system/aggregate leg — never dimension-tagged.
-            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Input tax credit'];
+            $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'fund_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Input tax credit'];
         }
 
         $this->applyRoundingPlug($legs, $payHome);
@@ -196,6 +196,7 @@ class ExpensePoster
                 'line_order' => $order++,
                 'class_id' => $leg['class_id'],
                 'location_id' => $leg['location_id'],
+                'fund_id' => $leg['fund_id'],
                 ...Currency::lineMemo($currency, $rate, $leg['foreign'], 0),
             ]);
         }
@@ -236,7 +237,7 @@ class ExpensePoster
      * One leg per account + dimensions, with the descriptions of the lines folded
      * into it for the leg's memo.
      *
-     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, cents: int, descriptions: list<?string>}>
+     * @return list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, cents: int, descriptions: list<?string>}>
      */
     protected function expenseByAccount(Expense $expense): array
     {
@@ -252,11 +253,12 @@ class ExpensePoster
                 [$line->secondaryTaxCode, (int) $line->secondary_tax_cents],
             ]);
 
-            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
+            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '').':'.($line->fund_id ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,
                 'class_id' => $line->class_id,
                 'location_id' => $line->location_id,
+                'fund_id' => $line->fund_id,
                 'cents' => 0,
                 'descriptions' => [],
             ];
