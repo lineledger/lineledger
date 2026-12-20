@@ -35,6 +35,12 @@ class ItemsImporter implements CompanyCsvImporter, Importer
         'payment' => 'payment',
     ];
 
+    /**
+     * QuickBooks' other item types. Taxes are tax codes here and assets have a
+     * register of their own, so there is no item to make of these.
+     */
+    private const QUICKBOOKS_ONLY_TYPES = ['sales tax item', 'sales tax group', 'fixed asset'];
+
     public function __construct(protected CsvParser $parser) {}
 
     public function templateHeaders(): array
@@ -81,6 +87,8 @@ class ItemsImporter implements CompanyCsvImporter, Importer
         $errors = [];
         $preview = [];
         $createdIds = [];
+        $quickBooksOnly = [];
+        $percentages = [];
         $created = 0;
         $skipped = 0;
         $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['default_price', 'reorder_point']));
@@ -118,7 +126,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
             ->orderByDesc('is_system')
             ->value('id');
 
-        $runner = function () use ($rows, $mark, $company, &$errors, &$preview, &$createdIds, &$created, &$skipped, $dryRun, $accountByCode, $taxCodeByCode, &$seenSkus, &$categoryByName, $validTypes, $undepositedFundsId): void {
+        $runner = function () use ($rows, $mark, $company, &$errors, &$preview, &$createdIds, &$quickBooksOnly, &$percentages, &$created, &$skipped, $dryRun, $accountByCode, $taxCodeByCode, &$seenSkus, &$categoryByName, $validTypes, $undepositedFundsId): void {
             foreach ($rows as $i => $row) {
                 $rowNum = $i + 2;
                 $name = $row['name'];
@@ -130,6 +138,15 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                 }
 
                 $sku = $row['sku'];
+
+                // A QuickBooks list normally has some. They are left out and named
+                // instead of holding up the rest of the list.
+                if (in_array(mb_strtolower((string) $row['type']), self::QUICKBOOKS_ONLY_TYPES, true)) {
+                    $quickBooksOnly[] = "{$name} ({$row['type']})";
+                    $preview[] = ['row' => $rowNum, 'sku' => $sku, 'name' => $name, 'action' => 'left out (no such item type)'];
+
+                    continue;
+                }
 
                 if ($sku && isset($seenSkus[$sku])) {
                     $skipped++;
@@ -190,7 +207,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
 
                 // QuickBooks lists a percentage discount's "Amount or %" as e.g.
                 // "-10.0%"; a payment item lands in Undeposited Funds.
-                $isRate = $type === ItemType::Discount && str_ends_with((string) $row['default_price'], '%');
+                $isRate = str_ends_with((string) $row['default_price'], '%');
                 $ratePct = $isRate ? CsvParser::parseDecimal(rtrim($row['default_price'], '% '), 4, $mark) : null;
                 $priceCents = $isRate ? null : CsvParser::parseCents($row['default_price'], $mark);
                 $reorderPoint = CsvParser::parseDecimal($row['reorder_point'], 4, $mark);
@@ -199,6 +216,20 @@ class ItemsImporter implements CompanyCsvImporter, Importer
 
                 if ($unreadable !== null) {
                     $errors[] = ['row' => $rowNum, 'message' => $unreadable];
+                }
+
+                // QuickBooks can charge a percentage with other items too, such as a
+                // fuel surcharge. There is no price to give those here, so they are
+                // left out and named instead of holding up the rest of the list.
+                if ($ratePct !== null && $type !== ItemType::Discount) {
+                    $percentages[] = "{$name} ({$row['default_price']})";
+                    $preview[] = ['row' => $rowNum, 'sku' => $sku, 'name' => $name, 'action' => 'left out (price is a percentage)'];
+
+                    if ($sku) {
+                        unset($seenSkus[$sku]);
+                    }
+
+                    continue;
                 }
 
                 // Resolve (or, on commit, auto-create) the category by name.
@@ -272,6 +303,10 @@ class ItemsImporter implements CompanyCsvImporter, Importer
             errors: $errors,
             createdIds: $createdIds,
             summary: ['created' => $created, 'skipped_existing' => $skipped, 'rows' => count($rows)],
+            warnings: array_values(array_filter([
+                $quickBooksOnly === [] ? null : __('Left out, because LineLedger has no items of these QuickBooks types: :items. Set taxes up as tax codes, and add assets on the Fixed assets page.', ['items' => implode(', ', $quickBooksOnly)]),
+                $percentages === [] ? null : __('Left out, because only a discount can have a percentage for its price: :items. Add them yourself if you need them.', ['items' => implode(', ', $percentages)]),
+            ])),
         );
     }
 }

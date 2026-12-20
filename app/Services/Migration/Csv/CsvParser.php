@@ -71,9 +71,7 @@ class CsvParser
                 $row = array_fill_keys($allExpected, null);
 
                 foreach ($headers as $i => $header) {
-                    $value = $cells[$i] ?? null;
-                    $trimmed = $value === null ? null : trim(self::toUtf8((string) $value));
-                    $row[$header] = ($trimmed === '' ? null : $trimmed);
+                    $row[$header] = self::cell($cells[$i] ?? null);
                 }
 
                 $isEmpty = true;
@@ -126,6 +124,22 @@ class CsvParser
         return mb_check_encoding($value, 'UTF-8')
             ? $value
             : mb_convert_encoding($value, 'UTF-8', 'Windows-1252');
+    }
+
+    /**
+     * A cell trimmed and as valid UTF-8, null when there is nothing in it but
+     * spaces (a spreadsheet's non-breaking ones too).
+     */
+    public static function cell(?string $value): ?string
+    {
+        $value = trim(self::toUtf8((string) $value));
+
+        return self::isBlank($value) ? null : $value;
+    }
+
+    public static function isBlank(?string $value): bool
+    {
+        return $value === null || preg_match('/^\s*$/Du', $value) === 1;
     }
 
     /**

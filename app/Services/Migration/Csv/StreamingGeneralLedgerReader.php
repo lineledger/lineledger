@@ -318,10 +318,30 @@ class StreamingGeneralLedgerReader
     protected function finalizeBlock(array $block): array
     {
         if ($block['key'] === '' || $block['key'] === null) {
-            $block['key'] = ($block['type'] ?? 'TXN').'|'.($block['num'] ?? '').'|'.($block['date'] ?? '');
+            $block['key'] = self::unnumberedKey($block, $block['date']);
         }
 
         return $block;
+    }
+
+    /**
+     * Whether a block has a transaction number of its own.
+     *
+     * @param  array<string, mixed>  $block  From {@see read()}.
+     */
+    public static function isNumbered(array $block): bool
+    {
+        return $block['key'] !== self::unnumberedKey($block, $block['date']);
+    }
+
+    /**
+     * What stands in for the transaction number when the file has none.
+     *
+     * @param  array<string, mixed>  $block
+     */
+    public static function unnumberedKey(array $block, ?string $date): string
+    {
+        return ($block['type'] ?? 'TXN').'|'.($block['num'] ?? '').'|'.($date ?? '');
     }
 
     /**
@@ -334,7 +354,7 @@ class StreamingGeneralLedgerReader
     {
         $cents = CsvParser::parseCents($value, $mark);
 
-        if ($cents === null && $value !== null) {
+        if ($cents === null && ! CsvParser::isBlank($value)) {
             $block['unreadable'][] = $value;
         }
 

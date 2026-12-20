@@ -26,5 +26,8 @@ final class ImportContext
         // Absolute path to a QuickBooks Account Listing CSV used to type accounts the
         // CSV replay auto-creates (CSV exports carry no per-account type). Optional.
         public ?string $accountTypesPath = null,
+        // Import a history that looks like one the books already hold
+        // ({@see ImportedHistory::conflict()}): the person says it is another one.
+        public bool $importOverConflict = false,
     ) {}
 }

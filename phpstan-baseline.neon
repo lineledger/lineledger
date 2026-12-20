@@ -1243,12 +1243,6 @@ parameters:
 			path: app/Services/Migration/Importers/GeneralLedgerReplayImporter.php
 
 		-
-			message: '#^Method App\\Services\\Migration\\Importers\\GeneralLedgerReplayImporter\:\:existingHashes\(\) should return Illuminate\\Support\\Collection\<string, bool\> but returns Illuminate\\Support\\Collection\<mixed, \(int\|string\)\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/Migration/Importers/GeneralLedgerReplayImporter.php
-
-		-
 			message: '#^Parameter \#1 \$array \(list\<string\>\) of array_values is already a list, call has no effect\.$#'
 			identifier: arrayValues.list
 			count: 2

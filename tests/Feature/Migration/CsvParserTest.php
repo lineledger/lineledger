@@ -118,3 +118,15 @@ it('keys rows by their place in the file, blank rows included', function () {
     // Row 2 and row 5 of the spreadsheet: the key plus two.
     expect(array_keys($rows))->toBe([0, 3]);
 });
+
+it('takes a cell with nothing but a non-breaking space for blank', function () {
+    $path = tempnam(sys_get_temp_dir(), 'csv');
+    file_put_contents($path, "name,amount\nA,\u{00A0}\nB,\u{202F}5\u{00A0}\n\u{00A0},\u{00A0}\n");
+
+    $rows = (new CsvParser)->parse($path, ['name', 'amount']);
+
+    expect($rows)->toHaveCount(2)
+        ->and($rows[0]['amount'])->toBeNull()
+        ->and(CsvParser::unreadable($rows[0], ['amount' => CsvParser::parseCents($rows[0]['amount'])]))->toBeNull()
+        ->and(CsvParser::parseCents($rows[1]['amount']))->toBe(500);
+});
