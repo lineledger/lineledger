@@ -195,6 +195,52 @@ it('counts a line\'s discount when it checks that an invoice isn\'t below zero',
     expect(Invoice::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
 });
 
+it('asks for the price of an item that has none, and gives it away only when told to', function (string $resource) {
+    app()->instance('current_company', $this->company);
+    $items = fn (int $price): Item => Item::factory()->create(['income_account_id' => $this->income->id, 'default_price_cents' => $price]);
+    [$unpriced, $priced] = [$items(0), $items(1500)];
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->firstOrFail();
+    app()->forgetInstance('current_company');
+    $send = fn (array ...$lines) => $this->postJson("/api/v1/{$resource}", [
+        ...($resource === 'invoices' ? ['contact_id' => $this->customer->id, 'invoice_date' => '2026-05-20'] : ['receipt_date' => '2026-05-20', 'deposit_to_account_id' => $bank->id]),
+        'lines' => $lines,
+    ], $this->h);
+    $message = 'This item has no default price, so send unit_price_cents. Send 0 to give it away.';
+
+    $send(['item_id' => $unpriced->id, 'quantity' => '3'])
+        ->assertStatus(422)->assertJsonValidationErrors(['lines.0.unit_price_cents' => $message]);
+    $send(['item_id' => $priced->id, 'quantity' => '1'], ['item_id' => $unpriced->id, 'quantity' => '3', 'unit_price_cents' => null])
+        ->assertStatus(422)->assertJsonValidationErrors(['lines.1.unit_price_cents' => $message]);
+
+    $id = $send(['item_id' => $unpriced->id, 'quantity' => '3', 'unit_price_cents' => 0])->assertCreated()->assertJsonPath('data.total_cents', 0)->json('data.id');
+    $send(['item_id' => $priced->id, 'quantity' => '2'])->assertCreated()->assertJsonPath('data.total_cents', 3000);
+
+    $this->putJson("/api/v1/{$resource}/{$id}", [
+        ...($resource === 'invoices' ? ['contact_id' => $this->customer->id, 'invoice_date' => '2026-05-20'] : ['receipt_date' => '2026-05-20', 'deposit_to_account_id' => $bank->id]),
+        'lines' => [['item_id' => $unpriced->id, 'quantity' => '3']],
+    ], $this->h)->assertStatus(422)->assertJsonValidationErrors(['lines.0.unit_price_cents' => $message]);
+})->with(['invoices', 'sales-receipts']);
+
+it('counts the tax when a negative line takes a sale below zero', function (string $resource) {
+    app()->instance('current_company', $this->company);
+    $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->firstOrFail();
+    app()->forgetInstance('current_company');
+    $send = fn (int $exempt, array $extra = []) => $this->postJson("/api/v1/{$resource}", [
+        ...($resource === 'invoices' ? ['contact_id' => $this->customer->id, 'invoice_date' => '2026-05-20'] : ['receipt_date' => '2026-05-20', 'deposit_to_account_id' => $bank->id]),
+        'lines' => [
+            ['description' => 'Book', 'quantity' => '1', 'unit_price_cents' => $exempt, 'account_id' => $this->income->id],
+            ['description' => 'Coupon', 'quantity' => '1', 'unit_price_cents' => -10000, 'account_id' => $this->income->id, 'tax_code_id' => $this->gst->id],
+        ],
+        ...$extra,
+    ], $this->h);
+
+    // 101.00 less 100.00 and its 5.00 of GST is 4.00 below zero.
+    $send(10100)->assertStatus(422)->assertJsonValidationErrors(['lines' => 'can\'t be below zero']);
+    $send(10100, ['post' => false])->assertStatus(422)->assertJsonValidationErrors(['lines' => 'can\'t be below zero']);
+    $send(10500)->assertCreated()->assertJsonPath('data.total_cents', 0);
+    $send(10600)->assertCreated()->assertJsonPath('data.total_cents', 100);
+})->with(['invoices', 'sales-receipts']);
+
 it('keeps invoice lines in the order they were sent, whatever each one leaves out', function () {
     app()->instance('current_company', $this->company);
     $subtotal = Item::factory()->create(['type' => ItemType::Subtotal, 'income_account_id' => null]);

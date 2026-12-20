@@ -124,6 +124,22 @@ it('Confirm: posts exactly once and a replay is a no-op', function () {
     expect(JournalEntry::count())->toBe(1);
 });
 
+it('Propose: asks for the price of a line, so nothing is given away by leaving it out', function (array $price) {
+    $company = writableTenant();
+    $customer = Contact::factory()->customer()->create();
+    $income = firstAccount(AccountType::Income);
+
+    $response = (new ProposeInvoiceTool)->handle(new Request([
+        'contact_id' => $customer->id,
+        'invoice_date' => '2026-03-01',
+        'lines' => [['account' => $income->id, 'description' => 'Mug', 'quantity' => 3, ...$price]],
+    ]));
+
+    expect($response->isError())->toBeTrue()
+        ->and((string) $response->content())->toContain('a numeric "unit_price" is required')
+        ->and(McpWriteProposal::count())->toBe(0);
+})->with(['left out' => [[]], 'null' => [['unit_price' => null]]]);
+
 it('Confirm: posts an invoice that comes to 0.00, paid at once', function () {
     $company = writableTenant();
     $customer = Contact::factory()->customer()->create();

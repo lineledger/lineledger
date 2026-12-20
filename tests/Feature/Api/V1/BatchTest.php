@@ -12,6 +12,7 @@ use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\Invoice;
+use App\Models\Item;
 use App\Models\PaymentTerm;
 use App\Models\User;
 use App\Services\EditLocks\EditLockManager;
@@ -846,4 +847,16 @@ it('posts sales that come to 0.00, and refuses the one below it', function () {
     expect($response->json('data.0.body.data.status'))->toBe('paid')
         ->and($response->json('data.1.status'))->toBe(422)
         ->and(batchInvoiceCount())->toBe(1);
+});
+
+it('refuses an item with no price in a batch, as on its own', function () {
+    app()->instance('current_company', $this->company);
+    $item = Item::factory()->create(['income_account_id' => $this->income->id, 'default_price_cents' => 0]);
+    app()->forgetInstance('current_company');
+
+    $response = batchOf([['method' => 'POST', 'path' => '/invoices', 'body' => batchInvoiceBody(0, ['lines' => [['item_id' => $item->id, 'quantity' => '3']]])]])->assertOk();
+
+    expect($response->json('data.0.status'))->toBe(422)
+        ->and($response->json('data.0.body.errors'))->toHaveKey('lines.0.unit_price_cents')
+        ->and(batchInvoiceCount())->toBe(0);
 });

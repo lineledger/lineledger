@@ -5,7 +5,9 @@ use App\Actions\Banking\SaveDeposit;
 use App\Actions\Recurring\SaveRecurringDocument;
 use App\Actions\Sales\RefundSalesReceipt;
 use App\Actions\Sales\SaveInvoice;
+use App\Actions\Sales\SaveInvoicePaymentRequests;
 use App\Actions\Sales\SaveSalesReceipt;
+use App\Actions\Sales\SendInvoiceReminder;
 use App\Enums\AccountSubtype;
 use App\Enums\InvoiceStatus;
 use App\Enums\ItemType;
@@ -21,6 +23,7 @@ use App\Models\InvoiceSetting;
 use App\Models\Item;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
+use App\Models\ReminderTier;
 use App\Models\SalesReceipt;
 use App\Models\StockAdjustment;
 use App\Models\TaxCode;
@@ -30,10 +33,13 @@ use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\Recurring\RecurringDocumentGenerator;
+use App\Services\Reminders\DueReminderResolver;
 use App\Services\Reporting\CashBasisCalculator;
 use App\Services\Reporting\CustomerStatementBuilder;
 use App\Services\Reporting\OpenDocumentAgingBuilder;
+use App\Services\Sales\PaymentRequestScheduleStatus;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 /*
@@ -282,6 +288,19 @@ it('refuses a sale with nothing on it', function (array $lines) {
     'the blank line a form starts with' => [[['description' => '']]],
 ]);
 
+it('posts a priced line with its whole price discounted, without a description', function (string $kind) {
+    $line = ['description' => null, 'unit_price_cents' => 5000, 'line_discount_pct' => '100'];
+
+    if ($kind === 'invoice') {
+        app(InvoicePoster::class)->post($sale = saleForNothingInvoice([$line]));
+    } else {
+        app(SalesReceiptPoster::class)->post($sale = saleForNothingReceipt([$line]));
+    }
+
+    expect($sale->refresh()->status->value)->toBe($kind === 'invoice' ? 'paid' : 'posted')
+        ->and((int) $sale->total_cents)->toBe(0);
+})->with(['invoice', 'sales receipt']);
+
 it('refuses a sale that is only a subtotal', function () {
     $subtotal = Item::factory()->create(['type' => ItemType::Subtotal, 'income_account_id' => null]);
     $invoice = saleForNothingInvoice([['item_id' => $subtotal->id, 'account_id' => null, 'description' => 'Subtotal']]);
@@ -351,6 +370,46 @@ it('never asks for payment of an invoice for 0.00', function () {
     Livewire::test('pages::reports.open-invoices', ['company' => $this->company])->assertOk()->assertDontSee($invoice->invoice_no);
 });
 
+it('drops the payment schedule of an invoice edited to 0.00, and its reminders', function () {
+    InvoiceSetting::create(['company_id' => $this->company->id, ...InvoiceSetting::defaults(), 'show_payment_schedule' => true]);
+    $this->customer->update(['reminder_emails_enabled' => true]);
+    $invoice = overpaymentInvoice($this->customer, 10000, '2026-06-01');
+    app(SaveInvoicePaymentRequests::class)->handle($invoice, [['label' => 'Deposit on order', 'type' => 'percent', 'percent' => 50, 'due_date' => '2026-06-05']]);
+    $schedule = app(PaymentRequestScheduleStatus::class);
+    $pages = function () use ($invoice): array {
+        $fresh = Invoice::query()->findOrFail($invoice->id);
+        $this->actingAs($this->customer, 'customer');
+        $portal = Livewire::test('pages::portal.invoice', ['company' => $this->company->refresh(), 'invoice' => $fresh])->html();
+        $this->actingAs($this->user);
+
+        return [
+            $portal,
+            view('pdf.invoices.partials.payment-schedule', ['invoice' => $fresh, 'settings' => $this->company->invoiceSettingsOrNew()])->render(),
+            // What the page shows: its state still holds the stored milestones.
+            (string) preg_replace('/ wire:snapshot="[^"]*"/', '', Livewire::test('pages::invoices.show', ['company' => $this->company, 'invoice' => $fresh])->html()),
+        ];
+    };
+
+    expect($schedule->nextDueAmountCents($invoice->refresh()))->toBe(5000)
+        ->and($pages())->each->toContain('Deposit on order');
+
+    app(InvoicePoster::class)->repost(saleForNothingInvoice([['description' => 'On the house']], [], $invoice->refresh()));
+    $invoice = $invoice->fresh(['contact', 'company']);
+
+    $tier = ReminderTier::create(['company_id' => $this->company->id, 'name' => 'First', 'offset_days' => 1, 'tier_order' => 1, 'subject' => 'Reminder', 'body' => 'Please pay.', 'is_active' => true]);
+    Notification::fake();
+
+    expect($schedule->nextDueAmountCents($invoice))->toBeNull()
+        ->and($pages())->each->not->toContain('Deposit on order')
+        ->and(app(DueReminderResolver::class)->due($this->company, CarbonImmutable::parse('2026-07-15')))->toBeEmpty()
+        ->and(app(SendInvoiceReminder::class)->handle($this->company, $invoice, $tier, bypassOptIn: true))->toBeFalse();
+    Notification::assertNothingSent();
+
+    // Charged for after all: the schedule was kept, and asks again.
+    app(InvoicePoster::class)->repost(saleForNothingInvoice([['unit_price_cents' => 10000]], [], $invoice->refresh()));
+    expect($pages())->each->toContain('Deposit on order');
+});
+
 it('shows the customer an invoice for 0.00 with nothing to pay', function () {
     $this->company->forceFill(['stripe_account_id' => 'acct_1', 'stripe_connected_at' => now()])->save();
     InvoiceSetting::create(['company_id' => $this->company->id, ...InvoiceSetting::defaults(), 'payment_instructions' => 'Send an e-transfer']);
@@ -382,6 +441,31 @@ it('counts a sale for 0.00 in a cash-basis income statement on its own date', fu
 
     app(InvoicePoster::class)->void($invoice->refresh(), CarbonImmutable::parse('2026-06-20'));
     expect($cash())->toBe(0);
+});
+
+it('doesn\'t take an invoice saved at 0.00 beside its old entry for cash income', function () {
+    // An older version saved the edit and then refused the repost: the invoice
+    // says 0.00 and is still owed, and its entry still has the 100.00.
+    $invoice = overpaymentInvoice($this->customer, 10000, '2026-06-01');
+    $invoice->forceFill(['total_cents' => 0, 'subtotal_cents' => 0])->save();
+    $cash = fn (): int => app(CashBasisCalculator::class)
+        ->periodChangesByAccount($this->company, CarbonImmutable::parse('2026-05-31'), CarbonImmutable::parse('2026-06-19'))[$this->income->id] ?? 0;
+
+    expect($cash())->toBe(0);
+
+    // Nor when its void falls in a later period.
+    app(InvoicePoster::class)->void($invoice->refresh(), CarbonImmutable::parse('2026-06-20'));
+    expect($cash())->toBe(0);
+});
+
+it('counts a sales receipt in cash income by its entry, whatever its total says', function () {
+    $receipt = saleForNothingReceipt([['unit_price_cents' => 10000]]);
+    app(SalesReceiptPoster::class)->post($receipt);
+    $receipt->refresh()->forceFill(['total_cents' => 0, 'subtotal_cents' => 0])->save();
+
+    // The money is in Undeposited Funds, so the income beside it stays.
+    expect((int) $this->uf->refresh()->balance_cents)->toBe(10000)
+        ->and(app(CashBasisCalculator::class)->periodChangesByAccount($this->company, CarbonImmutable::parse('2026-05-31'), CarbonImmutable::parse('2026-06-30'))[$this->income->id])->toBe(10000);
 });
 
 it('leaves a customer\'s credit alone when their invoice comes to 0.00', function () {
