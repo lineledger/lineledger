@@ -491,6 +491,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   invoice now keep their tax codes, none included; a line you add yourself still takes
   the customer's default. No migration.
 
+- **Tax on a tax code with no tax agency no longer posts to income.** A tax code could be
+  saved without an agency, and then had no payable account to post its tax to. An invoice,
+  sales receipt or credit memo that used one charged the customer the tax and posted it to
+  the line's income account, so income was too high and no tax return showed the tax. On a
+  bill, expense, cheque or vendor credit, recoverable tax went to whichever line's account
+  had the largest amount instead of being claimed back. On a vendor credit, so did tax you
+  can't claim back; it now comes off its own line's account, as the bill put it there.
+  - **What happens now.** Such a document is refused when you post it, or save it again once
+    it is posted, and the message names the tax code and where to set its agency. That goes
+    for the web app, the REST API (`422`) and the AI assistant. A recurring invoice set to
+    post automatically is left as a draft, the other schedules still run, and the schedule
+    is marked Needs attention. A code whose tax is zero, and purchase tax you can't claim
+    back (part of the cost), still need no agency.
+  - **Saving a tax code** that charges tax on sales, or recoverable tax on purchases, asks
+    for the agency, in Settings and over the API. An integration that creates such codes
+    has to send `agency_id`. An API update that leaves `agency_id` out now keeps the
+    agency; it used to clear it, which is one way a code lost its own.
+  - **See whether this happened to you.** Open Settings → Lists → Tax codes. Any document
+    with tax on a code marked **Needs an agency**, active or not, is affected; if none is
+    marked, no code lacks one now. The codes a new organization starts with all have their
+    agency. Note the marked codes, then choose the agency for each (or deactivate and
+    delete one you never used).
+  - **Correct what is already posted.** Nothing posted is changed for you. Open each
+    invoice, sales receipt and credit memo that used the code and save it again without
+    changing anything: its tax moves from income to the agency's payable account, and onto
+    the Sales Tax report for its date. A document still to be corrected shows tax in its
+    totals but has no "Sales tax" line in its journal entry. Do this before you refund or
+    credit an old sale, or the refund takes tax out of an account it never went into.
+    Bills, cheques and vendor credits with recoverable tax are corrected the same way; a
+    posted expense has to be voided and entered again. If a save is refused because the
+    period is closed, the agency's return for it is filed, or the money is reconciled,
+    leave the document and add the tax to your next return as a Collected adjustment coded
+    to the income account: filing then moves it to the payable account.
+
+  No migration.
+
 - **REST API: two writes at the same moment no longer look like a bad request.** When
   two requests wanted the same records at once and the database stopped one of them (a
   deadlock, or a lock it waited for too long), creating, updating or posting a document

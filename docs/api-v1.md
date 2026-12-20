@@ -67,6 +67,8 @@ in these cases only:
 - **It refunded a credit memo in a foreign currency.** The refund now posts in that
   currency, and out of Undeposited Funds it is a `422`. It used to book the foreign
   amount as home currency (see "Refunding a foreign-currency credit memo").
+- **It put tax on a tax code that has no tax agency, or saved such a code.** Both are a
+  `422` now (see "Tax codes need an agency").
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
 
@@ -273,6 +275,18 @@ The spec also got stricter and more complete. Everything that changed:
   All three are returned on every read. **If you already send any of these fields** on
   an invoice or a credit memo, they were ignored before: they take effect now. See
   [Recording tax as it was charged](#recording-tax-as-it-was-charged).
+- **Tax codes need an agency.** Tax posts to the payable account of its code's tax
+  agency. On a code with no agency it used to post to income on a sale, and to one of
+  the expense accounts on a purchase, and no tax return showed it. Now posting an invoice,
+  sales receipt or credit memo with such tax, or editing a posted one, is a `422`
+  `posting-rejected` whose `detail` names the code, and so is a purchase whose tax is
+  recoverable. A draft can still be saved. Tax that comes to zero, and purchase tax that
+  isn't recoverable (it is part of the cost), need no agency. So that you don't meet this
+  later, creating or updating an active tax code that charges sales tax, or recoverable
+  tax on purchases, with no `agency_id` is a `422` on that field. **Check this if you
+  create tax codes:** send `agency_id` (`GET /tax-agencies`). On an update, an `agency_id`
+  you leave out is now kept; before, it cleared the agency. `null` still clears it where
+  the code needs none.
 - **A receipt on a deposit is protected.** Customer payments (`/receipts`) and sales
   receipts report a read-only `deposit_id`: the deposit that has moved them from
   Undeposited Funds to the bank. While it is set, voiding the receipt, or changing
@@ -4182,7 +4196,7 @@ When validating `*_id` fields you'll see referenced in payloads:
 | Field | Table | Where it comes from |
 |---|---|---|
 | `account_id`, `default_income_account_id`, `default_expense_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
-| `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. |
+| `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. One that charges sales tax, or recoverable tax on purchases, needs its own `agency_id` (`/api/v1/tax-agencies`) before a document with that tax can be posted. |
 | `terms_id`, `default_terms_id` | `payment_terms` | **Settings → Lists → Payment terms**, or `/api/v1/payment-terms`. |
 | `item_id` | `items` | **Settings → Lists → Items**, or `/api/v1/items`. The MCP `items-catalog-tool` reports the id as `API id`. |
 | `payment_method_id` | `payment_methods` | **Settings → Lists → Payment methods**, or `/api/v1/payment-methods`. The MCP `payment-methods-tool` reports the id as `API id`. |

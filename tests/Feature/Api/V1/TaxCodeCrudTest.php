@@ -6,6 +6,8 @@ use App\Enums\NormalBalance;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
+use App\Models\TaxAgency;
+use App\Models\TaxCode;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -15,6 +17,7 @@ beforeEach(function () {
     app()->instance('current_company', $this->company);
     $this->payable = Account::query()->where('subtype', AccountSubtype::TaxPayable->value)->first()
         ?? Account::create(['code' => '2199', 'name' => 'Tax Payable', 'subtype' => AccountSubtype::TaxPayable, 'type' => AccountType::Liability, 'normal_balance' => NormalBalance::Credit]);
+    $this->agency = TaxAgency::create(['name' => 'Agency for codes', 'payable_account_id' => $this->payable->id]);
     app()->forgetInstance('current_company');
 });
 
@@ -38,6 +41,7 @@ function taxCodePayload(array $overrides = []): array
         'name' => 'Harmonized Sales Tax',
         'rate_basis_points' => 1300,
         'applies_to' => 'both',
+        'agency_id' => test()->agency->id,
     ], $overrides);
 }
 
@@ -74,6 +78,50 @@ it('accepts and round-trips a fractional basis-point rate (QST 9.975%)', functio
     ]), $this->h)
         ->assertStatus(201)
         ->assertJsonPath('data.rate_basis_points', 997.5);
+});
+
+it('refuses a tax code that charges tax and has no agency to post it to', function () {
+    $payload = fn (array $overrides = []): array => collect(taxCodePayload($overrides))->except(array_key_exists('agency_id', $overrides) ? [] : ['agency_id'])->all();
+
+    foreach ([[], ['agency_id' => null], ['applies_to' => 'sale_only']] as $overrides) {
+        $this->postJson('/api/v1/tax-codes', $payload($overrides), $this->h)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['agency_id' => 'This code charges tax on sales, so it needs a tax agency']);
+    }
+
+    // is_recoverable is true unless it is sent.
+    $this->postJson('/api/v1/tax-codes', $payload(['applies_to' => 'purchase_only']), $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['agency_id' => 'Tax on this code is recoverable, so it needs a tax agency']);
+
+    $this->getJson('/api/v1/tax-codes?code=HST&search=HST', $this->h)->assertJsonMissing(['name' => 'Harmonized Sales Tax']);
+
+    // What has no tax to post to an agency needs none.
+    foreach ([['code' => 'ZERO', 'rate_basis_points' => 0], ['code' => 'COST', 'applies_to' => 'purchase_only', 'is_recoverable' => false], ['code' => 'OLD', 'is_active' => false]] as $overrides) {
+        $this->postJson('/api/v1/tax-codes', $payload($overrides), $this->h)->assertStatus(201)->assertJsonPath('data.agency_id', null);
+    }
+});
+
+it('keeps a tax code\'s agency when an update leaves it out, and refuses to take it away', function () {
+    $id = $this->postJson('/api/v1/tax-codes', taxCodePayload(), $this->h)->assertStatus(201)->json('data.id');
+    $rename = collect(taxCodePayload(['name' => 'Renamed']))->except('agency_id')->all();
+
+    $this->patchJson("/api/v1/tax-codes/{$id}", $rename, $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.name', 'Renamed')
+        ->assertJsonPath('data.agency_id', $this->agency->id);
+
+    $this->patchJson("/api/v1/tax-codes/{$id}", [...$rename, 'agency_id' => null], $this->h)
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('agency_id');
+
+    // One saved without an agency by an older release is fixed by giving it one.
+    TaxCode::withoutGlobalScopes()->whereKey($id)->update(['agency_id' => null]);
+
+    $this->patchJson("/api/v1/tax-codes/{$id}", $rename, $this->h)->assertStatus(422)->assertJsonValidationErrors('agency_id');
+    $this->patchJson("/api/v1/tax-codes/{$id}", [...$rename, 'agency_id' => $this->agency->id], $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.agency_id', $this->agency->id);
 });
 
 it('rejects a duplicate tax code', function () {
@@ -121,6 +169,12 @@ it('refuses to delete a tax agency that has codes (conflict)', function () {
     $this->postJson('/api/v1/tax-codes', taxCodePayload(['agency_id' => $agencyId]), $this->h)->assertStatus(201);
 
     $this->deleteJson("/api/v1/tax-agencies/{$agencyId}", [], $this->h)->assertStatus(409);
+
+    // An inactive code counts too: deleting its agency would leave it without one.
+    TaxCode::withoutGlobalScopes()->where('agency_id', $agencyId)->update(['is_active' => false]);
+    $this->deleteJson("/api/v1/tax-agencies/{$agencyId}", [], $this->h)->assertStatus(409);
+
+    expect(TaxCode::withoutGlobalScopes()->where('agency_id', $agencyId)->count())->toBe(1);
 });
 
 it('forbids tax-agency writes with a tax:read key', function () {
