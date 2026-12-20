@@ -295,3 +295,20 @@ it('shows the corrected schedule, and says what is left when no month can take i
     $asset->update(['status' => AssetStatus::Disposed->value, 'disposed_at' => '2026-07-01']);
     $page()->assertDontSeeHtml('data-test="asset-depreciation-gap"');
 });
+
+it('says what is left when no month can take it, also when some months are in a closed period', function () {
+    CarbonImmutable::setTestNow('2026-07-05 12:00:00');
+    $this->company->update(['lock_date' => '2026-02-28']);
+    $asset = Asset::factory()->create([
+        'in_service_date' => '2026-01-10', 'cost_cents' => 120000, 'salvage_value_cents' => 0, 'useful_life_months' => 12, 'auto_depreciate' => true,
+        'accumulated_depreciation_account_id' => $this->accumDep->id, 'depreciation_expense_account_id' => $this->depExpense->id,
+    ]);
+    app(DepreciationGenerator::class)->generateDue($this->company->fresh(), $this->company->currentDateTime()->startOfDay());
+    $page = fn () => Livewire::test('pages::assets.show', ['company' => $this->company->fresh(), 'asset' => $asset->fresh()]);
+
+    $page()->assertSee('Locked')->assertDontSeeHtml('data-test="asset-depreciation-gap"');
+
+    // Two months to record by hand and four drafted, at 100.00 each: the life is over.
+    $asset->update(['useful_life_months' => 6]);
+    $page()->assertSeeHtml('data-test="asset-depreciation-gap"')->assertSee('come to 600.00 less than');
+});

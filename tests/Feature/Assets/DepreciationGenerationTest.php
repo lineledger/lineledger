@@ -315,3 +315,19 @@ it('drafts nothing more once a corrected asset is depreciated in full', function
     expect(runDepreciation())->toHaveCount(0)
         ->and(array_sum(bookedDepreciation($asset)))->toBe(60000);
 });
+
+it('leaves room for the closed months it told people to record by hand when an asset with prior depreciation is corrected', function () {
+    CarbonImmutable::setTestNow('2026-07-05 12:00:00');
+    $this->company->update(['lock_date' => '2026-04-30']);
+    $asset = makeDepreciableAsset(['in_service_date' => '2026-01-10', 'cost_cents' => 120000, 'useful_life_months' => 12, 'prior_depreciation_cents' => 20000]);
+    runDepreciation();
+    expect(bookedDepreciation($asset))->toBe(['2026-05' => 10000, '2026-06' => 10000]);
+
+    $asset->update(['cost_cents' => 120012]);
+    CarbonImmutable::setTestNow('2027-01-05 12:00:00');
+    runDepreciation();
+
+    // 200.00 recorded elsewhere, and March and April by hand at 100.00 each.
+    expect(array_slice(bookedDepreciation($asset), 2))->toBe(array_fill_keys(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'], 10002))
+        ->and(20000 + 20000 + array_sum(bookedDepreciation($asset)))->toBe(120012);
+});

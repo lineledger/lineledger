@@ -111,7 +111,8 @@ new #[Title('Asset')] class extends Component {
      * 'prior'; with automatic depreciation off, a month nothing has been
      * booked for is only 'projected'. gap_cents is what the months come short
      * of the depreciable base (negative: go over it) once none of them is left
-     * to record, which only a correction can cause.
+     * to draft, which only a correction can cause. A month in a closed period
+     * counts at its amount: that is what the page says to record by hand.
      *
      * @return array{rows: list<array{period: \Carbon\CarbonImmutable, amount_cents: int, prior_cents: int, cumulative_cents: int, status: string, journal_entry_id: ?int}>, prior_cents: int, accumulated_cents: int, gap_cents: int}
      */
@@ -149,13 +150,13 @@ new #[Title('Asset')] class extends Component {
             return $row + ['status' => $status, 'journal_entry_id' => $journalEntry?->id];
         }, $schedule);
 
-        $toRecord = collect($rows)->contains(fn (array $row): bool => $row['amount_cents'] > 0 && in_array($row['status'], ['pending', 'projected', 'locked'], true));
+        $toDraft = collect($rows)->contains(fn (array $row): bool => $row['amount_cents'] > 0 && in_array($row['status'], ['pending', 'projected'], true));
 
         return [
             'rows' => $rows,
             'prior_cents' => $prior,
             'accumulated_cents' => $accumulated,
-            'gap_cents' => $rows === [] || $toRecord || $this->asset->status->isRetired()
+            'gap_cents' => $rows === [] || $toDraft || $this->asset->status->isRetired()
                 ? 0
                 : $this->asset->netCostCents() - (int) end($rows)['cumulative_cents'],
         ];

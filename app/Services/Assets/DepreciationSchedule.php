@@ -114,10 +114,12 @@ final class DepreciationSchedule
      *
      *  - A month with an entry keeps its amount. A voided one is done too, but
      *    its amount isn't in the books, so it counts as still to depreciate.
-     *  - Depreciation recorded before the asset was added covers the months
-     *    before the first entry: that is why they have none.
-     *  - Any other month passed over earlier (a closed period, a deleted draft)
-     *    keeps the amount it had, that of the entry after it.
+     *  - Any other month before the last entry was passed over (a closed period,
+     *    whose months are recorded by hand, or a deleted draft) and keeps the
+     *    amount it had, that of the entry after it.
+     *  - Depreciation recorded before the asset was added covers the earliest
+     *    of those months, at the same amounts. What they can't take of it goes
+     *    to the month of the first entry, which it covered in part.
      *  - The months after the last entry share what is left, by dividing it again
      *    at each one, so a run that stops halfway is carried on to the cent by
      *    the next. With none left there is nowhere to put it, and the rows add
@@ -140,33 +142,33 @@ final class DepreciationSchedule
         $months = array_values(array_unique($months));
         sort($months);
 
-        $priorTotal = $priorLeft = min($asset->netCostCents(), max(0, (int) $asset->prior_depreciation_cents));
-        $left = $asset->netCostCents() - $priorTotal;
+        $priorLeft = min($asset->netCostCents(), max(0, (int) $asset->prior_depreciation_cents));
+        $left = $asset->netCostCents() - $priorLeft;
 
         foreach ($generated as $entry) {
             $left -= $entry['voided'] ? 0 : $entry['amount_cents'];
         }
 
-        // Where the prior depreciation goes: the months before the first entry,
-        // or that month itself when there are none.
-        $priorMonths = max(1, count(array_filter($months, fn (string $month): bool => $month < $first)));
         $ahead = count(array_filter($months, fn (string $month): bool => $month > $last));
 
         $schedule = [];
         $cumulative = 0;
 
-        foreach ($months as $i => $month) {
-            $prior = $i < $priorMonths ? intdiv($priorLeft, $priorMonths - $i) : 0;
+        foreach ($months as $month) {
+            $passedOver = $month < $last && ! isset($generated[$month]) ? self::entryAfter($month, $generated) : 0;
+            $prior = match (true) {
+                $month < $first => min($priorLeft, $passedOver),
+                $month === $first => $priorLeft,
+                default => 0,
+            };
             $priorLeft -= $prior;
 
             if (isset($generated[$month])) {
                 $amount = $generated[$month]['amount_cents'];
-            } elseif ($priorTotal > 0 && $month < $first) {
-                $amount = 0;
             } else {
                 $amount = $month > $last
                     ? intdiv(max(0, $left), $ahead--)
-                    : min(max(0, $left), self::entryAfter($month, $generated));
+                    : min(max(0, $left), $passedOver - $prior);
                 $left -= $amount;
             }
 

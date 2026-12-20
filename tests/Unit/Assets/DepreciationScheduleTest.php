@@ -184,3 +184,63 @@ it('keeps an entry outside the life once the in-service date moves', function ()
         ->and(end($rows)['period']->toDateString())->toBe('2027-03-01')
         ->and(array_sum(array_column($rows, 'amount_cents')))->toBe(120000);
 });
+
+it('uses prior depreciation up on the earliest months, and keeps room for closed months recorded by hand', function () {
+    // 100.00 a month; 200.00 recorded elsewhere covers January and February. March and
+    // April were in a closed period, so May and June are the first drafted.
+    $asset = scheduleAsset(['cost_cents' => 120012, 'useful_life_months' => 12, 'prior_depreciation_cents' => 20000]);
+    $rows = DepreciationSchedule::for($asset, scheduleGenerated(['2026-05' => 10000, '2026-06' => 10000]));
+
+    expect(array_column(array_slice($rows, 0, 4), 'prior_cents'))->toBe([10000, 10000, 0, 0])
+        ->and(array_column($rows, 'amount_cents'))->toBe([0, 0, 10000, 10000, 10000, 10000, 10002, 10002, 10002, 10002, 10002, 10002])
+        ->and($rows[11]['cumulative_cents'])->toBe(120012);
+});
+
+it('adds up for any asset, with closed months, prior depreciation and corrections along the way', function () {
+    mt_srand(20261220);
+
+    foreach (range(1, 400) as $case) {
+        $life = mt_rand(3, 40);
+        $asset = scheduleAsset([
+            'cost_cents' => mt_rand(1_000, 900_000), 'salvage_value_cents' => mt_rand(0, 900), 'useful_life_months' => $life,
+        ]);
+        $asset->prior_depreciation_cents = mt_rand(0, 1) ? mt_rand(0, intdiv($asset->netCostCents(), 2)) : 0;
+
+        // The books are closed up to a month before the first draft, then now and then for one month.
+        $closedTo = mt_rand(0, intdiv($life, 2));
+        $generated = [];
+        $byHand = 0;
+        $closedMonths = 0;
+
+        for ($month = 1; $month <= (int) $asset->useful_life_months; $month++) {
+            $row = DepreciationSchedule::for($asset, $generated)[$month - 1];
+            $key = $row['period']->format('Y-m-d');
+
+            if ($month <= $closedTo || ($generated !== [] && mt_rand(1, 8) === 1)) {
+                $byHand += $row['amount_cents'];
+                $closedMonths++;
+
+                continue;
+            }
+
+            if ($row['amount_cents'] === 0) {
+                continue;
+            }
+
+            $generated[$key] = ['amount_cents' => $row['amount_cents'], 'voided' => false];
+
+            // Corrected now and then, never below what the books already hold.
+            if (mt_rand(1, 6) === 1 && $month < (int) $asset->useful_life_months) {
+                $booked = (int) $asset->prior_depreciation_cents + $byHand + array_sum(array_column($generated, 'amount_cents'));
+                $asset->cost_cents = (int) $asset->salvage_value_cents + $booked + mt_rand(100, 500_000);
+                $asset->useful_life_months = mt_rand($month + 1, $month + 24);
+            }
+        }
+
+        $total = (int) $asset->prior_depreciation_cents + $byHand + array_sum(array_column($generated, 'amount_cents'));
+
+        // What was recorded by hand isn't known to the cent: a month's share can round
+        // one way when it is passed over and the other once the next month is drafted.
+        expect(abs($asset->netCostCents() - $total))->toBeLessThanOrEqual($closedMonths, "Case {$case}");
+    }
+});
