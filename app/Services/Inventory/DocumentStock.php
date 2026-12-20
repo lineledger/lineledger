@@ -153,7 +153,7 @@ class DocumentStock
             if (! $first->inventory_account_id || ! $first->cogs_account_id) {
                 $item = Item::withoutGlobalScopes()->findOrFail($first->item_id);
 
-                throw new RuntimeException("Item '{$item->name}' is tracked but missing COGS or Inventory account configuration.");
+                throw new RuntimeException(__('Item \':name\' is tracked but missing COGS or Inventory account configuration.', ['name' => $item->name]));
             }
 
             foreach ([[$first->cogs_account_id, $cost], [$first->inventory_account_id, -$cost]] as [$accountId, $cents]) {
