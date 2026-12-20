@@ -520,6 +520,181 @@ it('reads one Debit/Credit column as a signed amount', function () {
     expect(array_map(fn (array $line) => $line[1], statementReadingLines($import)))->toBe(['COFFEE' => -450, 'PAYROLL' => 200000]);
 });
 
+it('takes the sign from a column that says debit or credit', function () {
+    statementReadingCompany(Country::UnitedStates);
+
+    $import = statementReadingImport(statementReadingAccount(), 'capital-one-360.csv');
+
+    expect($import->status)->toBe(BankStatementImportStatus::Ready)
+        ->and(array_map(fn (array $line) => $line[1], statementReadingLines($import)))->toBe([
+            'Withdrawal to HILLTOP RENTALS' => -40000,
+            'Debit Card Purchase - CORNER GAS' => -6000,
+            'Deposit from NORTH STUDIO' => 50000,
+            'Debit Card Purchase - BLUE CAFE' => -500,
+            'Deposit from HARBOUR DESIGN' => 100000,
+        ])
+        ->and($import->statement_end_balance_cents)->toBe(103500)
+        ->and($import->parse_meta['unread_rows'])->toBe([]);
+});
+
+it('knows the ways banks write debit and credit', function (string $heading, string $out, string $in, string $amount = 'Amount') {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,{$amount},{$heading}\n2026-01-13,STORE,45.00,{$out}\n2026-01-14,CLIENT,1000.00,{$in}\n2026-01-15,RENT,650.00,{$out}\n");
+
+    expect($import->status)->toBe(BankStatementImportStatus::Ready)
+        ->and(array_map(fn (array $line) => $line[1], statementReadingLines($import)))->toBe(['STORE' => -4500, 'CLIENT' => 100000, 'RENT' => -65000]);
+})->with([
+    ['Debit/Credit', 'Debit', 'Credit'],
+    ['Credit Debit Indicator', 'DBIT', 'CRDT'],
+    ['Transaction Type', 'DEBIT', 'CREDIT'],
+    ['DR/CR', 'DR', 'CR'],
+    ['D/C', 'D', 'C'],
+    ['Débit/Crédit', 'Débit', 'Crédit', 'Montant'],
+    ['Type', 'débit', 'crédit', 'Montant'],
+]);
+
+it('reads a month of withdrawals only, when the column says they are debits', function () {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,Amount,Debit/Credit\n2026-01-13,STORE,45.00,Debit\n2026-01-15,RENT,650.00,Debit\n");
+
+    expect(array_map(fn (array $line) => $line[1], statementReadingLines($import)))->toBe(['STORE' => -4500, 'RENT' => -65000]);
+});
+
+it('keeps the sign of amounts that have one, whatever the type column says', function () {
+    statementReadingCompany();
+
+    // "Debit" is the card it was paid with, refunds included.
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,Amount,Type,Balance\n2026-01-13,STORE,-45.00,Debit,955.00\n2026-01-14,STORE REFUND,20.00,Debit,975.00\n2026-01-15,CLIENT,1000.00,Credit,1975.00\n2026-01-16,FEE,-5.00,Fee,1970.00\n");
+
+    expect($import->status)->toBe(BankStatementImportStatus::Ready)
+        ->and(array_map(fn (array $line) => $line[1], statementReadingLines($import)))->toBe(['STORE' => -4500, 'STORE REFUND' => 2000, 'CLIENT' => 100000, 'FEE' => -500]);
+});
+
+it('reads a reversed debit as money back when the balance shows it', function () {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,Amount,Debit/Credit,Balance\n2026-01-13,STORE,45.00,Debit,955.00\n2026-01-14,STORE REVERSAL,-45.00,Debit,1000.00\n2026-01-15,CLIENT,200.00,Credit,1200.00\n2026-01-16,RENT,650.00,Debit,550.00\n");
+
+    expect($import->status)->toBe(BankStatementImportStatus::Ready)
+        ->and(array_map(fn (array $line) => $line[1], statementReadingLines($import)))->toBe(['STORE' => -4500, 'STORE REVERSAL' => 4500, 'CLIENT' => 20000, 'RENT' => -65000]);
+});
+
+it('reports a row that says neither debit nor credit', function () {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,Amount,Transaction Type\n2026-01-13,STORE,45.00,Debit\n2026-01-14,CLIENT,1000.00,Credit\n2026-01-15,ADJUSTMENT,12.00,Other\n");
+
+    expect(array_map(fn (array $line) => $line[1], statementReadingLines($import)))->toBe(['STORE' => -4500, 'CLIENT' => 100000])
+        ->and(statementReadingProblems($import))->toBe([[4, 'direction']])
+        ->and(StatementRowProblem::Direction->label())->toBe('The row doesn’t say whether it is money in or money out.');
+});
+
+it('takes a card file at its word when it says debit or credit', function () {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(AccountSubtype::CreditCard), 'visa.csv', "Date,Description,Type of Transaction,Amount\n2026-01-15,STORE,Debit,45.00\n2026-01-10,PAYMENT,Credit,-100.00\n");
+
+    expect($import->status)->toBe(BankStatementImportStatus::Ready)
+        ->and(array_map(fn (array $line) => $line[1], statementReadingLines($import)))->toBe(['STORE' => -4500, 'PAYMENT' => 10000]);
+});
+
+it('asks about the sign when the balance goes up for some amounts and down for others', function () {
+    statementReadingCompany();
+
+    // No sign anywhere, and no column that says which way the money went.
+    $component = statementReadingUpload(statementReadingAccount(), 'bank.csv', "Date,Description,Amount,Way,Balance\n2026-01-05,ACME PAY,1000.00,from,1000.00\n2026-01-15,STORE,5.00,to,995.00\n2026-01-16,DEPOSIT,500.00,from,1495.00\n2026-01-18,RENT,400.00,to,1095.00\n");
+
+    expect(statementReadingLatest()->status)->toBe(BankStatementImportStatus::NeedsMapping)
+        ->and(statementReadingLatest()->lines()->count())->toBe(0);
+
+    $component->assertSee('Which amounts are money in?')
+        ->assertSee('Debit or credit column (optional)')
+        ->assertSet('mapping.flipSign', '0');
+});
+
+it('asks when an amount has a minus in one debit row and none in another', function () {
+    statementReadingCompany();
+    $csv = "Date,Description,Amount,Debit/Credit\n2026-01-13,STORE,45.00,Debit\n2026-01-14,BOOKS,20.00,Debit\n2026-01-15,STORE REVERSAL,-45.00,Debit\n2026-01-16,CLIENT,200.00,Credit\n";
+
+    statementReadingUpload(statementReadingAccount(), 'bank.csv', $csv)
+        ->assertSee('Which amounts are money in?')
+        ->assertSet('mapping.directionColumn', 'Debit/Credit')
+        ->call('applyMapping');
+
+    expect(array_map(fn (array $line) => $line[1], statementReadingLines(statementReadingLatest())))
+        ->toBe(['STORE' => -4500, 'BOOKS' => -2000, 'STORE REVERSAL' => 4500, 'CLIENT' => 20000])
+        ->and(BankImportProfile::query()->sole()->mapping['directionColumn'])->toBe('Debit/Credit');
+});
+
+it('stops at the mapping step when the only amount column holds no amounts', function () {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,Debit/Credit,Sum\n2026-01-13,STORE,Debit,45.00\n2026-01-14,CLIENT,Credit,1000.00\n");
+
+    expect($import->status)->toBe(BankStatementImportStatus::NeedsMapping)
+        ->and($import->lines()->count())->toBe(0);
+});
+
+it('lets the person name the debit or credit column of a file it doesn’t know', function () {
+    statementReadingCompany();
+
+    statementReadingUpload(statementReadingAccount(), 'bank.csv', "Jour,Nom,Somme,Sens\n2026-01-13,MAGASIN,45.00,Débit\n2026-01-14,CLIENT,1000.00,Crédit\n")
+        ->set('mapping.amountColumn', 'Somme')
+        ->set('mapping.directionColumn', 'Sens')
+        ->call('applyMapping');
+
+    expect(array_map(fn (array $line) => $line[1], statementReadingLines(statementReadingLatest())))->toBe(['MAGASIN' => -4500, 'CLIENT' => 100000]);
+});
+
+it('points out a debit or credit column the person left out, once', function () {
+    statementReadingCompany();
+
+    $component = statementReadingUpload(statementReadingAccount(), 'bank.csv', "Jour,Nom,Somme,Sens\n2026-01-13,MAGASIN,45.00,Débit\n2026-01-14,CLIENT,1000.00,Crédit\n")
+        ->set('mapping.amountColumn', 'Somme')
+        ->call('applyMapping')
+        ->assertSee('Which amounts are money in?')
+        ->assertSet('mapping.directionColumn', 'Sens');
+
+    expect(statementReadingLatest()->lines()->count())->toBe(0);
+
+    // Their answer stands, whatever it is.
+    $component->set('mapping.directionColumn', '')->call('applyMapping');
+
+    expect(array_map(fn (array $line) => $line[1], statementReadingLines(statementReadingLatest())))->toBe(['MAGASIN' => 4500, 'CLIENT' => 100000]);
+});
+
+it('asks again about a mapping saved before debit and credit columns were read', function () {
+    statementReadingCompany();
+    $card = statementReadingAccount(AccountSubtype::CreditCard);
+
+    $profile = BankImportProfile::factory()->create([
+        'account_id' => $card->id,
+        'header_signature' => sha1('date|description|amount|type'),
+        'mapping' => ['amountMode' => 'single', 'dateColumn' => 'Date', 'descriptionColumns' => ['Description'], 'amountColumn' => 'Amount', 'dateFormat' => 'Y-m-d', 'decimalSeparator' => '.', 'flipSign' => true],
+    ]);
+    $csv = "Date,Description,Amount,Type\n2026-01-15,STORE,45.00,Debit\n2026-01-18,PAYMENT,100.00,Credit\n";
+
+    statementReadingUpload($card, 'visa.csv', $csv)
+        ->assertSee('Which amounts are money in?')
+        ->assertSet('mapping.directionColumn', 'Type')
+        ->call('applyMapping');
+
+    expect(array_map(fn (array $line) => $line[1], statementReadingLines(statementReadingLatest())))->toBe(['STORE' => -4500, 'PAYMENT' => 10000])
+        ->and($profile->fresh()->mapping['directionColumn'])->toBe('Type');
+});
+
+it('does not turn a newest-first file round on the word of one out-of-order day', function () {
+    statementReadingCompany();
+
+    // Newest day first, but oldest first within the 20th.
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,Amount,Balance\n2026-01-20,PARKING A,-4.50,95.50\n2026-01-20,PARKING B,-4.50,91.00\n2026-01-15,CAFE,-10.00,100.00\n");
+
+    expect($import->mapping['flipSign'] ?? false)->toBeFalse()
+        ->and($import->status)->toBe(BankStatementImportStatus::NeedsMapping);
+});
+
 it('goes back to the mapping step when no row can be read, with a format that fits', function () {
     statementReadingCompany();
 

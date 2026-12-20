@@ -16,6 +16,7 @@ use App\Services\Banking\Import\Support\AmountParser;
 use App\Services\Banking\Import\Support\DateFormatGuesser;
 use App\Services\Banking\Import\Support\NumberFormatGuesser;
 use App\Services\Banking\Import\Support\RawTabularReader;
+use App\Services\Banking\Import\Support\RowAmounts;
 use App\Services\Banking\Import\Support\RunningBalance;
 use App\Services\Banking\Import\Support\StatementDateParser;
 use App\Services\Banking\Import\Support\SummaryRow;
@@ -77,6 +78,7 @@ final class TabularStatementParser implements StatementParser
         // leaves a column without a heading.
         $strayCells = count(array_filter($file['tooWide'])) * 2 < count($rows);
 
+        $amounts = new RowAmounts($mapping, $rows);
         $transactions = [];
         $unread = [];
         $skipped = 0;
@@ -84,7 +86,7 @@ final class TabularStatementParser implements StatementParser
         foreach ($rows as $i => $row) {
             $read = $strayCells && $file['tooWide'][$i]
                 ? StatementRowProblem::Columns
-                : $this->readRow($row, $mapping);
+                : $this->readRow($row, $mapping, $amounts);
 
             if ($read instanceof ParsedTransaction) {
                 $transactions[] = $read;
@@ -116,6 +118,7 @@ final class TabularStatementParser implements StatementParser
                 'decimal_separator' => $mapping->decimalSeparator,
                 'amount_mode' => $mapping->amountMode,
                 'flip_sign' => $mapping->flipSign,
+                'direction_column' => $mapping->directionColumn,
                 'rows_skipped' => $skipped,
                 'ai_used' => false,
             ],
@@ -123,6 +126,8 @@ final class TabularStatementParser implements StatementParser
             dateOrderUnclear: $dates['ambiguous'],
             numberFormatUnclear: $numbers['ambiguous'],
             betterMapping: $this->betterMapping($mapping, $unread, $dates['format'], $numbers['decimalSeparator']),
+            signUnclear: $this->detector->signIsUnclear($rows, $mapping),
+            directionColumn: $this->detector->directionColumn($headers, $rows, $mapping),
         );
     }
 
@@ -132,7 +137,7 @@ final class TabularStatementParser implements StatementParser
      *
      * @param  array<string, ?string>  $row
      */
-    private function readRow(array $row, ColumnMapping $mapping): ParsedTransaction|StatementRowProblem|null
+    private function readRow(array $row, ColumnMapping $mapping, RowAmounts $amounts): ParsedTransaction|StatementRowProblem|null
     {
         $dateText = trim((string) ($row[$mapping->dateColumn] ?? ''));
         $date = StatementDateParser::parse($dateText, $mapping->dateFormat);
@@ -159,10 +164,10 @@ final class TabularStatementParser implements StatementParser
             return StatementRowProblem::MissingAmount;
         }
 
-        $amount = $this->rowAmount($row, $mapping);
+        $amount = $amounts->read($row);
 
-        if ($amount === null) {
-            return StatementRowProblem::Amount;
+        if ($amount instanceof StatementRowProblem) {
+            return $amount;
         }
 
         $check = $mapping->checkNumberColumn !== null ? ($row[$mapping->checkNumberColumn] ?? null) : null;
@@ -178,46 +183,6 @@ final class TabularStatementParser implements StatementParser
             balanceCents: $balance,
             raw: $row,
         );
-    }
-
-    /**
-     * The signed amount, or null when a filled cell can't be read: reading the
-     * other column alone would book half of the row.
-     *
-     * @param  array<string, ?string>  $row
-     */
-    private function rowAmount(array $row, ColumnMapping $mapping): ?int
-    {
-        if ($mapping->amountMode === 'debit_credit') {
-            $out = $this->columnCents($row, $mapping->debitColumn, $mapping);
-            $in = $this->columnCents($row, $mapping->creditColumn, $mapping);
-
-            // Statement "credit"/"deposit" = money in = a debit to the asset bank (+).
-            return $out === null || $in === null ? null : abs($in) - abs($out);
-        }
-
-        $value = $row[$mapping->amountColumn] ?? null;
-        $amount = AmountParser::toCents($value, $mapping->decimalSeparator);
-
-        if ($amount === null) {
-            return null;
-        }
-
-        // "45.00CR" is a credit in a file that counts charges as positive, too.
-        return $mapping->flipSign && ! AmountParser::isMarked($value) ? -$amount : $amount;
-    }
-
-    /**
-     * One side of a debit/credit pair: 0 when its cell is blank, null when it
-     * can't be read.
-     *
-     * @param  array<string, ?string>  $row
-     */
-    private function columnCents(array $row, ?string $column, ColumnMapping $mapping): ?int
-    {
-        $value = $column !== null ? ($row[$column] ?? null) : null;
-
-        return AmountParser::isBlank($value) ? 0 : AmountParser::toCents($value, $mapping->decimalSeparator);
     }
 
     /**

@@ -37,7 +37,9 @@ use Throwable;
  * every charge as a payment. A running balance doesn't settle it for a card:
  * most show the amount owed, which rises with each charge, so the detector's
  * balance check (written for bank accounts) reads it backwards. The same goes for
- * dates that could be day first or month first, and for amounts like "1.250".
+ * dates that could be day first or month first, for amounts like "1.250", and for
+ * amounts whose sign the running balance contradicts. A file that says debit or
+ * credit beside each amount has answered the sign itself.
  *
  * Rows that can't be read are listed on the import (`parse_meta.unread_rows`).
  */
@@ -154,8 +156,9 @@ class StatementImportProcessor
      * A mapping nobody confirmed (detected, or inferred by AI) is never trusted
      * with what the file itself can't say: a card's sign, day first or month
      * first, and which mark is the decimal one. A saved profile is, unless it
-     * leaves rows unread that another format would read. And a file none of whose
-     * rows can be read comes back rather than arriving empty.
+     * leaves rows unread that another format would read, or it dates from before
+     * debit and credit columns were read and the file has one. And a file none of
+     * whose rows can be read comes back rather than arriving empty.
      */
     private function needsAnswers(BankStatementImport $import, StatementProbe $probe, ParsedStatement $statement, ColumnMapping $mapping, bool $confirmed, ?BankImportProfile $profile): bool
     {
@@ -167,8 +170,20 @@ class StatementImportProcessor
 
         $suggested = $statement->betterMapping ?? $mapping;
 
+        // Which amounts are money in is asked once: someone who saw the question may
+        // leave a debit or credit column out on purpose.
+        $signAnswered = $profile !== null
+            ? data_get($profile->mapping, 'directionColumn', false) !== false
+            : (bool) data_get($import->parse_meta, 'confirm_sign', false);
+        $saysDirection = $statement->directionColumn !== null && ! $signAnswered;
+
+        if ($saysDirection) {
+            $suggested = $suggested->withDirection((string) $statement->directionColumn);
+        }
+
         $asks = [
-            'confirm_card_sign' => $guessed && $options->creditCard && $mapping->amountMode !== 'debit_credit',
+            'confirm_card_sign' => $guessed && $options->creditCard && $suggested->amountMode !== 'debit_credit' && $suggested->directionColumn === null,
+            'confirm_sign' => $saysDirection || ($statement->signUnclear && ! $signAnswered),
             'confirm_date_order' => $statement->dateOrderUnclear && ($orderGuessed || $suggested->dateFormat !== $mapping->dateFormat),
             'confirm_number_format' => $guessed && $statement->numberFormatUnclear,
         ];

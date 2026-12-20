@@ -5,9 +5,12 @@ namespace App\Services\Banking\Import\Mapping;
 use App\Services\Banking\Import\DTO\ColumnMapping;
 use App\Services\Banking\Import\Support\AmountParser;
 use App\Services\Banking\Import\Support\DateFormatGuesser;
+use App\Services\Banking\Import\Support\MoneyDirection;
 use App\Services\Banking\Import\Support\NumberFormatGuesser;
+use App\Services\Banking\Import\Support\RowAmounts;
 use App\Services\Banking\Import\Support\RunningBalance;
 use App\Services\Banking\Import\Support\StatementDateParser;
+use Illuminate\Support\Str;
 
 /**
  * Deterministically guesses how a bank's CSV / Excel columns map to a transaction
@@ -22,19 +25,19 @@ final class ColumnMappingDetector
     private const DATE = ['date', 'transaction date', 'posted date', 'posting date', 'date posted', 'trans date', 'value date', 'effective date', 'transaction date posted'];
 
     /** @var list<string> */
-    private const DESCRIPTION = ['description', 'memo', 'payee', 'details', 'narrative', 'transaction', 'name', 'particulars', 'merchant', 'note'];
+    private const DESCRIPTION = ['description', 'memo', 'payee', 'details', 'narrative', 'transaction', 'name', 'particulars', 'merchant', 'note', 'libelle'];
 
     /** @var list<string> */
-    private const AMOUNT = ['amount', 'transaction amount', 'value', 'amount (cad)', 'amount (usd)', 'net amount'];
+    private const AMOUNT = ['amount', 'transaction amount', 'value', 'amount (cad)', 'amount (usd)', 'net amount', 'montant'];
 
     /** Money OUT of the account (a credit to an asset bank in the ledger). */
-    private const DEBIT = ['debit', 'withdrawal', 'withdrawals', 'money out', 'paid out', 'payment', 'payments', 'debit amount', 'withdrawal amount', 'funds out', 'outflow'];
+    private const DEBIT = ['debit', 'withdrawal', 'withdrawals', 'money out', 'paid out', 'payment', 'payments', 'debit amount', 'withdrawal amount', 'funds out', 'outflow', 'retrait', 'retraits'];
 
     /** Money INTO the account (a debit to an asset bank in the ledger). */
-    private const CREDIT = ['credit', 'deposit', 'deposits', 'money in', 'paid in', 'credit amount', 'deposit amount', 'funds in', 'inflow'];
+    private const CREDIT = ['credit', 'deposit', 'deposits', 'money in', 'paid in', 'credit amount', 'deposit amount', 'funds in', 'inflow', 'depot', 'depots'];
 
     /** @var list<string> */
-    private const BALANCE = ['balance', 'running balance', 'balance amount', 'ledger balance', 'account balance'];
+    private const BALANCE = ['balance', 'running balance', 'balance amount', 'ledger balance', 'account balance', 'solde'];
 
     /** @var list<string> */
     private const CHECK = ['cheque', 'check', 'cheque number', 'check number', 'cheque no', 'check no', 'chq', 'serial'];
@@ -52,12 +55,16 @@ final class ColumnMappingDetector
             return null;
         }
 
-        $debit = $this->match($headers, self::DEBIT);
-        // One "Debit/Credit" column is a signed amount, not both sides at once.
-        $credit = $this->match($headers, self::CREDIT, exclude: array_filter([$debit]));
-        $amount = $this->match($headers, self::AMOUNT, exclude: array_filter([$debit, $credit]));
+        // "Debit/Credit" may head the amounts or the words that go with them, so a
+        // column without any amount in it isn't one of these.
+        $other = [$date, ...array_filter($headers, fn (string $header): bool => ! $this->mayHoldAmounts($rows, $header))];
 
-        $balance = $this->match($headers, self::BALANCE);
+        $debit = $this->match($headers, self::DEBIT, exclude: $other);
+        // One "Debit/Credit" column is a signed amount, not both sides at once.
+        $credit = $this->match($headers, self::CREDIT, exclude: array_filter([...$other, $debit]));
+        $amount = $this->match($headers, self::AMOUNT, exclude: array_filter([...$other, $debit, $credit]));
+
+        $balance = $this->match($headers, self::BALANCE, exclude: $other);
         $check = $this->match($headers, self::CHECK);
 
         $used = array_filter([$date, $debit, $credit, $amount, $balance, $check]);
@@ -90,7 +97,7 @@ final class ColumnMappingDetector
 
         $decimal = NumberFormatGuesser::guess($this->values($rows, [$amount, $balance]))['decimalSeparator'];
 
-        return new ColumnMapping(
+        $mapping = new ColumnMapping(
             amountMode: 'single',
             dateColumn: $date,
             descriptionColumns: $descriptions,
@@ -99,8 +106,114 @@ final class ColumnMappingDetector
             checkNumberColumn: $check,
             dateFormat: $dateGuess['format'],
             decimalSeparator: $decimal,
-            flipSign: $this->detectFlipSign($rows, $date, $amount, $balance, $dateGuess['format'], $decimal),
         );
+
+        $direction = $this->directionColumn($headers, $rows, $mapping);
+
+        if ($direction === null) {
+            return $mapping->withFormats($dateGuess['format'], $decimal, $this->detectFlipSign($rows, $mapping));
+        }
+
+        return ColumnMapping::fromArray([
+            ...$mapping->withDirection($direction)->toArray(),
+            'descriptionColumns' => $this->descriptionColumns($headers, [...$used, $direction]),
+        ]);
+    }
+
+    /**
+     * The column that says whether each amount is a debit or a credit, when the
+     * amounts don't show it: "Debit/Credit", "DR/CR", "Transaction Type". Null when
+     * there is none, or when the amounts carry the right sign already.
+     *
+     * @param  list<string>  $headers
+     * @param  list<array<string, ?string>>  $rows
+     */
+    public function directionColumn(array $headers, array $rows, ColumnMapping $mapping): ?string
+    {
+        if ($mapping->amountMode === 'debit_credit' || $mapping->amountColumn === null || $mapping->directionColumn !== null) {
+            return null;
+        }
+
+        return array_find(
+            array_values(array_diff($headers, array_filter([$mapping->dateColumn, $mapping->amountColumn, $mapping->balanceColumn]))),
+            fn (string $header): bool => $this->saysDirection($rows, $mapping, $header),
+        );
+    }
+
+    /**
+     * Whether the column's words are needed to sign the amounts.
+     *
+     * @param  list<array<string, ?string>>  $rows
+     */
+    private function saysDirection(array $rows, ColumnMapping $mapping, string $header): bool
+    {
+        $signs = new RowAmounts($mapping->withDirection($header), $rows)->signs;
+        $in = array_sum($signs[MoneyDirection::IN]);
+        $out = array_sum($signs[MoneyDirection::OUT]);
+        $bothWays = $in > 0 && $out > 0;
+        $words = $this->values($rows, [$header]);
+
+        // Most rows must say it. One word alone, or a lone letter, only counts under
+        // a heading that means it: "Credit" may be the kind of card.
+        if ($in + $out === 0 || ($in + $out) * 2 < count($this->values($rows, [$mapping->amountColumn]))
+            || (! MoneyDirection::isHeading($header) && (! $bothWays || array_all($words, MoneyDirection::isLetter(...))))) {
+            return false;
+        }
+
+        if ($signs[MoneyDirection::IN][-1] + $signs[MoneyDirection::OUT][-1] === 0) {
+            return $out > 0;
+        }
+
+        // Some amounts have a minus. Where it goes with the debits, the amounts say
+        // enough by themselves.
+        if (! $bothWays || $signs[MoneyDirection::OUT][1] + $signs[MoneyDirection::IN][-1] === 0) {
+            return false;
+        }
+
+        // "Debit" may also be the card a refund went back to: the running balance
+        // knows whether to follow the sign or the word.
+        return $this->balanceSteps($rows, $mapping)['with'] <= $this->balanceSteps($rows, $mapping->withDirection($header))['with'];
+    }
+
+    /**
+     * Whether the file contradicts itself about which amounts are money in: the
+     * running balance goes up for some and down for others, or the same word
+     * (debit) stands beside amounts with and without a minus and no balance tells
+     * which is the reversal.
+     *
+     * @param  list<array<string, ?string>>  $rows
+     */
+    public function signIsUnclear(array $rows, ColumnMapping $mapping): bool
+    {
+        if ($mapping->amountMode === 'debit_credit') {
+            return false;
+        }
+
+        $steps = $this->balanceSteps($rows, $mapping);
+
+        if ($steps['with'] + $steps['against'] > 0) {
+            return $steps['with'] > 0 && $steps['against'] > 0;
+        }
+
+        return array_any(
+            new RowAmounts($mapping, $rows)->signs,
+            static fn (array $signs): bool => $signs[1] > 0 && $signs[-1] > 0,
+        );
+    }
+
+    /**
+     * Whether a column can hold the amounts: one that is filled in, but never with
+     * an amount, can't.
+     *
+     * @param  list<array<string, ?string>>  $rows
+     */
+    private function mayHoldAmounts(array $rows, string $header): bool
+    {
+        $values = $this->values($rows, [$header]);
+
+        return $values === [] || array_any($values, static fn (string $value): bool => AmountParser::isBlank($value)
+            || AmountParser::toCents($value) !== null
+            || AmountParser::toCents($value, ',') !== null);
     }
 
     /**
@@ -207,13 +320,27 @@ final class ColumnMappingDetector
      * positive-for-withdrawals and we flip it. For bank accounts: a card's balance
      * is what is owed (see {@see cardChargesArePositive()}).
      *
+     * Steps both ways prove nothing: {@see signIsUnclear()}.
+     *
      * @param  list<array<string, ?string>>  $rows
      */
-    private function detectFlipSign(array $rows, string $dateColumn, string $amountColumn, ?string $balanceColumn, string $dateFormat, string $decimal): bool
+    private function detectFlipSign(array $rows, ColumnMapping $mapping): bool
     {
-        $pairs = $this->amountsAndBalances($rows, $amountColumn, $balanceColumn, $decimal);
+        $steps = $this->balanceSteps($rows, $mapping);
 
-        return RunningBalance::direction($pairs, $this->newestFirst($rows, $dateColumn, $dateFormat)) === RunningBalance::AGAINST_AMOUNTS;
+        return $steps['against'] > 0 && $steps['with'] === 0;
+    }
+
+    /**
+     * @param  list<array<string, ?string>>  $rows
+     * @return array{with: int, against: int}
+     */
+    private function balanceSteps(array $rows, ColumnMapping $mapping): array
+    {
+        return RunningBalance::steps(
+            $this->amountsAndBalances($rows, $mapping),
+            $this->newestFirst($rows, (string) $mapping->dateColumn, $mapping->dateFormat),
+        );
     }
 
     /**
@@ -226,8 +353,10 @@ final class ColumnMappingDetector
      */
     public function cardChargesArePositive(array $rows, ColumnMapping $mapping): bool
     {
-        $pairs = $this->amountsAndBalances($rows, $mapping->amountColumn, $mapping->balanceColumn, $mapping->decimalSeparator);
-        $direction = RunningBalance::direction($pairs, $this->newestFirst($rows, (string) $mapping->dateColumn, $mapping->dateFormat));
+        $plain = $mapping->withFormats($mapping->dateFormat, $mapping->decimalSeparator, flipSign: false);
+        $pairs = $this->amountsAndBalances($rows, $plain);
+        $steps = $this->balanceSteps($rows, $plain);
+        $direction = $steps['with'] <=> $steps['against'];
 
         if ($direction !== RunningBalance::UNKNOWN) {
             $owedIsPositive = array_sum(array_map(static fn (array $pair): int => $pair['balance'] <=> 0, $pairs)) >= 0;
@@ -244,22 +373,24 @@ final class ColumnMappingDetector
     }
 
     /**
-     * The rows with a balance. An amount with a DR or CR marker counts as 0: it
-     * says nothing about what the plain numbers mean.
+     * The rows with a balance, with their amounts as the mapping reads them. An
+     * amount with a DR or CR marker counts as 0: it says nothing about what the
+     * plain numbers mean.
      *
      * @param  list<array<string, ?string>>  $rows
      * @return list<array{amount: int, balance: int}>
      */
-    private function amountsAndBalances(array $rows, ?string $amountColumn, ?string $balanceColumn, string $decimal): array
+    private function amountsAndBalances(array $rows, ColumnMapping $mapping): array
     {
         $pairs = [];
+        $amounts = new RowAmounts($mapping, $rows);
 
         foreach ($rows as $row) {
-            $amount = AmountParser::toCents($row[$amountColumn] ?? null, $decimal);
-            $balance = AmountParser::toCents($row[$balanceColumn] ?? null, $decimal);
+            $balance = AmountParser::toCents($row[$mapping->balanceColumn] ?? null, $mapping->decimalSeparator);
 
             if ($balance !== null) {
-                $pairs[] = ['amount' => AmountParser::isMarked($row[$amountColumn] ?? null) ? 0 : $amount ?? 0, 'balance' => $balance];
+                $amount = AmountParser::isMarked($row[$mapping->amountColumn] ?? null) ? 0 : $amounts->read($row);
+                $pairs[] = ['amount' => is_int($amount) ? $amount : 0, 'balance' => $balance];
             }
         }
 
@@ -284,7 +415,7 @@ final class ColumnMappingDetector
 
     private function norm(string $header): string
     {
-        $lower = strtolower(trim($header));
+        $lower = strtolower(Str::ascii(trim($header)));
         $collapsed = preg_replace('/[^a-z0-9]+/', ' ', $lower) ?? $lower;
 
         return trim($collapsed);

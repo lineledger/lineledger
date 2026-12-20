@@ -65,6 +65,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             <li>{{ __('Under Amount columns, choose One signed amount or Separate money in / out.') }}</li>
             <li>{{ __('Pick the Date column and the Description column.') }}</li>
             <li>{{ __('Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.') }}</li>
+            <li>{{ __('If every amount is written without a minus and another column says debit or credit, pick that one as the Debit or credit column.') }}</li>
             <li>{{ __('Set the Date format and the Number format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.') }}</li>
             <li>{{ __('Optionally tick Remember this mapping, name it (for example “BMO Chequing CSV”), and select Apply mapping.') }}</li>
         </ol>

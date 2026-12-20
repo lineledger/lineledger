@@ -350,6 +350,7 @@ new #[Title('Import statement')] class extends Component {
                 'dateColumn' => $suggested['dateColumn'] ?? ($headers[0] ?? ''),
                 'descriptionColumn' => $suggested['descriptionColumns'][0] ?? '',
                 'amountColumn' => $suggested['amountColumn'] ?? '',
+                'directionColumn' => $suggested['directionColumn'] ?? '',
                 'debitColumn' => $suggested['debitColumn'] ?? '',
                 'creditColumn' => $suggested['creditColumn'] ?? '',
                 'balanceColumn' => $suggested['balanceColumn'] ?? '',
@@ -364,6 +365,7 @@ new #[Title('Import statement')] class extends Component {
             'dateColumn' => $headers[0] ?? '',
             'descriptionColumn' => $headers[1] ?? '',
             'amountColumn' => '',
+            'directionColumn' => '',
             'debitColumn' => '',
             'creditColumn' => '',
             'balanceColumn' => '',
@@ -386,6 +388,7 @@ new #[Title('Import statement')] class extends Component {
             'dateColumn' => $this->mapping['dateColumn'] ?: null,
             'descriptionColumns' => array_values(array_filter([$this->mapping['descriptionColumn'] ?? null])),
             'amountColumn' => $this->mapping['amountColumn'] ?: null,
+            'directionColumn' => ($this->mapping['directionColumn'] ?? '') ?: null,
             'debitColumn' => $this->mapping['debitColumn'] ?: null,
             'creditColumn' => $this->mapping['creditColumn'] ?: null,
             'balanceColumn' => $this->mapping['balanceColumn'] ?: null,
@@ -1382,6 +1385,10 @@ new #[Title('Import statement')] class extends Component {
                         <flux:select.option value="">—</flux:select.option>
                         @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
                     </flux:select>
+                    <flux:select wire:model.live="mapping.directionColumn" :label="__('Debit or credit column (optional)')" :description="__('For a file that shows every amount without a minus and says debit or credit beside it.')" data-test="direction-column">
+                        <flux:select.option value="">—</flux:select.option>
+                        @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                    </flux:select>
                 @else
                     <flux:select wire:model="mapping.debitColumn" :label="__('Money out (debit)')">
                         <flux:select.option value="">—</flux:select.option>
@@ -1426,7 +1433,14 @@ new #[Title('Import statement')] class extends Component {
                 </div>
             @endif
 
-            @if (($mapping['amountMode'] ?? 'single') === 'single' && ($import->parse_meta['confirm_card_sign'] ?? false))
+            @if (($mapping['amountMode'] ?? 'single') === 'single' && ($import->parse_meta['confirm_sign'] ?? false))
+                <flux:callout variant="warning" icon="exclamation-triangle" data-test="sign-question">
+                    <flux:callout.heading>{{ __('Which amounts are money in?') }}</flux:callout.heading>
+                    <flux:callout.text>{{ __('This file doesn’t show it in one clear way. If a column says debit or credit, choose it above. If there isn’t one and money out has no minus, download another format from your bank, such as OFX.') }}</flux:callout.text>
+                </flux:callout>
+            @endif
+
+            @if (($mapping['amountMode'] ?? 'single') === 'single' && ($mapping['directionColumn'] ?? '') === '' && ($import->parse_meta['confirm_card_sign'] ?? false))
                 @php $sampleRows = array_slice($import->parse_meta['sample_rows'] ?? [], 0, 5); @endphp
                 <div class="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/40" data-test="card-sign-question">
                     <flux:heading>{{ __('How does this file show card charges?') }}</flux:heading>
@@ -1451,7 +1465,7 @@ new #[Title('Import statement')] class extends Component {
                         <flux:radio value="0" :label="__('Charges are negative, payments are positive')" data-test="card-sign-charges-negative" />
                     </flux:radio.group>
                 </div>
-            @elseif (($mapping['amountMode'] ?? 'single') === 'single')
+            @elseif (($mapping['amountMode'] ?? 'single') === 'single' && ($mapping['directionColumn'] ?? '') === '')
                 <flux:checkbox wire:model="mapping.flipSign" :label="__('This column is positive for withdrawals (flip the sign)')" />
             @endif
 
