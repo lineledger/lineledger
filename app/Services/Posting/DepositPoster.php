@@ -12,6 +12,7 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
+use App\Models\Company;
 use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\DepositLine;
@@ -224,10 +225,11 @@ class DepositPoster
     /**
      * Refuse receipt lines that would take out of Undeposited Funds money it
      * never held. Each must name a posted receipt (or pay-now sales receipt) of
-     * this organization that was received into Undeposited Funds, appears once,
-     * isn't on another deposit that hasn't been voided, and is deposited for
-     * exactly its own amount — so a receipt can't be banked twice, by a retried
-     * request or by two people at the deposit screen, nor for an edited figure.
+     * this organization that was received into Undeposited Funds, in the home
+     * currency, appears once, isn't on another deposit that hasn't been voided,
+     * and is deposited for exactly its own amount — so a receipt can't be banked
+     * twice, by a retried request or by two people at the deposit screen, nor
+     * for an edited figure.
      * The receipts are row-locked first, so a second deposit of the same one
      * waits for this one and then finds it taken. Used by SaveDeposit before
      * anything is written, and by post() for a draft saved earlier. Returns the
@@ -288,6 +290,7 @@ class DepositPoster
         ];
 
         $seen = [];
+        $company = null;
 
         foreach ($sources as [$kind, $id, $amountCents]) {
             $receipt = $receipts[$kind]->find($id);
@@ -315,6 +318,20 @@ class DepositPoster
 
             if (! in_array((int) $receipt->deposit_to_account_id, $undepositedIds, true)) {
                 throw new PostingValidationException(__('Receipt :no was not received into Undeposited Funds, so it can\'t be deposited from there.', $no));
+            }
+
+            // Undeposited Funds holds the receipt at its home value, and a deposit
+            // line can only clear the receipt's own figure. For a foreign receipt
+            // that is the foreign amount, so the difference would be stranded in
+            // Undeposited Funds for good.
+            $currency = $receipt->getAttribute('currency_code');
+
+            if ($currency !== null && ! ($company ??= Company::query()->findOrFail($companyId))->isHomeCurrency((string) $currency)) {
+                throw new PostingValidationException(__('Receipt :no is in :currency, and a deposit from Undeposited Funds only takes receipts in :home. Receive a foreign-currency sale or payment straight into the bank account instead.', [
+                    ...$no,
+                    'currency' => mb_strtoupper((string) $currency),
+                    'home' => mb_strtoupper((string) $company->currency_code),
+                ]));
             }
 
             if (isset($held[$kind][$id])) {

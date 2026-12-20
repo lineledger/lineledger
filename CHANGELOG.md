@@ -25,15 +25,18 @@ backfills and no new settings. See `UPGRADING.md`.
   reads and writes it as `default_secondary_tax_code_id` on contacts; an update that sends
   only `default_tax_code_id` keeps the second code unless the first one changes. One
   migration.
+
 - **Send invoices as a PDF only, with no links.** Settings → Invoices → **What invoice emails
   contain** chooses between the PDF with a link to view and pay online (the default, as
   before) and the PDF only. With the PDF only, no sign-in link to the customer portal is
   created. Payment reminders and recurring invoices emailed automatically follow it too.
   Estimates keep their link, which customers need to accept or reject. One migration.
+
 - **Your logo on customer emails.** Invoice, reminder, estimate and statement emails show the
   organization's logo at the top, embedded in the message, in place of its name. It is the
   document logo, or the sidebar one when there is none. SVG logos are left out, since many
   mail apps block them, and the name shows instead.
+
 - **CC my business email by default.** A switch in Settings → Invoices ticks the box on
   invoice and estimate emails, and copies the organization on payment reminders and
   recurring invoices emailed automatically.
@@ -93,6 +96,7 @@ backfills and no new settings. See `UPGRADING.md`.
 - **Voiding the same document twice at once reverses it once.** When two people voided the
   same invoice, payment or other posted document at the same moment, both could go through
   and reverse it twice. The second is now told it has already been voided.
+
 - **Refunding a credit memo in a foreign currency posts the right amounts.** In an
   organization that keeps its books in CAD, refunding a 1,000.00 USD credit memo, by cheque
   or by card, on the web or through the REST API, was recorded as 1,000.00 **CAD**: the bank
@@ -122,11 +126,31 @@ backfills and no new settings. See `UPGRADING.md`.
     memo's currency and an optional `fx_rate`. For a foreign credit memo, Undeposited Funds is
     now a `422`; so is an `fx_rate` on one in your own currency, where it used to be ignored.
   - Refunds in your own currency post exactly as before. No migration.
+
+- **A foreign-currency payment or sales receipt can't be put on a deposit.** Undeposited
+  Funds holds such a receipt at its value in your own currency, but a deposit counted the
+  foreign figure as if it were yours: 1,000.00 USD received at 1.40 went into the bank as
+  1,000.00 CAD, and 400.00 CAD stayed in Undeposited Funds for good. The Deposits screen no
+  longer lists such receipts, and a deposit that names one is refused, in the web app and
+  over the REST API (`422`), as is posting a draft saved with one. Receive foreign money
+  straight into the bank account instead.
+  - **See whether this happened to you.** Look through the Undeposited Funds account for
+    payments and sales receipts in another currency. Any that is still there, or that a
+    deposit took, needs correcting.
+  - **Correct it.** If a deposit holds the receipt, edit the deposit and untick it, or void
+    the deposit if it holds nothing else. Then edit the payment or sales receipt and set
+    **Deposit to** to the bank account the money went into, with the exchange rate your bank
+    used. If you cleared the difference with a journal entry at the time, reverse that entry
+    too.
+
+  No migration.
+
 - **"CC my business email" copies the organization's address.** On invoices, estimates and
   customer statements the copy went to the email the sender signs in with. It now goes to the
   organization's Email address, or the reply-to address in Settings → Invoices when that is
   blank, or the sender's when both are. The dialog shows the address under the box, and an
   address already in To, CC or BCC isn't copied twice.
+
 - **A vendor's default expense account fills in on purchase forms.** The vendor form said it
   pre-fills the account on new bills, but only the bank import and the receipt inbox used it.
   Picking the vendor now fills it on every line with no account yet, on bills, expenses,
@@ -134,6 +158,7 @@ backfills and no new settings. See `UPGRADING.md`.
   default taxes and Business use %. An account already on a line is never replaced, and an
   inactive default is skipped. Expenses and cheques now also take the vendor's default tax
   code, as bills already did.
+
 - **The link under an email's button is a link again.** Invoice, reminder, estimate, statement
   and pay portal sign-in emails showed the fallback address as raw `[address](address)` text.
   It is now a link, and the plain-text part shows the address alone.
@@ -148,10 +173,12 @@ backfills and no new settings. See `UPGRADING.md`.
   withheld, and opening or changing such an entry answers `403`. Keys made by the Owner or by
   anyone who can open pay runs, and keys with no recorded creator, work as before. An
   integration that needs payroll lines needs one of those. No migration.
+
 - **Bank reconciliations follow the payroll rule too.** For someone who can't open pay runs,
   payroll cheques and remittances read "Payroll" with their amount on the reconcile page, a
   finished reconciliation and its CSV, Excel and PDF downloads, as they do in the bank
   register. Reconciling them works as before.
+
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
   from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
   on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a

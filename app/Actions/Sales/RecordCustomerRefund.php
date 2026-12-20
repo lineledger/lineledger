@@ -53,8 +53,8 @@ use Throwable;
  *   a bank account in that currency   by cheque or by card
  *   a home-currency bank account      by card only (a cheque is in its bank's
  *                                     currency, so it can't state the credit's)
- *   Undeposited Funds, or a third     refused: a deposit clears Undeposited
- *   currency's account                Funds at face value, in home currency
+ *   Undeposited Funds, or a third     refused: a deposit takes home-currency
+ *   currency's account                receipts only
  *
  * Refunding a foreign-currency payment isn't supported.
  *
@@ -264,8 +264,8 @@ final class RecordCustomerRefund
     /**
      * Refuse an account a foreign-currency credit memo can't be refunded from
      * by card. A payment into Undeposited Funds is cleared by the deposit that
-     * takes it to the bank, which counts its foreign cents as home cents, so a
-     * refund put there would never clear at the amount it was booked at.
+     * takes it to the bank, and a deposit refuses a foreign-currency one, so a
+     * refund left there would stay for good.
      */
     private function assertPaysOut(Account $account, CreditMemo $memo, string $currency): void
     {
@@ -276,7 +276,7 @@ final class RecordCustomerRefund
         ];
 
         if (Account::query()->whereKey($account->id)->where('subtype', AccountSubtype::UndepositedFunds->value)->exists()) {
-            throw ValidationException::withMessages(['deposit_to_account_id' => __('Credit memo :no is in :currency, and Undeposited Funds is in :home, so a deposit could not clear a refund from there at the right amount. Choose the bank account the money leaves.', $details)]);
+            throw ValidationException::withMessages(['deposit_to_account_id' => __('Credit memo :no is in :currency, and a deposit from Undeposited Funds only takes receipts in :home, so a refund from there could never be deposited. Choose the bank account the money leaves.', $details)]);
         }
 
         if ($account->isForeignCurrency() && ! $this->isIn($account, $currency)) {

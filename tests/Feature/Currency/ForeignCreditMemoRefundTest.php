@@ -309,7 +309,7 @@ it('refuses an account the credit can\'t be paid from, and writes nothing', func
 })->with([
     'a cheque on a CAD bank account' => ['cheque', 'CAD bank', 'bank_account_id', 'Credit memo :no is in USD, so a cheque that refunds it has to be drawn on a bank account in USD. To pay it from a bank account in CAD, refund it by card instead, at the rate your bank used.'],
     'a cheque on a EUR bank account' => ['cheque', 'EUR bank', 'bank_account_id', 'Credit memo :no is in USD, so a cheque that refunds it has to be drawn on a bank account in USD. To pay it from a bank account in CAD, refund it by card instead, at the rate your bank used.'],
-    'a card refund out of Undeposited Funds' => ['card', 'Undeposited Funds', 'deposit_to_account_id', 'Credit memo :no is in USD, and Undeposited Funds is in CAD, so a deposit could not clear a refund from there at the right amount. Choose the bank account the money leaves.'],
+    'a card refund out of Undeposited Funds' => ['card', 'Undeposited Funds', 'deposit_to_account_id', 'Credit memo :no is in USD, and a deposit from Undeposited Funds only takes receipts in CAD, so a refund from there could never be deposited. Choose the bank account the money leaves.'],
     'a card refund out of a EUR bank account' => ['card', 'EUR bank', 'deposit_to_account_id', 'Credit memo :no is in USD. Refund it from a bank account in USD or in CAD.'],
 ]);
 

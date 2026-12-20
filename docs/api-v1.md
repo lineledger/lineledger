@@ -744,11 +744,15 @@ takes `amount_cents` in the credit memo's currency and the same optional `fx_rat
 `refund_date`. The credit comes off the receivable at the rate the credit memo was
 booked at, the bank posts at the refund's rate, and the difference posts to Exchange
 Gain or Loss. Pay it from a bank account in the credit memo's currency or in the home
-currency: Undeposited Funds is a `422`, because it is a home-currency account. With no
-`fx_rate` and no rate on file it is a `422` on `fx_rate`. A refund can't be edited, so
-to correct its rate void it (`POST /receipts/{id}/void`) and refund the credit memo
-again. Refunding a foreign-currency *payment* (`POST /invoices/{id}/refund`) isn't
-supported yet and is a `422`.
+currency: Undeposited Funds is a `422`, because a deposit only takes home-currency
+receipts. With no `fx_rate` and no rate on file it is a `422` on `fx_rate`. A refund
+can't be edited, so to correct its rate void it (`POST /receipts/{id}/void`) and refund
+the credit memo again. Refunding a foreign-currency *payment*
+(`POST /invoices/{id}/refund`) isn't supported yet and is a `422`.
+
+**Only home-currency receipts go on a deposit.** A line of `POST /deposits` or
+`PATCH /deposits/{id}` that names a foreign-currency payment is a `422`: receive it
+straight into the bank account (`deposit_to_account_id`) instead of Undeposited Funds.
 
 **So does a foreign-currency document.** Invoices, bills and credit memos to a
 customer or vendor in a foreign currency, and cheques and deposits on a foreign bank
