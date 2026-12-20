@@ -4,6 +4,7 @@ namespace App\Services\Tax;
 
 use App\Enums\AccountSubtype;
 use App\Enums\SalesTaxBucket;
+use App\Enums\TaxReturnStatus;
 use App\Models\BankStatementImport;
 use App\Models\Bill;
 use App\Models\Cheque;
@@ -18,8 +19,11 @@ use App\Models\SalesReceipt;
 use App\Models\TaxAgency;
 use App\Models\TaxCode;
 use App\Models\TaxReturn;
+use App\Models\TaxReturnLine;
 use App\Models\TaxReturnPayment;
 use App\Models\VendorCredit;
+use App\Scopes\CompanyScope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Str;
@@ -95,14 +99,68 @@ class SalesTaxLineClassifier
     {
         $lines->loadMissing(['journalEntry.source', 'journalEntry.reverses.source']);
 
-        $payments = $this->payments($lines->map(fn (JournalLine $line) => self::origin($line)), $payableAccountId);
+        $filed = $this->filedBuckets($lines);
+        $payments = $this->payments($lines->reject(fn (JournalLine $line): bool => isset($filed[(int) $line->id]))->map(fn (JournalLine $line) => self::origin($line)), $payableAccountId);
         $buckets = [];
 
         foreach ($lines as $line) {
-            $bucket = $this->bucketOf($line, $payments);
+            $bucket = isset($filed[(int) $line->id])
+                ? [$filed[(int) $line->id], ((int) $line->debit_cents - (int) $line->credit_cents) * ($filed[(int) $line->id] === SalesTaxBucket::Paid ? 1 : -1)]
+                : $this->bucketOf($line, $payments);
 
             if ($bucket !== null) {
                 $buckets[(int) $line->id] = $bucket;
+            }
+        }
+
+        return $buckets;
+    }
+
+    /**
+     * The bucket of each line a filed return counted, and of each that reverses
+     * one. A reversal has no pointer to the line it undoes, so it is matched on
+     * the entry it reverses and the amount the return gave that line.
+     *
+     * @param  Collection<int, JournalLine>  $lines
+     * @return array<int, SalesTaxBucket> keyed by journal line id
+     */
+    private function filedBuckets(Collection $lines): array
+    {
+        $reversed = $lines->map(fn (JournalLine $line) => $line->journalEntry->reverses_entry_id)->filter()->map(fn ($id): int => (int) $id)->unique();
+
+        $counted = TaxReturnLine::query()
+            ->where(fn (Builder $rows) => $rows
+                ->whereIntegerInRaw('journal_line_id', $lines->modelKeys())
+                ->orWhereIntegerInRaw('journal_entry_id', $reversed->values()->all()))
+            ->whereHas('taxReturn', fn ($returns) => $returns
+                ->withoutGlobalScope(CompanyScope::class)
+                ->where('status', TaxReturnStatus::Filed->value))
+            ->orderBy('id')
+            ->toBase()
+            ->get(['id', 'journal_line_id', 'journal_entry_id', 'bucket', 'amount_cents']);
+
+        if ($counted->isEmpty()) {
+            return [];
+        }
+
+        $byLine = $counted->whereNotNull('journal_line_id')->keyBy('journal_line_id');
+        $byEntry = $counted->groupBy('journal_entry_id');
+        $buckets = [];
+
+        foreach ($lines as $line) {
+            $row = $byLine->get($line->id);
+
+            if ($row === null && $line->journalEntry->reverses_entry_id !== null) {
+                $paid = (int) $line->credit_cents - (int) $line->debit_cents;   // what it undoes, as an input tax credit
+                $rows = $byEntry->get((int) $line->journalEntry->reverses_entry_id) ?? collect();
+                $index = $rows->search(fn (stdClass $row): bool => (int) $row->amount_cents === ($row->bucket === SalesTaxBucket::Paid->value ? $paid : -$paid));
+
+                // Two lines of one entry can be for the same amount.
+                $row = $index === false ? null : $rows->pull($index);
+            }
+
+            if ($row !== null) {
+                $buckets[(int) $line->id] = SalesTaxBucket::from($row->bucket);
             }
         }
 

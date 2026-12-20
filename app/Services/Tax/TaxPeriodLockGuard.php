@@ -146,7 +146,7 @@ class TaxPeriodLockGuard
         foreach ($filed as $return) {
             $onAccount = $lines->where('account_id', (int) $return->payable_account_id);
 
-            if ($onAccount->isEmpty() || ! $this->counts($onAccount, $origin, $return, $filed)) {
+            if (! $this->hasCounted($return, $origin) && ($onAccount->isEmpty() || ! $this->counts($onAccount, $origin, $return, $filed))) {
                 continue;
             }
 
@@ -157,6 +157,15 @@ class TaxPeriodLockGuard
                 CarbonImmutable::parse($return->period_end),
             );
         }
+    }
+
+    /**
+     * Whether the entry is one the filed return lists, whatever its lines would
+     * be read as today.
+     */
+    private function hasCounted(stdClass $return, JournalEntry $origin): bool
+    {
+        return DB::table('tax_return_lines')->where('tax_return_id', $return->id)->where('journal_entry_id', $origin->id)->exists();
     }
 
     /**
@@ -203,6 +212,7 @@ class TaxPeriodLockGuard
             ->whereDate('tax_returns.period_start', '<=', $date)
             ->whereDate('tax_returns.period_end', '>=', $date)
             ->get([
+                'tax_returns.id',
                 'tax_returns.tax_agency_id',
                 'tax_agencies.name as agency_name',
                 'tax_agencies.payable_account_id',

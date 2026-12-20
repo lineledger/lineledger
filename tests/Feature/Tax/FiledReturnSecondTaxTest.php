@@ -188,8 +188,9 @@ it('leaves an agency that shares the payable account alone when only the other o
     ]));
 
     expect(secondTaxDocument('invoice', '2026-02-20', ['tax_code_id' => $this->gst->id])->journal_entry_id)->not->toBeNull()
-        ->and(secondTaxDocument('bill', '2026-02-02', ['tax_code_id' => $this->gst->id], $bill->fresh())->journal_entry_id)->toBe($bill->journal_entry_id)
-        ->and(fn () => secondTaxDocument('invoice', '2026-02-20', ['tax_code_id' => $this->qst->id]))->toThrow(TaxPeriodFiledException::class);
+        ->and(fn () => secondTaxDocument('invoice', '2026-02-20', ['tax_code_id' => $this->qst->id]))->toThrow(TaxPeriodFiledException::class)
+        // The bill was there when the return was filed, and the return lists it.
+        ->and(fn () => secondTaxDocument('bill', '2026-02-02', ['tax_code_id' => $this->gst->id], $bill->fresh()))->toThrow(TaxPeriodFiledException::class);
 });
 
 it('has every poster that rewrites a posted document look at the tax it had first', function () {
