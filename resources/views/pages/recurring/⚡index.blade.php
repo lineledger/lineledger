@@ -25,6 +25,7 @@ new #[Title('Recurring')] class extends Component {
     {
         return RecurringDocument::query()
             ->with(['contact', 'lines.taxCode', 'lines.secondaryTaxCode'])
+            ->withDraftsWaiting()
             ->when(in_array($this->typeFilter, ['invoice', 'bill'], true), fn ($q) => $q->where('document_type', $this->typeFilter))
             ->orderBy('is_active', 'desc')
             ->orderBy('next_run_date')
@@ -67,7 +68,7 @@ new #[Title('Recurring')] class extends Component {
             <a href="{{ route('recurring.show', ['company' => $company->slug, 'recurring' => $schedule->id]) }}" wire:navigate class="block rounded-lg border border-border p-4" data-test="recurring-card">
                 <div class="flex items-center justify-between gap-2">
                     <span class="font-medium">{{ $schedule->name ?: __('Untitled schedule') }}</span>
-                    @if ($schedule->paused_reason || ($schedule->is_active && $schedule->taxCodeBlockingAutoPost()))
+                    @if ($schedule->needsAttention())
                         <flux:badge size="sm" color="red">{{ __('Needs attention') }}</flux:badge>
                     @elseif (! $schedule->is_active)
                         <flux:badge size="sm" color="zinc">{{ __('Ended') }}</flux:badge>
@@ -126,7 +127,7 @@ new #[Title('Recurring')] class extends Component {
                         <td class="px-4 py-2 whitespace-nowrap">{{ $schedule->next_run_date?->toDateString() ?? '—' }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ $schedule->occurrences_generated }}</td>
                         <td class="px-4 py-2">
-                            @if ($schedule->paused_reason || ($schedule->is_active && $schedule->taxCodeBlockingAutoPost()))
+                            @if ($schedule->needsAttention())
                                 <flux:badge color="red">{{ __('Needs attention') }}</flux:badge>
                             @elseif (! $schedule->is_active)
                                 <flux:badge color="zinc">{{ __('Ended') }}</flux:badge>

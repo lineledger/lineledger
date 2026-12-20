@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Enums\BillType;
+use App\Enums\InvoiceStatus;
 use App\Enums\RecurrenceDayAnchor;
 use App\Enums\RecurrenceEndType;
 use App\Enums\RecurrenceFrequency;
@@ -25,7 +26,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'company_id', 'document_type', 'automation_mode', 'contact_id', 'bill_type', 'vendor_reference',
     'terms_id', 'memo', 'name', 'frequency', 'start_date', 'day_of_month', 'day_anchor',
     'end_type', 'end_date', 'max_occurrences', 'occurrences_generated',
-    'next_run_date', 'last_generated_at', 'is_active', 'paused_reason',
+    'next_run_date', 'last_generated_at', 'is_active', 'paused_reason', 'post_problem',
 ])]
 class RecurringDocument extends Model implements RecurringSchedule
 {
@@ -96,6 +97,42 @@ class RecurringDocument extends Model implements RecurringSchedule
             ->loadMissing(['taxCode', 'secondaryTaxCode'])
             ->flatMap(fn (RecurringDocumentLine $line): array => [$line->taxCode, $line->secondaryTaxCode])
             ->first(fn (?TaxCode $code): bool => $code !== null && $code->agency_id === null && (float) $code->rate_basis_points > 0);
+    }
+
+    /**
+     * Why the last invoice this schedule was to post by itself is still a draft,
+     * or null once no draft of it is left waiting.
+     */
+    public function waitingPostProblem(): ?string
+    {
+        if ($this->post_problem === null || ! $this->automation_mode?->postsAutomatically()) {
+            return null;
+        }
+
+        // The list loads this for every row at once (withDraftsWaiting()).
+        $waiting = array_key_exists('drafts_waiting', $this->attributes)
+            ? (bool) $this->attributes['drafts_waiting']
+            : $this->invoices()->where('status', InvoiceStatus::Draft->value)->exists();
+
+        return $waiting ? $this->post_problem : null;
+    }
+
+    /**
+     * @param  Builder<RecurringDocument>  $query
+     */
+    public function scopeWithDraftsWaiting(Builder $query): void
+    {
+        $query->withExists(['invoices as drafts_waiting' => fn (Builder $invoices) => $invoices->where('status', InvoiceStatus::Draft->value)]);
+    }
+
+    /**
+     * Whether someone has to look at this schedule before it works as set up.
+     */
+    public function needsAttention(): bool
+    {
+        return $this->paused_reason !== null
+            || $this->waitingPostProblem() !== null
+            || ($this->is_active && $this->taxCodeBlockingAutoPost() !== null);
     }
 
     /**

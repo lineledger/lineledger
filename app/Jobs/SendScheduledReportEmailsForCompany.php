@@ -227,6 +227,10 @@ class SendScheduledReportEmailsForCompany implements ShouldQueue
             : $today;
 
         $next = $calculator->next($schedule, $current);
+        // The calendar day as a date column holds it: $today is midnight where
+        // the organization is, which is another instant.
+        $today = CarbonImmutable::parse($today->toDateString());
+
         while ($next->lessThanOrEqualTo($today)) {
             $next = $calculator->next($schedule, $next);
         }
