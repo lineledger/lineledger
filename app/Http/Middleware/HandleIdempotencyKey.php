@@ -22,9 +22,10 @@ use Throwable;
  * `Idempotency-Key` on API POSTs (creates and actions): a retry of a request
  * that already ran gets the stored response back instead of running again.
  *
- *  1. The key (1–255 visible ASCII characters) is claimed for the calling API
- *     key with an `in_progress` row inserted on its own, so the unique index
- *     settles a race between two connections.
+ *  1. The key (1–255 visible ASCII characters, compared exactly, upper and
+ *     lower case included) is claimed for the calling API key with an
+ *     `in_progress` row inserted on its own, so the unique index settles a race
+ *     between two connections.
  *  2. The request runs. Its write transaction stamps the claim's
  *     `committed_at` as its last step (IdempotencyClaims::markCommitted() in
  *     ApiController::posting(), and this middleware's own transaction around a

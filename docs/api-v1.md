@@ -2877,7 +2877,8 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 - **Keys last 24 hours** and belong to the API key that sent them: two API keys
   can use the same value without meeting.
 - **Format:** 1 to 255 visible ASCII characters (`!` through `~`, no spaces). A UUID
-  is ideal. Anything else is a `422` `validation-failed` on `Idempotency-Key`.
+  is ideal. Anything else is a `422` `validation-failed` on `Idempotency-Key`. Upper
+  and lower case count: `Order-1` and `order-1` are two keys.
 - **Only `POST` takes it.** `PATCH`, `PUT` and `DELETE` ignore the header; send the
   full payload again (an update with the same payload is harmless), and see
   [§4](#4-document-lifecycle) for deletes.

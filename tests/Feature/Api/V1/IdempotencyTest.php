@@ -125,6 +125,15 @@ it('runs requests with different keys, or without one, separately', function () 
     expect(invoiceCount($this->company))->toBe(4);
 });
 
+it('takes keys that differ only by case as two keys', function () {
+    // On MySQL too, whose usual collation would find the first one's row.
+    $this->postJson('/api/v1/invoices', idempotentInvoiceBody($this), $this->h + ['Idempotency-Key' => 'Order-a'])->assertCreated();
+    $this->postJson('/api/v1/invoices', idempotentInvoiceBody($this), $this->h + ['Idempotency-Key' => 'order-A'])->assertCreated()->assertHeaderMissing('Idempotent-Replayed');
+    $this->postJson('/api/v1/invoices', idempotentInvoiceBody($this), $this->h + ['Idempotency-Key' => 'Order-a'])->assertCreated()->assertHeader('Idempotent-Replayed', 'true');
+
+    expect(invoiceCount($this->company))->toBe(2);
+});
+
 it('keeps each API key\'s keys to itself', function () {
     ['plaintext' => $other] = CompanyApiKey::mint($this->company, 'Other', $this->owner->id);
 
