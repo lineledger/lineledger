@@ -24,6 +24,7 @@ use App\Services\Migration\Importers\GeneralLedgerReplayImporter;
 use App\Services\Migration\QuickBooksDocumentReconstructor;
 use App\Services\Migration\QuickBooksMigrationService;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -139,6 +140,30 @@ it('reconstructs a receipt and applies it to the invoice oldest-first', function
     expect($invoice->amount_paid_cents)->toBe(60000)
         ->and($invoice->status)->toBe(InvoiceStatus::Partial)
         ->and($invoice->receiptApplications ?? $invoice->lines)->not->toBeNull();
+});
+
+it('applies an imported payment only to invoices that are in the books, and only a posted payment', function () {
+    $document = fn (string $class, string $number, string $status, string $date, array $extra): Model => $class::withoutGlobalScopes()->forceCreate([
+        'company_id' => $this->company->id, 'contact_id' => $this->customer->id, $number => strtoupper($status).'-1', $date => '2023-01-01', 'status' => $status, ...$extra,
+    ]);
+    $void = $document(Invoice::class, 'invoice_no', 'void', 'invoice_date', ['due_date' => '2023-01-01', 'total_cents' => 50000]);
+    $draft = $document(Invoice::class, 'invoice_no', 'draft', 'invoice_date', ['due_date' => '2023-01-01', 'total_cents' => 50000]);
+    $document(CustomerReceipt::class, 'receipt_no', 'void', 'receipt_date', ['deposit_to_account_id' => $this->bank->id, 'amount_cents' => 50000]);
+
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Invoice,2024-01-01,INV-1,Acme Co,,{$this->ar->name},500.00,\n"
+        .",,,,,,{$this->income->name},,500.00\n"
+        ."2,Payment,2024-01-15,PMT-1,Acme Co,,{$this->bank->name},300.00,\n"
+        .",,,,,,{$this->ar->name},,300.00\n"
+    );
+
+    $invoice = Invoice::withoutGlobalScopes()->where('company_id', $this->company->id)->where('invoice_no', 'INV-1')->sole();
+
+    expect($void->fresh()->status)->toBe(InvoiceStatus::Void)
+        ->and($draft->fresh()->status)->toBe(InvoiceStatus::Draft)
+        ->and($invoice->status)->toBe(InvoiceStatus::Partial)
+        ->and($invoice->amount_paid_cents)->toBe(30000);
 });
 
 it('reconstructs a bill and a bill payment applied to it', function () {

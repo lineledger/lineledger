@@ -1,7 +1,10 @@
 <?php
 
+use App\Actions\Purchasing\SaveBill;
+use App\Actions\Purchasing\SaveBillPayment;
 use App\Enums\AccountSubtype;
 use App\Enums\AuditAction;
+use App\Enums\BillStatus;
 use App\Enums\DeletableDocumentType;
 use App\Enums\DeletedTransactionState;
 use App\Enums\InvoiceStatus;
@@ -20,6 +23,8 @@ use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\SalesReceipt;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\BillPoster;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\EntryNumberGenerator;
@@ -187,6 +192,63 @@ it('refuses to delete an invoice a payment is applied to, then deletes the payme
     expect($invoice->fresh()->status)->toBe(InvoiceStatus::Posted)
         ->and((int) $invoice->fresh()->amount_paid_cents)->toBe(0)
         ->and(deletionLedgerState($this->company))->toBe($before);
+});
+
+it('leaves a voided invoice or bill voided when its voided payment is deleted', function () {
+    $invoice = deletionInvoice(10000);
+    $receipt = deletionReceipt(10000, $invoice);
+    app(ReceiptPoster::class)->void($receipt);
+    app(InvoicePoster::class)->void($invoice->fresh());
+
+    $vendor = Contact::create(['display_name' => 'Supplier', 'is_vendor' => true]);
+    $date = now()->toDateString();
+    $bill = app(SaveBill::class)->handle([
+        'contact_id' => $vendor->id, 'bill_date' => $date,
+        'lines' => [['account_id' => Account::query()->where('subtype', AccountSubtype::Expense->value)->firstOrFail()->id, 'quantity' => '1', 'unit_price_cents' => 5000]],
+    ]);
+    app(BillPoster::class)->post($bill->fresh());
+    $payment = app(SaveBillPayment::class)->handle([
+        'contact_id' => $vendor->id, 'payment_date' => $date, 'amount_cents' => 5000,
+        'paid_from_account_id' => Account::query()->where('subtype', AccountSubtype::Bank->value)->firstOrFail()->id,
+        'applications' => [['bill_id' => $bill->id, 'amount_cents' => 5000]],
+    ]);
+    app(BillPaymentPoster::class)->post($payment);
+    app(BillPaymentPoster::class)->void($payment->fresh());
+    app(BillPoster::class)->void($bill->fresh());
+
+    $this->deleter->delete($receipt->fresh());
+    $this->deleter->delete($payment->fresh());
+
+    expect($invoice->fresh()->status)->toBe(InvoiceStatus::Void)
+        ->and($bill->fresh()->status)->toBe(BillStatus::Void)
+        ->and(Artisan::call('integrity:check', ['company' => $this->company->id, '--no-alert' => true, '--no-log' => true]))->toBe(0);
+});
+
+it('has integrity:check find a voided invoice that shows as open, and --fix void it again', function () {
+    $invoice = deletionInvoice(10000);
+    app(InvoicePoster::class)->void($invoice);
+    DB::table('invoices')->where('id', $invoice->id)->update(['status' => InvoiceStatus::Posted->value]);
+    $check = fn (array $options = []): int => Artisan::call('integrity:check', ['company' => $this->company->id, '--no-alert' => true, '--no-log' => true, ...$options]);
+
+    expect($check())->toBe(1)
+        ->and(Artisan::output())->toContain("Invoice {$invoice->invoice_no} (#{$invoice->id}) was voided but shows as posted.")
+        ->and($check(['--fix' => true]))->toBe(0)
+        ->and($invoice->fresh()->status)->toBe(InvoiceStatus::Void)
+        ->and($check())->toBe(0);
+});
+
+it('leaves a draft invoice a draft when a draft payment for it is deleted', function () {
+    // An earlier version let a payment be applied to an invoice not posted yet.
+    $invoice = deletionInvoice(10000, post: false);
+    $receipt = CustomerReceipt::create([
+        'contact_id' => $this->customer->id, 'receipt_no' => 'REC-OLD', 'receipt_date' => now()->toDateString(),
+        'deposit_to_account_id' => $this->undeposited->id, 'amount_cents' => 10000,
+    ]);
+    $receipt->applications()->create(['invoice_id' => $invoice->id, 'amount_cents' => 10000]);
+
+    $this->deleter->delete($receipt->fresh());
+
+    expect($invoice->fresh()->status)->toBe(InvoiceStatus::Draft);
 });
 
 it('refuses to delete a sales receipt a deposit holds', function () {

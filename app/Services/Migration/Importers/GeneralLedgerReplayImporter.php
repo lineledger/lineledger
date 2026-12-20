@@ -442,6 +442,7 @@ class GeneralLedgerReplayImporter implements Importer
 
     /**
      * FIFO-apply this import's payments to its targets, per contact, via raw queries.
+     * Drafts and voided documents aren't in the books, so neither side takes them.
      */
     protected function applyFifoSet(
         int $companyId,
@@ -455,6 +456,9 @@ class GeneralLedgerReplayImporter implements Importer
         string $paidStatus,
         string $partialStatus,
     ): void {
+        // Every one of these documents calls them the same.
+        $notInTheBooks = [InvoiceStatus::Draft->value, InvoiceStatus::Void->value];
+
         // Contacts with import-created payments (linked to an entry tagged by this import).
         $contactIds = DB::table($paymentTable)
             ->join('journal_entries as je', 'je.id', '=', $paymentTable.'.journal_entry_id')
@@ -469,12 +473,14 @@ class GeneralLedgerReplayImporter implements Importer
             $payments = DB::table($paymentTable)
                 ->where('company_id', $companyId)->where('contact_id', $contactId)
                 ->whereNull('deleted_at')->where('amount_cents', '>', 0)
+                ->whereNotIn('status', $notInTheBooks)
                 ->orderBy($paymentDateCol)->orderBy('id')
                 ->get(['id', 'amount_cents']);
 
             $targets = DB::table($targetTable)
                 ->where('company_id', $companyId)->where('contact_id', $contactId)
                 ->whereNull('deleted_at')
+                ->whereNotIn('status', $notInTheBooks)
                 ->orderBy($targetDateCol)->orderBy('id')
                 ->get(['id', 'total_cents', 'amount_paid_cents']);
 
