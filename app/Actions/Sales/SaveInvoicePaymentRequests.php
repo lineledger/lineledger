@@ -27,6 +27,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class SaveInvoicePaymentRequests
 {
+    /** One percent in the units percentages are added up in: the column's four decimals. */
+    private const int PERCENT = 10_000;
+
     /**
      * @param  array<int, array<string, mixed>>  $requests
      * @return list<InvoicePaymentRequest>
@@ -65,7 +68,8 @@ final class SaveInvoicePaymentRequests
         $total = (int) $invoice->total_cents;
         $rows = [];
         $sum = 0;
-        $percentSum = 0.0;
+        $fixedSum = 0;
+        $percentUnits = 0;
 
         foreach ($requests as $request) {
             $type = PaymentRequestType::from($request['type']);
@@ -75,10 +79,12 @@ final class SaveInvoicePaymentRequests
                 if ($percent < 0 || $percent > 100) {
                     throw new PostingValidationException(__('A milestone percentage must be between 0 and 100.'));
                 }
-                $percentSum += $percent;
+                // Whole numbers: as floats, percentages that add up to 100 can miss it.
+                $percentUnits += (int) round($percent * self::PERCENT);
                 $cents = (int) round($total * $percent / 100);
             } else {
                 $cents = (int) $request['amount_cents'];
+                $fixedSum += $cents;
                 $percent = null;
             }
 
@@ -99,9 +105,9 @@ final class SaveInvoicePaymentRequests
             ];
         }
 
-        // When the schedule covers the whole invoice (100% / exact total), fold any
-        // rounding remainder into the last row so the milestones foot to the total.
-        if ($rows !== [] && ($percentSum === 100.0 || $sum === $total) && $sum !== $total) {
+        // When percentages cover the whole invoice, fold any rounding remainder
+        // into the last row so the milestones foot to the total.
+        if ($percentUnits === 100 * self::PERCENT && $fixedSum === 0 && $sum !== $total) {
             $last = count($rows) - 1;
             $rows[$last]['amount_cents'] += $total - $sum;
             $sum = $total;
