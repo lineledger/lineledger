@@ -927,6 +927,7 @@ class ReportCalculator
             ->whereBetween('entry_date', [$start, $end])
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
+            ->tap(fn (Builder $lines) => $this->onOwnEntries($lines))
             ->selectRaw('COALESCE(SUM(debit_cents), 0) as d, COALESCE(SUM(credit_cents), 0) as c, COUNT(*) as n')
             ->first();
 
