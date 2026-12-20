@@ -8,6 +8,7 @@ use App\Models\TaxAgency;
 use App\Models\TaxCode;
 use App\Models\User;
 use App\Support\Defaults\ChartTemplateBuilder;
+use Livewire\Livewire;
 
 /*
  * A chart copied from another organization brings its own provincial sales tax
@@ -45,6 +46,17 @@ function copiedChartProvincialTaxSetup(Company $company): array
     ];
 }
 
+/** An organization in $region that has renamed its provincial tax account and agency. */
+function copiedChartProvincialTaxRenamedSource(string $region, string $accountName, string $agencyName): Company
+{
+    $source = Company::factory()->forCountry(Country::Canada, $region)->create();
+    $account = Account::withoutGlobalScopes()->where('company_id', $source->id)->where('code', '2210')->firstOrFail();
+    $account->update(['name' => $accountName]);
+    TaxAgency::withoutGlobalScopes()->where('payable_account_id', $account->id)->update(['name' => $agencyName]);
+
+    return $source;
+}
+
 it('does not put another province\'s tax on a copied account', function (string $from, string $name, string $to) {
     $source = Company::factory()->forCountry(Country::Canada, $from)->create();
     Account::withoutGlobalScopes()->where('company_id', $source->id)->where('code', '2210')->update(['name' => $name]);
@@ -73,3 +85,38 @@ it('sets up the province\'s tax on a copied account that is for that tax', funct
     'the same province, older account name' => ['MB', 'PST Payable', 'MB', 'Manitoba Finance', 'RST-MB'],
     'another province whose tax has the same name' => ['BC', 'PST Payable', 'SK', 'Saskatchewan Ministry of Finance', 'PST-SK'],
 ]);
+
+it('sets up the tax on a chart copied within the province, whatever the account and agency are called', function (string $region, string $account, string $agency, string $seededAgency, string $code) {
+    $source = copiedChartProvincialTaxRenamedSource($region, $account, $agency);
+
+    expect(copiedChartProvincialTaxSetup(copiedChartProvincialTaxOrganization($source, $region)))->toBe([$account, [$seededAgency], [$code]]);
+})->with([
+    'BC' => ['BC', 'PST payable', 'Minister of Finance (BC)', 'BC Ministry of Finance', 'PST-BC'],
+    'Quebec' => ['QC', 'TVQ à payer', 'Revenu Quebec', 'Revenu Québec', 'QST-QC'],
+]);
+
+it('still goes by the names when a chart is copied between provinces', function () {
+    $source = copiedChartProvincialTaxRenamedSource('BC', 'PST payable', 'Minister of Finance (BC)');
+
+    expect(copiedChartProvincialTaxSetup(copiedChartProvincialTaxOrganization($source, 'MB')))->toBe(['PST payable', [], []]);
+});
+
+it('keeps the provincial number typed in the wizard when the chart is copied within the province', function () {
+    $source = copiedChartProvincialTaxRenamedSource('BC', 'PST payable', 'Minister of Finance (BC)');
+    $owner = actAsCompanyOwner($source);
+
+    Livewire::actingAs($owner)->test('pages::welcome.setup-wizard')
+        ->set('companyName', 'Copied In BC')
+        ->set('country', 'CA')
+        ->set('region', 'BC')
+        ->set('chartMode', 'copy')
+        ->set('sourceCompanyId', $source->id)
+        ->set('pstNumber', 'PST-1234-5678')
+        ->call('createCompany')
+        ->assertHasNoErrors();
+
+    $copy = Company::query()->where('name', 'Copied In BC')->firstOrFail();
+
+    expect($copy->provincialTaxNumber())->toBe('PST-1234-5678')
+        ->and(copiedChartProvincialTaxSetup($copy))->toBe(['PST payable', ['BC Ministry of Finance'], ['PST-BC']]);
+});

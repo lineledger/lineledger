@@ -287,14 +287,17 @@ class CompanyObserver
 
     /**
      * Whether the 2210 account is for this province's tax. Always, unless the
-     * chart was copied from another organization: then the account must have the
-     * name the province's account gets, or have collected for its agency there.
+     * chart was copied from an organization in another province: then the account
+     * must have the name this province's account gets, or have collected for its
+     * agency there. Within a province the names don't matter, since people change
+     * them.
      */
     private function collectsTax(Company $company, Account $account, ProvincialSalesTax $pst): bool
     {
         foreach ($company->pendingChartAccounts ?? [] as $row) {
             if ((string) $row['code'] === $account->code && isset($row['tax_agencies'])) {
-                return $row['name'] === $pst->payableAccountName()
+                return ($row['source_region'] ?? null) === $pst->value
+                    || $row['name'] === $pst->payableAccountName()
                     || in_array($pst->agencyName(), $row['tax_agencies'], true);
             }
         }
