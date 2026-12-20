@@ -25,6 +25,7 @@ use App\Support\Locales;
 use App\Support\Payroll\PayrollAccountNumber;
 use App\Support\SiteSettings;
 use App\Support\Storage\StorageDisks;
+use App\Support\Tax\FilingProfile;
 use App\Support\Tax\ProvincialSalesTax;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -985,14 +986,34 @@ class Company extends Model
 
     /**
      * Whether this company is a registered Canadian charity — and so can issue
-     * official donation receipts and file the T3010. Requires the charity org
-     * type, a Canadian jurisdiction, and a CRA registration number on file.
+     * official donation receipts and file the T3010. The one rule for both: the
+     * filing profile, the reports, the receipts and the sidebar all ask here.
+     *
+     * A receipt is a legal document only a registered charity may issue, so every
+     * sign has to agree: a non-profit in Canada, whose legal structure is
+     * Registered charity, with its CRA registration number on file. The legal
+     * structure decides, not the organization type: a non-profit can register
+     * later, and the type is set once. A Charity that now records another
+     * structure is not one either. {@see FilingProfile::whyNotRegisteredCharity()}
+     * says what is missing.
      */
     public function isRegisteredCharity(): bool
     {
-        return $this->organization_type === OrganizationType::Charity
-            && $this->jurisdiction === Country::Canada
+        return $this->jurisdiction === Country::Canada
+            && (bool) $this->organization_type?->isNonProfit()
+            && $this->resolvedLegalStructure() === LegalStructure::RegisteredCharity
             && filled($this->charity_registration_number);
+    }
+
+    /**
+     * Whether the donation receipt pages open: for a registered charity, and for
+     * an organization that has receipts on file though it isn't one now. It can
+     * still read, print and void those (the CRA has them kept), but not issue any.
+     */
+    public function canOpenDonationReceipts(): bool
+    {
+        return $this->isRegisteredCharity()
+            || DonationReceipt::query()->withoutGlobalScopes()->where('company_id', $this->id)->whereNull('deleted_at')->exists();
     }
 
     /**

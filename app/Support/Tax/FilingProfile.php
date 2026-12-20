@@ -16,7 +16,7 @@ use App\Models\Company;
  *   Corporation (for-profit) ........... T2 (GIFI S100/S125)
  *   Non-profit corporation ............. T2 (GIFI S100/S125) + T1044 info return
  *   Unincorporated NPO / club .......... T1044 info return only (no GIFI)
- *   Registered charity ................. T3010 (no GIFI)
+ *   Registered charity ................. T3010 (no GIFI); {@see Company::isRegisteredCharity()}
  *   Partnership ........................ T5013 (GIFI S100/S125)
  *   Sole proprietorship ................ T2125 (GIFI-based lines + CCA)
  *   Other / non-Canadian ............... none
@@ -31,6 +31,8 @@ final class FilingProfile
         public readonly bool $isCanadian,
         public readonly OrganizationType $orgType,
         public readonly ?LegalStructure $legalStructure,
+        public readonly bool $isRegisteredCharity,
+        private readonly bool $hasCharityNumber,
     ) {}
 
     public static function for(Company $company): self
@@ -39,6 +41,8 @@ final class FilingProfile
             $company->jurisdiction === Country::Canada,
             $company->organization_type ?? OrganizationType::Other,
             $company->resolvedLegalStructure(),
+            $company->isRegisteredCharity(),
+            filled($company->charity_registration_number),
         );
     }
 
@@ -68,7 +72,48 @@ final class FilingProfile
     /** Files the T3010 registered-charity return. */
     public function filesT3010(): bool
     {
-        return $this->isCanadian && $this->legalStructure === LegalStructure::RegisteredCharity;
+        return $this->isRegisteredCharity;
+    }
+
+    /**
+     * Set up as a registered charity, but with no CRA registration number on file
+     * yet. It owes the CRA a T3010 all the same, so it is still reminded of the
+     * deadline; the report and the receipts wait for the number.
+     */
+    public function awaitsCharityNumber(): bool
+    {
+        return $this->isCanadian
+            && $this->orgType->isNonProfit()
+            && $this->legalStructure === LegalStructure::RegisteredCharity
+            && ! $this->hasCharityNumber;
+    }
+
+    /** What keeps the organization from being a registered charity here, and what to change; null when it is one. */
+    public function whyNotRegisteredCharity(): ?string
+    {
+        return match (true) {
+            $this->isRegisteredCharity => null,
+            ! $this->isCanadian || ! $this->orgType->isNonProfit() => __('The T3010 and official donation receipts are only for registered charities in Canada.'),
+            $this->awaitsCharityNumber() => __('Your legal structure is Registered charity, but no CRA charity registration number is on file. Enter the number in your organization settings to use the T3010 and issue official donation receipts.'),
+            default => __('The T3010 and official donation receipts are only for registered charities, and your legal structure is :structure. If the CRA has registered your organization as a charity, change the legal structure to Registered charity and enter its registration number in your organization settings.', [
+                'structure' => $this->legalStructure?->label() ?? __('Not specified'),
+            ]),
+        };
+    }
+
+    /**
+     * The same, but only when something on file says it is a charity (its type, its
+     * legal structure or a registration number), for pages any non-profit sees.
+     */
+    public function charityNotice(): ?string
+    {
+        $mayBeCharity = $this->isCanadian && $this->orgType->isNonProfit() && (
+            $this->orgType === OrganizationType::Charity
+            || $this->legalStructure === LegalStructure::RegisteredCharity
+            || $this->hasCharityNumber
+        );
+
+        return $mayBeCharity ? $this->whyNotRegisteredCharity() : null;
     }
 
     /**

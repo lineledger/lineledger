@@ -8,6 +8,7 @@ use App\Enums\GiftType;
 use App\Services\Charity\DonationReceiptSynchronizer;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -134,6 +135,29 @@ class DonationReceipt extends Model
     public function hasAdvantage(): bool
     {
         return $this->advantage_cents > 0;
+    }
+
+    /**
+     * It names something the donor received but takes nothing off the gift for it.
+     * Earlier versions set the advantage to zero when a draft was edited, and left
+     * its description: a receipt issued after that may state too much.
+     */
+    public function describesAdvantageWithoutValue(): bool
+    {
+        return $this->advantage_cents <= 0 && filled($this->advantage_description);
+    }
+
+    /**
+     * The receipts, not void, that describesAdvantageWithoutValue().
+     *
+     * @param  Builder<DonationReceipt>  $query
+     */
+    public function scopeWithAdvantageToCheck(Builder $query): void
+    {
+        $query->where('advantage_cents', '<=', 0)
+            ->whereNotNull('advantage_description')
+            ->where('advantage_description', '!=', '')
+            ->where('status', '!=', DonationReceiptStatus::Void->value);
     }
 
     /**

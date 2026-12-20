@@ -13,6 +13,7 @@ use App\Models\Donation;
 use App\Models\DonationReceipt;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Posting\JournalPoster;
+use App\Support\Tax\FilingProfile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -20,7 +21,9 @@ use InvalidArgumentException;
 /**
  * Issues, voids, and reissues official donation receipts.
  *
- *  - issue():     draft → issued. Freezes the eligible amount, runs CRA validations,
+ *  - issue():     draft → issued, for a registered charity only
+ *                 ({@see Company::isRegisteredCharity()}). Freezes the eligible
+ *                 amount, runs CRA validations,
  *                 and (for a stand-alone in-kind gift) posts DR asset/expense / CR
  *                 donation revenue at fair market value. Cash gifts post no GL (the
  *                 money is already booked elsewhere) to avoid double-counting revenue.
@@ -56,6 +59,12 @@ final class DonationReceiptIssuer
             throw new InvalidArgumentException('Only draft donation receipts can be issued.');
         }
 
+        $company = app('current_company');
+
+        if (! $company->isRegisteredCharity()) {
+            throw new InvalidArgumentException((string) FilingProfile::for($company)->whyNotRegisteredCharity());
+        }
+
         if ($receipt->isLinkedToDonation()) {
             $this->assertDonationIsReceiptable($receipt);
 
@@ -64,7 +73,6 @@ final class DonationReceiptIssuer
             $receipt = $this->saver->syncFromDonation($receipt);
         }
 
-        $company = app('current_company');
         $eligible = $receipt->amount_cents - $receipt->advantage_cents;
 
         $this->assertReceiptIsIssuable($receipt, $eligible);
@@ -258,6 +266,16 @@ final class DonationReceiptIssuer
 
         if ($receipt->hasAdvantage() && blank($receipt->advantage_description)) {
             throw new InvalidArgumentException('A description of the advantage is required when an advantage is present.');
+        }
+
+        // It would raise the eligible amount above the gift.
+        if ($receipt->advantage_cents < 0) {
+            throw new InvalidArgumentException(__('The advantage can’t be less than zero.'));
+        }
+
+        // Most likely the value was lost, and the receipt would state too much.
+        if ($receipt->describesAdvantageWithoutValue()) {
+            throw new InvalidArgumentException(__('This receipt describes an advantage but gives it no value. Enter the value, or clear the description if the donor received nothing to deduct.'));
         }
 
         if ($receipt->isInKind()) {

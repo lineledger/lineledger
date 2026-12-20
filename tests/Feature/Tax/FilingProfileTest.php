@@ -6,12 +6,13 @@ use App\Enums\TaxForm;
 use App\Models\Company;
 use App\Support\Tax\FilingProfile;
 
-function profileFor(OrganizationType $org, ?LegalStructure $tier = null, string $country = 'CA'): FilingProfile
+function profileFor(OrganizationType $org, ?LegalStructure $tier = null, string $country = 'CA', ?string $charityNumber = null): FilingProfile
 {
     $company = Company::factory()->make([
         'address_country' => $country,
         'organization_type' => $org->value,
         'legal_structure' => $tier?->value,
+        'charity_registration_number' => $charityNumber,
     ]);
 
     return FilingProfile::for($company);
@@ -54,13 +55,23 @@ it('treats a club as an unincorporated association with no GIFI', function () {
 });
 
 it('routes a registered charity to the T3010 and not GIFI', function () {
-    $p = profileFor(OrganizationType::Charity, LegalStructure::RegisteredCharity);
+    $p = profileFor(OrganizationType::Charity, LegalStructure::RegisteredCharity, charityNumber: '123456789RR0001');
 
     expect($p->filesGifiStatement())->toBeFalse()
         ->and($p->filesT3010())->toBeTrue()
         ->and($p->filesT1044())->toBeFalse()
         ->and($p->mapsGifiCodes())->toBeFalse()
         ->and($p->primaryForm())->toBe(TaxForm::T3010);
+});
+
+it('waits for the registration number of a charity that has none on file', function () {
+    $p = profileFor(OrganizationType::Charity, LegalStructure::RegisteredCharity);
+
+    expect($p->awaitsCharityNumber())->toBeTrue()
+        ->and($p->filesT3010())->toBeFalse()
+        ->and($p->filesT1044())->toBeFalse()
+        ->and($p->filesGifiStatement())->toBeFalse()
+        ->and($p->forms())->toBe([]);
 });
 
 it('routes a partnership to the T5013', function () {

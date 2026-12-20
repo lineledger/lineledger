@@ -236,6 +236,8 @@ new #[Title('Donation')] class extends Component {
 
         @if ($company->isRegisteredCharity() && ! $donation?->exists)
             <flux:switch wire:model="issue_receipt" :label="__('Create an official donation receipt')" :description="__('Spawns a draft receipt you can review and issue.')" data-test="donation-issue-receipt" />
+        @elseif (! $donation?->exists)
+            <x-charity-notice :company="$company" />
         @endif
 
         @if ($donation?->donationReceipt && ! $donation->donationReceipt->isVoid())

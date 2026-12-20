@@ -297,7 +297,7 @@ final class CanadaCatalog
                 note: __('Partnerships with both individual and corporate members: the earlier of March 31 and five months after the year end.'));
         }
 
-        if ($profile->filesT3010()) {
+        if ($profile->filesT3010() || $profile->awaitsCharityNumber()) {
             $out[] = new SuggestedDeadline('ca.t3010', __('T3010 charity information return'), DeadlineCategory::InformationReturn, DeadlineKind::File,
                 self::CRA, __('Registered charities file a T3010 every year.'),
                 'https://www.canada.ca/en/revenue-agency/services/charities-giving/charities/operating-a-registered-charity/filing-t3010-charity-return/when-file.html',

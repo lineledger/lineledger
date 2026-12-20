@@ -11,6 +11,7 @@ use App\Models\Donation;
 use App\Models\DonationReceipt;
 use App\Rules\MoneyString;
 use App\Support\Money;
+use App\Support\Tax\FilingProfile;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
@@ -58,7 +59,9 @@ new #[Title('Donation receipt')] class extends Component {
     {
         $this->company = $company;
 
-        abort_unless($company->isRegisteredCharity(), 403);
+        // A draft already on file opens even if the organization isn't a registered
+        // charity now; issuing it is what needs one.
+        abort_unless($donationReceipt?->exists || $company->isRegisteredCharity(), 403, (string) FilingProfile::for($company)->whyNotRegisteredCharity());
 
         if ($donationReceipt && $donationReceipt->exists) {
             abort_unless($donationReceipt->company_id === $company->id, 404);
