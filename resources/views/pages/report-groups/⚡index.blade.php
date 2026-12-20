@@ -37,6 +37,14 @@ new #[Title('Combined reports')] class extends Component {
 
         $companies = $this->ownedCompanyOptions()->whereIn('id', $validated['f_companies'])->values();
 
+        // A company the user can't (or can no longer) report on isn't among the
+        // options, so a submitted one drops out here.
+        if ($companies->count() < 2) {
+            $this->addError('f_companies', __('Pick at least two companies to combine.'));
+
+            return;
+        }
+
         // Single-currency groups only: every member must share one currency.
         if ($companies->pluck('currency_code')->unique()->count() > 1) {
             $this->addError('f_companies', __('All companies in a group must use the same currency.'));
