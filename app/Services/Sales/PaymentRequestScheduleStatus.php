@@ -13,6 +13,9 @@ use Illuminate\Support\Collection;
  * settled amount covers their running total. Cancelled milestones keep their
  * stored status and don't consume payment. This keeps the schedule a pure view
  * over the single AR balance — no per-milestone ledger postings.
+ *
+ * An invoice for 0.00 has no schedule to show: nothing is asked for. Its rows
+ * stay stored, for when the invoice is charged for after all.
  */
 class PaymentRequestScheduleStatus
 {
@@ -21,6 +24,10 @@ class PaymentRequestScheduleStatus
      */
     public function for(Invoice $invoice): Collection
     {
+        if ((int) $invoice->total_cents === 0) {
+            return collect();
+        }
+
         $settled = $invoice->settledCents();
         $running = 0;
 
