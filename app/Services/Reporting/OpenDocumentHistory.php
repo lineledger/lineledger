@@ -15,6 +15,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
 use App\Services\Posting\InvoiceReconciler;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -40,10 +41,13 @@ use Illuminate\Support\Facades\DB;
  *   up to less than the ledger says they owed.
  *
  * For today it gives the documents' own balances. Amounts are in each
- * document's currency. Every query names the company, because statements are
- * also built in queued mail, where no company is bound.
+ * document's currency; `home` has them in home currency, at the document's
+ * locked rate and to the cent the ledger holds for it that day. Every query
+ * names the company, because statements are also built in queued mail, where no
+ * company is bound.
  *
  * @phpstan-type Standing array{document: Invoice|Bill, paid: int, closed: int, balance: int}
+ * @phpstan-type OpenDocument array{document: Invoice|Bill, paid: int, closed: int, balance: int, home: array{total: int, paid: int, balance: int}}
  */
 class OpenDocumentHistory
 {
@@ -52,14 +56,31 @@ class OpenDocumentHistory
      *
      * @param  'ar'|'ap'  $kind
      * @param  (Closure(EloquentBuilder<Invoice>|EloquentBuilder<Bill>): mixed)|null  $constrain  narrows, orders or eager-loads
-     * @return list<Standing>
+     * @return list<OpenDocument>
      */
     public function open(Company $company, string $kind, CarbonInterface $asOf, ?Closure $constrain = null): array
     {
-        return array_values(array_filter(
+        $open = array_filter(
             $this->standing($company, $kind, $asOf, $constrain),
             fn (array $row): bool => $row['balance'] > 0,
-        ));
+        );
+
+        $partPaid = array_filter($open, fn (array $row): bool => $row['paid'] > 0 && HomeCurrency::converts($company, $row['document']));
+        $payments = $this->paymentsInForce($company, $kind, DateBounds::through($asOf), array_map(fn (array $row): int => (int) $row['document']->id, $partPaid));
+
+        return array_values(array_map(function (array $row) use ($company, $payments): array {
+            $document = $row['document'];
+            $total = HomeCurrency::of($company, $document, (int) $document->total_cents);
+            $balance = HomeCurrency::balanceAfter($company, $document, $row['paid'], $row['closed'], $payments[(int) $document->id] ?? []);
+
+            return [...$row, 'home' => [
+                'total' => $total,
+                // The rest of the total, less what was closed without a
+                // payment, so that the three agree.
+                'paid' => $total - $balance - HomeCurrency::of($company, $document, $row['closed']),
+                'balance' => $balance,
+            ]];
+        }, $open));
     }
 
     /**
@@ -260,6 +281,36 @@ class OpenDocumentHistory
         }
 
         return $balances;
+    }
+
+    /**
+     * The payments that counted on each document at the end of the day: dated by
+     * then, and not voided until later if at all.
+     *
+     * @param  'ar'|'ap'  $kind
+     * @param  array<array-key, int>  $documentIds
+     * @return array<int, list<\stdClass>> document id => its rows of the application table
+     */
+    private function paymentsInForce(Company $company, string $kind, string $through, array $documentIds): array
+    {
+        $map = $this->map($kind);
+        $payments = [];
+
+        foreach (array_chunk($documentIds, 1000) as $chunk) {
+            $dated = fn (): Builder => $this->applications($company, $map)
+                ->whereIn("a.{$map['fk']}", $chunk)
+                ->where("p.{$map['payment_date']}", '<=', $through)
+                ->select('a.*', "a.{$map['fk']} as document_id");
+
+            $rows = $dated()->where('p.status', $map['payment_posted'])->get()
+                ->concat($this->reversedAfter($dated(), 'p', $through)->where('p.status', $map['payment_void'])->get());
+
+            foreach ($rows as $row) {
+                $payments[(int) $row->document_id][] = $row;
+            }
+        }
+
+        return $payments;
     }
 
     /**

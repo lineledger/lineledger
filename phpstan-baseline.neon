@@ -2162,33 +2162,9 @@ parameters:
 			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
 
 		-
-			message: '#^Method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:aggregate\(\) should return Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> but returns Illuminate\\Support\\Collection\<string, stdClass\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
-			message: '#^Method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:sumAggregates\(\) should return Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> but returns Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}&stdClass\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
 			message: '#^Method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:withLabels\(\) should return Illuminate\\Support\\Collection\<int, array\{key\: int\|null, label\: string, qty\: float, amount_cents\: int\}\> but returns Illuminate\\Support\\Collection\<int, array\{key\: int\|null, qty\: float, amount_cents\: int, label\: mixed\}\>\.$#'
 			identifier: return.type
 			count: 1
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
-			message: '#^Parameter \#1 \$plus of method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:mergeSigned\(\) expects Illuminate\\Support\\Collection\<int\|string, object\>, Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> given\.$#'
-			identifier: argument.type
-			count: 2
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
-			message: '#^Parameter \#2 \$minus of method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:mergeSigned\(\) expects Illuminate\\Support\\Collection\<int\|string, object\>, Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> given\.$#'
-			identifier: argument.type
-			count: 2
 			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
 
 		-

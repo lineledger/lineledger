@@ -312,6 +312,10 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             {{ __('The vendor-side mirror of Open Invoices: every unpaid vendor bill as of a chosen date, with document and due dates, days overdue, total, amount paid, and balance owing. Sort any way you like and export to Excel or PDF. Both Open Invoices and Open Bills include a Close ledger-settled action for the case where a balance was already cleared by a manual journal entry rather than a normal receipt or payment. It marks those documents settled to match the ledger, without posting anything new, so the open list stops showing balances the GL no longer carries.') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('Amounts are in home currency, each invoice or bill at the exchange rate saved on it, so the totals match AR Aging and AP Aging with Owing only on. Under the balance of one in another currency, you see what it still owes in that currency.') }}
+        </flux:text>
+
         <flux:heading size="md" class="mt-6">{{ __('Vendor Activity') }}</flux:heading>
         <flux:text>
             {{ __('Every posted transaction with a vendor over a period — bills, bill payments, vendor credits, cheques, expenses, and journal entries — one row per document. This is the report to open when a vendor’s AP statement looks empty: the statement reads only the Accounts Payable account, so a vendor you pay by cheque or expense coded straight to an expense account never appears there. Vendor Activity reads the whole ledger, so those payments show up too. Open it from Reports → Vendors & Payables → Vendor Activity, or by selecting a vendor’s name on the Vendors list (the vendor’s Open balance opens the AP statement instead).') }}
@@ -395,6 +399,10 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             <li>{{ __('Inventory Valuation — the current carrying value of every inventory item still on hand.') }}</li>
             <li>{{ __('Stock Status — on-hand quantities and reorder points so you know what to restock.') }}</li>
         </ul>
+
+        <flux:text>
+            {{ __('The sales and purchases reports are before tax and in home currency: a sale or purchase in another currency counts at the exchange rate saved on it. Sales are net of a discount on a whole invoice, which comes off that invoice’s customer and sales rep. Sales by Item shows these discounts on a row of their own, Invoice discounts, because they belong to no single item. A report filtered by class or location leaves them out, as the Income Statement does.') }}
+        </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Sales by Rep drill-down') }}</flux:heading>
         <flux:text>

@@ -101,7 +101,10 @@ final class ReportBooks
         return $receipt->fresh();
     }
 
-    public static function pay(Bill $bill, string $date, int $cents): BillPayment
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    public static function pay(Bill $bill, string $date, int $cents, array $attributes = []): BillPayment
     {
         $payment = BillPayment::create([
             'contact_id' => $bill->contact_id,
@@ -109,6 +112,7 @@ final class ReportBooks
             'payment_date' => $date,
             'amount_cents' => $cents,
             'paid_from_account_id' => self::account(AccountSubtype::Bank)->id,
+            ...$attributes,
         ]);
         $payment->applications()->create(['bill_id' => $bill->id, 'amount_cents' => $cents]);
         app(BillPaymentPoster::class)->post($payment->fresh('applications'));

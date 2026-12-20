@@ -6,7 +6,6 @@ use App\Enums\AccountSubtype;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
-use App\Support\Currency;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -261,14 +260,7 @@ class OpenDocumentAgingBuilder
 
         foreach ($this->history->open($company, $kind, $asOf, fn ($query) => $query->with('contact.parent')) as $open) {
             $doc = $open['document'];
-            $balance = $open['balance'];
-            $currency = $doc->getAttribute('currency_code');
-            $rate = $doc->getAttribute('fx_rate');
-
-            if ($currency !== null && ! $company->isHomeCurrency($currency) && $rate !== null) {
-                $balance = Currency::toHomeCents($balance, (string) $rate);
-            }
-
+            $balance = $open['home']['balance'];
             $dueDate = CarbonImmutable::parse($doc->due_date->toDateString());
             $daysOverdue = (int) $dueDate->diffInDays($asOfDay);
 

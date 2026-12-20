@@ -11,6 +11,7 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
+use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -62,7 +63,7 @@ class InvoiceReconciler
      * Reconcile every customer's ledger-settled balance across their open invoices,
      * oldest first. One-pass cleanup for a migrated book.
      *
-     * @return array{invoices: int, cents: int}
+     * @return array{invoices: int, cents: int} cents: the total closed, in home currency
      */
     public function reconcileCompany(Company $company): array
     {
@@ -106,7 +107,7 @@ class InvoiceReconciler
                 $this->applyReconciliation($invoice, $amount);
 
                 $available -= $amount;
-                $totalCents += $amount;
+                $totalCents += HomeCurrency::of($company, $invoice, $amount);
                 $invoiceCount++;
                 $reconciledHere = true;
             }

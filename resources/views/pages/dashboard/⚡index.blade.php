@@ -27,6 +27,7 @@ use App\Models\JournalLine;
 use App\Services\Reporting\FinancialMetrics;
 use App\Services\Reporting\ReportCalculator;
 use App\Support\Access\CurrentViewer;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Reporting\ChartContext;
 use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\ReportChartBuilder;
@@ -328,6 +329,7 @@ new #[Title('Dashboard')] class extends Component {
     /**
      * Unified, most-recent feed across invoices, bills, cheques, payments and
      * receipts. Inflows are positive in spirit; the sign is derived from `direction`.
+     * Amounts are home-currency cents, like every other figure on the dashboard.
      *
      * @return array<int, array{label: string, date: CarbonImmutable, cents: int, direction: 'in'|'out'}>
      */
@@ -345,7 +347,7 @@ new #[Title('Dashboard')] class extends Component {
             ->map(fn (Invoice $i) => [
                 'label' => trim('Invoice '.$i->invoice_no.' — '.($i->contact?->display_name ?? __('Customer'))),
                 'date' => CarbonImmutable::parse($i->invoice_date),
-                'cents' => (int) $i->total_cents,
+                'cents' => HomeCurrency::of($this->company, $i, (int) $i->total_cents),
                 'direction' => 'in',
                 'url' => route('invoices.show', ['company' => $this->company->slug, 'invoice' => $i->id]),
             ]);
@@ -359,7 +361,7 @@ new #[Title('Dashboard')] class extends Component {
             ->map(fn (Bill $b) => [
                 'label' => trim('Bill '.$b->bill_no.' — '.($b->contact?->display_name ?? __('Vendor'))),
                 'date' => CarbonImmutable::parse($b->bill_date),
-                'cents' => (int) $b->total_cents,
+                'cents' => HomeCurrency::of($this->company, $b, (int) $b->total_cents),
                 'direction' => 'out',
                 'url' => $b->bill_type === BillType::Reimbursement
                     ? route('reimbursements.show', ['company' => $this->company->slug, 'bill' => $b->id])
@@ -368,12 +370,12 @@ new #[Title('Dashboard')] class extends Component {
 
         $cheques = ! $permissions->canView(Activity::Cheques) ? $none() : Cheque::query()
             ->where('status', ChequeStatus::Posted->value)
-            ->with('payee')
+            ->with(['payee', 'bankAccount'])
             ->latest('cheque_date')->limit($limit)->get()
             ->map(fn (Cheque $c) => [
                 'label' => trim('Cheque '.$c->cheque_no.' — '.($c->payee?->display_name ?? $c->payee_name ?? '')),
                 'date' => CarbonImmutable::parse($c->cheque_date),
-                'cents' => (int) $c->amount_cents,
+                'cents' => HomeCurrency::of($this->company, $c, (int) $c->amount_cents),
                 'direction' => 'out',
                 'url' => route('cheques.show', ['company' => $this->company->slug, 'cheque' => $c->id]),
             ]);
@@ -385,7 +387,7 @@ new #[Title('Dashboard')] class extends Component {
             ->map(fn (BillPayment $p) => [
                 'label' => trim('Payment '.$p->payment_no.' — '.($p->contact?->display_name ?? __('Vendor'))),
                 'date' => CarbonImmutable::parse($p->payment_date),
-                'cents' => (int) $p->amount_cents,
+                'cents' => HomeCurrency::of($this->company, $p, (int) $p->amount_cents),
                 'direction' => 'out',
                 'url' => route('bill-payments.show', ['company' => $this->company->slug, 'payment' => $p->id]),
             ]);
@@ -397,18 +399,19 @@ new #[Title('Dashboard')] class extends Component {
             ->map(fn (CustomerReceipt $r) => [
                 'label' => trim('Receipt '.$r->receipt_no.' — '.($r->contact?->display_name ?? __('Customer'))),
                 'date' => CarbonImmutable::parse($r->receipt_date),
-                'cents' => (int) $r->amount_cents,
+                'cents' => HomeCurrency::of($this->company, $r, (int) $r->amount_cents),
                 'direction' => 'in',
                 'url' => route('receipts.show', ['company' => $this->company->slug, 'receipt' => $r->id]),
             ]);
 
         $deposits = ! $permissions->canView(Activity::Deposits) ? $none() : Deposit::query()
             ->where('status', DepositStatus::Posted->value)
+            ->with('bankAccount')
             ->latest('deposit_date')->limit($limit)->get()
             ->map(fn (Deposit $d) => [
                 'label' => trim('Deposit '.$d->deposit_no.($d->memo ? ' — '.$d->memo : '')),
                 'date' => CarbonImmutable::parse($d->deposit_date),
-                'cents' => (int) $d->amount_cents,
+                'cents' => HomeCurrency::of($this->company, $d, (int) $d->amount_cents),
                 'direction' => 'in',
                 'url' => route('deposits.show', ['company' => $this->company->slug, 'deposit' => $d->id]),
             ]);
