@@ -18,6 +18,7 @@ use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\ReceiptApplication;
 use App\Models\StockMovement;
+use App\Models\TimeEntry;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Currency\ExchangeRateService;
@@ -305,6 +306,10 @@ class InvoicePoster
                 'voided_at' => now(),
                 'voided_by_user_id' => Auth::id(),
             ])->save();
+
+            // Hours billed on it can be billed again (InvoiceDeletionHandler does
+            // the same when it is deleted).
+            TimeEntry::withoutGlobalScopes()->where('invoice_id', $invoice->id)->update(['invoice_id' => null]);
 
             $invoice->contact->recomputeArBalance();
 

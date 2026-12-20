@@ -23,6 +23,7 @@ use App\Models\PayRun;
 use App\Models\TaxCode;
 use App\Models\TimeEntry;
 use App\Models\User;
+use App\Services\Deletion\TransactionDeleter;
 use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\PayRunPoster;
@@ -333,6 +334,23 @@ it('posts a time-based invoice to a balanced journal entry', function () {
     expect($je)->not->toBeNull()
         ->and($je->lines()->sum('debit_cents'))->toBe($je->lines()->sum('credit_cents'));
 });
+
+it('makes the hours of a voided or deleted invoice billable again', function (bool $delete) {
+    $entry = TimeEntry::create(['contact_id' => $this->employee->id, 'date_worked' => '2025-06-02', 'hours' => 4, 'billable' => true, 'customer_id' => $this->customer->id, 'item_id' => $this->item->id, 'status' => 'approved']);
+    $other = TimeEntry::create(['contact_id' => $this->employee->id, 'date_worked' => '2025-06-03', 'hours' => 1, 'billable' => true, 'customer_id' => $this->customer->id, 'item_id' => $this->item->id, 'status' => 'approved']);
+    $invoice = app(CreateInvoiceFromTimeEntries::class)->handle($this->customer, collect([$entry]));
+    $kept = app(CreateInvoiceFromTimeEntries::class)->handle($this->customer, collect([$other]));
+    app(InvoicePoster::class)->post($invoice->fresh());
+
+    $delete ? app(TransactionDeleter::class)->delete($invoice->fresh()) : app(InvoicePoster::class)->void($invoice->fresh());
+
+    expect($entry->fresh()->invoice_id)->toBeNull()
+        ->and($other->fresh()->invoice_id)->toBe($kept->id);
+
+    $again = app(CreateInvoiceFromTimeEntries::class)->handle($this->customer, collect([$entry->fresh()]));
+    expect((float) $again->lines()->sole()->quantity)->toBe(4.0)
+        ->and($entry->fresh()->invoice_id)->toBe($again->id);
+})->with(['voided' => false, 'deleted' => true]);
 
 // --- Portal self-entry (whitelist) --------------------------------------
 
