@@ -36,7 +36,8 @@ class EntryNumberGenerator
 
         $nextSeq = 1;
 
-        if ($last && preg_match('/JE-(\d+)/', $last->entry_no, $m)) {
+        // A run of more digits than an integer holds isn't a counter to go on from.
+        if ($last && preg_match('/JE-(\d{1,18})(?!\d)/', $last->entry_no, $m)) {
             $nextSeq = ((int) $m[1]) + 1;
         }
 

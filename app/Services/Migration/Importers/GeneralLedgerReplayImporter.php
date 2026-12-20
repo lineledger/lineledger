@@ -629,7 +629,7 @@ class GeneralLedgerReplayImporter implements Importer
             ->orderByDesc('id')
             ->value('entry_no');
 
-        if ($last !== null && preg_match('/JE-(\d+)/', $last, $m)) {
+        if ($last !== null && preg_match('/JE-(\d{1,18})(?!\d)/', $last, $m)) {
             return (int) $m[1];
         }
 

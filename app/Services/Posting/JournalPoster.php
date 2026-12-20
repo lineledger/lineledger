@@ -39,6 +39,9 @@ use Illuminate\Support\Facades\DB;
  */
 class JournalPoster
 {
+    /** The most characters journal_entries.entry_no holds. */
+    private const int ENTRY_NO_LENGTH = 40;
+
     /** Depth of allowingReadOnly() calls in progress. */
     private static int $readOnlyAllowed = 0;
 
@@ -428,8 +431,26 @@ class JournalPoster
         }
     }
 
+    /**
+     * The number of the entry a void writes: REV-, the original's number and the
+     * time. A long number is cut short to fit (the memo and the link still name
+     * the original in full), so two that start alike and are voided in the same
+     * second are told apart by a count.
+     */
     protected function nextEntryNo(JournalEntry $original): string
     {
-        return 'REV-'.$original->entry_no.'-'.now()->format('YmdHis');
+        $time = '-'.now()->format('YmdHis');
+        $count = 1;
+
+        do {
+            $end = $count === 1 ? $time : $time.'-'.$count;
+            $number = 'REV-'.mb_substr((string) $original->entry_no, 0, self::ENTRY_NO_LENGTH - strlen('REV-'.$end)).$end;
+            $count++;
+        } while (JournalEntry::query()->withoutGlobalScopes()
+            ->where('company_id', $original->company_id)
+            ->where('entry_no', $number)
+            ->exists());
+
+        return $number;
     }
 }

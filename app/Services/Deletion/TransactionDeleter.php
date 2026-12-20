@@ -518,7 +518,7 @@ final class TransactionDeleter
     private function maxEntrySequence(Collection $entries): ?int
     {
         $sequences = $entries
-            ->map(fn (JournalEntry $e): ?int => preg_match('/^JE-(\d+)$/', (string) $e->entry_no, $m) ? (int) $m[1] : null)
+            ->map(fn (JournalEntry $e): ?int => preg_match('/^JE-(\d{1,18})$/', (string) $e->entry_no, $m) ? (int) $m[1] : null)
             ->filter();
 
         return $sequences->isEmpty() ? null : (int) $sequences->max();

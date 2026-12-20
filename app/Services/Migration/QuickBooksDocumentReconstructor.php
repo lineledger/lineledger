@@ -21,6 +21,7 @@ use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Accounting\ControlAccountRoles;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -514,11 +515,13 @@ class QuickBooksDocumentReconstructor
         }
 
         // QuickBooks reuses document numbers (e.g. "32/96" across many invoices), but
-        // LineLedger requires them unique per company — suffix repeats within the import.
-        $base = $num;
+        // LineLedger requires them unique per company — suffix repeats within the import,
+        // in the length the number columns hold.
+        $base = $num = mb_substr($num, 0, DocumentNumberGenerator::MAX_LENGTH);
         $n = 1;
         while (isset($this->usedNumbers[$prefix][mb_strtolower($num)])) {
-            $num = $base.'-'.(++$n);
+            $end = '-'.(++$n);
+            $num = mb_substr($base, 0, DocumentNumberGenerator::MAX_LENGTH - strlen($end)).$end;
         }
         $this->usedNumbers[$prefix][mb_strtolower($num)] = true;
 

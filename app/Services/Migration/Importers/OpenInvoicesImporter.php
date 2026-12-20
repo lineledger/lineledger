@@ -10,6 +10,7 @@ use App\Services\Accounting\OpeningBalanceAccountResolver;
 use App\Services\Migration\Csv\CsvParser;
 use App\Services\Migration\ImportContext;
 use App\Services\Migration\ImportResult;
+use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\InvoicePoster;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -355,7 +356,7 @@ class OpenInvoicesImporter implements Importer
 
                 $rows[] = [
                     'customer_display_name' => $customer,
-                    'invoice_no' => ($item['num'] ?? '') !== '' ? $item['num'] : 'OB-'.$customer.'-'.($idx + 1),
+                    'invoice_no' => ($item['num'] ?? '') !== '' ? $item['num'] : $this->openItemNumber((string) $customer, $idx + 1),
                     'invoice_date' => $item['date'],
                     'due_date' => $item['due'],
                     'balance_remaining' => number_format($remaining / 100, 2, '.', ''),
@@ -365,6 +366,24 @@ class OpenInvoicesImporter implements Importer
         }
 
         return $rows;
+    }
+
+    /**
+     * The number for an open item the report lists without one: OB-, the
+     * customer and a count. A long name is cut to fit the column, with a short
+     * hash of it so that two names starting alike don't get the same number.
+     */
+    protected function openItemNumber(string $customer, int $count): string
+    {
+        $number = 'OB-'.$customer.'-'.$count;
+
+        if (mb_strlen($number) <= DocumentNumberGenerator::MAX_LENGTH) {
+            return $number;
+        }
+
+        $end = '-'.substr(md5($customer), 0, 6).'-'.$count;
+
+        return 'OB-'.mb_substr($customer, 0, DocumentNumberGenerator::MAX_LENGTH - strlen('OB-'.$end)).$end;
     }
 
     protected function sortableDate(?string $value): string
