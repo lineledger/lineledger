@@ -217,16 +217,19 @@ it('changes the sales rep on update and reposts', function () {
         ->assertJsonPath('data.sales_rep_id', $second->id);
 });
 
-it('clears the sales rep when update omits it', function () {
+it('clears the sales rep when an update sends null', function () {
     app()->instance('current_company', $this->company);
     $rep = Contact::create(['display_name' => 'Annika Anderson', 'is_employee' => true]);
     app()->forgetInstance('current_company');
 
     $id = $this->postJson('/api/v1/invoices', invoicePayload(['sales_rep_id' => $rep->id]), authHeader())->json('data.id');
 
-    // PATCH replaces the whole document (see docs §7), so an omitted rep is a
-    // cleared rep — not a kept one.
+    // Left out, the rep stays (docs §7); null clears it.
     $this->patchJson("/api/v1/invoices/{$id}", invoicePayload(), authHeader())
+        ->assertStatus(200)
+        ->assertJsonPath('data.sales_rep_id', $rep->id);
+
+    $this->patchJson("/api/v1/invoices/{$id}", invoicePayload(['sales_rep_id' => null]), authHeader())
         ->assertStatus(200)
         ->assertJsonPath('data.sales_rep_id', null);
 });

@@ -84,7 +84,7 @@ class UpdateInvoiceRequest extends FormRequest
         return [
             fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', []), withMarkup: true, amountDiscounts: true),
             fn (Validator $validator) => SalesLineRules::validateAmountsFit($validator, (array) $this->input('lines', []), withMarkup: true),
-            fn (Validator $validator) => SalesLineRules::validateDocumentDiscountFits($validator, $this->input('document_discount_pct'), (array) $this->input('lines', [])),
+            fn (Validator $validator) => SalesLineRules::validateDocumentDiscountFits($validator, $this->documentDiscountPct(), (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesLineRules::validateExchangeRateGivesHomeValue($validator, $this->input('fx_rate'), (array) $this->input('lines', []), withMarkup: true),
             function (Validator $validator): void {
                 if (SalesLineRules::amountWithoutPercentage($this->all(), 'document_discount')) {
@@ -99,5 +99,13 @@ class UpdateInvoiceRequest extends FormRequest
                 (array) $this->input('lines', []),
             ),
         ];
+    }
+
+    /** The percentage the invoice will have: left out, with its amount, the saved one stays. */
+    private function documentDiscountPct(): mixed
+    {
+        return $this->hasAny(['document_discount_pct', 'document_discount_cents'])
+            ? $this->input('document_discount_pct')
+            : $this->route('invoice')?->document_discount_pct;
     }
 }

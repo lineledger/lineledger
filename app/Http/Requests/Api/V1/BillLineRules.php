@@ -36,8 +36,8 @@ final class BillLineRules
      * Refuse what SaveBill would drop or could not store, so nothing the client sent
      * is lost without a word:
      *
-     *  - a discount sent as an amount only. The web form holds the percentage, so it
-     *    could neither show the amount nor keep it;
+     *  - a discount sent as an amount only: the web form takes a percentage, and so
+     *    does the API;
      *  - a discount that comes to more than its 4-byte column holds;
      *  - a tax amount with no tax code beside it, which has no agency to post to. 0
      *    there states nothing.

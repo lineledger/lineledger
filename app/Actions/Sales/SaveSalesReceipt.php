@@ -55,6 +55,12 @@ use Illuminate\Validation\ValidationException;
  */
 final class SaveSalesReceipt
 {
+    /**
+     * Header fields an update may leave out of $data, and they then stay as saved. Null
+     * clears one.
+     */
+    private const array KEPT_WHEN_LEFT_OUT = ['contact_id', 'payment_method_id', 'reference', 'memo'];
+
     public function __construct(
         protected SalesLineBuilder $lineBuilder,
         protected DocumentNumberGenerator $numbers,
@@ -81,6 +87,10 @@ final class SaveSalesReceipt
 
             $company = app('current_company');
             $receiptDate = CarbonImmutable::parse($data['receipt_date']);
+
+            if ($existing) {
+                $data += $existing->only(self::KEPT_WHEN_LEFT_OUT);
+            }
 
             $header = [
                 'contact_id' => $data['contact_id'] ?? null,

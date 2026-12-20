@@ -299,6 +299,7 @@ paths:
       operationId: updateSalesOrder
       tags: [Sales]
       summary: Update an open sales order
+      description: "A full update: send the required fields and every line, which replace what is stored. Any other field left out keeps its value, and null clears it. What the API doesn't return (the sales rep, customer PO number, contract contact, shipping date, method, FOB and tracking number) is kept."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/SalesOrder' }
@@ -436,6 +437,7 @@ paths:
       operationId: updateInvoice
       tags: [Sales]
       summary: Update a draft / repost a posted invoice
+      description: "A full update: send the required fields and every line, which replace what is stored. Any other field left out keeps its value (document_discount_pct too), and null clears it. What the API doesn't return (the customer message, shipping date, method, FOB and tracking number) is kept. due_date left out stays unless invoice_date or terms_id changes; then, or when it is null, it is worked out from the terms."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Invoice' }
@@ -734,7 +736,7 @@ paths:
       operationId: updateSalesReceipt
       tags: [Sales]
       summary: Update a draft / repost a posted sales receipt
-      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored, and contact_id, payment_method_id, reference or memo left out is cleared. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another. While a deposit holds the receipt (deposit_id), a new total or another deposit_to_account_id is a 422 naming the deposit; anything else can still change. Once part of the receipt has been refunded (refunded_cents), a total below that is a 422 naming the credit memo, and so is a receipt_date after the date of a refund."
+      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored; contact_id, payment_method_id, reference or memo left out keeps its value, and null clears it. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another. While a deposit holds the receipt (deposit_id), a new total or another deposit_to_account_id is a 422 naming the deposit; anything else can still change. Once part of the receipt has been refunded (refunded_cents), a total below that is a 422 naming the credit memo, and so is a receipt_date after the date of a refund."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/SalesReceipt' }
@@ -895,7 +897,7 @@ paths:
       operationId: updateCreditMemo
       tags: [Sales]
       summary: Update / repost a credit memo
-      description: "A full update: send the whole header and every line, as you read them. A posted credit memo is reposted. While a refund of it stands (a draft refund cheque counts), a total below what was refunded is a 422, and so is another contact_id: the refund pays back this customer's credit. Remove the refund first. The credit memo of a refunded sales receipt (sales_receipt_id) also can't be raised past what that sale has left to refund, nor dated before the sale."
+      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored; sales_rep_id or memo left out keeps its value, as does the customer message typed in the web app, and null clears it. A posted credit memo is reposted. While a refund of it stands (a draft refund cheque counts), a total below what was refunded is a 422, and so is another contact_id: the refund pays back this customer's credit. Remove the refund first. The credit memo of a refunded sales receipt (sales_receipt_id) also can't be raised past what that sale has left to refund, nor dated before the sale."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemo' }
@@ -1075,6 +1077,7 @@ paths:
       operationId: updateBill
       tags: [Purchasing]
       summary: Update / repost a bill
+      description: "A full update: send the required fields and every line, which replace what is stored. vendor_reference, terms_id or memo left out keeps its value, and null clears it. due_date left out stays unless bill_date or terms_id changes; then, or when it is null, it is worked out from the terms."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Bill' }
@@ -4094,9 +4097,9 @@ components:
         terms_id: { type: [integer, "null"] }
         form_style_id: { type: [integer, "null"], description: "The form style used when the invoice is printed or emailed." }
         memo: { type: [string, "null"] }
-        customer_po: { type: [string, "null"], maxLength: 100, description: "The customer's purchase-order number, shown as Customer PO # on the invoice. On update, leaving it out clears it." }
-        contract_contact: { type: [string, "null"], maxLength: 100, description: "Who at the customer the contract was signed with, printed beside the P.O. number. On update, leaving it out clears it." }
-        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, leaving it out removes the discount. Where prices_include_tax is true it is a percentage of the lines' gross amounts." }
+        customer_po: { type: [string, "null"], maxLength: 100, description: "The customer's purchase-order number, shown as Customer PO # on the invoice. On update, left out it stays as it is; null clears it." }
+        contract_contact: { type: [string, "null"], maxLength: 100, description: "Who at the customer the contract was signed with, printed beside the P.O. number. On update, left out it stays as it is; null clears it." }
+        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, left out (with document_discount_cents) the discount stays, as a percentage of the lines sent; null removes it. Where prices_include_tax is true it is a percentage of the lines' gross amounts." }
         document_discount_cents: { type: [integer, "null"], minimum: -2147483647, maximum: 2147483647, description: "The amount document_discount_pct works out to, as a read returns it. Accepted beside document_discount_pct so an invoice can be sent back as it was read; the percentage is what is used. Below 0 only where prices_include_tax is true. With no document_discount_pct, anything but 0 is a 422: for a fixed amount off, add a Discount item line." }
         document_discount_reduces_tax: { type: [boolean, "null"], description: "Send true on update to have the tax of an invoice discounted before version 1.6.0 worked out after its discount. False, null or left out keeps the invoice as it is, so it can be sent back as it was read. It has no effect on create: a new invoice's tax is always worked out after the discount." }
         prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the invoice keeps the setting it has, so a client that doesn't know the field can't change it." }
@@ -4207,7 +4210,7 @@ components:
       properties:
         post: { type: boolean, default: true, description: "Set false to create a draft. Create only." }
         sales_receipt_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence. A good place for the order number of the system the sale came from." }
-        contact_id: { type: [integer, "null"], description: "A customer contact. Optional: leave it out (or null) for a sale with no customer on file. On update, leaving it out clears it." }
+        contact_id: { type: [integer, "null"], description: "A customer contact. Optional: leave it out (or null) for a sale with no customer on file. On update, left out it stays as it is; null clears it." }
         receipt_date: { type: string, format: date }
         deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account. An update may also keep the account the receipt is already saved on. A bank account in a foreign currency only takes a receipt in that same currency (422 otherwise); a foreign-currency receipt may also go into a home-currency account, at its home value. A foreign-currency receipt can't later be put on a deposit, so receive it straight into the bank account, not Undeposited Funds." }
         payment_method_id: { type: [integer, "null"] }

@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 #[Fillable([
     'line_type', 'rate_pct', 'invoice_template_id', 'company_id', 'item_id', 'account_id', 'description',
-    'quantity', 'unit_price_cents', 'line_discount_pct', 'line_markup_pct',
+    'quantity', 'unit_price_cents', 'line_discount_cents', 'line_discount_pct', 'line_markup_pct',
     'tax_code_id', 'secondary_tax_code_id', 'class_id', 'location_id', 'line_order',
 ])]
 class InvoiceTemplateLine extends Model
@@ -90,6 +90,7 @@ class InvoiceTemplateLine extends Model
             'line_type' => DocumentLineType::class,
             'rate_pct' => 'decimal:4',
             'unit_price_cents' => 'integer',
+            'line_discount_cents' => 'integer',
             'line_discount_pct' => 'decimal:4',
             'line_markup_pct' => 'decimal:4',
             'line_order' => 'integer',

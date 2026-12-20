@@ -66,7 +66,8 @@ final class SaveItem
                 'sku' => $data['sku'] ?? null,
                 'description' => $data['description'] ?? null,
                 'type' => $type->value,
-                'item_category_id' => $data['item_category_id'] ?? null,
+                // The API has no field for it, so an update that doesn't say keeps it.
+                'item_category_id' => array_key_exists('item_category_id', $data) ? $data['item_category_id'] : $item?->item_category_id,
                 'income_account_id' => $type->requiresIncomeAccount() ? $data['income_account_id'] : null,
                 'expense_account_id' => $type->purchasable() ? ($data['expense_account_id'] ?? null) : null,
                 'default_tax_code_id' => $type->requiresIncomeAccount() ? ($data['default_tax_code_id'] ?? null) : null,

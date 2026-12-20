@@ -195,7 +195,7 @@ it('rolls the receipt back when it cannot be posted', function () {
 
 // ---- update ------------------------------------------------------------------
 
-it('updates a draft: the lines replace what was stored, and an optional field left out is cleared', function () {
+it('updates a draft: the lines replace what was stored, an optional field left out stays and null clears one', function () {
     $draft = $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody([
         'post' => false,
         'contact_id' => $this->customer->id,
@@ -208,6 +208,7 @@ it('updates a draft: the lines replace what was stored, and an optional field le
         'receipt_date' => '2026-05-21',
         'deposit_to_account_id' => $this->bank->id,
         'reference' => 'second',
+        'memo' => null,
         // Ignored on update: a receipt keeps the number it was created with.
         'sales_receipt_no' => 'WEB-8',
         'lines' => [
@@ -222,7 +223,7 @@ it('updates a draft: the lines replace what was stored, and an optional field le
         ->assertJsonPath('data.receipt_date', '2026-05-21')
         ->assertJsonPath('data.deposit_to_account_id', $this->bank->id)
         ->assertJsonPath('data.reference', 'second')
-        ->assertJsonPath('data.contact_id', null)
+        ->assertJsonPath('data.contact_id', $this->customer->id)
         ->assertJsonPath('data.memo', null)
         ->assertJsonPath('data.total_cents', 9200)
         ->assertJsonCount(2, 'data.lines')

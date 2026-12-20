@@ -708,7 +708,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             'secondary_tax' => 0,
             'total' => 0,
             ...$this->specialLineState($tl),
-            ...$this->statedLineDefaults(),
+            ...$this->statedLineState($tl),
         ];
     }
 
@@ -739,18 +739,25 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             [
                 'template_name' => ['required', 'string', 'max:255'],
                 'lines.*.account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $this->company->id)],
+                ...$this->statedLineRules(),
             ],
             attributes: ['template_name' => __('template name')],
         );
 
-        $lines = collect($this->lines)
+        $formLines = collect($this->lines)
             ->reject(fn (array $line): bool => $this->isEmptyLine($line))
-            ->map(fn (array $line): array => [
+            ->values();
+        // The tax is worked out on each invoice, so only an amount off a line is taken.
+        $stated = $this->statedLineFields($formLines->all());
+
+        $lines = $formLines
+            ->map(fn (array $line, int $position): array => [
                 'item_id' => is_numeric($line['item_id'] ?? null) ? $line['item_id'] : null,
                 'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
                 'quantity' => ($line['quantity'] ?? '') === '' ? '1' : $line['quantity'],
                 ...$this->salesLinePriceFields($line),
+                'line_discount_cents' => $stated[$position]['line_discount_cents'],
                 'line_discount_pct' => ($line['discount_pct'] ?? '') !== '' ? $line['discount_pct'] : null,
                 'line_markup_pct' => ($line['markup_pct'] ?? '') !== '' ? $line['markup_pct'] : null,
                 'tax_code_id' => $line['tax_code_id'] ?? null,
@@ -758,7 +765,6 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                 'class_id' => $line['class_id'] ?? null,
                 'location_id' => $line['location_id'] ?? null,
             ])
-            ->values()
             ->all();
 
         if ($lines === []) {
