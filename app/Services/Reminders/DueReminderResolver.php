@@ -21,6 +21,12 @@ use Illuminate\Support\Collection;
  * account doesn't cover, reminders not disabled on the invoice, the customer opted
  * in to reminder emails, and a customer email on file.
  *
+ * Steps count from the due date. An invoice a recurring schedule created can be
+ * posted later than that (a catch-up, a draft that waited): its steps count from
+ * the day it was posted, so the customer's first notice is the first one after the
+ * due date, not the final one. Every reminder attaches the invoice, which may be
+ * the first the customer sees of it: a catch-up emails only the newest.
+ *
  * The Reminders worklist passes $includeOptedOut to surface customers who have
  * reminder emails switched off, so a user can still chase one by hand; the
  * scheduled run always uses the default and never sees them.
@@ -80,7 +86,7 @@ class DueReminderResolver
         $today = CarbonImmutable::parse($today->toDateString());
 
         return $candidates
-            ->map(function (Invoice $invoice) use ($tiers, $today, $sent, $amountsDue): ?array {
+            ->map(function (Invoice $invoice) use ($company, $tiers, $today, $sent, $amountsDue): ?array {
                 $amountDue = $amountsDue[$invoice->id] ?? 0;
 
                 if (! $invoice->due_date || $amountDue <= 0) {
@@ -88,22 +94,46 @@ class DueReminderResolver
                 }
 
                 $dueDate = CarbonImmutable::parse($invoice->due_date);
+                $postedLate = $this->postedAfterDue($company, $invoice, $dueDate);
+                $countFrom = $postedLate ?? $dueDate;
 
-                // The current tier is the highest whose fire date has arrived.
+                // The current tier is the highest whose fire date has arrived. One
+                // meant for before the due date says nothing true about an invoice
+                // posted after it.
                 $current = $tiers->first(
-                    fn (ReminderTier $tier): bool => ! $today->lessThan($dueDate->addDays($tier->offset_days)),
+                    fn (ReminderTier $tier): bool => ! $today->lessThan($countFrom->addDays($tier->offset_days))
+                        && ($postedLate === null || $tier->offset_days >= 0),
                 );
 
                 if ($current === null) {
                     return null;
                 }
 
-                $alreadySent = ($sent[$invoice->id] ?? collect())
-                    ->contains('reminder_tier_id', $current->id);
+                $sentTiers = ($sent[$invoice->id] ?? collect())->pluck('reminder_tier_id');
+                $alreadySent = $sentTiers->contains($current->id)
+                    // Reminded by its due date before its steps counted from posting.
+                    || ($postedLate !== null && $tiers->whereIn('id', $sentTiers)->contains(
+                        fn (ReminderTier $tier): bool => $tier->offset_days > $current->offset_days,
+                    ));
 
                 return $alreadySent ? null : ['invoice' => $invoice, 'tier' => $current, 'amount_cents' => $amountDue];
             })
             ->filter()
             ->values();
+    }
+
+    /**
+     * The day, in the organization's calendar, a schedule's invoice was posted,
+     * when that is after its due date. Null for every other invoice.
+     */
+    private function postedAfterDue(Company $company, Invoice $invoice, CarbonImmutable $dueDate): ?CarbonImmutable
+    {
+        if ($invoice->recurring_document_id === null || $invoice->posted_at === null) {
+            return null;
+        }
+
+        $postedOn = CarbonImmutable::parse(CarbonImmutable::parse($invoice->posted_at)->setTimezone($company->timezone ?: 'UTC')->toDateString());
+
+        return $postedOn->greaterThan($dueDate) ? $postedOn : null;
     }
 }
