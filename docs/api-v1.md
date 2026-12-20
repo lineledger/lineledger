@@ -72,6 +72,9 @@ in these cases only:
   `422` now (see "Tax codes need an agency"). Already so in 1.5.8.
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
+- **It sent a transfer with two different amounts between accounts in the same
+  currency.** That is a `422` now. The difference used to post as an exchange gain or
+  loss. Between accounts in different currencies the two amounts still differ.
 
 The spec also got stricter and more complete. Everything that changed:
 
@@ -315,6 +318,11 @@ The spec also got stricter and more complete. Everything that changed:
   on the documents with priced lines) was saved after the lines that sent it. With a
   Subtotal or percentage Discount line, which work on the lines above them, that
   could change the amounts. Lines are now saved in the order of the request.
+- **A missing exchange rate says so.** A document in a foreign currency with no
+  `fx_rate`, when no rate is on file and none can be fetched, is a `422`
+  `posting-rejected` with the message "No exchange rate available for USD→CAD on or
+  before 2026-12-01." Send `fx_rate` to post it. It used to be a generic `422`, or a
+  `500` when the rate service was down.
 - **Three refusals got clearer.** An account's type change refused because it's a
   system account or has transactions is now a validation error on `subtype`
   (still `422`, same message, now with `errors`). A zero-total invoice, sales
@@ -1234,7 +1242,8 @@ curl -s -X PATCH "https://your-host/api/v1/invoices/901" \
   saving it in the web app, the request is stopped and nothing is saved: a `412` when it
   carried `If-Match`, otherwise a `503`. Send it again.
 - Posting in a foreign currency with no `fx_rate`, and no rate on file, looks the rate up
-  first, and your other writes wait for that. Send `fx_rate` if you have it.
+  first, and your other writes wait for that. Send `fx_rate` if you have it. With no rate
+  to be found, the write is a `422` that names the two currencies and the date.
 - The check runs when the request starts and again inside the write's transaction
   with the record locked, so a change that lands in between is still caught.
 - Two API clients, or an API client and someone in the web app, are covered alike —
