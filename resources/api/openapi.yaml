@@ -4616,11 +4616,12 @@ components:
     TransferInput:
       type: object
       description: >
-        Moves money between two of the company's bank or credit-card accounts, or
-        accounts switched on with Include in transfers in the Chart of Accounts.
-        For two accounts in the same currency send the same value in both amount
-        fields. For a cross-currency transfer send each side in its own account's
-        currency; the rate is **not** derived from the pair. Each foreign side is
+        Moves money between two of the company's bank or credit-card accounts,
+        or accounts switched on with Include in transfers in the Chart of
+        Accounts. For two accounts in the same currency send the same value in
+        both amount fields; two different values are a **422**. For a
+        cross-currency transfer send each side in its own account's currency;
+        the rate is **not** derived from the pair. Each foreign side is
         converted to home currency at the company's exchange rate for that
         account's currency on `transfer_date` (locked into `from_fx_rate` /
         `to_fx_rate` at posting), and any difference between the two home values

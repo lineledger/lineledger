@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Actions\Recurring\SaveRecurringDocument;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
@@ -15,6 +16,8 @@ use App\Models\JournalEntry;
 use App\Models\RecurringDocument;
 use App\Models\TaxCode;
 use App\Notifications\Sales\InvoiceSharedNotification;
+use App\Services\Currency\ExchangeRateProvider;
+use App\Services\Currency\Providers\NullExchangeRateProvider;
 use App\Services\Recurring\RecurringDocumentGenerator;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Notification;
@@ -356,6 +359,22 @@ it('degrades auto-post to a draft when the period is locked, without failing the
     // A draft is never emailed, and the schedule still advanced.
     Notification::assertNothingSent();
     expect($schedule->fresh()->occurrences_generated)->toBe(1);
+});
+
+it('leaves a foreign invoice as a draft when there is no exchange rate, without failing the run', function () {
+    Notification::fake();
+    app()->instance(ExchangeRateProvider::class, new NullExchangeRateProvider);
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    $abroad = Contact::create(['display_name' => 'US Co', 'is_customer' => true, 'currency_code' => 'USD', 'email' => 'buyer@us.test', 'invoice_emails_enabled' => true]);
+
+    $foreign = makeInvoiceSchedule(['contact_id' => $abroad->id, 'automation_mode' => 'post_and_email']);
+    $home = makeInvoiceSchedule(['automation_mode' => 'post']);
+    runGenerate();
+
+    expect(Invoice::query()->where('recurring_document_id', $foreign->id)->sole()->status)->toBe(InvoiceStatus::Draft)
+        ->and($foreign->fresh()->occurrences_generated)->toBe(1)
+        ->and(Invoice::query()->where('recurring_document_id', $home->id)->sole()->status)->toBe(InvoiceStatus::Posted);
+    Notification::assertNothingSent();
 });
 
 it('on catch-up posts every occurrence but emails only the most recent', function () {

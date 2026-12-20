@@ -200,7 +200,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         </flux:text>
 
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Auto-apply customer credits on invoice post — when a new invoice is posted, the oldest unapplied customer receipts are used to pay it down automatically.') }}</li>
+            <li>{{ __('Auto-apply customer credits on invoice post — when a new invoice is posted, the oldest unapplied customer receipts are used to pay it down automatically.') }} {{ __('A foreign-currency payment dated in a closed period stays on the customer’s account, unless it has the same rate as the invoice.') }}</li>
             <li>{{ __('Warn if duplicate bill number is used — when entering a bill, warns if this supplier already has a bill with the same reference number. You can still save it.') }}</li>
             <li>{{ __('Getting-started tips — Show tips restarts the dashboard tour from the first tip, for new users who dismissed it too soon.') }}</li>
             <li>{{ __('AI features — “Allow AI features” is the one switch for everything AI in the organization, and it is on unless you turn it off. While it is off, LineLedger sends nothing from the organization to an AI service — no AI-written daily insight, receipt reading, category suggestions or AI help with bank statements — and AI assistants connected over MCP are refused. The AI switches below it, and Read receipts automatically under Settings → Inbox email, are greyed out with a note; what they were set to is kept and applies again when you turn AI features back on. Each change is recorded on the Security tab of the Audit Logs report.') }}</li>

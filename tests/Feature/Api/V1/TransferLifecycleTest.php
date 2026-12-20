@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Actions\Accounting\SaveAccount;
 use App\Enums\AccountSubtype;
 use App\Enums\TransferStatus;
@@ -7,6 +8,7 @@ use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Transfer;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -192,4 +194,30 @@ it('forbids writes with a banking:read key', function () {
 
     $this->postJson('/api/v1/transfers', transferPayload(), ['Authorization' => "Bearer {$readPlain}"])
         ->assertStatus(403);
+});
+
+it('refuses two different amounts between accounts in the same currency', function (array $currencies) {
+    app()->instance('current_company', $this->company);
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+
+    foreach (['bank' => $currencies[0], 'savings' => $currencies[1]] as $account => $currency) {
+        $this->{$account}->forceFill(['currency_code' => $currency])->save();
+    }
+    app()->forgetInstance('current_company');
+
+    $this->postJson('/api/v1/transfers', transferPayload(['to_amount_cents' => 30000]), transferAuthHeader())
+        ->assertStatus(422)
+        ->assertJsonPath('type', fn (string $type): bool => str_ends_with($type, '/posting-rejected'))
+        ->assertJsonPath('detail', 'Both accounts are in '.($currencies[0] ?? $this->company->currency_code).', so the amount received must equal the amount sent.');
+
+    expect(Transfer::withoutGlobalScopes()->count())->toBe(0)
+        ->and(DB::table('journal_lines')->count())->toBe(0);
+})->with(['home currency' => [[null, null]], 'US dollars' => [['USD', 'USD']]]);
+
+it('refuses to make a draft\'s amounts differ', function () {
+    $id = $this->postJson('/api/v1/transfers', transferPayload(['post' => false]), transferAuthHeader())->assertStatus(201)->json('data.id');
+
+    $this->putJson("/api/v1/transfers/{$id}", transferPayload(['to_amount_cents' => 30000]), transferAuthHeader())->assertStatus(422);
+
+    expect(Transfer::withoutGlobalScopes()->find($id)->to_amount_cents)->toBe(25000);
 });

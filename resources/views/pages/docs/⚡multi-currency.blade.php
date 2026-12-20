@@ -141,6 +141,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
 
         <x-docs.callout type="tip" heading="{{ __('No rate for that exact date?') }}">
             {{ __('A date with no rate of its own — a weekend, a market holiday, or a date still in the future — simply uses the most recent rate on or before it: your latest manual rate if you have one, otherwise the latest fetched rate. You are not asked to confirm it. Because a manual rate always comes first, an older manual rate keeps winning over newer fetched rates until you enter a more recent one. The app stops only when there is no rate at all on or before the date and the one-time fetch comes back empty too — for example, on a self-hosted server with automatic rates switched off. Then a form’s Exchange rate box comes up empty, and the transaction saves once you type a rate. A transaction saved without a form, such as one created through the API or from a recurring template, is refused when it posts with the message “No exchange rate available for USD→CAD on or before <date>.”, and a revaluation reports “Missing a closing rate — enter a manual rate for that date first.” For those, enter a manual rate for that date under Exchange rates and try again.') }}
+            {{ __('The same happens when the rate service can’t be reached.') }}
         </x-docs.callout>
 
         {{-- ──────────────────────── Foreign documents ──────────────────────── --}}
@@ -200,6 +201,10 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
 
         <flux:text>
             {{ __('Paying a foreign vendor bill works the same way in reverse: the payable is cleared at each bill’s locked rate, the bank is credited at the payment’s own rate, and the difference lands in Exchange Gain or Loss. A cross-currency transfer between two of your own accounts books its spread there too. A sales receipt never produces a gain or loss, because the sale and the cash settle at the same moment.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('A payment that arrived before its invoice or bill works the same way once you apply it, or once Auto-apply customer credits on invoice post does: the receivable or payable comes off at the document’s rate, and the difference posts to Exchange Gain or Loss in the payment’s own entry. Auto-apply leaves a payment dated in a closed period on the customer’s account, unless it has the same rate as the invoice. When you pay an invoice or bill in parts, the last payment clears it to the cent.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('Settling a foreign balance by cheque') }}">
@@ -273,6 +278,14 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
         <x-docs.callout type="note">
             {{ __('Revaluation restates open foreign balances at the closing rate and posts the difference as an unrealized gain or loss to the Unrealized Gain or Loss account, in a journal entry titled “Home currency adjustment” for the As of date. A second entry dated the next day reverses it automatically, so the adjustment never compounds into the new period or double-counts with the realized gain or loss booked when the balance eventually settles. If every balance already matches the closing rates, nothing posts and the page tells you so. A given date can only be revalued once.') }}
         </x-docs.callout>
+
+        <flux:text>
+            {{ __('Revaluation also clears what settled balances left behind: home-currency cents still on a foreign bank or credit-card account, or on one customer’s or vendor’s balance, that is at zero in its own currency. These go to Exchange Gain or Loss in the same entry and are not reversed. A customer or vendor who still had an invoice or bill to settle on the As of date is estimated like any other open balance, even if it has been settled since. An amount recorded without its foreign amount, such as a cheque in home currency, is left as it is, because it may be a real balance. Only a journal entry that took off part of what a settled customer or vendor had left doesn’t stand in the way: the rest is cleared.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('If the As of date is in a closed period, the page says so. Someone allowed to change a closed period can confirm and run it anyway, as on any other form.') }}
+        </flux:text>
 
         <flux:text>
             {{ __('Each run is listed in the history table below the form: the As of date, the rates it used (one badge per currency), and the number of the entry it created. The closing rate for each currency is found the same way as any other rate — your latest manual rate on or before the As of date, otherwise the latest fetched rate on or before it — and the app asks for one only when it finds none. So a run for a date that hasn’t arrived yet (the default As of date, the last day of the current month, usually hasn’t) quietly uses the most recent rate on file, typically today’s, and an older manual rate beats a newer fetched one. Because a date can only be revalued once, wait until the period has ended, or enter the closing rate for the As of date under Exchange rates first, and check the Rates used badges afterward.') }}

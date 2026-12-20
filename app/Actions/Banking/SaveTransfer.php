@@ -4,8 +4,10 @@ namespace App\Actions\Banking;
 
 use App\Enums\TransferStatus;
 use App\Exceptions\Posting\PostingValidationException;
+use App\Models\Account;
 use App\Models\Transfer;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\TransferPoster;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -14,9 +16,9 @@ use Illuminate\Support\Facades\DB;
  * TransferPoster.
  *
  * A transfer moves money from one account to another. For a same-currency move
- * from_amount_cents and to_amount_cents are equal; for a cross-currency move each
- * amount is expressed in its own account's currency and TransferPoster plugs the
- * home-value spread to the Exchange Gain/Loss account.
+ * from_amount_cents and to_amount_cents must be equal, or it is refused; for a
+ * cross-currency move each amount is expressed in its own account's currency and
+ * TransferPoster plugs the home-value spread to the Exchange Gain/Loss account.
  *
  * Only draft transfers may be edited; TransferPoster has no repost path, so a
  * posted transfer must be voided and recreated.
@@ -32,7 +34,10 @@ use Illuminate\Support\Facades\DB;
  */
 final class SaveTransfer
 {
-    public function __construct(protected DocumentNumberGenerator $numbers) {}
+    public function __construct(
+        protected DocumentNumberGenerator $numbers,
+        protected TransferPoster $poster,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -55,6 +60,9 @@ final class SaveTransfer
             if ($fromAmount <= 0 || $toAmount <= 0) {
                 throw new PostingValidationException('Transfer amounts must be greater than zero.');
             }
+
+            $currencies = Account::query()->withTrashed()->whereKey([$fromAccountId, $toAccountId])->pluck('currency_code', 'id');
+            $this->poster->ensureAmountsAgree($company, $currencies[$fromAccountId] ?? null, $currencies[$toAccountId] ?? null, $fromAmount, $toAmount);
 
             $header = [
                 'from_account_id' => $fromAccountId,
