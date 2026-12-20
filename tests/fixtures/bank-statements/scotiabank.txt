@@ -1,0 +1,10 @@
+Account statement from January 1, 2026 to January 31, 2026
+
+Date    Transactions                       withdrawn ($)  deposited ($)  Balance ($)
+Jan 1   Opening Balance                                                    1,000.00
+Jan 5   Point of sale purchase                      4.50
+        BLUE CAFE VANCOUVER BC
+Jan 5   Deposit NORTH STUDIO                                   20.00       1,015.50
+Jan 6   Service charge                              2.00                   1,013.50
+Jan 12  Cheque 104                                650.00                     363.50
+Jan 31  Closing Balance                                                     $363.50

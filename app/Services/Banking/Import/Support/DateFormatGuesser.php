@@ -10,11 +10,6 @@ namespace App\Services\Banking\Import\Support;
  */
 final class DateFormatGuesser
 {
-    /** Formats that can only be read one way, most specific first. */
-    private const CANDIDATES = [
-        'Y-m-d', 'Y/m/d', 'd M Y', 'd-M-Y', 'd M, Y', 'M d, Y', 'M d Y', 'Y.m.d', 'Ymd', 'd M y', 'd-M-y',
-    ];
-
     /**
      * @param  list<string>  $samples
      * @return array{format: string, ambiguous: bool}
@@ -29,7 +24,7 @@ final class DateFormatGuesser
         $best = 'Y-m-d';
         $bestHits = 0;
 
-        foreach ([...self::CANDIDATES, ...self::numericCandidates($dayFirst)] as $format) {
+        foreach ([...StatementDateParser::UNAMBIGUOUS, ...self::numericCandidates($dayFirst), ...StatementDateParser::WITHOUT_YEAR] as $format) {
             $hits = self::hits($samples, $format);
 
             if ($hits > $bestHits) {
@@ -80,7 +75,7 @@ final class DateFormatGuesser
     {
         return count(array_filter(
             $samples,
-            static fn (string $sample): bool => StatementDateParser::inFormat($sample, $format) !== null,
+            static fn (string $sample): bool => StatementDateParser::fits($sample, $format),
         ));
     }
 

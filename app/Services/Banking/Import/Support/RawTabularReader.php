@@ -16,6 +16,9 @@ use RuntimeException;
  * are sniffed (comma / semicolon / tab / pipe) and its encoding is brought to UTF-8;
  * Excel is read via openspout. Each row comes with its number in the file, and the
  * rows with more filled cells than headers are named: something in them is out of place.
+ *
+ * Some banks (TD, for one) export no headings at all. Their columns get generated
+ * names, and the first line is a row like any other.
  */
 final class RawTabularReader
 {
@@ -33,8 +36,13 @@ final class RawTabularReader
         }
 
         $headerRow = array_key_first($matrix);
-        $headers = $this->normaliseHeaders($matrix[$headerRow]);
-        unset($matrix[$headerRow]);
+
+        if ($this->isTransaction($matrix[$headerRow])) {
+            $headers = $this->normaliseHeaders(array_fill(0, $this->usualWidth($matrix), ''));
+        } else {
+            $headers = $this->normaliseHeaders($matrix[$headerRow]);
+            unset($matrix[$headerRow]);
+        }
 
         $rows = [];
         $numbers = [];
@@ -52,6 +60,35 @@ final class RawTabularReader
         }
 
         return ['headers' => $headers, 'rows' => $rows, 'numbers' => $numbers, 'tooWide' => $tooWide];
+    }
+
+    /**
+     * Whether the cells are a transaction rather than headings: a date, and an
+     * amount beside it.
+     *
+     * @param  list<string>  $cells
+     */
+    private function isTransaction(array $cells): bool
+    {
+        $others = array_filter($cells, static fn (string $cell): bool => ! StatementDateParser::looksLikeDate($cell));
+
+        return count($others) < count($cells) && array_any(
+            $others,
+            static fn (string $cell): bool => AmountParser::toCents($cell) !== null || AmountParser::toCents($cell, ',') !== null,
+        );
+    }
+
+    /**
+     * The number of cells most rows have.
+     *
+     * @param  non-empty-array<int, list<string>>  $matrix
+     */
+    private function usualWidth(array $matrix): int
+    {
+        $widths = array_count_values(array_map(count(...), $matrix));
+        arsort($widths);
+
+        return array_key_first($widths);
     }
 
     /**

@@ -16,6 +16,7 @@ use App\Services\Banking\Import\Support\AmountParser;
 use App\Services\Banking\Import\Support\DateFormatGuesser;
 use App\Services\Banking\Import\Support\NumberFormatGuesser;
 use App\Services\Banking\Import\Support\RawTabularReader;
+use App\Services\Banking\Import\Support\RowAmounts;
 use App\Services\Banking\Import\Support\RunningBalance;
 use App\Services\Banking\Import\Support\StatementDateParser;
 use App\Services\Banking\Import\Support\SummaryRow;
@@ -77,6 +78,8 @@ final class TabularStatementParser implements StatementParser
         // leaves a column without a heading.
         $strayCells = count(array_filter($file['tooWide'])) * 2 < count($rows);
 
+        $amounts = new RowAmounts($mapping, $rows);
+        $closing = $this->closingDate($rows, $mapping, $options->dayFirst);
         $transactions = [];
         $unread = [];
         $skipped = 0;
@@ -84,7 +87,7 @@ final class TabularStatementParser implements StatementParser
         foreach ($rows as $i => $row) {
             $read = $strayCells && $file['tooWide'][$i]
                 ? StatementRowProblem::Columns
-                : $this->readRow($row, $mapping);
+                : $this->readRow($row, $mapping, $amounts, $closing);
 
             if ($read instanceof ParsedTransaction) {
                 $transactions[] = $read;
@@ -116,6 +119,7 @@ final class TabularStatementParser implements StatementParser
                 'decimal_separator' => $mapping->decimalSeparator,
                 'amount_mode' => $mapping->amountMode,
                 'flip_sign' => $mapping->flipSign,
+                'direction_column' => $mapping->directionColumn,
                 'rows_skipped' => $skipped,
                 'ai_used' => false,
             ],
@@ -123,7 +127,75 @@ final class TabularStatementParser implements StatementParser
             dateOrderUnclear: $dates['ambiguous'],
             numberFormatUnclear: $numbers['ambiguous'],
             betterMapping: $this->betterMapping($mapping, $unread, $dates['format'], $numbers['decimalSeparator']),
+            signUnclear: $this->detector->signIsUnclear($rows, $mapping),
+            directionColumn: $this->detector->directionColumn($headers, $rows, $mapping),
+            closingDateGuess: $closing === null ? $this->closingDateGuess($rows, $mapping) : null,
         );
+    }
+
+    /**
+     * The statement's last day, which gives the dates without a year theirs: the one
+     * the person entered, or the last full date in the file (a posting date beside
+     * the transaction's, say). Null when it isn't needed or nothing tells.
+     *
+     * @param  list<array<string, ?string>>  $rows
+     */
+    private function closingDate(array $rows, ColumnMapping $mapping, bool $dayFirst): ?CarbonImmutable
+    {
+        if ($mapping->closingDate !== null) {
+            return StatementDateParser::inFormat($mapping->closingDate, 'Y-m-d');
+        }
+
+        if (! $this->lacksYears($rows, $mapping)) {
+            return null;
+        }
+
+        $last = null;
+
+        foreach (array_keys($rows[0]) as $column) {
+            $values = $this->detector->values($rows, [$column]);
+            $format = DateFormatGuesser::guess($values, $dayFirst)['format'];
+            $dates = array_filter(array_map(static fn (string $value): ?CarbonImmutable => StatementDateParser::parse($value, $format), $values));
+
+            // A stray reference number may read like a date; a column of dates is one.
+            if ($dates !== [] && ($column === $mapping->dateColumn || count($dates) * 2 > count($values))) {
+                $last = max([...$dates, ...($last !== null ? [$last] : [])]);
+            }
+        }
+
+        return $last;
+    }
+
+    /**
+     * @param  list<array<string, ?string>>  $rows
+     */
+    private function lacksYears(array $rows, ColumnMapping $mapping): bool
+    {
+        return array_any(
+            $this->detector->values($rows, [$mapping->dateColumn]),
+            static fn (string $value): bool => StatementDateParser::dayWithoutYear($value) !== null,
+        );
+    }
+
+    /**
+     * The last day of the rows if the statement is the most recent one it can be, to
+     * start the question from.
+     *
+     * @param  list<array<string, ?string>>  $rows
+     */
+    private function closingDateGuess(array $rows, ColumnMapping $mapping): ?CarbonImmutable
+    {
+        $today = CarbonImmutable::today();
+        $dates = [];
+
+        foreach ($this->detector->values($rows, [$mapping->dateColumn]) as $value) {
+            $day = StatementDateParser::dayWithoutYear($value);
+            $dates[] = $day !== null ? StatementDateParser::lastBefore($day['month'], $day['day'], $today) : null;
+        }
+
+        $dates = array_filter($dates);
+
+        return $dates === [] ? null : max($dates);
     }
 
     /**
@@ -132,10 +204,10 @@ final class TabularStatementParser implements StatementParser
      *
      * @param  array<string, ?string>  $row
      */
-    private function readRow(array $row, ColumnMapping $mapping): ParsedTransaction|StatementRowProblem|null
+    private function readRow(array $row, ColumnMapping $mapping, RowAmounts $amounts, ?CarbonImmutable $closing): ParsedTransaction|StatementRowProblem|null
     {
         $dateText = trim((string) ($row[$mapping->dateColumn] ?? ''));
-        $date = StatementDateParser::parse($dateText, $mapping->dateFormat);
+        $date = StatementDateParser::parse($dateText, $mapping->dateFormat, $closing);
         $hasAmount = $this->amountText($row, $mapping) !== '';
         $looksDated = $date !== null || StatementDateParser::looksLikeDate($dateText);
 
@@ -151,6 +223,12 @@ final class TabularStatementParser implements StatementParser
             }
         }
 
+        $description = $this->rowDescription($row, $mapping);
+
+        if (SummaryRow::isOnlyBalance($description)) {
+            return null;
+        }
+
         if ($date === null) {
             return $dateText === '' ? StatementRowProblem::MissingDate : StatementRowProblem::Date;
         }
@@ -159,10 +237,10 @@ final class TabularStatementParser implements StatementParser
             return StatementRowProblem::MissingAmount;
         }
 
-        $amount = $this->rowAmount($row, $mapping);
+        $amount = $amounts->read($row);
 
-        if ($amount === null) {
-            return StatementRowProblem::Amount;
+        if ($amount instanceof StatementRowProblem) {
+            return $amount;
         }
 
         $check = $mapping->checkNumberColumn !== null ? ($row[$mapping->checkNumberColumn] ?? null) : null;
@@ -170,54 +248,20 @@ final class TabularStatementParser implements StatementParser
             ? AmountParser::toCents($row[$mapping->balanceColumn] ?? null, $mapping->decimalSeparator)
             : null;
 
+        // "Total" is a filling station as well: a running balance of its own makes
+        // the row a transaction.
+        if ($balance === null && SummaryRow::mayBeTotal($description)) {
+            return StatementRowProblem::MaybeTotal;
+        }
+
         return new ParsedTransaction(
             date: $date,
             amountCents: $amount,
-            description: $this->rowDescription($row, $mapping),
+            description: $description,
             checkNumber: $check !== null ? trim($check) : null,
             balanceCents: $balance,
             raw: $row,
         );
-    }
-
-    /**
-     * The signed amount, or null when a filled cell can't be read: reading the
-     * other column alone would book half of the row.
-     *
-     * @param  array<string, ?string>  $row
-     */
-    private function rowAmount(array $row, ColumnMapping $mapping): ?int
-    {
-        if ($mapping->amountMode === 'debit_credit') {
-            $out = $this->columnCents($row, $mapping->debitColumn, $mapping);
-            $in = $this->columnCents($row, $mapping->creditColumn, $mapping);
-
-            // Statement "credit"/"deposit" = money in = a debit to the asset bank (+).
-            return $out === null || $in === null ? null : abs($in) - abs($out);
-        }
-
-        $value = $row[$mapping->amountColumn] ?? null;
-        $amount = AmountParser::toCents($value, $mapping->decimalSeparator);
-
-        if ($amount === null) {
-            return null;
-        }
-
-        // "45.00CR" is a credit in a file that counts charges as positive, too.
-        return $mapping->flipSign && ! AmountParser::isMarked($value) ? -$amount : $amount;
-    }
-
-    /**
-     * One side of a debit/credit pair: 0 when its cell is blank, null when it
-     * can't be read.
-     *
-     * @param  array<string, ?string>  $row
-     */
-    private function columnCents(array $row, ?string $column, ColumnMapping $mapping): ?int
-    {
-        $value = $column !== null ? ($row[$column] ?? null) : null;
-
-        return AmountParser::isBlank($value) ? 0 : AmountParser::toCents($value, $mapping->decimalSeparator);
     }
 
     /**

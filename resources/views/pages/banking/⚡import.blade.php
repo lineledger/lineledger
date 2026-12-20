@@ -39,8 +39,10 @@ use App\Support\Database\OrganizationTurn;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -223,7 +225,10 @@ new #[Title('Import statement')] class extends Component {
     #[Computed]
     public function import(): ?BankStatementImport
     {
-        return $this->importId ? BankStatementImport::with(['lines.suggestedAccount', 'lines.suggestedBill'])->find($this->importId) : null;
+        // The lines stay in the file's order; without one the database picks its own.
+        return $this->importId
+            ? BankStatementImport::with(['lines' => fn ($query) => $query->orderBy('id'), 'lines.suggestedAccount', 'lines.suggestedBill'])->find($this->importId)
+            : null;
     }
 
     /**
@@ -352,11 +357,13 @@ new #[Title('Import statement')] class extends Component {
                 'dateColumn' => $suggested['dateColumn'] ?? ($headers[0] ?? ''),
                 'descriptionColumn' => $suggested['descriptionColumns'][0] ?? '',
                 'amountColumn' => $suggested['amountColumn'] ?? '',
+                'directionColumn' => $suggested['directionColumn'] ?? '',
                 'debitColumn' => $suggested['debitColumn'] ?? '',
                 'creditColumn' => $suggested['creditColumn'] ?? '',
                 'balanceColumn' => $suggested['balanceColumn'] ?? '',
                 'dateFormat' => $suggested['dateFormat'] ?? 'Y-m-d',
                 'decimalSeparator' => $suggested['decimalSeparator'] ?? '.',
+                'closingDate' => $suggested['closingDate'] ?? '',
                 'flipSign' => ($suggested['flipSign'] ?? false) ? '1' : '0',
             ];
         }
@@ -366,6 +373,7 @@ new #[Title('Import statement')] class extends Component {
             'dateColumn' => $headers[0] ?? '',
             'descriptionColumn' => $headers[1] ?? '',
             'amountColumn' => '',
+            'directionColumn' => '',
             'debitColumn' => '',
             'creditColumn' => '',
             'balanceColumn' => '',
@@ -383,17 +391,29 @@ new #[Title('Import statement')] class extends Component {
             return;
         }
 
+        $asksClosingDate = (bool) ($import->parse_meta['confirm_closing_date'] ?? false);
+
+        if ($asksClosingDate) {
+            $this->validate(
+                ['mapping.closingDate' => ['required', 'date_format:Y-m-d']],
+                [],
+                ['mapping.closingDate' => __('last day of the statement')],
+            );
+        }
+
         $mapping = [
             'amountMode' => $this->mapping['amountMode'] ?? 'single',
             'dateColumn' => $this->mapping['dateColumn'] ?: null,
             'descriptionColumns' => array_values(array_filter([$this->mapping['descriptionColumn'] ?? null])),
             'amountColumn' => $this->mapping['amountColumn'] ?: null,
+            'directionColumn' => ($this->mapping['directionColumn'] ?? '') ?: null,
             'debitColumn' => $this->mapping['debitColumn'] ?: null,
             'creditColumn' => $this->mapping['creditColumn'] ?: null,
             'balanceColumn' => $this->mapping['balanceColumn'] ?: null,
             'dateFormat' => $this->mapping['dateFormat'] ?: 'Y-m-d',
             'decimalSeparator' => $this->mapping['decimalSeparator'] ?: '.',
             'flipSign' => (bool) ($this->mapping['flipSign'] ?? false),
+            'closingDate' => $asksClosingDate ? $this->mapping['closingDate'] : null,
         ];
 
         // Keep what the detector found that the form doesn't show (a cheque
@@ -445,11 +465,37 @@ new #[Title('Import statement')] class extends Component {
             'name' => trim($this->profileName),
             'source_format' => $import->source_format->value,
             // The person saw and accepted the date format, day and month order included.
-            'mapping' => [...$mapping, 'dateFormatConfirmed' => true],
+            // The last day is this statement's alone.
+            'mapping' => [...Arr::except($mapping, 'closingDate'), 'dateFormatConfirmed' => true],
             'header_signature' => $headerSignature,
             'last_used_at' => now(),
             'created_by_user_id' => $profile->created_by_user_id ?? Auth::id(),
         ])->save();
+    }
+
+    /**
+     * The file's columns for the mapping step. One without a heading goes by its
+     * number and the first thing in it.
+     *
+     * @return array<string, string> column => label
+     */
+    #[Computed]
+    public function columnOptions(): array
+    {
+        $meta = $this->import?->parse_meta ?? [];
+        $rows = collect($meta['sample_rows'] ?? []);
+
+        return collect($meta['headers'] ?? [])
+            ->mapWithKeys(function (string $header) use ($rows): array {
+                $sample = $rows->pluck($header)->first(fn (?string $value): bool => filled($value));
+
+                return [$header => match (true) {
+                    preg_match('/^column_(\d+)$/', $header, $m) !== 1 => $header,
+                    $sample === null => __('Column :number (empty)', ['number' => $m[1]]),
+                    default => __('Column :number (:example)', ['number' => $m[1], 'example' => Str::limit($sample, 30)]),
+                }];
+            })
+            ->all();
     }
 
     /**
@@ -1385,7 +1431,6 @@ new #[Title('Import statement')] class extends Component {
         </div>
     @elseif ($import->status === \App\Enums\BankStatementImportStatus::NeedsMapping)
         {{-- STEP 2 — column mapping --}}
-        @php $headers = $import->parse_meta['headers'] ?? []; @endphp
         <div class="max-w-3xl space-y-5 rounded-lg border border-border bg-card p-6">
             <div>
                 <flux:heading size="lg">{{ __('Map your columns') }}</flux:heading>
@@ -1410,32 +1455,36 @@ new #[Title('Import statement')] class extends Component {
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <flux:select wire:model="mapping.dateColumn" :label="__('Date column')">
-                    @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                    @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                 </flux:select>
                 <flux:select wire:model="mapping.descriptionColumn" :label="__('Description column')">
                     <flux:select.option value="">—</flux:select.option>
-                    @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                    @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                 </flux:select>
 
                 @if (($mapping['amountMode'] ?? 'single') === 'single')
                     <flux:select wire:model="mapping.amountColumn" :label="__('Amount column')">
                         <flux:select.option value="">—</flux:select.option>
-                        @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                        @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
+                    </flux:select>
+                    <flux:select wire:model.live="mapping.directionColumn" :label="__('Debit or credit column (optional)')" :description="__('For a file that shows every amount without a minus and says debit or credit beside it.')" data-test="direction-column">
+                        <flux:select.option value="">—</flux:select.option>
+                        @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                     </flux:select>
                 @else
                     <flux:select wire:model="mapping.debitColumn" :label="__('Money out (debit)')">
                         <flux:select.option value="">—</flux:select.option>
-                        @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                        @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                     </flux:select>
                     <flux:select wire:model="mapping.creditColumn" :label="__('Money in (credit)')">
                         <flux:select.option value="">—</flux:select.option>
-                        @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                        @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                     </flux:select>
                 @endif
 
                 <flux:select wire:model="mapping.balanceColumn" :label="__('Running balance (optional)')">
                     <flux:select.option value="">—</flux:select.option>
-                    @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                    @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                 </flux:select>
                 @if ($this->dateOrderChoices === [])
                     <flux:select wire:model="mapping.dateFormat" :label="__('Date format')">
@@ -1443,6 +1492,9 @@ new #[Title('Import statement')] class extends Component {
                             <flux:select.option :value="$format">{{ $example }}</flux:select.option>
                         @endforeach
                     </flux:select>
+                @endif
+                @if ($import->parse_meta['confirm_closing_date'] ?? false)
+                    <flux:input type="date" wire:model="mapping.closingDate" :label="__('Last day of the statement')" :description="__('The dates in this file have no year. The last day tells us which one each belongs to.')" data-test="closing-date" />
                 @endif
                 <flux:select wire:model="mapping.decimalSeparator" :label="__('Number format')" :description="($import->parse_meta['confirm_number_format'] ?? false) ? __('An amount such as 1.250 in this file could be 1,250 or 1.25. Choose how the file writes its amounts.') : null" data-test="number-format">
                     <flux:select.option value=".">1,234.56</flux:select.option>
@@ -1466,7 +1518,14 @@ new #[Title('Import statement')] class extends Component {
                 </div>
             @endif
 
-            @if (($mapping['amountMode'] ?? 'single') === 'single' && ($import->parse_meta['confirm_card_sign'] ?? false))
+            @if (($mapping['amountMode'] ?? 'single') === 'single' && ($import->parse_meta['confirm_sign'] ?? false))
+                <flux:callout variant="warning" icon="exclamation-triangle" data-test="sign-question">
+                    <flux:callout.heading>{{ __('Which amounts are money in?') }}</flux:callout.heading>
+                    <flux:callout.text>{{ __('This file doesn’t show it in one clear way. If a column says debit or credit, choose it above. If there isn’t one and money out has no minus, download another format from your bank, such as OFX.') }}</flux:callout.text>
+                </flux:callout>
+            @endif
+
+            @if (($mapping['amountMode'] ?? 'single') === 'single' && ($mapping['directionColumn'] ?? '') === '' && ($import->parse_meta['confirm_card_sign'] ?? false))
                 @php $sampleRows = array_slice($import->parse_meta['sample_rows'] ?? [], 0, 5); @endphp
                 <div class="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/40" data-test="card-sign-question">
                     <flux:heading>{{ __('How does this file show card charges?') }}</flux:heading>
@@ -1491,7 +1550,7 @@ new #[Title('Import statement')] class extends Component {
                         <flux:radio value="0" :label="__('Charges are negative, payments are positive')" data-test="card-sign-charges-negative" />
                     </flux:radio.group>
                 </div>
-            @elseif (($mapping['amountMode'] ?? 'single') === 'single')
+            @elseif (($mapping['amountMode'] ?? 'single') === 'single' && ($mapping['directionColumn'] ?? '') === '')
                 <flux:checkbox wire:model="mapping.flipSign" :label="__('This column is positive for withdrawals (flip the sign)')" />
             @endif
 
@@ -1528,6 +1587,19 @@ new #[Title('Import statement')] class extends Component {
                     {{ $assumedOrder === 'dmy'
                         ? __('Every date in this PDF could be read either way. We read them day first, the order your organization’s country uses.')
                         : __('Every date in this PDF could be read either way. We read them month first, the order your organization’s country uses.') }}
+                    {{ __('If they are wrong, discard this import and upload a CSV export instead, where you can choose.') }}
+                </flux:callout.text>
+            </flux:callout>
+        @endif
+
+        @if (($import->parse_meta['year_assumed'] ?? false) && $import->statement_begin_date && $import->statement_end_date)
+            <flux:callout variant="warning" icon="calendar" class="mb-4" data-test="year-assumed">
+                <flux:callout.heading>{{ __('Check the year') }}</flux:callout.heading>
+                <flux:callout.text>
+                    {{ __('The dates in this PDF have no year. We read them as :from to :to.', [
+                        'from' => $import->statement_begin_date->locale(app()->getLocale())->isoFormat('LL'),
+                        'to' => $import->statement_end_date->locale(app()->getLocale())->isoFormat('LL'),
+                    ]) }}
                     {{ __('If they are wrong, discard this import and upload a CSV export instead, where you can choose.') }}
                 </flux:callout.text>
             </flux:callout>

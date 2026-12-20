@@ -63,8 +63,9 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         <p><strong>{{ __('To map a statement’s columns:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Under Amount columns, choose One signed amount or Separate money in / out.') }}</li>
-            <li>{{ __('Pick the Date column and the Description column.') }}</li>
+            <li>{{ __('Pick the Date column and the Description column.') }} {{ __('If the file has no headings, each column shows its first value so you can tell them apart.') }}</li>
             <li>{{ __('Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.') }}</li>
+            <li>{{ __('If every amount is written without a minus and another column says debit or credit, pick that one as the Debit or credit column.') }}</li>
             <li>{{ __('Set the Date format and the Number format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.') }}</li>
             <li>{{ __('Optionally tick Remember this mapping, name it (for example “BMO Chequing CSV”), and select Apply mapping.') }}</li>
         </ol>
@@ -77,6 +78,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('When the app asks although it found the columns') }}">
             {{ __('Some things a file doesn’t say, so the app asks instead of guessing: whether a credit card file shows charges as positive or negative, whether dates such as 03/04/2026 are day first or month first when no date in the file settles it, and whether 1.250 is 1,250 or 1.25. The answer it starts with comes from your organization’s country and the file’s running balance. Leave Remember this mapping ticked and it asks once per bank format. A PDF has no mapping step: the review screen tells you when its dates could be read both ways.') }}
+            {{ __('When the dates have no year, enter the last day of the statement. That is asked for every file, since it changes each time.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Rows the app can’t read') }}">
@@ -131,6 +133,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Reading a PDF statement') }}">
             {{ __('PDF statements are supported, but they need a little more from the server. When the poppler toolkit is installed the app uses it to read the PDF’s layout accurately; otherwise it falls back to a pure-PHP reader. When your server cannot read a PDF’s transactions itself — a secured or scanned (image-only) file, or a layout it does not recognise — what happens next depends on the AI assist. With it on, the whole PDF goes to the AI service to read (see the note above). With it off, or when the AI cannot read the file either, the import stops with a “We could not read this statement” message that says why; for a secured or scanned file with the AI assist off, it suggests enabling AI extraction — something only the person who runs your server can do — or uploading the CSV or OFX export instead. The file is read the moment you upload it, so nothing waits on a background worker.') }}
+            {{ __('When the statement prints a running balance, each row is checked against it, also when the balance is printed once a day. A row that doesn’t add up, or that nothing shows to be money in or money out, is listed for you to check instead of imported.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Bank rules ───────────────────────── --}}

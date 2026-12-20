@@ -15,6 +15,7 @@ enum StatementRowProblem: string
     case Columns = 'columns';
     case Balance = 'balance';
     case MaybeTotal = 'maybe_total';
+    case Direction = 'direction';
 
     public function label(): string
     {
@@ -26,6 +27,7 @@ enum StatementRowProblem: string
             self::Columns => __('The row has more columns than the headings.'),
             self::Balance => __('The amount doesn’t agree with the running balance.'),
             self::MaybeTotal => __('The row may be a total rather than a transaction.'),
+            self::Direction => __('The row doesn’t say whether it is money in or money out.'),
         };
     }
 }
