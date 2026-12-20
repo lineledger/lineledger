@@ -155,6 +155,8 @@ it('takes a line of tax only, as a customs broker bills', function () {
 });
 
 it('refuses what it could not keep or post, naming the field', function (array $line, string $field, string $message) {
+    // A tax code of this organization: ids are not reset between tests on MySQL.
+    $line = array_map(fn ($value) => $value === 'gst' ? $this->gst->id : $value, $line);
     $response = $this->postJson('/api/v1/bills', discountTaxApiBill($line), $this->key)->assertStatus(422);
 
     expect($response->json('errors'))->toHaveKey("lines.0.{$field}")
@@ -165,7 +167,7 @@ it('refuses what it could not keep or post, naming the field', function (array $
     'a percentage above 100' => [['line_discount_pct' => '101'], 'line_discount_pct', 'between 0 and 100'],
     'a discount too large to store' => [['quantity' => '100', 'unit_price_cents' => 999999999, 'line_discount_pct' => '50'], 'line_discount_pct', 'the most a line\'s discount can be'],
     'tax with no tax code' => [['tax_override_cents' => 500], 'tax_override_cents', 'needs its tax code'],
-    'a second tax with no second tax code' => [['tax_code_id' => 1, 'secondary_tax_override_cents' => 500], 'secondary_tax_override_cents', 'needs its tax code'],
+    'a second tax with no second tax code' => [['tax_code_id' => 'gst', 'secondary_tax_override_cents' => 500], 'secondary_tax_override_cents', 'needs its tax code'],
     'negative tax' => [['tax_override_cents' => -1], 'tax_override_cents', 'at least 0'],
 ]);
 
