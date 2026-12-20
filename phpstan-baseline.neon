@@ -1418,12 +1418,6 @@ parameters:
 			path: app/Services/OpeningBalances/OpeningBalanceStatusBuilder.php
 
 		-
-			message: '#^Parameter \#1 \$array \(list\<array\{code\: string, name\: string, amount_cents\: int, reduces_taxable\: bool, liability_account_id\: int\<0, max\>\|null, t4_box\: string\|null\}\>\) of array_values is already a list, call has no effect\.$#'
-			identifier: arrayValues.list
-			count: 1
-			path: app/Services/Payroll/CalculatePayRun.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
 			identifier: property.notFound
 			count: 1

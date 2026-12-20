@@ -24,6 +24,8 @@ final readonly class YtdTotals
         // Bonus-method taxable income already paid this year — positions a
         // later bonus's annual-tax delta in the right bracket.
         public int $bonusTaxableCents = 0,
+        // The same for provincial tax; null means the federal figure.
+        public ?int $provincialBonusTaxableCents = null,
     ) {}
 
     public static function none(): self
@@ -38,7 +40,7 @@ final readonly class YtdTotals
      */
     public function fingerprint(): string
     {
-        return hash('sha256', implode('|', [
+        $totals = [
             $this->pensionableCents,
             $this->insurableCents,
             $this->cppEmployeeCents,
@@ -49,6 +51,13 @@ final readonly class YtdTotals
             $this->qpipEmployeeCents,
             $this->qpipInsurableCents,
             $this->bonusTaxableCents,
-        ]));
+        ];
+
+        // Only when it differs, so fingerprints stored before it existed still match.
+        if ($this->provincialBonusTaxableCents !== null && $this->provincialBonusTaxableCents !== $this->bonusTaxableCents) {
+            $totals[] = $this->provincialBonusTaxableCents;
+        }
+
+        return hash('sha256', implode('|', $totals));
     }
 }

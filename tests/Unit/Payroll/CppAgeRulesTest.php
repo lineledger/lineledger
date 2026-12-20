@@ -75,7 +75,7 @@ it('stops CPP from the month after a CPT30 election is filed', function () {
 });
 
 it('keeps QPP running past 70 and ignores a CPT30 election for Quebec', function () {
-    // QPP has no upper-age stop and no CPT30 equivalent.
+    // QPP runs to the end of the year the employee turns 72; CPT30 is a CPP form.
     $over70 = ageEngine()->compute(ageContext('QC', '2025-04-15', ['dob' => '1955-03-10']), ageEarnings(200000), YtdTotals::none());
     $withCpt30 = ageEngine()->compute(ageContext('QC', '2025-03-15', ['dob' => '1957-01-01', 'cpt30' => '2025-02-10']), ageEarnings(200000), YtdTotals::none());
 
@@ -89,4 +89,33 @@ it('does not deduct QPP before the month after a Quebec employee turns 18', func
 
     expect($before->qppEmployeeCents)->toBe(0)
         ->and($after->qppEmployeeCents)->toBeGreaterThan(0);
+});
+
+it('stops QPP from January 1 of the year after a Quebec employee turns 72', function (string $dob, string $payDate, bool $deducted) {
+    // TP-1015.G-V, 4.5.5: "You must withhold QPP contributions until December 31 of
+    // the year in which an employee turns 72. Stop withholding employee QPP
+    // contributions as of January 1 of the year following".
+    $r = ageEngine()->compute(ageContext('QC', $payDate, ['dob' => $dob]), ageEarnings(200000), YtdTotals::none());
+
+    expect($r->qppEmployeeCents > 0)->toBe($deducted)
+        ->and($r->qppEmployerCents)->toBe($r->qppEmployeeCents)
+        ->and($r->taxablePensionableUsedCents > 0)->toBe($deducted)
+        // EI and QPIP have no age limit.
+        ->and($r->eiEmployeeCents)->toBeGreaterThan(0)
+        ->and($r->qpipEmployeeCents)->toBeGreaterThan(0);
+})->with([
+    'the last pay of the year they turn 72' => ['1954-01-02', '2026-12-31', true],
+    'the first pay of the next year' => ['1954-01-02', '2027-01-01', false],
+    'a December birthday' => ['1953-12-31', '2026-01-02', false],
+    'several years on' => ['1951-05-10', '2026-03-20', false],
+    'the 2025 tables' => ['1952-06-01', '2025-01-03', false],
+]);
+
+it('doesn’t apply the Quebec age to CPP, or the CPP age to QPP', function () {
+    $born = ['dob' => '1955-03-10']; // 71 in 2026
+    $cpp = ageEngine()->compute(ageContext('AB', '2026-04-15', $born), ageEarnings(200000), YtdTotals::none());
+    $qpp = ageEngine()->compute(ageContext('QC', '2026-04-15', $born), ageEarnings(200000), YtdTotals::none());
+
+    expect($cpp->cppEmployeeCents)->toBe(0)
+        ->and($qpp->qppEmployeeCents)->toBeGreaterThan(0);
 });

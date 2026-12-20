@@ -201,7 +201,11 @@ class PayrollYtdService
 
         $this->countingRuns($bonus, 'pr', $payDate, $payRunId, $includeCalculated);
 
-        $ytdBonus = (int) $bonus->sum('e.amount_cents');
+        // Rows calculated before the two tax flags were stored count for both taxes.
+        $ytdBonus = $bonus->selectRaw('
+            COALESCE(SUM(CASE WHEN COALESCE(e.taxable_federal, 1) = 1 THEN e.amount_cents ELSE 0 END), 0) AS federal,
+            COALESCE(SUM(CASE WHEN COALESCE(e.taxable_provincial, 1) = 1 THEN e.amount_cents ELSE 0 END), 0) AS provincial
+        ')->first();
 
         // Mid-year opening balances seeded at onboarding count toward the caps,
         // but only for the tax year they belong to — a prior-year opening must not
@@ -233,7 +237,8 @@ class PayrollYtdService
             qpp2EmployeeCents: (int) ($row->qpp2_ee ?? 0) + $openQpp2,
             qpipEmployeeCents: (int) ($row->qpip_ee ?? 0) + $openQpip,
             qpipInsurableCents: (int) ($row->qpip_insurable ?? 0) + $openQpipInsurable,
-            bonusTaxableCents: $ytdBonus,
+            bonusTaxableCents: (int) ($ytdBonus->federal ?? 0),
+            provincialBonusTaxableCents: (int) ($ytdBonus->provincial ?? 0),
         );
     }
 
