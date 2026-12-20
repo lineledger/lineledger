@@ -313,7 +313,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Amounts are in home currency, each invoice or bill at the exchange rate saved on it, so the totals match AR Aging and AP Aging with Owing only on. Under the balance of one in another currency, you see what it still owes in that currency.') }}
+            {{ __('Amounts are in home currency, each invoice or bill at the exchange rate saved on it. Under the balance of one in another currency, you see what it still owes in that currency. These lists hold invoices and bills only: an amount a journal entry charges to a customer, or owes to a vendor, is in AR Aging or AP Aging but not here, so the totals there can be higher.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Vendor Activity') }}</flux:heading>
