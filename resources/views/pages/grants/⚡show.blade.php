@@ -1,18 +1,21 @@
 <?php
 
 use App\Enums\PermissionAction;
+use App\Exceptions\Fundraising\ReleasedOutsideGrantsException;
 use App\Livewire\Attributes\GuardsEditLock;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\Company;
 use App\Models\Grant;
+use App\Rules\MoneyString;
 use App\Services\Fundraising\GrantPoster;
 use App\Services\Fundraising\RecognizeDeferredContribution;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -27,6 +30,10 @@ new #[Title('Grant')] class extends Component {
     public string $recognizeAmount = '';
 
     public string $recognizeDate = '';
+
+    /** The ledger to look in when an entry outside the grants has released their money. */
+    #[Locked]
+    public ?string $releasedElsewhereUrl = null;
 
     protected function editLockRecord(): ?Model
     {
@@ -71,7 +78,7 @@ new #[Title('Grant')] class extends Component {
 
     public function openRecognize(): void
     {
-        $this->recognizeAmount = (string) Money::fromCents(app(RecognizeDeferredContribution::class)->straightLineAmountCents($this->grant));
+        $this->recognizeAmount = Money::fromCents(app(RecognizeDeferredContribution::class)->straightLineAmountCents($this->grant))->toDecimalString();
         Flux::modal('recognize-grant')->show();
     }
 
@@ -79,7 +86,12 @@ new #[Title('Grant')] class extends Component {
     #[GuardsEditLock]
     public function recognize(): void
     {
-        $cents = Money::tryFromString($this->recognizeAmount)?->cents ?? 0;
+        $this->validate([
+            'recognizeAmount' => ['required', 'string', new MoneyString],
+            'recognizeDate' => ['nullable', 'date'],
+        ]);
+
+        $cents = Money::fromString($this->recognizeAmount)->cents;
 
         if ($cents <= 0) {
             $this->addError('recognizeAmount', __('Enter an amount greater than zero.'));
@@ -87,8 +99,15 @@ new #[Title('Grant')] class extends Component {
             return;
         }
 
+        $this->releasedElsewhereUrl = null;
+
         try {
             app(RecognizeDeferredContribution::class)->recognize($this->grant, $cents, $this->recognizeDate ?: $this->company->currentDateTime()->toDateString());
+        } catch (ReleasedOutsideGrantsException $e) {
+            $this->addError('recognizeAmount', $e->getMessage());
+            $this->releasedElsewhereUrl = $e->ledgerUrl($this->company->slug);
+
+            return;
         } catch (\Throwable $e) {
             Flux::toast(variant: 'danger', text: $e->getMessage());
 
@@ -215,6 +234,11 @@ new #[Title('Grant')] class extends Component {
             <flux:heading size="lg">{{ __('Recognize grant revenue') }}</flux:heading>
             <flux:text>{{ __('Releases the amount from the deferred liability into grant revenue.') }}</flux:text>
             <flux:input wire:model="recognizeAmount" :label="__('Amount')" data-test="grant-recognize-amount" />
+            @if ($releasedElsewhereUrl !== null)
+                @reaches('reports.general-ledger')
+                <flux:link :href="$releasedElsewhereUrl" wire:navigate data-test="released-elsewhere-link">{{ __('Open the account’s ledger to find the entry') }}</flux:link>
+                @endreaches
+            @endif
             <flux:input type="date" wire:model="recognizeDate" :label="__('Date')" data-test="grant-recognize-date" />
             <div class="flex justify-end gap-2">
                 <flux:modal.close><flux:button variant="filled">{{ __('Cancel') }}</flux:button></flux:modal.close>

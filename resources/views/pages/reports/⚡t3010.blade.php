@@ -5,6 +5,7 @@ use App\Enums\PermissionAction;
 use App\Models\Company;
 use App\Services\Charity\T3010Calculator;
 use App\Services\Reporting\CsvExporter;
+use App\Support\Tax\FilingProfile;
 use Carbon\CarbonImmutable;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -22,7 +23,7 @@ new #[Title('T3010 Summary')] class extends Component
     {
         $this->company = $company;
 
-        abort_unless($company->isRegisteredCharity(), 403);
+        abort_unless($company->isRegisteredCharity(), 403, (string) FilingProfile::for($company)->whyNotRegisteredCharity());
 
         if ($this->year === 0) {
             $this->year = $company->currentDateTime()->subYear()->year;

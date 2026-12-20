@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Donation;
 use App\Models\Fund;
+use App\Rules\MoneyString;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
@@ -67,7 +68,7 @@ new #[Title('Donation')] class extends Component {
             $this->contact_id = $donation->contact_id;
             $this->gift_type = $donation->gift_type->value;
             $this->donation_date = $donation->donation_date?->toDateString() ?? '';
-            $this->amount = $donation->amount_cents ? (string) Money::fromCents($donation->amount_cents) : '';
+            $this->amount = $donation->amount_cents ? Money::fromCents($donation->amount_cents)->toDecimalString() : '';
             $this->deposit_to_account_id = $donation->deposit_to_account_id;
             $this->is_restricted = $donation->is_restricted;
             $this->fund_id = $donation->fund_id;
@@ -120,7 +121,7 @@ new #[Title('Donation')] class extends Component {
             'contact_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $this->company->id)],
             'gift_type' => ['required', Rule::enum(GiftType::class)],
             'donation_date' => ['required', 'date'],
-            'amount' => ['required', 'string'],
+            'amount' => ['required', 'string', new MoneyString],
             'deposit_to_account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $this->company->id)],
             'is_restricted' => ['boolean'],
             'fund_id' => ['nullable', 'integer', Rule::exists('funds', 'id')->where('company_id', $this->company->id)],
@@ -130,7 +131,7 @@ new #[Title('Donation')] class extends Component {
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $amountCents = Money::tryFromString($this->amount)?->cents ?? 0;
+        $amountCents = Money::fromString($this->amount)->cents;
 
         if ($amountCents <= 0) {
             $this->addError('amount', __('Enter a donation amount greater than zero.'));
@@ -235,6 +236,8 @@ new #[Title('Donation')] class extends Component {
 
         @if ($company->isRegisteredCharity() && ! $donation?->exists)
             <flux:switch wire:model="issue_receipt" :label="__('Create an official donation receipt')" :description="__('Spawns a draft receipt you can review and issue.')" data-test="donation-issue-receipt" />
+        @elseif (! $donation?->exists)
+            <x-charity-notice :company="$company" />
         @endif
 
         @if ($donation?->donationReceipt && ! $donation->donationReceipt->isVoid())
