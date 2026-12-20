@@ -146,6 +146,28 @@ it('refuses to confirm amounts that are no longer the ones previewed, and writes
         ->and(McpWriteProposal::query()->sole()->status)->toBe(McpProposalStatus::Pending);
 })->with(['invoice', 'bill']);
 
+it('refuses to confirm in another currency than the one previewed, and writes nothing', function (string $kind, ?string $before, ?string $after, string $message) {
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    $contact = $kind === 'invoice' ? $this->customer : $this->vendor;
+    $contact->update(['currency_code' => $before]);
+    discountTaxPropose($kind);
+    $contact->update(['currency_code' => $after]);
+
+    // The same number, 83.33, of another currency.
+    $response = discountTaxConfirm();
+
+    expect($response->isError())->toBeTrue()
+        ->and((string) $response->content())->toContain($message)
+        ->and(Invoice::query()->count() + Bill::query()->count() + JournalEntry::query()->count())->toBe(0)
+        ->and(McpWriteProposal::query()->sole()->status)->toBe(McpProposalStatus::Pending);
+
+    $contact->update(['currency_code' => $before]);
+    expect(discountTaxConfirm()->isError())->toBeFalse();
+})->with(['invoice', 'bill'])->with([
+    'home to foreign' => [null, 'USD', 'it would now be in USD, not in CAD as in the preview'],
+    'foreign to home' => ['USD', null, 'it would now be in CAD, not in USD as in the preview'],
+]);
+
 it('refuses to confirm for a contact that stopped being one, or is gone', function () {
     discountTaxPropose('bill');
     $this->vendor->update(['is_vendor' => false, 'is_customer' => true]);
@@ -154,10 +176,10 @@ it('refuses to confirm for a contact that stopped being one, or is gone', functi
         ->and(Bill::query()->count())->toBe(0);
 });
 
-it('still confirms a proposal staged before its total was kept with it', function () {
+it('still confirms a proposal staged before its total and currency were kept with it', function () {
     discountTaxPropose('invoice');
     $proposal = McpWriteProposal::query()->sole();
-    $proposal->update(['payload' => collect($proposal->payload)->except('_total_cents')->all()]);
+    $proposal->update(['payload' => collect($proposal->payload)->except(['_total_cents', '_currency'])->all()]);
 
     expect(discountTaxConfirm()->isError())->toBeFalse()
         ->and(Invoice::query()->sole()->total_cents)->toBe(8333);

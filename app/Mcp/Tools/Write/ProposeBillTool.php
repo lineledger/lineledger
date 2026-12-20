@@ -107,6 +107,7 @@ class ProposeBillTool extends Tool
             'lines' => $dataLines,
             '_post' => $post,
             '_total_cents' => array_sum(array_column($amounts, 'subtotal_cents')) + array_sum(array_column($amounts, 'tax_cents')),
+            '_currency' => $this->currencyCode($contact->currency_code),
         ];
 
         $preview = [

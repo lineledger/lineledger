@@ -139,6 +139,12 @@ trait ProposesWrites
         return $taxCode ?? "Line {$lineNo}: no tax code with that id was found. Use a tax_code_id from the tax codes listing.";
     }
 
+    /** A document's or contact's currency, spelled out: null means the home currency. */
+    protected function currencyCode(?string $currency): string
+    {
+        return mb_strtoupper($currency ?: $this->company()->currency_code);
+    }
+
     /**
      * The preview rows for a document's lines and totals, in its own currency.
      *

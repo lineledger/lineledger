@@ -95,13 +95,16 @@ class ConfirmProposalTool extends Tool
             return $denied;
         }
 
-        $payload = Arr::except($proposal->payload, ['_post', '_total_cents']);
+        $payload = Arr::except($proposal->payload, ['_post', '_total_cents', '_currency']);
         $post = (bool) ($proposal->payload['_post'] ?? true);
-        $approvedTotal = isset($proposal->payload['_total_cents']) ? (int) $proposal->payload['_total_cents'] : null;
+        $approved = [
+            'total_cents' => isset($proposal->payload['_total_cents']) ? (int) $proposal->payload['_total_cents'] : null,
+            'currency' => isset($proposal->payload['_currency']) ? (string) $proposal->payload['_currency'] : null,
+        ];
 
         try {
-            $journalEntry = DB::transaction(function () use ($proposal, $payload, $post, $approvedTotal): ?JournalEntry {
-                $journalEntry = $this->commit($proposal->tool, $payload, $post, $approvedTotal);
+            $journalEntry = DB::transaction(function () use ($proposal, $payload, $post, $approved): ?JournalEntry {
+                $journalEntry = $this->commit($proposal->tool, $payload, $post, $approved);
 
                 $proposal->forceFill([
                     'status' => McpProposalStatus::Confirmed,
@@ -128,13 +131,13 @@ class ConfirmProposalTool extends Tool
      * returning the posted JournalEntry (or null for a draft-only commit).
      *
      * @param  array<string, mixed>  $payload
-     * @param  ?int  $approvedTotal  the total an invoice or bill was previewed with
+     * @param  array{total_cents: ?int, currency: ?string}  $approved  what an invoice or bill was previewed with
      */
-    private function commit(string $tool, array $payload, bool $post, ?int $approvedTotal): ?JournalEntry
+    private function commit(string $tool, array $payload, bool $post, array $approved): ?JournalEntry
     {
         return match ($tool) {
-            'invoice' => $this->commitInvoice($payload, $post, $approvedTotal),
-            'bill' => $this->commitBill($payload, $post, $approvedTotal),
+            'invoice' => $this->commitInvoice($payload, $post, $approved),
+            'bill' => $this->commitBill($payload, $post, $approved),
             'journal_entry', 'expense' => $this->commitJournalEntry($payload, $post),
             default => throw new \RuntimeException("Unknown proposal type [{$tool}]."),
         };
@@ -142,38 +145,48 @@ class ConfirmProposalTool extends Tool
 
     /**
      * @param  array<string, mixed>  $payload
+     * @param  array{total_cents: ?int, currency: ?string}  $approved
      */
-    private function commitInvoice(array $payload, bool $post, ?int $approvedTotal): ?JournalEntry
+    private function commitInvoice(array $payload, bool $post, array $approved): ?JournalEntry
     {
         /** @var Invoice $invoice */
         $invoice = app(SaveInvoice::class)->handle($payload);
-        $this->assertTotalApproved((int) $invoice->total_cents, $approvedTotal, $invoice->getAttribute('currency_code'));
+        $this->assertApproved((int) $invoice->total_cents, $invoice->getAttribute('currency_code'), $approved);
 
         return $post ? app(InvoicePoster::class)->post($invoice) : null;
     }
 
     /**
      * @param  array<string, mixed>  $payload
+     * @param  array{total_cents: ?int, currency: ?string}  $approved
      */
-    private function commitBill(array $payload, bool $post, ?int $approvedTotal): ?JournalEntry
+    private function commitBill(array $payload, bool $post, array $approved): ?JournalEntry
     {
         /** @var Bill $bill */
         $bill = app(SaveBill::class)->handle($payload);
-        $this->assertTotalApproved((int) $bill->total_cents, $approvedTotal, $bill->getAttribute('currency_code'));
+        $this->assertApproved((int) $bill->total_cents, $bill->getAttribute('currency_code'), $approved);
 
         return $post ? app(BillPoster::class)->post($bill) : null;
     }
 
     /**
-     * Only the total the preview showed may be committed: a tax rate changed since
-     * would make it another one. Null on a proposal staged before 1.6.0, whose
-     * preview showed no total. Throwing rolls the document back.
+     * Only what the preview showed may be committed: the contact's currency or a tax
+     * rate changed since would make it another amount of money. Null on a proposal
+     * staged before 1.6.0, whose preview showed neither. Throwing rolls the document back.
+     *
+     * @param  array{total_cents: ?int, currency: ?string}  $approved
      */
-    private function assertTotalApproved(int $totalCents, ?int $approvedCents, ?string $currency): void
+    private function assertApproved(int $totalCents, ?string $currency, array $approved): void
     {
-        if ($approvedCents !== null && $totalCents !== $approvedCents) {
+        if ($approved['currency'] !== null && $this->currencyCode($currency) !== $approved['currency']) {
             throw new \RuntimeException(
-                'it now comes to '.$this->moneyIn($totalCents, $currency).', not the '.$this->moneyIn($approvedCents, $currency)
+                "it would now be in {$this->currencyCode($currency)}, not in {$approved['currency']} as in the preview. Propose it again to see the new amounts."
+            );
+        }
+
+        if ($approved['total_cents'] !== null && $totalCents !== $approved['total_cents']) {
+            throw new \RuntimeException(
+                'it now comes to '.$this->moneyIn($totalCents, $currency).', not the '.$this->moneyIn($approved['total_cents'], $currency)
                 .' in the preview. Propose it again to see the new amounts.'
             );
         }
