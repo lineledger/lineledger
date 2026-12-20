@@ -39,6 +39,7 @@ use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
@@ -451,6 +452,31 @@ new #[Title('Import statement')] class extends Component {
             'last_used_at' => now(),
             'created_by_user_id' => $profile->created_by_user_id ?? Auth::id(),
         ])->save();
+    }
+
+    /**
+     * The file's columns for the mapping step. One without a heading goes by its
+     * number and the first thing in it.
+     *
+     * @return array<string, string> column => label
+     */
+    #[Computed]
+    public function columnOptions(): array
+    {
+        $meta = $this->import?->parse_meta ?? [];
+        $rows = collect($meta['sample_rows'] ?? []);
+
+        return collect($meta['headers'] ?? [])
+            ->mapWithKeys(function (string $header) use ($rows): array {
+                $sample = $rows->pluck($header)->first(fn (?string $value): bool => filled($value));
+
+                return [$header => match (true) {
+                    preg_match('/^column_(\d+)$/', $header, $m) !== 1 => $header,
+                    $sample === null => __('Column :number (empty)', ['number' => $m[1]]),
+                    default => __('Column :number (:example)', ['number' => $m[1], 'example' => Str::limit($sample, 30)]),
+                }];
+            })
+            ->all();
     }
 
     /**
@@ -1348,7 +1374,6 @@ new #[Title('Import statement')] class extends Component {
         </div>
     @elseif ($import->status === \App\Enums\BankStatementImportStatus::NeedsMapping)
         {{-- STEP 2 — column mapping --}}
-        @php $headers = $import->parse_meta['headers'] ?? []; @endphp
         <div class="max-w-3xl space-y-5 rounded-lg border border-border bg-card p-6">
             <div>
                 <flux:heading size="lg">{{ __('Map your columns') }}</flux:heading>
@@ -1373,36 +1398,36 @@ new #[Title('Import statement')] class extends Component {
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <flux:select wire:model="mapping.dateColumn" :label="__('Date column')">
-                    @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                    @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                 </flux:select>
                 <flux:select wire:model="mapping.descriptionColumn" :label="__('Description column')">
                     <flux:select.option value="">—</flux:select.option>
-                    @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                    @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                 </flux:select>
 
                 @if (($mapping['amountMode'] ?? 'single') === 'single')
                     <flux:select wire:model="mapping.amountColumn" :label="__('Amount column')">
                         <flux:select.option value="">—</flux:select.option>
-                        @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                        @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                     </flux:select>
                     <flux:select wire:model.live="mapping.directionColumn" :label="__('Debit or credit column (optional)')" :description="__('For a file that shows every amount without a minus and says debit or credit beside it.')" data-test="direction-column">
                         <flux:select.option value="">—</flux:select.option>
-                        @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                        @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                     </flux:select>
                 @else
                     <flux:select wire:model="mapping.debitColumn" :label="__('Money out (debit)')">
                         <flux:select.option value="">—</flux:select.option>
-                        @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                        @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                     </flux:select>
                     <flux:select wire:model="mapping.creditColumn" :label="__('Money in (credit)')">
                         <flux:select.option value="">—</flux:select.option>
-                        @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                        @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                     </flux:select>
                 @endif
 
                 <flux:select wire:model="mapping.balanceColumn" :label="__('Running balance (optional)')">
                     <flux:select.option value="">—</flux:select.option>
-                    @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
+                    @foreach ($this->columnOptions as $h => $label) <flux:select.option :value="$h">{{ $label }}</flux:select.option> @endforeach
                 </flux:select>
                 @if ($this->dateOrderChoices === [])
                     <flux:select wire:model="mapping.dateFormat" :label="__('Date format')">

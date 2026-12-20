@@ -695,6 +695,91 @@ it('does not turn a newest-first file round on the word of one out-of-order day'
         ->and($import->status)->toBe(BankStatementImportStatus::NeedsMapping);
 });
 
+// ---- Files without headings, and balance rows ----
+
+it('keeps the first transaction of a file without headings', function () {
+    statementReadingCompany();
+
+    $component = statementReadingUpload(statementReadingAccount(), 'td-no-headings.csv');
+    $import = statementReadingLatest();
+
+    expect($import->status)->toBe(BankStatementImportStatus::NeedsMapping)
+        ->and($import->parse_meta['headers'])->toBe(['column_1', 'column_2', 'column_3', 'column_4', 'column_5'])
+        ->and($import->parse_meta['sample_rows'][0]['column_2'])->toBe('BLUE CAFE');
+
+    // The columns are named by what is in them.
+    $component->assertSee('Column 1 (01/13/2026)')
+        ->assertSee('Column 4 (2000.00)')
+        ->set('mapping.amountMode', 'debit_credit')
+        ->set('mapping.debitColumn', 'column_3')
+        ->set('mapping.creditColumn', 'column_4')
+        ->set('mapping.balanceColumn', 'column_5')
+        ->set('mapping.dateFormat', 'm/d/Y')
+        ->set('saveProfile', true)
+        ->set('profileName', 'TD')
+        ->call('applyMapping')
+        ->assertHasNoErrors();
+
+    expect(statementReadingLines(statementReadingLatest()))->toBe([
+        'BLUE CAFE' => ['2026-01-13', -450],
+        'CORNER GROCERY' => ['2026-01-14', -1200],
+        'HARBOUR DESIGN PAY' => ['2026-01-15', 200000],
+        'HILLTOP RENTALS' => ['2026-01-20', -115000],
+    ])
+        ->and(statementReadingLatest()->statement_end_balance_cents)->toBe(183350);
+
+    // Next month's file has the same columns, so the saved mapping reads it.
+    statementReadingLatest()->delete();
+    $next = statementReadingImport(statementReadingAccount(), 'next.csv', "02/13/2026,BOOKS,20.00,,1813.50\n");
+
+    expect($next->status)->toBe(BankStatementImportStatus::Ready)
+        ->and(statementReadingLines($next))->toBe(['BOOKS' => ['2026-02-13', -2000]]);
+});
+
+it('numbers the rows of a file without headings from its first line', function () {
+    statementReadingCompany();
+
+    statementReadingUpload(statementReadingAccount(), 'bank.csv', "2026-01-13;LOYER;-1.250,00\n2026-02-30;CLIENT;45,50\n2026-01-15;CAFÉ;-4,50\n")
+        ->set('mapping.amountColumn', 'column_3')
+        ->set('mapping.decimalSeparator', ',')
+        ->call('applyMapping');
+
+    expect(array_map(fn (array $line) => $line[1], statementReadingLines(statementReadingLatest())))->toBe(['LOYER' => -125000, 'CAFÉ' => -450])
+        ->and(statementReadingProblems(statementReadingLatest()))->toBe([[2, 'date']]);
+});
+
+it('leaves out dated balance rows that have an amount', function (string $opening, string $closing) {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,Amount\n2026-01-01,\"{$opening}\",1000.00\n2026-01-05,COFFEE,-4.50\n2026-01-06,BALANCE TRANSFER,-50.00\n2026-01-07,NEW BALANCE VANCOUVER,-120.00\n2026-01-08,Opening balance transfer from savings,25.00\n2026-01-31,\"{$closing}\",850.50\n");
+
+    expect($import->status)->toBe(BankStatementImportStatus::Ready)
+        ->and(array_map(fn (array $line) => $line[1], statementReadingLines($import)))
+        ->toBe(['COFFEE' => -450, 'BALANCE TRANSFER' => -5000, 'NEW BALANCE VANCOUVER' => -12000, 'Opening balance transfer from savings' => 2500])
+        ->and($import->parse_meta['rows_skipped'])->toBe(2)
+        ->and($import->parse_meta['unread_rows'])->toBe([]);
+})->with([
+    ['Opening balance', 'Closing balance'],
+    ['OPENING BALANCE:', 'CLOSING BALANCE 31/01/2026'],
+    ['Beginning balance as of 01/01/2026', 'Ending balance as of January 31, 2026'],
+    ['Balance brought forward', 'Balance carried forward'],
+    ['Solde d’ouverture', 'Solde de clôture'],
+    ['SOLDE PRÉCÉDENT', 'Solde au 31 janvier 2026'],
+    ['Solde reporté', 'Solde final'],
+]);
+
+it('reports a dated row named like a total when no running balance shows it is a transaction', function () {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,Debit,Credit,Balance\n2026-01-05,COFFEE,4.50,,995.50\n2026-01-06,TOTAL,30.00,,965.50\n2026-01-31,Closing Balance,,965.50,965.50\n2026-01-31,Total,34.50,0.00,\n");
+
+    // The first is a filling station.
+    expect(array_map(fn (array $line) => $line[1], statementReadingLines($import)))->toBe(['COFFEE' => -450, 'TOTAL' => -3000])
+        ->and(statementReadingProblems($import))->toBe([[5, 'maybe_total']])
+        ->and($import->statement_end_balance_cents)->toBe(96550)
+        ->and($import->statement_end_date->toDateString())->toBe('2026-01-06');
+});
+
 it('goes back to the mapping step when no row can be read, with a format that fits', function () {
     statementReadingCompany();
 

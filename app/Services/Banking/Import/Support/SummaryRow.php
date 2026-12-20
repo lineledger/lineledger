@@ -21,16 +21,44 @@ final class SummaryRow
         .'|(?:votre\s+)?solde\s+(?:de\s+(?:cl[ôo]ture|fermeture|fin)|final)(?!\p{L})'
         .'|nouveau\s+solde\b';
 
-    private const OTHER = '(?:opening|closing|starting|beginning|ending|previous)\s+totals?\b'
+    /** Only a date or a currency follows: "as of January 31, 2026", "(CAD)". */
+    private const DATE_ONLY = '(?:[^\p{L}]*(?:as\s+(?:of|at)|on|at|au|du|le|en\s+date\s+du|st|nd|rd|th|er|cad|usd|gbp|eur'
+        .'|(?:jan|feb|f[ée]v|mar|apr|avr|may|mai|jun|juin|jul|juil|aug|ao[uû]|sep|oct|nov|d[ée]c)\p{L}*)(?!\p{L}))*[^\p{L}]*$';
+
+    private const TOTAL = '(?:opening|closing|starting|beginning|ending|previous)\s+totals?\b'
         .'|(?:new|final)\s+totals?'.self::TAIL
         .'|(?:(?:statement|account|current)\s+)?balance$'
         .'|(?:\p{L}+[\s-]+)?(?:sub[\s-]?)?totals?\s*:?$'
         .'|(?:sub[\s-]?)?totals?\s+(?:of|for|in|out|debits?|credits?|deposits?|withdrawals?|payments?|purchases?|charges|fees|amounts?|balance|transactions?)\b'
-        .'|solde\b|sous-total\b|total\s+(?:des|du|de)\b';
+        .'|sous-total\b|total\s+(?:des|du|de)\b';
 
     public static function matches(?string $text): bool
     {
-        return self::is(self::OPENING.'|'.self::CLOSING.'|'.self::OTHER, $text);
+        return self::is(self::OPENING.'|'.self::CLOSING.'|'.self::TOTAL.'|solde\b', $text);
+    }
+
+    /**
+     * Whether the text is the name of an opening or closing balance and nothing
+     * else, so that the row can't be a transaction even with a date and an amount.
+     * "New balance" isn't enough: it is a shop, too.
+     */
+    public static function isOnlyBalance(?string $text): bool
+    {
+        $names = self::OPENING
+            .'|(?:your\s+)?(?:closing|ending)\s+balance\b'
+            .'|(?:votre\s+)?solde(?:\s+(?:de\s+(?:cl[ôo]ture|fermeture|fin)|final)(?!\p{L})|(?=\s+(?:au|le)\s))'
+            .'|nouveau\s+solde\b';
+
+        return self::is('(?:'.$names.')'.self::DATE_ONLY, $text);
+    }
+
+    /**
+     * Whether a row with a date and an amount may still be a total: "Total", "New
+     * balance". A payee can have such a name, so it takes a person to tell.
+     */
+    public static function mayBeTotal(?string $text): bool
+    {
+        return self::is(self::TOTAL.'|(?:(?:new|final)\s+balance\b|solde(?!\p{L}))'.self::DATE_ONLY, $text);
     }
 
     /**

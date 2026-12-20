@@ -156,6 +156,12 @@ final class TabularStatementParser implements StatementParser
             }
         }
 
+        $description = $this->rowDescription($row, $mapping);
+
+        if (SummaryRow::isOnlyBalance($description)) {
+            return null;
+        }
+
         if ($date === null) {
             return $dateText === '' ? StatementRowProblem::MissingDate : StatementRowProblem::Date;
         }
@@ -175,10 +181,16 @@ final class TabularStatementParser implements StatementParser
             ? AmountParser::toCents($row[$mapping->balanceColumn] ?? null, $mapping->decimalSeparator)
             : null;
 
+        // "Total" is a filling station as well: a running balance of its own makes
+        // the row a transaction.
+        if ($balance === null && SummaryRow::mayBeTotal($description)) {
+            return StatementRowProblem::MaybeTotal;
+        }
+
         return new ParsedTransaction(
             date: $date,
             amountCents: $amount,
-            description: $this->rowDescription($row, $mapping),
+            description: $description,
             checkNumber: $check !== null ? trim($check) : null,
             balanceCents: $balance,
             raw: $row,

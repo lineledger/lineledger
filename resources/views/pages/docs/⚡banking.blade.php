@@ -63,7 +63,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         <p><strong>{{ __('To map a statement’s columns:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Under Amount columns, choose One signed amount or Separate money in / out.') }}</li>
-            <li>{{ __('Pick the Date column and the Description column.') }}</li>
+            <li>{{ __('Pick the Date column and the Description column.') }} {{ __('If the file has no headings, each column shows its first value so you can tell them apart.') }}</li>
             <li>{{ __('Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.') }}</li>
             <li>{{ __('If every amount is written without a minus and another column says debit or credit, pick that one as the Debit or credit column.') }}</li>
             <li>{{ __('Set the Date format and the Number format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.') }}</li>
