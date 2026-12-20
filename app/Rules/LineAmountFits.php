@@ -56,15 +56,13 @@ class LineAmountFits implements DataAwareRule, ValidationRule
     {
         $read = (float) $quantity;
 
-        [$quantityTooLarge, $amountTooLarge] = self::messages();
-
         if (abs($read) > self::MAX_QUANTITY) {
-            return $quantityTooLarge;
+            return self::messages()[0];
         }
 
         $amount = ltrim(bcmul(number_format($read, 4, '.', ''), (string) $unitPriceCents, 4), '-');
 
-        return bccomp($amount, (string) $mostCents, 4) === 1 ? $amountTooLarge : null;
+        return bccomp($amount, (string) $mostCents, 4) === 1 ? self::messages()[1] : null;
     }
 
     /**

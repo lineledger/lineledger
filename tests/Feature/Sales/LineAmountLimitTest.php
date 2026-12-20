@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\InvoiceStatus;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
@@ -7,6 +8,7 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\TaxCode;
 use App\Rules\LineAmountFits;
+use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\TaxCalculator;
 use Illuminate\Support\Facades\File;
 use Illuminate\Validation\ValidationException;
@@ -63,6 +65,24 @@ it('refuses to save a line that comes to too much', function () {
 
     $page->set('lines.0.quantity', '0.5')->call('saveDraft')->assertHasNoErrors();
     expect((int) Invoice::query()->sole()->total_cents)->toBe(500_000_000_000);
+});
+
+it('still opens and voids an invoice saved with a larger line, and asks to split the line when it is edited', function () {
+    $invoice = Invoice::create(['contact_id' => Contact::create(['display_name' => 'Acme', 'is_customer' => true])->id, 'invoice_no' => 'INV-BIG', 'invoice_date' => now()->toDateString(), 'due_date' => now()->toDateString()]);
+    $invoice->lines()->create([
+        'account_id' => Account::query()->where('type', 'income')->firstOrFail()->id, 'description' => 'Bridge', 'quantity' => '1', 'unit_price_cents' => 5_000_000_000_000,
+        'line_subtotal_cents' => 5_000_000_000_000, 'line_tax_cents' => 0, 'line_total_cents' => 5_000_000_000_000, 'line_order' => 0,
+    ]);
+    app(InvoicePoster::class)->post($invoice);
+
+    Livewire::test('pages::invoices.form', ['company' => $this->company, 'invoice' => $invoice->fresh()])
+        ->assertOk()->assertHasNoErrors()->assertSet('lines.0.total', 5_000_000_000_000)
+        ->call('postInvoice')->assertHasErrors('lines.0.quantity')->assertSee($this->tooMuch);
+    Livewire::test('pages::invoices.show', ['company' => $this->company, 'invoice' => $invoice->fresh()])->assertOk()->assertSee('50,000,000,000.00');
+    $this->get(route('invoices.print', ['company' => $this->company->slug, 'invoice' => $invoice->id]))->assertOk();
+
+    app(InvoicePoster::class)->void($invoice->fresh());
+    expect($invoice->fresh()->status)->toBe(InvoiceStatus::Void);
 });
 
 it('holds a discount line to the same limit', function () {
