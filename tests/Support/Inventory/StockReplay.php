@@ -185,7 +185,7 @@ final class StockReplay
                 'oldChangeAccounts' => $this->pick($this->items)->fresh()->update($this->otherAccounts()),
                 'oldStartTracking' => $this->pick($this->items)->fresh()->update(['track_inventory' => true]),
                 // It also took the item's accounts away.
-                'oldStopTracking' => Item::query()->where('qty_on_hand_cached', 0)->inRandomOrder($this->random->getInt(1, 1000))->first()
+                'oldStopTracking' => $this->pick([null, ...Item::query()->where('qty_on_hand_cached', 0)->orderBy('id')->get()->all()])
                     ?->update(['track_inventory' => false, 'inventory_asset_account_id' => null, 'cogs_account_id' => null]),
                 default => app(TransactionDeleter::class)->delete($document),
             };
@@ -298,20 +298,28 @@ final class StockReplay
     /** Void every document that is left: the sales first, so that no purchase is refused. */
     public function voidEverything(): void
     {
-        foreach ($this->posted() as [$step, $document]) {
-            if ($step !== 'Bill') {
+        $adjustments = fn () => StockAdjustment::query()->whereNotNull('journal_entry_id')->whereNull('voided_at')->orderByDesc('id')->get();
+        $left = fn (): int => count($this->posted()) + $adjustments()->count();
+
+        // Again while a round voids something: a void refused for taking stock below zero can go once another is voided.
+        do {
+            $before = $left();
+
+            foreach ($this->posted() as [$step, $document]) {
+                if ($step !== 'Bill') {
+                    $this->take('void'.$step, document: $document);
+                }
+            }
+
+            // Newest first: one can have taken out what an earlier one brought in.
+            foreach ($adjustments() as $adjustment) {
+                $this->take('voidAdjustment', document: $adjustment);
+            }
+
+            foreach ($this->posted() as [$step, $document]) {
                 $this->take('void'.$step, document: $document);
             }
-        }
-
-        // Newest first: one can have taken out what an earlier one brought in.
-        foreach (StockAdjustment::query()->whereNotNull('journal_entry_id')->whereNull('voided_at')->orderByDesc('id')->get() as $adjustment) {
-            $this->take('voidAdjustment', document: $adjustment);
-        }
-
-        foreach ($this->posted() as [$step, $document]) {
-            $this->take('void'.$step, document: $document);
-        }
+        } while ($left() > 0 && $left() < $before);
     }
 
     /** @return array<string, int> what is left in the ledger, by account, cost of goods sold taken together */
