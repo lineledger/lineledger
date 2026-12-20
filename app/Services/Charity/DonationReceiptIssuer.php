@@ -23,7 +23,8 @@ use InvalidArgumentException;
  *
  *  - issue():     draft → issued, for a registered charity only
  *                 ({@see Company::isRegisteredCharity()}). Freezes the eligible
- *                 amount, runs CRA validations,
+ *                 amount, the registration number and the place of issue, runs
+ *                 CRA validations,
  *                 and (for a stand-alone in-kind gift) posts DR asset/expense / CR
  *                 donation revenue at fair market value. Cash gifts post no GL (the
  *                 money is already booked elsewhere) to avoid double-counting revenue.
@@ -99,6 +100,8 @@ final class DonationReceiptIssuer
             $receipt->forceFill([
                 'status' => DonationReceiptStatus::Issued,
                 'issued_date' => $company->currentDateTime()->toDateString(),
+                'charity_registration_number' => $company->charity_registration_number,
+                'issued_place' => DonationReceiptPdfRenderer::placeOf($company),
                 'eligible_amount_cents' => $eligible,
                 'journal_entry_id' => $entry?->id,
                 'issued_by_user_id' => Auth::id(),

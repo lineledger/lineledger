@@ -177,11 +177,11 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
             <li>{{ __('Pick the Gift type and set the Gift date.') }}</li>
             <li>{{ __('Enter the Fair market value of the gift.') }}</li>
             <li>{{ __('If the donor received anything in return — a meal, a ticket, goods or services — enter its Advantage value and an Advantage description. The advantage reduces the amount the donor can claim.') }}</li>
-            <li>{{ __('For a gift in kind, fill in the Gift in kind box: the Description of property, the Asset / expense account to debit at fair market value, and Appraised by with the Appraisal date. The app insists on the appraisal for a gift of $1,000 or more.') }}</li>
+            <li>{{ __('For a gift in kind, fill in the Gift in kind box: the Description of property, the Asset / expense account to debit at fair market value, and Appraised by with the Appraisal date. The CRA wants the appraiser’s name and address on the receipt, so enter both in Appraised by. The app insists on the appraisal for a gift of $1,000 or more.') }}</li>
             <li>{{ __('Pick the Donation revenue account, or leave it on Default donation income account.') }}</li>
             <li>{{ __('Select Save draft. The receipt now carries its serial number, and the Eligible amount shown on its page is the fair market value minus the advantage.') }}</li>
             <li>{{ __('When everything is correct, open the receipt and select Issue receipt. Issuing freezes the receipt, records today as its issued date, fixes the eligible amount, and posts the in-kind ledger entry if there is one.') }}</li>
-            <li>{{ __('Once issued, select Print to open the official receipt as a PDF in a new tab. It carries your charity’s name and registration number, the receipt number, the dates the gift was received and the receipt was issued, the donor’s name and address, the amount received, any advantage, and the eligible amount for tax purposes. It prints on the organization’s paper size, set under Settings → Organizations.') }}</li>
+            <li>{{ __('Once issued, select Print to open the official receipt as a PDF in a new tab. It carries your charity’s name and registration number, the receipt number, the city it was issued in, the dates the gift was received and the receipt was issued, the donor’s name and address, the amount received, any advantage, and the eligible amount for tax purposes. The registration number and city stay the ones on file the day it was issued. It prints on the organization’s paper size, set under Settings → Organizations.') }}</li>
         </ol>
 
         <x-docs.figure

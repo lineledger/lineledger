@@ -151,7 +151,9 @@ new #[Title('Donation receipt')] class extends Component {
                 </flux:modal.trigger>
                 @endcallable
             @elseif ($receipt->isIssued())
-                <flux:button variant="ghost" icon="printer" :href="route('donation-receipts.print', ['company' => $company, 'donationReceipt' => $receipt])" target="_blank" data-test="donation-receipt-print-button">{{ __('Print') }}</flux:button>
+                @if ($receipt->whyNotPrintable($company) === null)
+                    <flux:button variant="ghost" icon="printer" :href="route('donation-receipts.print', ['company' => $company, 'donationReceipt' => $receipt])" target="_blank" data-test="donation-receipt-print-button">{{ __('Print') }}</flux:button>
+                @endif
                 @if ($company->isRegisteredCharity())
                     @callable($this, 'reissue')
                     <flux:button variant="ghost" icon="arrow-path" wire:click="reissue" data-test="donation-receipt-reissue-button">{{ __('Reissue') }}</flux:button>
@@ -200,6 +202,12 @@ new #[Title('Donation receipt')] class extends Component {
                 </div>
             @endif
         </div>
+
+        @if ($receipt->isIssued() && ($notPrintable = $receipt->whyNotPrintable($company)) !== null)
+            <flux:callout variant="warning" icon="exclamation-triangle" data-test="donation-receipt-not-printable">
+                <flux:callout.text>{{ $notPrintable }}</flux:callout.text>
+            </flux:callout>
+        @endif
 
         @if ($receipt->describesAdvantageWithoutValue() && ! $receipt->isVoid())
             <flux:callout variant="warning" icon="exclamation-triangle" data-test="donation-receipt-check-advantage">
