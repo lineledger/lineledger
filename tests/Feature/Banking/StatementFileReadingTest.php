@@ -740,6 +740,40 @@ it('reports a PDF row it can’t read and keeps the next one right', function ()
         ->and($import->parse_meta['unread_rows'][1]['description'])->toContain('GROCERY STORE');
 });
 
+it('reads a PDF that prints the balance once a day', function (string $file, array $expected, int $closing, string $extractor) {
+    config()->set('banking.statement_import.pdf.extractor', $extractor);
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'statement.pdf', statementReadingPdf(statementReadingFixture($file)));
+
+    expect($import->error_message)->toBeNull()
+        ->and(statementReadingLines($import))->toBe($expected)
+        ->and($import->statement_end_balance_cents)->toBe($closing)
+        ->and($import->parse_meta['unread_rows'])->toBe([]);
+})->with([
+    'TD' => ['td-daily-balance.txt', [
+        'BLUE CAFE' => ['2026-01-05', -450],
+        'CORNER GROCERY' => ['2026-01-05', -1200],
+        'HARBOUR DESIGN PAY' => ['2026-01-15', 200000],
+        'HILLTOP RENTALS' => ['2026-01-20', -115000],
+        'E-TRANSFER NORTH STUDIO' => ['2026-01-20', 45000],
+        'MONTHLY ACCOUNT FEE' => ['2026-01-20', -1695],
+    ], 226655],
+    'RBC, with the date once a day too' => ['rbc-date-once-a-day.txt', [
+        'Contactless purchase - 4411 BLUE CAFE' => ['2026-01-05', -450],
+        'Online transfer - 8020' => ['2026-01-05', -1200],
+        'Payroll HARBOUR DESIGN' => ['2026-01-15', 200000],
+        'Misc payment HILLTOP RENTALS' => ['2026-01-20', -115000],
+        'e-Transfer NORTH STUDIO' => ['2026-01-20', 45000],
+    ], 228350],
+    'Scotiabank' => ['scotiabank.txt', [
+        'Point of sale purchase' => ['2026-01-05', -450],
+        'Deposit NORTH STUDIO' => ['2026-01-05', 2000],
+        'Service charge' => ['2026-01-06', -200],
+        'Cheque 104' => ['2026-01-12', -65000],
+    ], 36350],
+])->with(['auto', 'smalot']);
+
 it('reads all of a PDF’s dates in one order, and says so when it had to assume it', function () {
     statementReadingCompany(Country::UnitedKingdom);
 

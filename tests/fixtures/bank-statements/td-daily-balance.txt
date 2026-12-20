@@ -1,0 +1,10 @@
+Statement period January 1, 2026 to January 31, 2026
+
+Date     Description                          Withdrawals     Deposits       Balance
+Jan 01   STARTING BALANCE                                                   1,000.00
+Jan 05   BLUE CAFE                                   4.50
+Jan 05   CORNER GROCERY                             12.00                     983.50
+Jan 15   HARBOUR DESIGN PAY                                   2,000.00      2,983.50
+Jan 20   HILLTOP RENTALS                         1,150.00
+Jan 20   E-TRANSFER NORTH STUDIO                                450.00
+Jan 20   MONTHLY ACCOUNT FEE                        16.95                   2,266.55

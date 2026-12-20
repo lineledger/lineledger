@@ -132,6 +132,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Reading a PDF statement') }}">
             {{ __('PDF statements are supported, but they need a little more from the server. When the poppler toolkit is installed the app uses it to read the PDF’s layout accurately; otherwise it falls back to a pure-PHP reader. When your server cannot read a PDF’s transactions itself — a secured or scanned (image-only) file, or a layout it does not recognise — what happens next depends on the AI assist. With it on, the whole PDF goes to the AI service to read (see the note above). With it off, or when the AI cannot read the file either, the import stops with a “We could not read this statement” message that says why; for a secured or scanned file with the AI assist off, it suggests enabling AI extraction — something only the person who runs your server can do — or uploading the CSV or OFX export instead. The file is read the moment you upload it, so nothing waits on a background worker.') }}
+            {{ __('When the statement prints a running balance, each row is checked against it, also when the balance is printed once a day. A row that doesn’t add up, or that nothing shows to be money in or money out, is listed for you to check instead of imported.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Bank rules ───────────────────────── --}}
