@@ -213,6 +213,22 @@ final class Locales
         return is_string($translated) ? $translated : $value;
     }
 
+    /**
+     * Why something stopped, to keep on a record: a paused schedule, a dropped
+     * delivery. Others read it later, so it is not written in the language of
+     * whoever set it off but kept in English, for name() to translate.
+     *
+     * Only for fixed words. A reason that quotes a name, a date or an amount
+     * can't be looked up later: build it under forDocument()'s language, which
+     * everyone in the organization shares.
+     *
+     * @param  Closure(): string  $reason
+     */
+    public static function storedReason(Closure $reason): string
+    {
+        return self::using('en', $reason);
+    }
+
     public static function formatMoney(int $cents, string $currency): string
     {
         return Money::fromCents($cents, $currency)->format();

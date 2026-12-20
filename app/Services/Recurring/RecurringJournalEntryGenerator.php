@@ -8,6 +8,7 @@ use App\Models\Account;
 use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Models\RecurringJournalEntry;
+use App\Support\Locales;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Support\Collection;
@@ -56,7 +57,7 @@ class RecurringJournalEntryGenerator
             $row = $this->lockFresh($schedule);
             $company = Company::query()->findOrFail($row->company_id);
 
-            $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($row));
+            $reason = $this->withCompany($company, fn (): ?string => Locales::using('en', fn (): ?string => $this->blockingReason($row)));
             if ($reason !== null) {
                 $this->pause($row, $reason);
 
@@ -77,11 +78,13 @@ class RecurringJournalEntryGenerator
                 }
 
                 try {
-                    $created->push($this->generateStep(
+                    // The reason below can quote a currency, so it is written
+                    // in the organization's language.
+                    $created->push(Locales::using(Locales::forDocument(null, $company), fn (): JournalEntry => $this->generateStep(
                         $row,
                         $company,
                         CarbonImmutable::parse($row->next_run_date->toDateString()),
-                    ));
+                    )));
                 } catch (ValidationException $e) {
                     // The draft could not be built — e.g. a line on a foreign-currency
                     // account and no exchange rate on file for the date. Pause this

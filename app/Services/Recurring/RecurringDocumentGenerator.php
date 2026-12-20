@@ -18,6 +18,7 @@ use App\Models\Invoice;
 use App\Models\Member;
 use App\Models\RecurringDocument;
 use App\Services\Posting\InvoicePoster;
+use App\Support\Locales;
 use App\Support\Mail\Recipients;
 use App\Support\Security\SensitiveFeatureGate;
 use Carbon\CarbonImmutable;
@@ -70,7 +71,7 @@ class RecurringDocumentGenerator
             $doc = $this->lockFresh($document);
             $company = Company::query()->findOrFail($doc->company_id);
 
-            $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($doc));
+            $reason = $this->withCompany($company, fn (): ?string => Locales::using('en', fn (): ?string => $this->blockingReason($doc)));
             if ($reason !== null) {
                 $this->pause($doc, $reason);
 

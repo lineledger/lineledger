@@ -10,6 +10,7 @@ use App\Services\Migration\Importers\GeneralLedgerReplayImporter;
 use App\Services\Migration\ImportResult;
 use App\Support\CurrentCompany;
 use App\Support\Database\OrganizationTurn;
+use App\Support\Locales;
 use App\Support\Storage\TemporaryLocalFile;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -95,11 +96,13 @@ class ReplayGeneralLedgerImport implements ShouldQueue
                     accountTypesPath: $accountTypesPath,
                 );
 
-                return $importer->commit(
+                // What it reports is kept on the run, so it is written in the
+                // organization's language, not the worker's.
+                return Locales::using(Locales::forDocument(null, $company), fn (): ImportResult => $importer->commit(
                     $localPaths,
                     $ctx,
                     onProgress: fn (int $processed) => $this->patchProgress($run, ['status' => 'running', 'progress' => $processed]),
-                );
+                ));
             });
         } catch (Throwable $e) {
             $this->patchProgress($run, ['status' => 'failed', 'message' => $e->getMessage()]);

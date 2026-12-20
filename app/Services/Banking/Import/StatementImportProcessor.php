@@ -18,6 +18,7 @@ use App\Services\Banking\Import\DTO\ParseOptions;
 use App\Services\Banking\Import\DTO\StatementProbe;
 use App\Services\Banking\Import\Support\AmountParser;
 use App\Services\Banking\Import\Support\StatementFingerprint;
+use App\Support\Locales;
 use App\Support\Security\SensitiveFeatureGate;
 use App\Support\Storage\TemporaryLocalFile;
 use RuntimeException;
@@ -52,7 +53,10 @@ class StatementImportProcessor
         $attachment = $import->attachment()->first();
 
         if ($attachment === null || ! $attachment->hasOwnFile()) {
-            throw new RuntimeException(__('Statement import #:id has no uploaded file.', ['id' => $import->id]));
+            throw new RuntimeException(Locales::using(
+                Locales::forDocument(null, $import->account?->company),
+                fn (): string => __('Statement import #:id has no uploaded file.', ['id' => $import->id]),
+            ));
         }
 
         // The parsers take a filesystem path — `pdftotext` is a separate process
@@ -112,11 +116,13 @@ class StatementImportProcessor
 
         try {
             $homeCurrency = $import->account?->company?->currency_code ?? 'CAD';
-            $statement = $parser->parse($path, $format, new ParseOptions(
+            // A parser says what is wrong with the file in fixed words: kept in
+            // English on the import, and translated for each person who opens it.
+            $statement = Locales::using('en', fn () => $parser->parse($path, $format, new ParseOptions(
                 mapping: $mapping,
                 useAi: $useAi,
                 homeCurrency: $homeCurrency,
-            ));
+            )));
         } catch (Throwable $e) {
             $import->forceFill([
                 'status' => BankStatementImportStatus::Failed->value,

@@ -17,6 +17,7 @@ use App\Services\Posting\EntryNumberGenerator;
 use App\Services\Posting\JournalPoster;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
 use App\Support\Database\LockedRecord;
+use App\Support\Locales;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -130,12 +131,13 @@ class OpeningBalanceJournalSynchronizer
      * apply() for auto-apply-on-save paths: a period or reconciliation lock is
      * an expected, user-fixable condition — record it on the state (so the
      * workspace can show a banner with a Retry) instead of failing the save
-     * that triggered it.
+     * that triggered it. The banner stays for every owner, so what it says is
+     * in the organization's language, not that of whoever saved.
      */
     public function applyQuietly(OpeningBalanceState $state): ?JournalEntry
     {
         try {
-            return $this->apply($state);
+            return Locales::using(Locales::forDocument(null, $state->company), fn (): ?JournalEntry => $this->apply($state));
         } catch (PeriodLockedException|ReconciliationLockedException $e) {
             $state->forceFill(['apply_error' => $e->getMessage()])->save();
 

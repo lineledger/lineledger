@@ -19,6 +19,8 @@ use App\Models\ReportEmailSchedule;
 use App\Models\SsoSession;
 use App\Models\User;
 use App\Services\Deadlines\DeadlineAssignees;
+use App\Support\Locales;
+use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -50,9 +52,9 @@ class AccessRevoker
         // Codes before keys, always: see forgetConnectCodes().
         $this->forgetConnectCodes($user, $company);
         $this->revokeCompanyApiKeys($user, $company);
-        $this->pauseWebhookEndpoints($user, $company, __('The person who set this endpoint up is no longer a member of this organization.'));
+        $this->pauseWebhookEndpoints($user, $company, fn (): string => __('The person who set this endpoint up is no longer a member of this organization.'));
         $this->revokePassportTokens($user);
-        $this->pauseReportSchedules($user, $company, __('The schedule’s owner is no longer a member of this organization.'));
+        $this->pauseReportSchedules($user, $company, fn (): string => __('The schedule’s owner is no longer a member of this organization.'));
         $this->leaveCurrentCompany($user, $company);
 
         // A removed member must stop receiving employees' leave requests:
@@ -82,14 +84,14 @@ class AccessRevoker
         // Codes before keys, always: see forgetConnectCodes().
         $this->forgetConnectCodes($user, $company);
         $this->revokeCompanyApiKeys($user, $company);
-        $this->pauseWebhookEndpoints($user, $company, __('The role of the person who set this endpoint up was changed.'));
+        $this->pauseWebhookEndpoints($user, $company, fn (): string => __('The role of the person who set this endpoint up was changed.'));
 
         // A member who can no longer open Reports must stop emailing them. One
         // who keeps Reports but loses a section a scheduled report needs (e.g.
         // Payroll) is caught when the schedule next runs, which re-checks each
         // report against its owner's live access.
         if (! ($company->sectionEnabled(Section::Reports) && $user->canAccessSection($company, Section::Reports))) {
-            $this->pauseReportSchedules($user, $company, __('The schedule’s owner no longer has access to Reports.'));
+            $this->pauseReportSchedules($user, $company, fn (): string => __('The schedule’s owner no longer has access to Reports.'));
         }
 
         // Deadlines go to people who can open and complete them; one who no
@@ -128,9 +130,9 @@ class AccessRevoker
             ->update(['revoked_at' => now()]);
 
         // An endpoint keeps being sent events with nobody signed in, like a key.
-        $this->pauseWebhookEndpoints($user, null, __('The account of the person who set this endpoint up was disabled.'));
+        $this->pauseWebhookEndpoints($user, null, fn (): string => __('The account of the person who set this endpoint up was disabled.'));
 
-        $this->pauseReportSchedules($user, null, __('The schedule’s owner’s account is disabled.'));
+        $this->pauseReportSchedules($user, null, fn (): string => __('The schedule’s owner’s account is disabled.'));
         $this->cancelInvitations($user);
     }
 
@@ -195,10 +197,12 @@ class AccessRevoker
      * to an address that person chose; it must stop with their access, as
      * their API keys do. The reason shows on the endpoint and in the security
      * log, and whoever turns it back on answers for it from then on.
+     *
+     * @param  Closure(): string  $reason
      */
-    protected function pauseWebhookEndpoints(User $user, ?Company $company, string $reason): void
+    protected function pauseWebhookEndpoints(User $user, ?Company $company, Closure $reason): void
     {
-        app(PauseWebhookEndpoints::class)->forUser($user, $company, $reason);
+        app(PauseWebhookEndpoints::class)->forUser($user, $company, Locales::storedReason($reason));
     }
 
     /**
@@ -206,14 +210,16 @@ class AccessRevoker
      * company when $company is null — recording why on each schedule. The send
      * job also re-checks the owner before every run; pausing here makes the
      * stop immediate and visible on the schedules list.
+     *
+     * @param  Closure(): string  $reason
      */
-    protected function pauseReportSchedules(User $user, ?Company $company, string $reason): void
+    protected function pauseReportSchedules(User $user, ?Company $company, Closure $reason): void
     {
         ReportEmailSchedule::query()->withoutGlobalScopes()
             ->where('user_id', $user->id)
             ->when($company !== null, fn ($query) => $query->where('company_id', $company?->id))
             ->where('is_active', true)
-            ->update(['is_active' => false, 'paused_reason' => $reason]);
+            ->update(['is_active' => false, 'paused_reason' => Locales::storedReason($reason)]);
     }
 
     /**

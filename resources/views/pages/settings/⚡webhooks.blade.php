@@ -17,6 +17,7 @@ use App\Models\Company;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Support\Access\ApiReadableResources;
+use App\Support\Locales;
 use App\Support\Webhooks\WebhookEvents;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Builder;
@@ -338,7 +339,7 @@ new #[Title('Webhooks')] class extends Component {
 
         match (true) {
             $delivery->status === WebhookDeliveryStatus::Succeeded => Flux::toast(variant: 'success', text: __('Delivered: the address answered :status.', ['status' => $delivery->response_status])),
-            $delivery->attempts > 0 => Flux::toast(variant: 'danger', text: __('Not delivered. :error', ['error' => (string) $delivery->error])),
+            $delivery->attempts > 0 => Flux::toast(variant: 'danger', text: __('Not delivered. :error', ['error' => Locales::name($delivery->error)])),
             default => Flux::toast(variant: 'success', text: $queued),
         };
     }
@@ -633,7 +634,7 @@ new #[Title('Webhooks')] class extends Component {
                                         {{ $delivery->status->label() }}@if ($delivery->response_status) · {{ $delivery->response_status }}@endif
                                     </flux:badge>
                                     @if ($delivery->error)
-                                        <div class="mt-1 text-xs text-muted-foreground whitespace-normal">{{ $delivery->error }}</div>
+                                        <div class="mt-1 text-xs text-muted-foreground whitespace-normal">{{ \App\Support\Locales::name($delivery->error) }}</div>
                                     @endif
                                     @if ($delivery->status === WebhookDeliveryStatus::Pending && $delivery->expectedAt()?->isFuture())
                                         <div class="mt-1 text-xs text-muted-foreground">{{ __('Next attempt :time', ['time' => $delivery->expectedAt()->diffForHumans()]) }}</div>
