@@ -4005,7 +4005,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `409` | `deletion-blocked` | Something still depends on the record; the body may list `blockers`. |
 | `422` | `validation-failed` | Fields missing or invalid; see `errors`. |
 | `422` | `period-locked` | The date is on or before the organization's closing date. |
-| `422` | `tax-period-filed` | A filed tax return covers the date. |
+| `422` | `tax-period-filed` | A filed tax return covers the date, and the record uses that agency's tax codes or (a journal entry) has a line on its tax payable account. An edit that takes the tax off is refused too. |
 | `422` | `unbalanced-entry` | Debits and credits differ. |
 | `422` | `zero-total` | No lines, or a total of zero. |
 | `422` | `posting-rejected` | Another posting rule, named in `detail`. |
