@@ -92,6 +92,7 @@ class UpdateInvoiceRequest extends FormRequest
                     );
                 }
             },
+            fn (Validator $validator) => InvoiceLineRules::validatePricesKnown($validator, (array) $this->input('lines', [])),
             fn (Validator $validator) => InvoiceLineRules::validateTotalNotBelowZero(
                 $validator,
                 (array) $this->input('lines', []),

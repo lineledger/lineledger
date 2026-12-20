@@ -72,6 +72,7 @@ class UpdateSalesReceiptRequest extends FormRequest
             fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', []), amountDiscounts: true),
             fn (Validator $validator) => SalesLineRules::validateAmountsFit($validator, (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesLineRules::validateExchangeRateGivesHomeValue($validator, $this->input('fx_rate'), (array) $this->input('lines', [])),
+            fn (Validator $validator) => InvoiceLineRules::validatePricesKnown($validator, (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesReceiptLineRules::validateTotalNotBelowZero(
                 $validator,
                 (array) $this->input('lines', []),

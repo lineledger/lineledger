@@ -9,6 +9,7 @@ use App\Models\Item;
 use App\Services\Posting\TaxCalculator;
 use App\Support\Sales\DocumentLineSequence;
 use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -20,9 +21,38 @@ use Illuminate\Validation\ValidationException;
 final class InvoiceLineRules
 {
     /**
-     * Refuse lines that come to less than zero with their tax. A gift card
-     * taken off after tax leaves the lines below zero before it, so there the
-     * tax is worked out, as the Action will; otherwise it isn't needed.
+     * Refuse an item line sent without a price when its item has none either: a
+     * client that left the price out would give the goods away. A price of 0
+     * says so on purpose. Subtotal, Discount and Payment lines aren't priced
+     * this way.
+     *
+     * @param  array<int, mixed>  $lines
+     */
+    public static function validatePricesKnown(Validator $validator, array $lines): void
+    {
+        $items = self::items($lines);
+
+        foreach ($lines as $index => $line) {
+            $item = is_array($line) && is_numeric($line['item_id'] ?? null) ? $items->get((int) $line['item_id']) : null;
+
+            if ($item !== null
+                && ($line['unit_price_cents'] ?? null) === null
+                && (int) $item->default_price_cents === 0
+                && DocumentLineType::forItem($item) === DocumentLineType::Standard) {
+                $validator->errors()->add(
+                    "lines.{$index}.unit_price_cents",
+                    'This item has no default price, so send unit_price_cents. Send 0 to give it away.',
+                );
+            }
+        }
+    }
+
+    /**
+     * Refuse lines that come to less than zero with their tax. Only a line that
+     * is negative can take them there, so without one the tax isn't needed;
+     * with one it is worked out as the Action will, because the tax on either
+     * side can tip the total (a gift card taken off after tax, a taxed coupon
+     * beside an exempt sale).
      *
      * @param  array<int, mixed>  $lines
      */
@@ -36,7 +66,7 @@ final class InvoiceLineRules
 
         $withMarkup = $kind === SalesDocumentKind::Invoice;
 
-        if (self::subtotalCents($lines, $withMarkup) > 0) {
+        if (min([0, ...self::subtotals($lines, $withMarkup)]) === 0) {
             return;
         }
 
@@ -63,15 +93,19 @@ final class InvoiceLineRules
      */
     public static function subtotalCents(array $lines, bool $withMarkup = false): int
     {
+        return (int) array_sum(self::subtotals($lines, $withMarkup));
+    }
+
+    /**
+     * Each line's pre-tax amount, as {@see subtotalCents()} adds them up.
+     *
+     * @param  array<int, mixed>  $lines
+     * @return list<int>
+     */
+    private static function subtotals(array $lines, bool $withMarkup): array
+    {
         $lines = array_values(array_filter($lines, 'is_array'));
-
-        $ids = array_values(array_filter(array_map(
-            fn (array $line) => is_numeric($line['item_id'] ?? null) ? (int) $line['item_id'] : null,
-            $lines,
-        )));
-
-        // CompanyScope keeps the lookup to the key's company.
-        $items = $ids === [] ? collect() : Item::query()->whereIn('id', $ids)->get()->keyBy('id');
+        $items = self::items($lines);
 
         // The same defaults SalesLineBuilder fills in: an item line sent without
         // a price takes the item's, and a Discount its percentage or amount.
@@ -95,6 +129,23 @@ final class InvoiceLineRules
             ];
         }, $lines);
 
-        return (int) array_sum(array_column(DocumentLineSequence::compute($inputs, new TaxCalculator), 'subtotal_cents'));
+        return array_column(DocumentLineSequence::compute($inputs, new TaxCalculator), 'subtotal_cents');
+    }
+
+    /**
+     * The items the lines name, by id. CompanyScope keeps the lookup to the
+     * key's company.
+     *
+     * @param  array<int, mixed>  $lines
+     * @return Collection<int, Item>
+     */
+    private static function items(array $lines): Collection
+    {
+        $ids = array_values(array_filter(array_map(
+            fn (mixed $line): ?int => is_array($line) && is_numeric($line['item_id'] ?? null) ? (int) $line['item_id'] : null,
+            $lines,
+        )));
+
+        return $ids === [] ? new Collection : Item::query()->whereIn('id', $ids)->get()->keyBy('id');
     }
 }
