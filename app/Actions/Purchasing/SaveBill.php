@@ -11,6 +11,7 @@ use App\Models\Contact;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Posting\DocumentContactGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Tax\TaxAgencyGuard;
@@ -95,6 +96,7 @@ final class SaveBill
             // is this bill's own; one already saved stays unless replaced, and
             // can't be while payments clear the bill at it.
             $existing = $bill && $bill->exists ? $bill : null;
+            app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);

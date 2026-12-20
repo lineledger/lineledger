@@ -10,6 +10,7 @@ use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\CreditMemoPoster;
+use App\Services\Posting\DocumentContactGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptRefunds;
@@ -88,6 +89,8 @@ final class SaveCreditMemo
             if ($existing && (int) $data['contact_id'] !== (int) $existing->contact_id && $existing->hasLiveRefunds()) {
                 throw ValidationException::withMessages(['contact_id' => __('This credit memo has been refunded, so it can\'t move to another customer. Remove its refunds first.')]);
             }
+
+            app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
 
             $company = app('current_company');
 

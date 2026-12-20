@@ -64,6 +64,11 @@ in these cases only:
   1.5.8). Both used to succeed and leave the books wrong (see "A receipt on a deposit").
 - **It moved a refunded credit memo to another customer.** A new `contact_id` is a
   `422` until the refund is removed. It used to leave the refund with the old customer.
+- **It moved a paid invoice or bill to another customer or vendor, or any document to
+  one who uses another currency.** Both are a `422` on `contact_id`. The first used to
+  leave the payments with the old customer or vendor, the second let an amount in one
+  currency be paid with the same amount in another (see
+  [§5.3](#53-invoice--payment-end-to-end)).
 - **It refunded a credit memo in a foreign currency.** The refund now posts in that
   currency, and out of Undeposited Funds it is a `422`. It used to book the foreign
   amount as home currency (see "Refunding a foreign-currency credit memo"). Already so
@@ -2843,6 +2848,14 @@ part or in full, until the refund is voided. On a home-currency document `fx_rat
 `422`. These resources report `currency_code`, `fx_rate` and the home value:
 `home_total_cents` on invoices, bills and credit memos, `home_amount_cents` on cheques
 and deposits.
+
+**A document stays in the currency it was created in**, that of its customer or vendor.
+A new `contact_id` on an invoice, bill, credit memo, receipt or bill payment, posted or
+draft, must therefore be somebody who uses the same currency, or it is a `422` on
+`contact_id`: record it again for the other one instead. An invoice or bill can't move
+at all while payments recorded separately are applied to it (`422`, with their numbers).
+Take it off those payments first; the payments an invoice's own Payment lines recorded
+move with it.
 
 ### 5.4 Retries and idempotency
 

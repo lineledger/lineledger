@@ -436,6 +436,7 @@ paths:
       operationId: updateInvoice
       tags: [Sales]
       summary: Update a draft / repost a posted invoice
+      description: "Another contact_id is a 422 while receipts recorded separately are applied to the invoice, and when that customer uses another currency than the invoice."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Invoice' }
@@ -595,7 +596,7 @@ paths:
       operationId: updateReceipt
       tags: [Sales]
       summary: Update / repost a receipt
-      description: "Send the full header and the complete applications list — the list replaces what is stored, so omitting an application unapplies it."
+      description: "Send the full header and the complete applications list — the list replaces what is stored, so omitting an application unapplies it. A customer who uses another currency than the receipt is a 422 on contact_id."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Receipt' }
@@ -895,7 +896,7 @@ paths:
       operationId: updateCreditMemo
       tags: [Sales]
       summary: Update / repost a credit memo
-      description: "A full update: send the whole header and every line, as you read them. A posted credit memo is reposted. While a refund of it stands (a draft refund cheque counts), a total below what was refunded is a 422, and so is another contact_id: the refund pays back this customer's credit. Remove the refund first. The credit memo of a refunded sales receipt (sales_receipt_id) also can't be raised past what that sale has left to refund, nor dated before the sale."
+      description: "A full update: send the whole header and every line, as you read them. A posted credit memo is reposted. While a refund of it stands (a draft refund cheque counts), a total below what was refunded is a 422, and so is another contact_id: the refund pays back this customer's credit. Remove the refund first. A customer who uses another currency is a 422 at any time. The credit memo of a refunded sales receipt (sales_receipt_id) also can't be raised past what that sale has left to refund, nor dated before the sale."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemo' }
@@ -1075,6 +1076,7 @@ paths:
       operationId: updateBill
       tags: [Purchasing]
       summary: Update / repost a bill
+      description: "Another contact_id is a 422 while payments are applied to the bill, and when that vendor uses another currency than the bill."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Bill' }
@@ -1211,7 +1213,7 @@ paths:
       operationId: updateBillPayment
       tags: [Purchasing]
       summary: Update / repost a bill payment
-      description: "Send the full header and the complete applications list — the list replaces what is stored."
+      description: "Send the full header and the complete applications list — the list replaces what is stored. A vendor who uses another currency than the payment is a 422 on contact_id."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/BillPayment' }
