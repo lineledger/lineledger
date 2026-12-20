@@ -2,6 +2,8 @@
 
 use App\Actions\Purchasing\SaveExpense;
 use App\Actions\Sales\RefundSalesReceipt;
+use App\Actions\Sales\SalesLineBuilder;
+use App\Actions\Sales\SaveCreditMemo;
 use App\Actions\Sales\SaveSalesReceipt;
 use App\Enums\AccountSubtype;
 use App\Enums\StockAdjustmentReason;
@@ -18,6 +20,7 @@ use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\Reporting\ReportCalculator;
 use Carbon\CarbonImmutable;
+use Livewire\Livewire;
 
 /*
 | A line's fund reaches the ledger with its class and location: on the income and
@@ -113,6 +116,48 @@ it('takes a refunded sales receipt back out of the same fund', function () {
     $entry = app(CreditMemoPoster::class)->repost($memo->fresh());
     expect(($this->byFund)($entry, $this->income))->toBe([$this->building->id => 25_000, 'none' => 1_000]);
 });
+
+it('leaves a refund out of the fund when the sale itself was posted without it', function () {
+    $receipt = ($this->receipt)([['unit_price_cents' => 25_000, 'fund_id' => $this->building->id]]);
+    $sale = app(SalesReceiptPoster::class)->post($receipt);
+    // As an older release posted it: the fund is on the receipt's line, not in its entry.
+    $sale->lines()->update(['fund_id' => null]);
+
+    $memo = app(RefundSalesReceipt::class)->handle($receipt->fresh(), ['refund_date' => '2026-05-25'])['credit_memo'];
+    expect($memo->lines->pluck('fund_id')->all())->toBe([$this->building->id])
+        ->and(($this->byFund)($memo->journalEntry, $this->income))->toBe(['none' => 25_000]);
+
+    // Once the receipt is posted again with its fund, so is the credit memo.
+    app(SalesReceiptPoster::class)->repost($receipt->fresh());
+    $entry = app(CreditMemoPoster::class)->repost($memo->fresh());
+    expect(($this->byFund)($entry, $this->income))->toBe([$this->building->id => 25_000]);
+});
+
+it('keeps the fund of a refund when its credit memo is edited', function (string $how) {
+    $receipt = ($this->receipt)([
+        ['unit_price_cents' => 25_000, 'fund_id' => $this->building->id],
+        ['unit_price_cents' => 1_000, 'description' => 'Raffle', 'fund_id' => $this->youth->id],
+        ['unit_price_cents' => 500, 'description' => 'Coffee'],
+    ]);
+    app(SalesReceiptPoster::class)->post($receipt);
+    $memo = app(RefundSalesReceipt::class)->handle($receipt->fresh(), ['refund_date' => '2026-05-25'])['credit_memo'];
+
+    if ($how === 'the form') {
+        Livewire::actingAs(actAsCompanyOwner($this->company))
+            ->test('pages::credit-memos.form', ['company' => $this->company, 'credit_memo' => $memo->fresh()])
+            ->set('memo', 'Returned')
+            ->call('postCreditMemo')
+            ->assertHasNoErrors();
+    } else {
+        // Sent back over the API as it was read, with no fund and the lines in another order.
+        $lines = collect(app(SalesLineBuilder::class)->copyLines($memo->lines))->reverse()->values()->all();
+        $memo = app(SaveCreditMemo::class)->handle(['contact_id' => $memo->contact_id, 'credit_memo_date' => '2026-05-25', 'lines' => $lines], $memo->fresh());
+        app(CreditMemoPoster::class)->repost($memo->fresh());
+    }
+
+    expect(collect(($this->byFund)($memo->fresh()->journalEntry, $this->income))->sortKeys()->all())
+        ->toBe(collect([$this->building->id => 25_000, $this->youth->id => 1_000, 'none' => 500])->sortKeys()->all());
+})->with(['the form', 'the API']);
 
 it('posts an expense\'s lines to their funds', function () {
     $line = ['account_id' => $this->expense->id, 'description' => 'Paint', 'tax_cents' => 0];

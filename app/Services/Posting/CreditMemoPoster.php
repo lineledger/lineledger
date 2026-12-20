@@ -14,6 +14,8 @@ use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\CreditMemo;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
+use App\Models\SalesReceipt;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Currency\ExchangeRateService;
@@ -403,11 +405,15 @@ class CreditMemoPoster
      * Revenue grouped by the composite (account, class, location, fund); collapses to the
      * account when no dimensions are set, preserving pre-dimension grouping.
      *
+     * The refund of a sales receipt only takes out of a fund what the sale put in:
+     * a receipt posted before 1.6.0 has the fund on its lines and not in its entry.
+     *
      * @return list<array{account_id: int, class_id: ?int, location_id: ?int, fund_id: ?int, cents: int}>
      */
     protected function incomeByAccount(CreditMemo $memo): array
     {
         $grouped = [];
+        $fundsOfSale = $this->fundsInEntryOfSale($memo);
 
         foreach ($memo->lines as $line) {
             // Subtotal and Payment lines carry no income of their own.
@@ -415,18 +421,43 @@ class CreditMemoPoster
                 continue;
             }
 
-            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '').':'.($line->fund_id ?? '');
+            $fundId = $fundsOfSale === null || in_array((int) $line->fund_id, $fundsOfSale, true) ? $line->fund_id : null;
+            $key = $line->account_id.':'.($line->class_id ?? '').':'.($line->location_id ?? '').':'.($fundId ?? '');
             $grouped[$key] ??= [
                 'account_id' => (int) $line->account_id,
                 'class_id' => $line->class_id,
                 'location_id' => $line->location_id,
-                'fund_id' => $line->fund_id,
+                'fund_id' => $fundId,
                 'cents' => 0,
             ];
             $grouped[$key]['cents'] += (int) $line->line_subtotal_cents;
         }
 
         return array_values($grouped);
+    }
+
+    /**
+     * The funds the entry of the sales receipt this credit memo refunds posts to;
+     * null when the credit memo isn't such a refund.
+     *
+     * @return list<int>|null
+     */
+    private function fundsInEntryOfSale(CreditMemo $memo): ?array
+    {
+        if ($memo->sales_receipt_id === null) {
+            return null;
+        }
+
+        return JournalLine::query()
+            ->whereNotNull('fund_id')
+            ->where('journal_entry_id', SalesReceipt::query()->withoutGlobalScopes()
+                ->where('company_id', $memo->company_id)
+                ->whereKey($memo->sales_receipt_id)
+                ->value('journal_entry_id'))
+            ->distinct()
+            ->pluck('fund_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
     }
 
     /**
