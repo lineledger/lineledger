@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The all-accounts General Ledger adds up your organization's entries only.** On an
+  installation with more than one organization, the **Grand total** under the report and the
+  line count at the top of its Excel file also counted the entries of the others. They now
+  cover the entries the report lists. No names or entries of another organization were shown,
+  the rows and every other report were right, and nothing in the books changes. If you kept a
+  copy of that total, run the report again.
+
 ## [1.5.8] - 2026-12-19
 
 **Highlights.** Customers, vendors and membership levels can have a second default tax, such
