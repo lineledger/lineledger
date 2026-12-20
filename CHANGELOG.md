@@ -537,6 +537,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
 
+- **No more error page after the organization you last used is deleted.** Someone who
+  belonged to another organization too got a server error on every Documentation page and on
+  their own settings until they opened one of their organizations, and was asked to set up a
+  new one when they logged in. They are now taken to another organization they belong to.
+  No migration.
+
 - **Documentation → API describes errors and retries correctly.** The page said a `429`
   carries no `Retry-After` or `X-RateLimit-*` headers (it carries both), that every error
   is a bare JSON envelope with only a message (errors are RFC 9457 problem objects with a

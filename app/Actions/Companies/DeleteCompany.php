@@ -32,7 +32,8 @@ class DeleteCompany
      * @param  User|null  $actor  The member performing the delete, when there is
      *                            one. They are moved to their next company by
      *                            name; everyone else falls back to their
-     *                            personal company. The admin portal passes null.
+     *                            personal company, or another of theirs. The
+     *                            admin portal passes null.
      * @param  CarbonInterface|null  $purgeAt  When companies:purge-deleted may erase
      *                                         the company for good; null holds it.
      */
@@ -46,18 +47,13 @@ class DeleteCompany
             User::query()
                 ->where('current_company_id', $company->id)
                 ->when($actor, fn ($query) => $query->where('id', '!=', $actor->id))
-                ->each(function (User $affected) {
-                    $personal = $affected->personalCompany();
+                ->each(function (User $affected) use ($company) {
+                    // Their personal company, or else another of theirs. With
+                    // nothing left to point at, the pointer is cleared rather
+                    // than left aimed at a deleted company.
+                    $next = $affected->personalCompany() ?? $affected->fallbackCompany($company);
 
-                    if ($personal === null) {
-                        // Nothing left to point at — clear the pointer rather
-                        // than leave it aimed at a deleted company.
-                        $affected->forceFill(['current_company_id' => null])->save();
-
-                        return;
-                    }
-
-                    $affected->switchCompany($personal);
+                    $affected->forceFill(['current_company_id' => $next?->id])->save();
                 });
 
             // Saved on its own: a soft delete writes only deleted_at/updated_at
