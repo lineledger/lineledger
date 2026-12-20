@@ -258,7 +258,7 @@ class OpenDocumentAgingBuilder
         $asOfDay = CarbonImmutable::parse($asOf->toDateString());
         $rows = [];
 
-        foreach ($this->history->open($company, $kind, $asOf, fn ($query) => $query->with('contact.parent')) as $open) {
+        foreach ($this->history->open($company, $kind, $asOf, ['contact.parent']) as $open) {
             $doc = $open['document'];
             $balance = $open['home']['balance'];
             $dueDate = CarbonImmutable::parse($doc->due_date->toDateString());

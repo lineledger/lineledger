@@ -4,14 +4,11 @@ namespace App\Services\Reporting;
 
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
-use App\Enums\BillPaymentStatus;
 use App\Enums\NormalBalance;
-use App\Enums\ReceiptStatus;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Invoice;
 use App\Support\Reporting\DateBounds;
-use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -37,7 +34,8 @@ use Illuminate\Support\Facades\DB;
  *    never in them. A document is settled by the payments applied to it, at the
  *    payment's date, and by the balance "Close ledger-settled" closed on it
  *    against a credit memo, vendor credit or write-off, which step 1 already
- *    counted; without that share the credit would be counted twice.
+ *    counted; without that share the credit would be counted twice. Voiding the
+ *    payment or the document takes the share back at the date of the void.
  *
  * Each share is taken from the running total settled before and through the
  * period, so the rounded shares add up to exactly what the document posted, and
@@ -154,7 +152,7 @@ class CashBasisCalculator
         ?int $locationId,
         ?int $fundId,
     ): void {
-        $settled = $this->settledDuring($company, $kind, $start, $end);
+        $settled = $this->history->settledDuring($company, $kind, $start, $end);
 
         foreach (array_chunk($settled, 500, preserve_keys: true) as $chunk) {
             $totals = DB::table($kind === 'ar' ? 'invoices' : 'bills')
@@ -192,52 +190,6 @@ class CashBasisCalculator
                     - $this->share($posted, $before, $total);
             }
         }
-    }
-
-    /**
-     * What had been settled on each document before the period and by its end, in
-     * cents of the document's currency, for those where the two differ.
-     *
-     * @param  'ar'|'ap'  $kind
-     * @return array<int, array{0: int, 1: int}>
-     */
-    private function settledDuring(Company $company, string $kind, CarbonInterface $start, CarbonInterface $end): array
-    {
-        [$applications, $documentKey, $payments, $paymentKey, $paymentDate, $posted] = $kind === 'ar'
-            ? ['receipt_applications', 'invoice_id', 'customer_receipts', 'customer_receipt_id', 'receipt_date', ReceiptStatus::Posted->value]
-            : ['bill_payment_applications', 'bill_id', 'bill_payments', 'bill_payment_id', 'payment_date', BillPaymentStatus::Posted->value];
-
-        $settled = DB::table("{$applications} as a")
-            ->join("{$payments} as p", 'p.id', '=', "a.{$paymentKey}")
-            ->where('p.company_id', $company->id)
-            ->where('p.status', $posted)
-            ->where("p.{$paymentDate}", '<=', DateBounds::through($end))
-            ->groupBy("a.{$documentKey}")
-            ->selectRaw(
-                "a.{$documentKey} AS document_id, SUM(CASE WHEN p.{$paymentDate} < ? THEN a.amount_cents ELSE 0 END) AS before_cents, SUM(a.amount_cents) AS through_cents",
-                [DateBounds::from($start)],
-            )
-            ->get()
-            ->mapWithKeys(fn ($row): array => [(int) $row->document_id => [(int) $row->before_cents, (int) $row->through_cents]])
-            ->all();
-
-        $hasCloses = DB::table($kind === 'ar' ? 'invoices' : 'bills')
-            ->where('company_id', $company->id)
-            ->where('reconciled_cents', '>', 0)
-            ->exists();
-
-        if ($hasCloses) {
-            $dayBefore = CarbonImmutable::parse($start->toDateString())->subDay();
-
-            foreach ([$this->history->closedByDocument($company, $kind, $dayBefore), $this->history->closedByDocument($company, $kind, $end)] as $index => $closed) {
-                foreach ($closed as $documentId => $cents) {
-                    $settled[$documentId] ??= [0, 0];
-                    $settled[$documentId][$index] += $cents;
-                }
-            }
-        }
-
-        return array_filter($settled, fn (array $cents): bool => $cents[0] !== $cents[1]);
     }
 
     /**

@@ -14,6 +14,7 @@ use App\Models\JournalLine;
 use App\Scopes\CompanyScope;
 use App\Support\Accounting\HomeCurrency;
 use App\Support\Deadlines\DeadlineDates;
+use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\SourceLinkResolver;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -435,8 +436,8 @@ final class CashflowForecaster
         $lines = JournalLine::query()
             ->whereIn('account_id', $cashAccountIds)
             ->where('is_posted', true)
-            ->where('entry_date', '>', $today->toDateString())
-            ->where('entry_date', '<=', $horizonEnd->toDateString())
+            ->where('entry_date', '>', DateBounds::through($today))
+            ->where('entry_date', '<=', DateBounds::through($horizonEnd))
             ->with(['journalEntry' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
 
@@ -528,7 +529,7 @@ final class CashflowForecaster
         $base = fn () => JournalLine::query()
             ->whereIn('account_id', $trackedIds)
             ->where('is_posted', true)
-            ->where('entry_date', '<=', $today->toDateString());
+            ->where('entry_date', '<=', DateBounds::through($today));
 
         $cleared = (int) $base()
             ->whereNotNull('cleared_at')

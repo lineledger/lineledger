@@ -10,6 +10,7 @@ use App\Models\Item;
 use App\Models\PurchaseOrder;
 use App\Support\Accounting\HomeCurrency;
 use App\Support\Reporting\ComparisonRow;
+use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\RepSalesRow;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Query\Builder;
@@ -325,7 +326,7 @@ class SalesPurchaseReportBuilder
             ->when($docTable === 'expenses', fn ($q) => $q->join('accounts as paid_from', 'paid_from.id', '=', 'doc.payment_account_id'))
             ->where('doc.company_id', $company->id)
             ->whereNotIn('doc.status', self::LIVE_STATUSES_EXCLUDED)
-            ->whereBetween("doc.{$dateCol}", [$start->toDateString(), $end->toDateString()])
+            ->whereBetween("doc.{$dateCol}", DateBounds::between($start, $end))
             ->when($classId !== null, fn ($q) => $q->where('line.class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('line.location_id', $locationId))
             // Subtotal and Payment lines aren't sales (and hold no amount); only
@@ -468,7 +469,7 @@ class SalesPurchaseReportBuilder
         $invoices = DB::table('invoices')
             ->where('company_id', $company->id)
             ->whereNotIn('status', self::LIVE_STATUSES_EXCLUDED)
-            ->whereBetween('invoice_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('invoice_date', DateBounds::between($start, $end))
             ->when($contactId !== null, fn ($q) => $q->where('contact_id', $contactId))
             ->where('document_discount_cents', '>', 0)
             ->get(['id as doc_id', 'invoice_no as doc_no', 'invoice_date as doc_date', 'contact_id', 'sales_rep_id', 'journal_entry_id', 'document_discount_cents', 'currency_code', 'fx_rate']);

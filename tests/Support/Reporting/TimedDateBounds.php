@@ -2,19 +2,24 @@
 
 namespace Tests\Support\Reporting;
 
+use App\Support\Reporting\DateBounds;
 use DateTimeInterface;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Watches the queries that run and collects those comparing a date column with
- * a time of day in a way SQLite and MySQL answer differently. A date column
- * holds '2026-03-01'; a Carbon value is bound as '2026-03-01 00:00:00'. MySQL
- * reads both as the same day, SQLite compares the text and puts the date first,
- * so ">= start" loses the first day and "< start" gains it.
+ * Watches the queries that run and collects those comparing a date column in a
+ * way SQLite and MySQL answer differently. On SQLite a date column holds either
+ * '2026-03-01' or, given a date object, '2026-03-01 00:00:00', and compares them
+ * as text, where the plain date comes first. MySQL reads both as the same day.
  *
- * Upper bounds ("<= end") may carry a time: both databases then keep the day.
+ * - A bound with a time of day loses the first day of ">= start" and adds it to
+ *   "< start", for rows that hold the plain date.
+ * - A plain date loses the last day of "<= end" and adds it to "> end", for rows
+ *   that hold a time of day.
+ *
+ * {@see DateBounds} gives bounds that hold for both.
  */
 final class TimedDateBounds
 {
@@ -50,7 +55,13 @@ final class TimedDateBounds
             $before = substr($query->sql, 0, $position);
             $offset = $position + 1;
 
-            if (! self::hasTimeOfDay($binding) || preg_match('/["`]?(\w+)["`]?\s*(>=|<|=|between)\s*$/i', $before, $match) !== 1) {
+            $pattern = match (true) {
+                self::hasTimeOfDay($binding) => '/["`]?(\w+)["`]?\s*(>=|<|=|between)\s*$/i',
+                self::isPlainDate($binding) => '/["`]?(\w+)["`]?\s*(<=|>|between \? and)\s*$/i',
+                default => null,
+            };
+
+            if ($pattern === null || preg_match($pattern, $before, $match) !== 1) {
                 continue;
             }
 
@@ -66,6 +77,11 @@ final class TimedDateBounds
     {
         return $binding instanceof DateTimeInterface
             || (is_string($binding) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/', $binding) === 1);
+    }
+
+    private static function isPlainDate(mixed $binding): bool
+    {
+        return is_string($binding) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $binding) === 1;
     }
 
     /**

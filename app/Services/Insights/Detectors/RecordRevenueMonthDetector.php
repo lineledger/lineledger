@@ -68,7 +68,8 @@ final class RecordRevenueMonthDetector implements InsightDetector
             return [];
         }
 
-        $firstMonth = CarbonImmutable::parse((string) $firstDay)->startOfMonth();
+        // In $today's timezone, so that the months between the two are whole.
+        $firstMonth = CarbonImmutable::parse((string) $firstDay, $today->timezone)->startOfMonth();
         $earliest = $completedStart->subMonthsNoOverflow(self::WINDOW_MONTHS - 1);
         $windowStart = $firstMonth->greaterThan($earliest) ? $firstMonth : $earliest;
         $windowMonths = (int) $windowStart->diffInMonths($completedStart) + 1;

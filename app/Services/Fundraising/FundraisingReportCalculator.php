@@ -7,6 +7,7 @@ use App\Enums\GrantStatus;
 use App\Models\Company;
 use App\Models\Donation;
 use App\Models\Grant;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
@@ -27,7 +28,7 @@ class FundraisingReportCalculator
             ->withoutGlobalScopes()
             ->where('company_id', $company->id)
             ->where('status', DonationStatus::Posted->value)
-            ->whereBetween('donation_date', [$from->toDateString(), $to->toDateString()])
+            ->whereBetween('donation_date', DateBounds::between($from, $to))
             ->with('contact:id,display_name')
             ->get(['id', 'contact_id', 'amount_cents'])
             ->groupBy(fn (Donation $d) => $d->contact?->display_name ?? __('Anonymous'))
@@ -52,7 +53,7 @@ class FundraisingReportCalculator
             ->where('company_id', $company->id)
             ->where('status', DonationStatus::Posted->value)
             ->whereNotNull('fund_id')
-            ->whereBetween('donation_date', [$from->toDateString(), $to->toDateString()])
+            ->whereBetween('donation_date', DateBounds::between($from, $to))
             ->with('fund:id,name')
             ->get(['id', 'fund_id', 'amount_cents'])
             ->groupBy(fn (Donation $d) => $d->fund?->name ?? __('Unassigned'))

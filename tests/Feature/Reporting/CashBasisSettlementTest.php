@@ -7,13 +7,22 @@ use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\CreditMemo;
+use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\TaxCode;
+use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\BillPoster;
 use App\Services\Posting\BillReconciler;
+use App\Services\Posting\CreditMemoPoster;
+use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\InvoiceReconciler;
+use App\Services\Posting\ReceiptPoster;
+use App\Services\Posting\VendorCreditPoster;
 use App\Services\Reporting\CashBasisCalculator;
 use App\Services\Reporting\ReportCalculator;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Tests\Support\Reporting\ReportBooks;
 
 /**
@@ -123,6 +132,111 @@ it('counts a line once when an invoice is coded to an expense account, or a bill
     expect(($this->cashNet)('2026-01-01', '2026-12-31'))->toBe(15000)
         ->and(($this->accrualNet)('2026-01-01', '2026-12-31'))->toBe(15000);
 });
+
+it('keeps a month as it was when the credit that settled its invoice is voided later', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-01-15 18:00:00', 'UTC'));
+    $invoice = ReportBooks::invoice($this->customer, '2026-01-05', '2026-02-04', 20000);
+    $memo = ReportBooks::creditMemo($this->customer, '2026-01-10', 20000);
+    app(InvoiceReconciler::class)->reconcileInvoice($invoice);
+    $bill = ReportBooks::bill($this->vendor, '2026-01-05', '2026-02-04', 7000);
+    $credit = ReportBooks::vendorCredit($this->vendor, '2026-01-10', 7000);
+    app(BillReconciler::class)->reconcileBill($bill);
+
+    expect(($this->cashNet)('2026-01-01', '2026-01-31'))->toBe(0);
+
+    $this->travelTo(CarbonImmutable::parse('2026-03-10 18:00:00', 'UTC'));
+    app(CreditMemoPoster::class)->void($memo, CarbonImmutable::parse('2026-03-10'));
+    app(VendorCreditPoster::class)->void($credit, CarbonImmutable::parse('2026-03-10'));
+
+    // No document carries a close any more, only the audit trail does.
+    expect((int) Invoice::query()->sum('reconciled_cents') + (int) Bill::query()->sum('reconciled_cents'))->toBe(0)
+        ->and(($this->cash)('2026-01-01', '2026-01-31'))->toBe([$this->income->id => 0, $this->expense->id => 0])
+        ->and(($this->cash)('2026-03-01', '2026-03-31'))->toBe([$this->income->id => 0, $this->expense->id => 0]);
+
+    ReportBooks::receive($invoice->fresh(), '2026-04-10', 20000);
+    expect(($this->cashNet)('2026-04-01', '2026-04-30'))->toBe(20000)
+        ->and(($this->cashNet)('2026-01-01', '2026-12-31'))->toBe(13000 + 7000);
+});
+
+it('takes a voided payment back at the date of its void, not in the year it was received', function () {
+    $invoice = ReportBooks::invoice($this->customer, '2025-12-01', '2025-12-31', 100000);
+    $receipt = ReportBooks::receive($invoice, '2025-12-20', 100000);
+    $bill = ReportBooks::bill($this->vendor, '2025-12-01', '2025-12-31', 30000);
+    $payment = ReportBooks::pay($bill, '2025-12-20', 30000);
+
+    app(ReceiptPoster::class)->void($receipt, CarbonImmutable::parse('2026-01-08'));
+    app(BillPaymentPoster::class)->void($payment, CarbonImmutable::parse('2026-01-08'));
+
+    expect(($this->cash)('2025-01-01', '2025-12-31'))->toBe([$this->income->id => 100000, $this->expense->id => 30000])
+        ->and(($this->cash)('2026-01-01', '2026-01-07'))->toBe([])
+        ->and(($this->cash)('2026-01-08', '2026-01-08'))->toBe([$this->income->id => -100000, $this->expense->id => -30000])
+        ->and(($this->cashNet)('2025-01-01', '2026-12-31'))->toBe(0);
+
+    // Paid again, it counts again.
+    ReportBooks::receive($invoice->fresh(), '2026-02-01', 100000);
+    expect(($this->cash)('2026-01-01', '2026-12-31'))->toBe([$this->expense->id => -30000]);
+});
+
+it('takes back a settled invoice or bill at the date it is voided', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-01-15 18:00:00', 'UTC'));
+    $invoice = ReportBooks::invoice($this->customer, '2026-01-05', '2026-02-04', 20000);
+    ReportBooks::creditMemo($this->customer, '2026-01-10', 20000);
+    app(InvoiceReconciler::class)->reconcileInvoice($invoice);
+    $bill = ReportBooks::bill($this->vendor, '2026-01-05', '2026-02-04', 7000);
+    ReportBooks::vendorCredit($this->vendor, '2026-01-10', 7000);
+    app(BillReconciler::class)->reconcileBill($bill);
+
+    $this->travelTo(CarbonImmutable::parse('2026-03-10 18:00:00', 'UTC'));
+    app(InvoicePoster::class)->void($invoice->fresh(), CarbonImmutable::parse('2026-03-10'));
+    app(BillPoster::class)->void($bill->fresh(), CarbonImmutable::parse('2026-03-10'));
+
+    expect(($this->cash)('2026-01-01', '2026-01-31'))->toBe([$this->income->id => 0, $this->expense->id => 0])
+        ->and(($this->cash)('2026-03-01', '2026-03-31'))->toBe([$this->income->id => -20000, $this->expense->id => -7000])
+        ->and(($this->cashNet)('2026-01-01', '2026-12-31'))->toBe(($this->accrualNet)('2026-01-01', '2026-12-31'));
+});
+
+it('never rewrites a month already over, whatever is voided after it', function (int $seed) {
+    mt_srand($seed);
+    $customers = [$this->customer, Contact::create(['display_name' => 'Second customer', 'is_customer' => true])];
+    $one = fn (Collection $of): mixed => $of->isEmpty() ? null : $of->values()[mt_rand(0, $of->count() - 1)];
+    $reported = [];
+
+    for ($month = 1; $month <= 8; $month++) {
+        $today = CarbonImmutable::create(2026, $month, mt_rand(5, 20), 18);
+        $this->travelTo($today);
+        $date = $today->toDateString();
+
+        foreach (range(1, 5) as $ignored) {
+            $customer = $customers[mt_rand(0, 1)];
+            $open = fn (string $model): mixed => $one($model::query()->whereIn('status', ['posted', 'partial'])->get());
+
+            match (mt_rand(0, 9)) {
+                0, 1 => ReportBooks::invoice($customer, $date, $date, mt_rand(1000, 90000)),
+                2 => ReportBooks::bill($this->vendor, $date, $date, mt_rand(1000, 90000)),
+                3 => ReportBooks::creditMemo($customer, $date, mt_rand(500, 40000)),
+                4 => ReportBooks::vendorCredit($this->vendor, $date, mt_rand(500, 40000)),
+                5 => ($invoice = $open(Invoice::class)) ? ReportBooks::receive($invoice, $date, mt_rand(1, $invoice->balanceCents())) : null,
+                6 => ($bill = $open(Bill::class)) ? ReportBooks::pay($bill, $date, mt_rand(1, $bill->balanceCents())) : null,
+                7 => ($receipt = $one(CustomerReceipt::query()->where('status', 'posted')->get())) ? app(ReceiptPoster::class)->void($receipt, $today) : null,
+                8 => ($memo = $one(CreditMemo::query()->where('status', 'posted')->get())) ? app(CreditMemoPoster::class)->void($memo, $today) : null,
+                9 => ($invoice = $one(Invoice::query()->where('status', '!=', 'void')->where('amount_paid_cents', 0)->get())) ? app(InvoicePoster::class)->void($invoice, $today) : null,
+            };
+
+            app(InvoiceReconciler::class)->reconcileCompany($this->company);
+            app(BillReconciler::class)->reconcileCompany($this->company);
+        }
+
+        $reported[$month] = ($this->cashNet)("2026-{$month}-1", $today->endOfMonth()->toDateString());
+    }
+
+    $now = [];
+    foreach (array_keys($reported) as $month) {
+        $now[$month] = ($this->cashNet)("2026-{$month}-1", CarbonImmutable::create(2026, $month, 1)->endOfMonth()->toDateString());
+    }
+
+    expect($now)->toBe($reported)
+        ->and(array_sum($now))->toBe(($this->cashNet)('2026-01-01', '2026-12-31'));
+})->with(range(1, 12));
 
 it('equals the accrual basis once everything is settled', function (int $seed) {
     mt_srand($seed);

@@ -7,6 +7,7 @@ use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
 use App\Exceptions\Posting\PostedDocumentDeletionException;
 use App\Services\Deletion\TransactionDeleter;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -277,6 +278,16 @@ class JournalEntry extends Model
     {
         return $this->lines->isNotEmpty()
             && ($this->source_type ?? $this->reverses?->source_type) === StockAdjustment::class;
+    }
+
+    /**
+     * The plain date, whatever it is given. The posters pass their document's
+     * date object, which SQLite would otherwise keep with a time of day beside
+     * entries that have none.
+     */
+    public function setEntryDateAttribute(mixed $value): void
+    {
+        $this->attributes['entry_date'] = $value === null || $value === '' ? null : CarbonImmutable::parse($value)->toDateString();
     }
 
     /**

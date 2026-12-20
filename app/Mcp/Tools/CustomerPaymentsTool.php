@@ -12,6 +12,7 @@ use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
 use App\Models\ReceiptApplication;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Builder;
@@ -210,7 +211,7 @@ class CustomerPaymentsTool extends Tool
     {
         return $query
             ->when($start !== null, fn (Builder $q) => $q->where($column, '>=', $start))
-            ->when($end !== null, fn (Builder $q) => $q->where($column, '<=', $end));
+            ->when($end !== null, fn (Builder $q) => $q->where($column, '<=', DateBounds::through($end)));
     }
 
     private function date(mixed $value): ?string

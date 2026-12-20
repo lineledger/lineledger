@@ -579,7 +579,7 @@ class ReportCalculator
             ->where('is_posted', true)
             ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->with(['lines' => fn ($q) => $q->orderBy('line_order')->orderBy('id'), 'lines.account'])
-            ->orderBy('entry_date')
+            ->orderBy(DateBounds::day('entry_date'))
             ->orderBy('id')
             ->get();
 
@@ -746,7 +746,7 @@ class ReportCalculator
             ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null || $locationId !== null, fn ($q) => $q->whereHas('lines', $lineFilter))
             ->with(['lines' => fn ($q) => $lineFilter($q)->orderBy('line_order')->orderBy('id'), 'lines.account'])
-            ->orderBy('entry_date')
+            ->orderBy(DateBounds::day('entry_date'))
             ->orderBy('id')
             ->paginate($perPage);
 
@@ -863,10 +863,10 @@ class ReportCalculator
                 ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
                 ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
                 ->when($lastDate !== null, fn ($q) => $q->where(fn ($w) => $w
-                    ->where('entry_date', '>', $lastDate)
-                    ->orWhere(fn ($x) => $x->where('entry_date', $lastDate)->where('id', '>', $lastId))))
+                    ->where('entry_date', '>', DateBounds::through($lastDate))
+                    ->orWhere(fn ($x) => $x->whereBetween('entry_date', DateBounds::between($lastDate, $lastDate))->where('id', '>', $lastId))))
                 ->with('journalEntry')
-                ->orderBy('entry_date')->orderBy('id')
+                ->orderBy(DateBounds::day('entry_date'))->orderBy('id')
                 ->limit($chunk)
                 ->get();
 
@@ -945,10 +945,10 @@ class ReportCalculator
                 ->whereBetween('entry_date', DateBounds::between($start, $end))
                 ->when($classId !== null || $locationId !== null, fn ($q) => $q->whereHas('lines', $lineFilter))
                 ->when($lastDate !== null, fn ($q) => $q->where(fn ($w) => $w
-                    ->where('entry_date', '>', $lastDate)
-                    ->orWhere(fn ($x) => $x->where('entry_date', $lastDate)->where('id', '>', $lastId))))
+                    ->where('entry_date', '>', DateBounds::through($lastDate))
+                    ->orWhere(fn ($x) => $x->whereBetween('entry_date', DateBounds::between($lastDate, $lastDate))->where('id', '>', $lastId))))
                 ->with(['lines' => fn ($q) => $lineFilter($q)->orderBy('line_order')->orderBy('id'), 'lines.account'])
-                ->orderBy('entry_date')->orderBy('id')
+                ->orderBy(DateBounds::day('entry_date'))->orderBy('id')
                 ->limit($chunk)
                 ->get();
 
@@ -1041,8 +1041,7 @@ class ReportCalculator
         $lines = JournalLine::query()
             ->where('account_id', $agency->payable_account_id)
             ->where('is_posted', true)
-            ->where('entry_date', '>=', CarbonImmutable::parse($start)->toDateString())
-            ->where('entry_date', '<=', CarbonImmutable::parse($end)->toDateString())
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->with(['journalEntry.source', 'journalEntry.reverses.source'])
             ->orderBy('entry_date')
             ->orderBy('id')
@@ -1100,7 +1099,7 @@ class ReportCalculator
         $row = JournalLine::query()
             ->where('account_id', $agency->payable_account_id)
             ->where('is_posted', true)
-            ->where('entry_date', $operator, CarbonImmutable::parse($date)->toDateString())
+            ->where('entry_date', $operator, $operator === '<' ? DateBounds::from($date) : DateBounds::through($date))
             ->selectRaw('COALESCE(SUM(credit_cents), 0) AS credits, COALESCE(SUM(debit_cents), 0) AS debits')
             ->first();
 

@@ -58,11 +58,11 @@ class CustomerStatementBuilder
         $forward = 0;
         $rows = [];
 
-        $open = $this->history->open($company, 'ar', $asOf, fn ($query) => $query
-            ->where('contact_id', $contact->id)
-            ->with(['terms' => fn ($query) => $query->where('company_id', $company->id)])
-            ->orderBy('invoice_date')
-            ->orderBy('invoice_no'));
+        $open = $this->history->open(
+            $company, 'ar', $asOf,
+            with: ['terms' => fn ($query) => $query->where('company_id', $company->id)],
+            narrow: fn ($query) => $query->where('contact_id', $contact->id)->orderBy('invoice_date')->orderBy('invoice_no'),
+        );
 
         foreach ($open as ['document' => $invoice, 'home' => ['total' => $total, 'balance' => $balance]]) {
             /** @var Invoice $invoice */

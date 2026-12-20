@@ -12,6 +12,7 @@ use App\Models\Invoice;
 use App\Models\SalesReceipt;
 use App\Services\Reporting\CsvExporter;
 use App\Services\Reporting\SalesPurchaseReportBuilder;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -51,7 +52,7 @@ new #[Title('Sales by Customer (Detail)')] class extends Component {
 
         Invoice::query()->with('contact:id,display_name')
             ->whereNotIn('status', [InvoiceStatus::Draft->value, InvoiceStatus::Void->value])
-            ->whereBetween('invoice_date', [$this->startDate, $this->endDate])
+            ->whereBetween('invoice_date', DateBounds::between($this->startDate, $this->endDate))
             ->get()
             ->each(fn ($i) => $rows->push([
                 'contact_id' => $i->contact_id,
@@ -64,7 +65,7 @@ new #[Title('Sales by Customer (Detail)')] class extends Component {
 
         SalesReceipt::query()->with('contact:id,display_name')
             ->where('status', SalesReceiptStatus::Posted->value)
-            ->whereBetween('receipt_date', [$this->startDate, $this->endDate])
+            ->whereBetween('receipt_date', DateBounds::between($this->startDate, $this->endDate))
             ->get()
             ->each(fn ($r) => $rows->push([
                 'contact_id' => $r->contact_id,
@@ -77,7 +78,7 @@ new #[Title('Sales by Customer (Detail)')] class extends Component {
 
         CreditMemo::query()->with('contact:id,display_name')
             ->whereNotIn('status', [CreditMemoStatus::Draft->value, CreditMemoStatus::Void->value])
-            ->whereBetween('credit_memo_date', [$this->startDate, $this->endDate])
+            ->whereBetween('credit_memo_date', DateBounds::between($this->startDate, $this->endDate))
             ->get()
             ->each(fn ($c) => $rows->push([
                 'contact_id' => $c->contact_id,
