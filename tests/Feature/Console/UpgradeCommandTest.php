@@ -222,6 +222,26 @@ it('corrects the customer and vendor balances old releases left behind, once, af
         ->assertSuccessful();
 });
 
+it('passes --verify with an invoice an old release left closed, and says so', function () {
+    $customer = Contact::factory()->customer()->create(['company_id' => $this->company->id]);
+    app()->instance('current_company', $this->company);
+    $invoice = Invoice::create(['contact_id' => $customer->id, 'invoice_no' => 'INV-LEFT', 'invoice_date' => '2026-03-01', 'due_date' => '2026-03-31']);
+    $invoice->lines()->create([
+        'account_id' => Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->value('id'),
+        'description' => 'Work', 'quantity' => '1', 'unit_price_cents' => 10000, 'line_subtotal_cents' => 10000, 'line_tax_cents' => 0, 'line_total_cents' => 10000, 'line_order' => 0,
+    ]);
+    app(InvoicePoster::class)->post($invoice);
+    app()->forgetInstance('current_company');
+    DB::table('invoices')->where('id', $invoice->id)->update(['reconciled_cents' => 10000, 'status' => 'paid']);
+
+    $this->artisan('app:upgrade', ['--verify' => true])
+        ->expectsOutputToContain("Warning: Customer #{$customer->id} has invoices closed")
+        ->expectsOutputToContain('Passed.')
+        ->assertSuccessful();
+
+    expect(DB::table('invoices')->where('id', $invoice->id)->value('status'))->toBe('paid');
+});
+
 it('runs integrity:check with --verify and never emails ops', function () {
     Notification::fake();
     upgradeTestBareDeposit($this->company);

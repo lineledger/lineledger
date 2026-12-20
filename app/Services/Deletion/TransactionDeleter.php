@@ -221,7 +221,7 @@ final class TransactionDeleter
 
                     // Balances now, and once the delete has committed what "Close
                     // settled balance" closed against it opens again.
-                    $this->contactBalances->changed((int) $company->id, array_keys($work->contactIds));
+                    $this->contactBalances->deleted((int) $company->id, array_keys($work->contactIds));
 
                     $handler->afterPurge($work, (int) $company->id);
                 });

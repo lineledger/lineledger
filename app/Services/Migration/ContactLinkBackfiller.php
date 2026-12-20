@@ -90,7 +90,7 @@ class ContactLinkBackfiller
 
         // The lines count towards these customers and vendors from now on.
         if ($updated > 0) {
-            $this->contactBalances->changed($companyId, null);
+            $this->contactBalances->refresh($companyId);
         }
 
         return ['updated' => $updated];

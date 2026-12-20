@@ -144,7 +144,7 @@ class JournalPoster
 
             if ($recompute) {
                 $this->recomputeAffectedAccounts($entry);
-                $this->contactBalances->entryChanged($entry);
+                $this->contactBalances->posted($entry);
             }
 
             $entry = $entry->fresh(['lines.account']);
@@ -321,11 +321,13 @@ class JournalPoster
      */
     public function clearLines(JournalEntry $entry): void
     {
-        $contactIds = $entry->isPosted() ? $this->contactBalances->contactsOn($entry) : [];
+        $before = $entry->isPosted() ? $this->contactBalances->on($entry) : [];
 
         $entry->lines()->delete();
 
-        $this->contactBalances->changed((int) $entry->company_id, $contactIds, $entry);
+        if ($entry->isPosted()) {
+            $this->contactBalances->rewriting($entry, $before);
+        }
     }
 
     /**
@@ -383,7 +385,7 @@ class JournalPoster
 
         // post() comes here with a draft, and does this once it is posted.
         if ($entry->isPosted()) {
-            $this->contactBalances->entryChanged($entry);
+            $this->contactBalances->rewritten($entry);
         }
     }
 

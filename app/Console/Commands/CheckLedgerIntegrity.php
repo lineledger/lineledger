@@ -21,6 +21,7 @@ use App\Services\Posting\ReceiptPoster;
 use App\Support\Accounting\ControlAccountRoles;
 use App\Support\AlertRecipients;
 use App\Support\CurrentCompany;
+use App\Support\Money;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -49,8 +50,9 @@ use Illuminate\Support\Facades\Notification;
  *   9. A refund of a foreign-currency credit memo booked as home currency —
  *      report-only; see {@see checkCreditMemoRefundCurrency()}.
  *  10. Customer and vendor balance-cache drift, like check 3. --fix heals it.
- *  11. Invoices and bills closed against credit the ledger no longer holds.
- *      --fix re-opens them; see {@see checkSettledBalances()}.
+ *  11. Invoices and bills closed against credit the ledger no longer holds — a
+ *      warning only, which neither fails the run nor sends the alert; --fix
+ *      re-opens them. See {@see settledBalanceWarnings()}.
  *
  * On any failure it logs, emails ops (unless --no-alert), and exits non-zero so
  * a scheduler/CI run surfaces it. The accumulating run history is also exactly
@@ -64,7 +66,7 @@ class CheckLedgerIntegrity extends Command
         {--no-alert : Report failures without emailing}
         {--no-log : Report failures without writing them to the application log (for a caller that reports them itself)}';
 
-    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, documents and journal entries left without each other, credit memo refunds booked in the wrong currency, and invoices and bills closed against credit that is gone.';
+    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency. Warns about invoices and bills closed against credit that is gone.';
 
     /**
      * Voided entries that check 6 lists one by one; any beyond are counted in
@@ -102,6 +104,7 @@ class CheckLedgerIntegrity extends Command
         }
 
         $issuesByCompany = [];
+        $warningsByCompany = [];
 
         foreach ($companyIds as $companyId) {
             $issues = $this->checkCompany((int) $companyId, $companyArg !== null);
@@ -115,6 +118,20 @@ class CheckLedgerIntegrity extends Command
             if ($issues !== []) {
                 $issuesByCompany[$companyId] = $issues;
             }
+
+            $warnings = $this->settledBalanceWarnings((int) $companyId);
+
+            foreach ($warnings as $warning) {
+                $this->warn('  Warning: '.$warning);
+            }
+
+            if ($warnings !== []) {
+                $warningsByCompany[$companyId] = $warnings;
+            }
+        }
+
+        if ($warningsByCompany !== [] && ! $this->option('no-log')) {
+            Log::warning('Invoices or bills are closed for more than the credit the ledger holds.', $warningsByCompany);
         }
 
         if ($issuesByCompany === []) {
@@ -195,9 +212,6 @@ class CheckLedgerIntegrity extends Command
         // 10. Customer and vendor balance-cache drift.
         $issues = array_merge($issues, $this->checkContactBalances($companyId));
 
-        // 11. "Close settled balance" beyond what the ledger settles.
-        $issues = array_merge($issues, $this->checkSettledBalances($companyId));
-
         return $issues;
     }
 
@@ -235,17 +249,20 @@ class CheckLedgerIntegrity extends Command
 
     /**
      * Customers and vendors whose invoices or bills "Close settled balance"
-     * closed for more than the ledger has settled: the credit behind it was made
-     * smaller or taken away, so money is owed that no open document shows. That
-     * re-opens them now ({@see ContactBalances}); one left closed before 1.6.0
-     * stays so until the next entry for the same contact.
+     * closed for more than the credit the ledger holds for them: the credit was
+     * made smaller or taken away, so money may be owed that no open document
+     * shows. Such a save re-opens them now ({@see ContactBalances}); before
+     * 1.6.0 most didn't.
      *
-     * --fix re-opens them, newest first and only as far as needed, and the audit
-     * trail says so. Nothing is posted.
+     * A warning, not a failure: the ledger itself is right, an upgrade must not
+     * trip over what an older release left, and whether an old invoice is still
+     * to be collected is for somebody who knows the customer to say. --fix
+     * re-opens them, newest first and only as far as needed, and the audit trail
+     * says so. Nothing is posted.
      *
      * @return list<string>
      */
-    protected function checkSettledBalances(int $companyId): array
+    protected function settledBalanceWarnings(int $companyId): array
     {
         $company = Company::query()->find($companyId);
 
@@ -254,27 +271,29 @@ class CheckLedgerIntegrity extends Command
         }
 
         return CurrentCompany::during($company, function () use ($company): array {
-            $issues = [];
+            $warnings = [];
 
             foreach ([['Customer', 'invoices', app(InvoiceReconciler::class)], ['Vendor', 'bills', app(BillReconciler::class)]] as [$label, $documents, $reconciler]) {
                 foreach ($reconciler->excessReconciliation($company) as $contactId => $cents) {
+                    $amount = Money::fromCents($cents)->toDecimalString();
+
                     if ($this->option('fix')) {
                         DB::transaction(fn () => $reconciler->releaseExcessReconciliation($company, $contactId));
-                        $this->line(sprintf('  Re-opened %s of %s #%d for %d.', $documents, strtolower($label), $contactId, $cents));
+                        $this->line(sprintf('  Re-opened %s of %s #%d for %s.', $documents, strtolower($label), $contactId, $amount));
 
                         continue;
                     }
 
-                    $issues[] = sprintf('%s #%d has %s closed with "Close settled balance" for %d more than the ledger has settled: the credit behind it is gone.', $label, $contactId, $documents, $cents);
+                    $warnings[] = sprintf('%s #%d has %s closed with "Close settled balance" for %s more than the credit the ledger holds.', $label, $contactId, $documents, $amount);
                 }
             }
 
-            return $this->firstFew($issues, 'more customers or vendors have documents closed beyond what the ledger has settled', "Run `integrity:check {$company->id} --fix` to re-open what is still owed (newest first, nothing is posted); the next entry for each customer or vendor does it too.");
+            return $this->firstFew($warnings, 'more customers or vendors have documents closed for more than the credit the ledger holds', "If they are still owed, run `integrity:check {$company->id} --fix` to open them again, the newest first. Nothing is posted.");
         });
     }
 
     /**
-     * At most CONTACTS_LISTED of one check's issues, how many more there are,
+     * At most CONTACTS_LISTED of one check's findings, how many more there are,
      * and what to do about them.
      *
      * @param  list<string>  $issues

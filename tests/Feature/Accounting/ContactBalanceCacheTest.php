@@ -15,6 +15,7 @@ use App\Models\JournalEntry;
 use App\Services\Deletion\TransactionDeleter;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\ChequePoster;
+use App\Services\Posting\ContactBalances;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ExpensePoster;
 use App\Services\Posting\InvoicePoster;
@@ -175,4 +176,25 @@ it('rebuilds a posted entry\'s lines only through the journal poster', function 
     }
 
     expect($offenders)->toBe(['JournalPoster.php']);
+});
+
+it('never writes an old balance over one a save has just brought up to date', function () {
+    app(JournalPoster::class)->post(contactBalanceEntry([[$this->ar, $this->alice, 10000]]));
+    $late = contactBalanceEntry([[$this->ar, $this->alice, 5000]]);
+
+    // Another save posts between the two reads the recompute makes, whichever comes first.
+    $posted = false;
+    DB::listen(function ($query) use (&$posted, $late): void {
+        if ($posted || preg_match('/^select .*(ar_balance_cents.* from .?contacts|from .?journal_lines.* group by .?contact_id)/i', $query->sql) !== 1) {
+            return;
+        }
+
+        $posted = true;
+        app(JournalPoster::class)->post($late->fresh());
+    });
+
+    app(ContactBalances::class)->refresh($this->company->id);
+
+    expect($posted)->toBeTrue()
+        ->and(contactBalanceCaches('ar'))->toBe([15000, 0]);
 });

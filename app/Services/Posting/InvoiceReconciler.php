@@ -115,9 +115,15 @@ class InvoiceReconciler
     }
 
     /**
-     * Customers whose invoices are closed for more than the ledger has settled,
-     * and by how much: the credit memo, payment or entry behind a close has since
-     * been made smaller or taken away.
+     * Customers whose invoices are closed for more than the credit the ledger
+     * holds for them, and by how much: the credit memo, payment or entry behind a
+     * close has since been made smaller or taken away.
+     *
+     * The credit a customer holds is what the invoices show owing, less the ledger's
+     * balance without the charges no invoice stands for
+     * ({@see ControlAccountBalances::withoutCharges()}). A new charge uses up no
+     * credit, so it never counts against a close. Where a line can't be told apart
+     * from a charge, the invoice stays closed.
      *
      * Every posted entry counts here, dated ahead or not, as every posted invoice does:
      * a payment dated next month has paid its invoice already.
@@ -127,6 +133,10 @@ class InvoiceReconciler
      */
     public function excessReconciliation(Company $company, ?array $contactIds = null): array
     {
+        // What an invoice is closed for beyond its own balance (it was edited down
+        // afterwards) takes no credit, so it isn't counted.
+        $open = 'total_cents - amount_paid_cents';
+
         $closed = Invoice::query()
             ->where('company_id', $company->id)
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value, InvoiceStatus::Paid->value])
@@ -135,8 +145,8 @@ class InvoiceReconciler
             ->groupBy('contact_id')
             ->havingRaw('SUM(reconciled_cents) > 0')
             ->orderBy('contact_id')
-            // What the invoices show owing before any close: total less what payments applied.
-            ->selectRaw('contact_id, SUM(total_cents - amount_paid_cents) as owing_cents, SUM(reconciled_cents) as closed_cents')
+            // What the invoices show owing before any close, and how much of it is closed.
+            ->selectRaw("contact_id, SUM({$open}) as owing_cents, SUM(CASE WHEN reconciled_cents > {$open} THEN {$open} ELSE reconciled_cents END) as closed_cents")
             ->toBase()
             ->get();
 
@@ -144,16 +154,16 @@ class InvoiceReconciler
             return [];
         }
 
-        $ledger = ControlAccountBalances::byContact((int) $company->id, $closed->pluck('contact_id')->map(fn ($id): int => (int) $id)->values()->all());
+        $ledger = ControlAccountBalances::withoutCharges((int) $company->id, $closed->pluck('contact_id')->map(fn ($id): int => (int) $id)->values()->all());
         $excess = [];
 
         foreach ($closed as $row) {
             $contactId = (int) $row->contact_id;
             $unit = $this->contactIsForeign($company, $contactId) ? 'foreign' : 'home';
-            $settled = max(0, (int) $row->owing_cents - ($ledger[$contactId][ControlAccountRoles::CUSTOMER][$unit] ?? 0));
+            $credit = max(0, (int) $row->owing_cents - ($ledger[$contactId][ControlAccountRoles::CUSTOMER][$unit] ?? 0));
 
-            if ((int) $row->closed_cents > $settled) {
-                $excess[$contactId] = (int) $row->closed_cents - $settled;
+            if ((int) $row->closed_cents > $credit) {
+                $excess[$contactId] = (int) $row->closed_cents - $credit;
             }
         }
 
@@ -161,16 +171,15 @@ class InvoiceReconciler
     }
 
     /**
-     * Re-open invoices closed for more than the ledger has settled, by exactly that
-     * much, so their net balance never sits below GL AR. Returns the cents released.
-     * The mirror of {@see reconcileInvoice}: that closes the phantom (docs > GL), this
-     * releases over-reconciliation (GL > net docs). {@see ContactBalances} calls it
-     * after every AR-changing event.
+     * Re-open invoices closed for more than the credit the ledger holds, by exactly
+     * that much. Returns the cents released. The mirror of {@see reconcileInvoice}: that
+     * closes a balance the ledger has settled, this opens one whose credit has
+     * gone. {@see ContactBalances} calls it after an entry took credit away.
      *
-     * The order is fixed. First what an invoice is closed for beyond its own balance (it
-     * was edited down after it was closed), which re-opens nothing. Then the newest
-     * invoice first, by date and then id: {@see reconcileCompany} closes the oldest
-     * first, so the newest is the one the credit stopped reaching.
+     * The order is fixed: an invoice that was itself what changed (moved to this customer
+     * without its credit, or edited up again), then the newest first, by date and
+     * then id. {@see reconcileCompany} closes the oldest first, so the newest is the
+     * one the credit stopped reaching.
      *
      * @param  JournalEntry|null  $cause  the entry that took the credit away, for the audit trail
      */
@@ -189,21 +198,18 @@ class InvoiceReconciler
             ->where('reconciled_cents', '>', 0)
             ->orderByDesc('invoice_date')
             ->orderByDesc('id')
-            ->get();
+            ->get()
+            ->sortByDesc(fn (Invoice $invoice): bool => $cause !== null && (int) $invoice->journal_entry_id === (int) $cause->id);
 
         $released = 0;
 
-        foreach ([true, false] as $beyondBalance) {
-            foreach ($invoices as $invoice) {
-                $release = min(
-                    $beyondBalance ? -$invoice->balanceCents() : (int) $invoice->reconciled_cents,
-                    $excess - $released,
-                );
+        foreach ($invoices as $invoice) {
+            $closed = min((int) $invoice->reconciled_cents, (int) $invoice->total_cents - (int) $invoice->amount_paid_cents);
+            $release = min($closed, $excess - $released);
 
-                if ($release > 0) {
-                    $this->applyReconciliation($invoice, -$release, $cause);
-                    $released += $release;
-                }
+            if ($release > 0) {
+                $this->applyReconciliation($invoice, $closed - $release - (int) $invoice->reconciled_cents, $cause);
+                $released += $release;
             }
         }
 
@@ -287,18 +293,20 @@ class InvoiceReconciler
         // a reversing entry (which stays posted) and flags the original voided_at, so the
         // original + reversal net to zero. Excluding the voided original here while its
         // reversal remains would skew GL AR by the voided amount.
-        $balance = fn (?CarbonImmutable $through): int => (int) DB::table('journal_lines as jl')
+        $balance = (int) DB::table('journal_lines as jl')
             ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
             ->where('je.company_id', $company->id)
             ->where('je.is_posted', true)
             ->whereIn('jl.account_id', $arAccountIds)
             ->where('jl.contact_id', $contactId)
-            ->when($through !== null, fn ($query) => $query->where('je.entry_date', '<=', $through))
+            ->where('je.entry_date', '<=', $asOf)
             ->sum(DB::raw($expression));
 
-        // An entry dated ahead counts as well when it adds to what is owed: the
-        // documents include it, and the next entry would re-open what it closed.
-        return max($balance($asOf), $balance(null));
+        // An invoice dated ahead is among the documents, so it is counted here too.
+        // Closing it would take credit this customer doesn't hold.
+        $ahead = ControlAccountBalances::withoutCharges((int) $company->id, [$contactId]);
+
+        return max($balance, $ahead[$contactId][ControlAccountRoles::CUSTOMER][$foreign ? 'foreign' : 'home'] ?? 0);
     }
 
     /**

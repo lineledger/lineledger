@@ -20,6 +20,7 @@ use App\Services\Posting\ReceiptPoster;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
 /**
@@ -320,7 +321,8 @@ it('reports customer and vendor balance caches that differ from the ledger, and 
         ->ap_balance_cents->toBe(0);
 });
 
-it('reports an invoice closed against credit that is gone, and --fix re-opens it', function () {
+it('warns about an invoice closed against credit that is gone without failing, and --fix re-opens it', function () {
+    Notification::fake();
     $customer = Contact::create(['display_name' => 'Closed Co', 'is_customer' => true]);
     $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
     $invoice = Invoice::create(['contact_id' => $customer->id, 'invoice_no' => 'INV-GONE', 'invoice_date' => '2026-03-01', 'due_date' => '2026-03-31']);
@@ -330,17 +332,28 @@ it('reports an invoice closed against credit that is gone, and --fix re-opens it
 
     // As an older release left it once the credit behind the close was voided.
     DB::table('invoices')->where('id', $invoice->id)->update(['reconciled_cents' => 10000, 'status' => InvoiceStatus::Paid->value]);
+    Log::spy();
 
-    $this->artisan('integrity:check', ['company' => $this->companyId, '--no-alert' => true])
-        ->expectsOutputToContain("Customer #{$customer->id} has invoices closed with \"Close settled balance\" for 10000 more than the ledger has settled")
-        ->assertExitCode(1);
+    $this->artisan('integrity:check', ['company' => $this->companyId])
+        ->expectsOutputToContain("Warning: Customer #{$customer->id} has invoices closed with \"Close settled balance\" for 100.00 more than the credit the ledger holds.")
+        ->expectsOutputToContain("If they are still owed, run `integrity:check {$this->companyId} --fix`")
+        ->expectsOutputToContain('Ledger integrity OK.')
+        ->doesntExpectOutputToContain('Closed Co')
+        ->assertExitCode(0);
+
+    Notification::assertNothingSent();
+    Log::shouldHaveReceived('warning')->once();
+    Log::shouldNotHaveReceived('error');
+    expect($invoice->fresh()->status)->toBe(InvoiceStatus::Paid);
 
     $this->artisan('integrity:check', ['company' => $this->companyId, '--fix' => true])
-        ->expectsOutputToContain("Re-opened invoices of customer #{$customer->id} for 10000.")
+        ->expectsOutputToContain("Re-opened invoices of customer #{$customer->id} for 100.00.")
         ->assertExitCode(0);
 
     expect($invoice->fresh()->status)->toBe(InvoiceStatus::Posted)
         ->and($invoice->fresh()->balanceCents())->toBe(10000);
 
-    $this->artisan('integrity:check', ['company' => $this->companyId])->assertExitCode(0);
+    $this->artisan('integrity:check', ['company' => $this->companyId])
+        ->doesntExpectOutputToContain('Warning')
+        ->assertExitCode(0);
 });

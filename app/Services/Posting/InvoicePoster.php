@@ -53,6 +53,7 @@ class InvoicePoster
         protected ReceiptPoster $receipts,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected InvoicePaymentLineSync $paymentLines,
+        protected ContactBalances $contactBalances,
     ) {}
 
     public function post(Invoice $invoice): JournalEntry
@@ -576,6 +577,7 @@ class InvoicePoster
         ])->save();
 
         $this->recomputeStatus($invoice);
+        $this->contactBalances->creditApplied($invoice);
     }
 
     /**

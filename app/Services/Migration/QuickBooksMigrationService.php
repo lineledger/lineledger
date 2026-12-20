@@ -190,7 +190,7 @@ class QuickBooksMigrationService
             Account::withoutGlobalScopes()->find($id)?->recomputeBalance();
         }
 
-        $this->contactBalances->changed($companyId, null);
+        $this->contactBalances->deleted($companyId, null);
 
         // Clear the recorded GL step so the wizard lets the user re-import.
         $results = $run->step_results ?? [];
