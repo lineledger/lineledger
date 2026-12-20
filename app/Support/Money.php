@@ -12,6 +12,14 @@ use Stringable;
  */
 final readonly class Money implements Stringable
 {
+    /**
+     * The largest amount parsed, either sign: 9,999,999,999,999.99. Well inside
+     * what an integer holds, so adding up a document of them still is too, and
+     * exact in the doubles the browser's amount cells work in
+     * (resources/js/amount-expression.js has the same limit).
+     */
+    public const int MAX_CENTS = 999_999_999_999_999;
+
     public function __construct(
         public int $cents,
         public string $currency = 'CAD',
@@ -32,8 +40,8 @@ final readonly class Money implements Stringable
     /**
      * Parse a decimal string like "1,234.56" or "1234.56" into cents. A bare
      * fraction such as ".05" is accepted (people type cents that way), so the
-     * only shapes rejected are non-numeric text, a trailing dot, and more than
-     * two decimals.
+     * only shapes rejected are non-numeric text, a trailing dot, more than two
+     * decimals, and an amount past MAX_CENTS.
      * Two-decimal currencies only (covers CAD/USD/EUR/GBP and most). For
      * zero- or three-decimal currencies, swap to a Money library later.
      */
@@ -63,6 +71,11 @@ final readonly class Money implements Stringable
         [$whole, $fraction] = str_contains($clean, '.') ? explode('.', $clean, 2) : [$clean, ''];
 
         $fraction = substr(str_pad($fraction, 2, '0'), 0, 2);
+
+        // Counted as text: the number itself may not fit in an integer.
+        if (strlen(ltrim($whole, '0')) > strlen((string) self::MAX_CENTS) - 2) {
+            return null;
+        }
 
         $cents = ((int) $whole) * 100 + (int) $fraction;
 

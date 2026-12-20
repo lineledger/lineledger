@@ -32,6 +32,23 @@ it('returns null instead of throwing for unparseable input', function (string $i
     'lone dot' => ['.'],
 ]);
 
+it('treats an amount too large for integer cents as unparseable', function (string $input) {
+    expect(Money::tryFromString($input))->toBeNull()
+        ->and(fn () => Money::fromString($input))->toThrow(InvalidArgumentException::class);
+})->with([
+    'one cent past the limit' => ['10000000000000'],
+    'past what an integer holds' => ['92233720368547758.08'],
+    'pasted digits' => ['99999999999999999999'],
+    'negative' => ['-123456789012345678'],
+    'with separators' => ['99,999,999,999,999,999,999.99'],
+]);
+
+it('parses the largest amount it takes exactly, whatever zeros lead it', function () {
+    expect(Money::tryFromString('9,999,999,999,999.99')?->cents)->toBe(Money::MAX_CENTS)
+        ->and(Money::tryFromString('-9999999999999.99')?->cents)->toBe(-Money::MAX_CENTS)
+        ->and(Money::tryFromString('00000000000000000000001.25')?->cents)->toBe(125);
+});
+
 it('parses valid input the same as fromString', function () {
     expect(Money::tryFromString('1,234.56')?->cents)->toBe(123456);
     expect(Money::tryFromString('6')?->cents)->toBe(600);
