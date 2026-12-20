@@ -220,6 +220,10 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
             caption="{{ __('The credit summary for a vendor with a posted vendor credit. It only appears when the vendor has credit to use.') }}"
         />
 
+        <x-docs.callout type="note" heading="{{ __('Payments larger than the bills they pay') }}">
+            {{ __('A payment recorded through the REST API or brought in from QuickBooks can be larger than the bills it pays; the rest stays on account with the vendor. When you edit one, the form also shows its Amount, and under the table how much is “Unapplied — left on account”. The Amount stays as it was recorded: raising an Apply cell uses some of what is on account, and lowering one puts it back. If a different amount left the bank, change the Amount.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="note">
             {{ __('A bill payment debits Accounts Payable and credits the bank or credit-card account you paid from, and moves each applied bill from Posted to Partial or Paid. Editing a posted payment reposts the same journal entry in place; voiding it reopens the bills it paid and posts a reversing entry. A payment made by a cheque method is printable: open it and choose Print cheque from the Actions menu to render a cheque-formatted PDF for pre-printed stock. Cheques always print on letter-size voucher stock, whatever Paper size the organization uses. If the print sits a little off your stock, nudge it under Settings → Organizations → Cheque print alignment (Horizontal offset and Vertical offset, in points).') }}
         </x-docs.callout>

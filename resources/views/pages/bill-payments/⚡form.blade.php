@@ -19,6 +19,7 @@ use App\Models\Contact;
 use App\Models\PaymentMethod;
 use App\Actions\Purchasing\SaveBillPayment;
 use App\Rules\BillPaymentSource;
+use App\Rules\MoneyString;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Accounting\HomeCurrency;
@@ -28,6 +29,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 
 new #[Title('Pay bills')] class extends NumberedDocumentForm {
@@ -54,6 +56,18 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
     public string $reference = '';
 
     public string $memo = '';
+
+    /**
+     * What an existing payment came to, when that isn't what its Apply column
+     * adds up to: one recorded over the API can leave part of itself on account
+     * with the payee. Such a payment keeps its amount, and the Apply column only
+     * moves money between the bills and the account. Any other payment is the
+     * sum of its Apply column, and $amount stays unused.
+     */
+    public string $amount = '';
+
+    #[Locked]
+    public bool $keepsAmount = false;
 
     /**
      * Built on the server by refreshApplyTable() for the selected payee. Only
@@ -108,6 +122,12 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
             $this->memo = $payment->memo ?? '';
 
             $this->refreshApplyTable();
+
+            if ($this->totalApplied() !== (int) $payment->amount_cents) {
+                $this->keepsAmount = true;
+                $this->amount = number_format($payment->amount_cents / 100, 2, '.', '');
+            }
+
             $this->syncExchangeRate();
 
             return;
@@ -176,7 +196,8 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
         $editingSameContact = $this->payment?->exists && $this->payment->contact_id === $this->contact_id;
 
         if ($editingSameContact) {
-            $existing = $this->payment->applications->keyBy('bill_id');
+            // Added up, because the API lets a payment name a bill twice.
+            $existing = $this->payment->applications->groupBy('bill_id')->map(fn ($rows): int => (int) $rows->sum('amount_cents'));
         }
 
         $billType = $this->contactRole === 'employee' ? BillType::Reimbursement : BillType::Vendor;
@@ -198,7 +219,7 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
         $balances = app(BillPaymentPoster::class)->openBalancesFor($bills, $this->payment);
 
         foreach ($bills as $b) {
-            $existingApplied = (int) ($existing->get($b->id)->amount_cents ?? 0);
+            $existingApplied = $existing->get($b->id, 0);
 
             $this->applyTable[] = [
                 'bill_id' => $b->id,
@@ -224,6 +245,7 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
             'payment_method_id' => ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $companyId)],
             'reference' => [$this->isChequeMethod() ? 'required' : 'nullable', 'string', 'max:100'],
             'memo' => ['nullable', 'string'],
+            ...($this->keepsAmount ? ['amount' => ['required', 'string', new MoneyString]] : []),
             ...$this->exchangeRateRules(),
         ], [
             'reference.required' => __('Cheque # is required when paying by cheque.'),
@@ -231,7 +253,7 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
         ]);
 
         $applications = [];
-        $totalCents = 0;
+        $appliedCents = 0;
 
         // Each row's bill is the server's (#[LockedRows] refuses any other);
         // SaveBillPayment checks it is this payee's, of this payment's kind,
@@ -245,11 +267,21 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
             }
 
             $applications[] = ['bill_id' => (int) $row['bill_id'], 'amount_cents' => $applyCents];
-            $totalCents += $applyCents;
+            $appliedCents += $applyCents;
         }
 
+        $totalCents = $this->keepsAmount ? $this->paymentTotal() : $appliedCents;
+
         if ($totalCents <= 0) {
-            $this->addError('applyTable', __('Enter an amount to apply to at least one bill.'));
+            $this->keepsAmount
+                ? $this->addError('amount', __('Amount must be greater than zero.'))
+                : $this->addError('applyTable', __('Enter an amount to apply to at least one bill.'));
+
+            return;
+        }
+
+        if ($appliedCents > $totalCents) {
+            $this->addError('applyTable', __('Applied total exceeds payment amount.'));
 
             return;
         }
@@ -364,6 +396,22 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
     }
 
     /**
+     * What leaves the account.
+     */
+    public function paymentTotal(): int
+    {
+        return $this->keepsAmount ? (Money::tryFromString($this->amount)->cents ?? 0) : $this->totalApplied();
+    }
+
+    /**
+     * The part of the payment that pays no bill and stays on account.
+     */
+    public function unappliedCents(): int
+    {
+        return max(0, $this->paymentTotal() - $this->totalApplied());
+    }
+
+    /**
      * Outstanding credit for the selected vendor, with the open-bill total and net
      * balance, so the user can see why a bill's own balance differs from what is
      * actually owed the vendor. The mirror of the Receive payment credit summary:
@@ -457,6 +505,10 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
                 @endforeach
             </flux:select>
             <flux:input wire:model="reference" :label="$this->isChequeMethod() ? __('Cheque #') : __('Reference')" :required="$this->isChequeMethod()" :placeholder="$this->isChequeMethod() ? __('e.g. 1023') : ''" data-test="payment-reference-input" />
+
+            @if ($keepsAmount)
+                <x-amount-input model="amount" :label="__('Amount')" required data-test="payment-amount-input" />
+            @endif
         </div>
 
         {{-- A payment in a foreign currency converts at its own rate: the bank's. --}}
@@ -465,7 +517,7 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
                 :currency="$this->exchangeRateCurrency()"
                 :home="$company->currency_code"
                 :rate="$fx_rate"
-                :amount-cents="$this->totalApplied()"
+                :amount-cents="$this->paymentTotal()"
                 :on-file="$fxRateOnFile"
                 :fixed="$fxRateFixed"
                 :help="__('Type the rate your bank used. It is saved on this payment only and does not change the rates in Settings.')"
@@ -538,19 +590,37 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
                             @endforeach
                         </tbody>
                         <tfoot class="bg-muted">
+                            @if ($keepsAmount)
+                                <tr>
+                                    <td colspan="3" class="px-3 py-2 text-right font-medium">{{ __('Total applied') }}</td>
+                                    <td class="px-3 py-2 text-right font-mono" data-test="payment-applied">{{ number_format($this->totalApplied() / 100, 2) }}</td>
+                                </tr>
+                                @if ($this->unappliedCents() > 0)
+                                    <tr class="text-amber-700 dark:text-amber-400">
+                                        <td colspan="3" class="px-3 py-2 text-right font-medium">{{ __('Unapplied — left on account') }}</td>
+                                        <td class="px-3 py-2 text-right font-mono" data-test="payment-unapplied">{{ number_format($this->unappliedCents() / 100, 2) }}</td>
+                                    </tr>
+                                @endif
+                            @endif
                             <tr>
                                 <td colspan="3" class="px-3 py-2 text-right font-medium">{{ __('Payment total') }}</td>
-                                <td class="px-3 py-2 text-right font-mono" data-test="payment-total">{{ number_format($this->totalApplied() / 100, 2) }}</td>
+                                <td class="px-3 py-2 text-right font-mono" data-test="payment-total">{{ number_format($this->paymentTotal() / 100, 2) }}</td>
                             </tr>
                         </tfoot>
                     </table>
                 </div>
-
-                @error('applyTable') <flux:text class="mt-2 text-red-600">{{ $message }}</flux:text> @enderror
             </div>
         @elseif ($contact_id)
             <flux:text class="py-4 text-center text-muted-foreground">{{ __('No open bills for this contact.') }}</flux:text>
         @endif
+
+        @if ($this->unappliedCents() > 0)
+            <flux:text class="text-sm text-amber-700 dark:text-amber-400" data-test="payment-unapplied-note">
+                {{ __(':amount of this payment isn\'t applied to a bill and stays on account with the payee. Increase an Apply amount, or lower the payment Amount, to clear it.', ['amount' => number_format($this->unappliedCents() / 100, 2)]) }}
+            </flux:text>
+        @endif
+
+        @error('applyTable') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
 
         <div class="flex justify-end gap-2">
             @if ($this->isChequeMethod())
