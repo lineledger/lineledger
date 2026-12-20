@@ -56,6 +56,7 @@ class InvoicePoster
         protected ReceiptPoster $receipts,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected InvoicePaymentLineSync $paymentLines,
+        protected ContactBalances $contactBalances,
     ) {}
 
     public function post(Invoice $invoice): JournalEntry
@@ -117,8 +118,6 @@ class InvoicePoster
             if ($invoice->company->auto_apply_customer_credits && ! $invoice->is_opening_balance) {
                 $this->autoApplyCustomerCredits($invoice);
             }
-
-            $invoice->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
 
@@ -222,7 +221,7 @@ class InvoicePoster
                 'memo' => 'Invoice '.$invoice->invoice_no.' — '.$invoice->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $order = $this->writeArAndRevenueLines($invoice, $entry, 0);
 
@@ -252,8 +251,6 @@ class InvoicePoster
 
             // Bring the payments behind its Payment lines in step with the edit.
             $this->paymentLines->sync($invoice);
-
-            $invoice->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
 
@@ -312,8 +309,6 @@ class InvoicePoster
             // Hours billed on it can be billed again (InvoiceDeletionHandler does
             // the same when it is deleted).
             TimeEntry::withoutGlobalScopes()->where('invoice_id', $invoice->id)->update(['invoice_id' => null]);
-
-            $invoice->contact->recomputeArBalance();
 
             $this->auditRecorder->record(
                 (int) $invoice->company_id,
@@ -595,6 +590,7 @@ class InvoicePoster
         ])->save();
 
         $this->recomputeStatus($invoice);
+        $this->contactBalances->creditApplied($invoice);
     }
 
     private function documentCurrency(Invoice|CustomerReceipt $document): ?string

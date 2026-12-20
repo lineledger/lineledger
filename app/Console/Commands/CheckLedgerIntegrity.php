@@ -14,9 +14,14 @@ use App\Models\Invoice;
 use App\Notifications\LedgerIntegrityAlert;
 use App\Services\Audit\AuditMute;
 use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\BillReconciler;
+use App\Services\Posting\ContactBalances;
+use App\Services\Posting\InvoiceReconciler;
 use App\Services\Posting\ReceiptPoster;
 use App\Support\Accounting\ControlAccountRoles;
 use App\Support\AlertRecipients;
+use App\Support\CurrentCompany;
+use App\Support\Money;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -44,6 +49,10 @@ use Illuminate\Support\Facades\Notification;
  *      means something deleted around it.
  *   9. A refund of a foreign-currency credit memo booked as home currency —
  *      report-only; see {@see checkCreditMemoRefundCurrency()}.
+ *  10. Customer and vendor balance-cache drift, like check 3. --fix heals it.
+ *  11. Invoices and bills closed against credit the ledger no longer holds — a
+ *      warning only, which neither fails the run nor sends the alert; --fix
+ *      re-opens them. See {@see settledBalanceWarnings()}.
  *
  * On any failure it logs, emails ops (unless --no-alert), and exits non-zero so
  * a scheduler/CI run surfaces it. The accumulating run history is also exactly
@@ -53,11 +62,11 @@ class CheckLedgerIntegrity extends Command
 {
     protected $signature = 'integrity:check
         {company? : Company ID; checks all companies when omitted}
-        {--fix : Recompute drifted account-balance and document paid caches in place}
+        {--fix : Recompute drifted account, customer and vendor balances and document paid caches in place, and re-open documents closed against credit that is gone}
         {--no-alert : Report failures without emailing}
         {--no-log : Report failures without writing them to the application log (for a caller that reports them itself)}';
 
-    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency.';
+    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency. Warns about invoices and bills closed against credit that is gone.';
 
     /**
      * Voided entries that check 6 lists one by one; any beyond are counted in
@@ -65,6 +74,9 @@ class CheckLedgerIntegrity extends Command
      * bury the rest of the alert.
      */
     private const VOID_FOREIGN_UNITS_LISTED = 20;
+
+    /** Contacts that checks 10 and 11 each list one by one before they count the rest. */
+    private const CONTACTS_LISTED = 20;
 
     /**
      * Length of the rolling full-verification cycle, in days.
@@ -92,6 +104,7 @@ class CheckLedgerIntegrity extends Command
         }
 
         $issuesByCompany = [];
+        $warningsByCompany = [];
 
         foreach ($companyIds as $companyId) {
             $issues = $this->checkCompany((int) $companyId, $companyArg !== null);
@@ -105,6 +118,20 @@ class CheckLedgerIntegrity extends Command
             if ($issues !== []) {
                 $issuesByCompany[$companyId] = $issues;
             }
+
+            $warnings = $this->settledBalanceWarnings((int) $companyId);
+
+            foreach ($warnings as $warning) {
+                $this->warn('  Warning: '.$warning);
+            }
+
+            if ($warnings !== []) {
+                $warningsByCompany[$companyId] = $warnings;
+            }
+        }
+
+        if ($warningsByCompany !== [] && ! $this->option('no-log')) {
+            Log::warning('Invoices or bills are closed for more than the credit the ledger holds.', $warningsByCompany);
         }
 
         if ($issuesByCompany === []) {
@@ -182,7 +209,106 @@ class CheckLedgerIntegrity extends Command
         // 9. Credit memo refunds booked on another currency's receivable.
         $issues = array_merge($issues, $this->checkCreditMemoRefundCurrency($companyId));
 
+        // 10. Customer and vendor balance-cache drift.
+        $issues = array_merge($issues, $this->checkContactBalances($companyId));
+
         return $issues;
+    }
+
+    /**
+     * Customers and vendors whose cached balance, the one the lists, the contact
+     * reports and the MCP tools show, differs from the ledger. The ledger core
+     * keeps it ({@see ContactBalances}); before 1.6.0 a manual entry or an
+     * expense on an A/R or A/P account, or a change of customer or vendor, left
+     * it behind. --fix recomputes it, as app:upgrade does once.
+     *
+     * @return list<string>
+     */
+    protected function checkContactBalances(int $companyId): array
+    {
+        $balances = app(ContactBalances::class);
+
+        if ($this->option('fix')) {
+            $balances->refresh($companyId);
+
+            return [];
+        }
+
+        $issues = [];
+
+        foreach ($balances->drift($companyId) as $contact) {
+            foreach (['ar' => 'Customer', 'ap' => 'Vendor'] as $side => $label) {
+                if ($contact['cached_'.$side] !== $contact[$side]) {
+                    $issues[] = sprintf('%s #%d balance cache is %d but the ledger says %d.', $label, $contact['id'], $contact['cached_'.$side], $contact[$side]);
+                }
+            }
+        }
+
+        return $this->firstFew($issues, 'more customer or vendor balance caches differ from the ledger', "Run `contacts:recompute-balances {$companyId}` (app:upgrade runs it) to correct customer and vendor balances.");
+    }
+
+    /**
+     * Customers and vendors whose invoices or bills "Close settled balance"
+     * closed for more than the credit the ledger holds for them: the credit was
+     * made smaller or taken away, so money may be owed that no open document
+     * shows. Such a save re-opens them now ({@see ContactBalances}); before
+     * 1.6.0 most didn't.
+     *
+     * A warning, not a failure: the ledger itself is right, an upgrade must not
+     * trip over what an older release left, and whether an old invoice is still
+     * to be collected is for somebody who knows the customer to say. --fix
+     * re-opens them, newest first and only as far as needed, and the audit trail
+     * says so. Nothing is posted.
+     *
+     * @return list<string>
+     */
+    protected function settledBalanceWarnings(int $companyId): array
+    {
+        $company = Company::query()->find($companyId);
+
+        if ($company === null) {
+            return [];
+        }
+
+        return CurrentCompany::during($company, function () use ($company): array {
+            $warnings = [];
+
+            foreach ([['Customer', 'invoices', app(InvoiceReconciler::class)], ['Vendor', 'bills', app(BillReconciler::class)]] as [$label, $documents, $reconciler]) {
+                foreach ($reconciler->excessReconciliation($company) as $contactId => $cents) {
+                    $amount = Money::fromCents($cents)->toDecimalString();
+
+                    if ($this->option('fix')) {
+                        DB::transaction(fn () => $reconciler->releaseExcessReconciliation($company, $contactId));
+                        $this->line(sprintf('  Re-opened %s of %s #%d for %s.', $documents, strtolower($label), $contactId, $amount));
+
+                        continue;
+                    }
+
+                    $warnings[] = sprintf('%s #%d has %s closed with "Close settled balance" for %s more than the credit the ledger holds.', $label, $contactId, $documents, $amount);
+                }
+            }
+
+            return $this->firstFew($warnings, 'more customers or vendors have documents closed for more than the credit the ledger holds', "If they are still owed, run `integrity:check {$company->id} --fix` to open them again, the newest first. Nothing is posted.");
+        });
+    }
+
+    /**
+     * At most CONTACTS_LISTED of one check's findings, how many more there are,
+     * and what to do about them.
+     *
+     * @param  list<string>  $issues
+     * @return list<string>
+     */
+    private function firstFew(array $issues, string $more, string $remedy): array
+    {
+        if ($issues === []) {
+            return [];
+        }
+
+        $listed = array_slice($issues, 0, self::CONTACTS_LISTED);
+        $rest = count($issues) - count($listed);
+
+        return [...$listed, ...($rest > 0 ? ["{$rest} {$more}."] : []), $remedy];
     }
 
     /**
@@ -528,10 +654,9 @@ class CheckLedgerIntegrity extends Command
      * Invoices and bills whose cached amount_paid_cents disagrees with the sum
      * of their live applications — one grouped query per document type, like
      * check 3. --fix recomputes them through the posters (which also refresh
-     * the document status and the contact's AR/AP), silently like check 3 but
-     * listed in the output. Applications that EXCEED a document's total are a
-     * separate issue the cache repair cannot resolve, so they are always
-     * reported.
+     * the document status), silently like check 3 but listed in the output.
+     * Applications that EXCEED a document's total are a separate issue the
+     * cache repair cannot resolve, so they are always reported.
      *
      * @return list<string>
      */

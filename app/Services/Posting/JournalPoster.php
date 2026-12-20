@@ -52,6 +52,7 @@ class JournalPoster
         protected AccountingAuditRecorder $auditRecorder,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected TaxPeriodLockGuard $taxLockGuard,
+        protected ContactBalances $contactBalances,
     ) {}
 
     /**
@@ -98,7 +99,8 @@ class JournalPoster
      *
      * Pass $recompute = false during bulk imports to skip the per-entry balance
      * recomputation (the dominant cost when posting thousands of entries); call
-     * recomputeAccounts() once with all affected account ids when the batch is done.
+     * recomputeAccounts() once with all affected account ids when the batch is done,
+     * and ContactBalances::refresh() for the customers and vendors.
      */
     public function post(JournalEntry $entry, bool $recompute = true): JournalEntry
     {
@@ -149,6 +151,7 @@ class JournalPoster
 
             if ($recompute) {
                 $this->recomputeAffectedAccounts($entry);
+                $this->contactBalances->posted($entry);
             }
 
             $entry = $entry->fresh(['lines.account']);
@@ -397,6 +400,24 @@ class JournalPoster
     }
 
     /**
+     * Take an entry's lines off so they can be written again in place. Whatever
+     * rewrites a posted entry's lines does it through here: the customers and
+     * vendors the old lines named may not be on the new ones, and their balances
+     * change just the same. ensureLineAccountsInCompany() then sees to those the
+     * new lines name.
+     */
+    public function clearLines(JournalEntry $entry): void
+    {
+        $before = $entry->isPosted() ? $this->contactBalances->on($entry) : [];
+
+        $entry->lines()->delete();
+
+        if ($entry->isPosted()) {
+            $this->contactBalances->rewriting($entry, $before);
+        }
+    }
+
+    /**
      * Refuse an entry with a line on another organization's account, or naming
      * its contact, class, location or fund. A journal line carries no company_id — it belongs to an organization only through
      * its entry — so nothing else stops a line from moving another
@@ -408,7 +429,9 @@ class JournalPoster
      * It reads the saved lines rather than the loaded relation, so a line added
      * after the entry was loaded is checked too. Every in-place rewrite calls
      * it, so it is also where a repost in a read-only organization is refused,
-     * and one that leaves a posted entry touching a filed tax return.
+     * and one that leaves a posted entry touching a filed tax return. The
+     * balances of the customers and vendors a posted entry's new lines name are
+     * brought up to date here too.
      *
      * @throws PostingValidationException
      * @throws CompanyReadOnlyException
@@ -451,6 +474,11 @@ class JournalPoster
 
         if ($foreign) {
             throw new PostingValidationException(__('A line uses a record that belongs to another organization.'));
+        }
+
+        // post() comes here with a draft, and does this once it is posted.
+        if ($entry->isPosted()) {
+            $this->contactBalances->rewritten($entry);
         }
     }
 

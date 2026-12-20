@@ -334,7 +334,7 @@ class OpeningBalanceJournalSynchronizer
             'memo' => 'Opening balances — draft trial balance',
         ])->save();
 
-        $entry->lines()->delete();
+        $this->journalPoster->clearLines($entry);
 
         $this->writeLines($entry, $lines, $plug, $obe);
 

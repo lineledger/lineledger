@@ -111,8 +111,6 @@ class BillPoster
                 'journal_entry_id' => $entry->id,
             ])->save();
 
-            $bill->contact->recomputeApBalance();
-
             $entry = $entry->fresh();
 
             $this->auditRecorder->record(
@@ -199,7 +197,7 @@ class BillPoster
                 'memo' => $bill->bill_type->label().' '.$bill->bill_no.' — '.$bill->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->writeExpenseAndControlLines($bill, $entry, 0);
 
@@ -222,7 +220,6 @@ class BillPoster
             $this->writeStockReceipts($bill, $entry);
 
             $this->recomputeStatus($bill);
-            $bill->contact->recomputeApBalance();
 
             $entry = $entry->fresh();
 
@@ -284,8 +281,6 @@ class BillPoster
                 'voided_at' => now(),
                 'voided_by_user_id' => Auth::id(),
             ])->save();
-
-            $bill->contact->recomputeApBalance();
 
             $this->auditRecorder->record(
                 (int) $bill->company_id,

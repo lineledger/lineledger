@@ -40,9 +40,10 @@ it('says for every data step whether a restored backup needs it', function () {
         }
     }
 
-    // What a restore does itself: EncryptedColumnRoundTripTest and
-    // RolesRestoreTest prove it. Another step here needs a proof like theirs.
-    expect($left)->toBe(['backup:repair-encrypted-columns', 'access:sync-roles']);
+    // What a restore does itself: EncryptedColumnRoundTripTest, RolesRestoreTest
+    // and BackupVerifierTest (the balances) prove it. Another step here needs a
+    // proof like theirs.
+    expect($left)->toBe(['backup:repair-encrypted-columns', 'access:sync-roles', 'contacts:recompute-balances']);
 });
 
 it('counts a release candidate as older than its release', function (mixed $version, bool $needed) {

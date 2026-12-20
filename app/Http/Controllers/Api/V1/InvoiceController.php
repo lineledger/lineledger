@@ -76,7 +76,8 @@ class InvoiceController extends ApiController
             return $invoice->fresh(['lines']);
         });
 
-        return new InvoiceResource($invoice);
+        // Read again: what a save re-opens is settled just after it has committed.
+        return new InvoiceResource($invoice->fresh(['lines']));
     }
 
     /**
@@ -96,7 +97,8 @@ class InvoiceController extends ApiController
             return $invoice->fresh(['lines']);
         });
 
-        return new InvoiceResource($invoice);
+        // Read again: what a save re-opens is settled just after it has committed.
+        return new InvoiceResource($invoice->fresh(['lines']));
     }
 
     /**

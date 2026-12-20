@@ -48,7 +48,6 @@ class CreditMemoPoster
         protected TaxPeriodLockGuard $taxLockGuard,
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
-        protected InvoiceReconciler $invoiceReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected SalesReceiptRefunds $salesReceiptRefunds,
         protected ReceiptRowLocks $locks,
@@ -101,8 +100,6 @@ class CreditMemoPoster
                 'posted_by_user_id' => Auth::id(),
                 'journal_entry_id' => $entry->id,
             ])->save();
-
-            $memo->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
 
@@ -187,7 +184,7 @@ class CreditMemoPoster
                 'memo' => 'Credit memo '.$memo->credit_memo_no.' — '.$memo->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->writeRevenueAndArLines($memo, $entry, 0);
 
@@ -206,8 +203,6 @@ class CreditMemoPoster
             foreach (array_unique(array_merge($oldAccountIds, $newAccountIds)) as $id) {
                 Account::withoutGlobalScopes()->find($id)?->recomputeBalance();
             }
-
-            $memo->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
 
@@ -283,15 +278,6 @@ class CreditMemoPoster
                 'voided_at' => now(),
                 'voided_by_user_id' => Auth::id(),
             ])->save();
-
-            // Voiding restores the customer's GL AR. If this credit had been applied to
-            // an invoice via "Close settled balance", release that reconciliation so the
-            // invoice re-opens instead of showing a stale, lower balance.
-            if ($memo->contact_id !== null) {
-                $this->invoiceReconciler->releaseExcessReconciliation($memo->company, (int) $memo->contact_id);
-            }
-
-            $memo->contact->recomputeArBalance();
 
             $this->auditRecorder->record(
                 (int) $memo->company_id,

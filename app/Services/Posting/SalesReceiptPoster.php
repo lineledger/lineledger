@@ -198,7 +198,7 @@ class SalesReceiptPoster
                 'memo' => $this->entryMemo($receipt),
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $order = $this->writeCashAndRevenueLines($receipt, $entry, 0);
             $this->writeCogsAndIssues($receipt, $entry, $order);

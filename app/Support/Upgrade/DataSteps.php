@@ -69,6 +69,15 @@ final class DataSteps
                 why: 'A document naming a customer, account or item deleted back then would not open.',
                 fitsTransaction: false,
             ),
+            // Balances a manual entry, an expense or a change of customer left
+            // behind before the ledger core kept them. Last, so that it sees the
+            // ledger as the steps above leave it.
+            new DataStep(
+                title: 'Customer and vendor balances',
+                command: 'contacts:recompute-balances',
+                restoreBelow: null,
+                why: 'A restore works these balances out again from the ledger it restored.',
+            ),
         ];
     }
 }

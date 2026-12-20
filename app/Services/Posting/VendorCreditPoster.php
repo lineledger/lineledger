@@ -48,7 +48,6 @@ class VendorCreditPoster
         protected TaxPeriodLockGuard $taxLockGuard,
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
-        protected BillReconciler $billReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
     ) {}
 
@@ -99,8 +98,6 @@ class VendorCreditPoster
                 'posted_by_user_id' => Auth::id(),
                 'journal_entry_id' => $entry->id,
             ])->save();
-
-            $credit->contact->recomputeApBalance();
 
             $entry = $entry->fresh();
 
@@ -181,7 +178,7 @@ class VendorCreditPoster
                 'memo' => 'Vendor credit '.$credit->vendor_credit_no.' — '.$credit->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->writeExpenseAndApLines($credit, $entry, 0);
 
@@ -200,8 +197,6 @@ class VendorCreditPoster
             foreach (array_unique(array_merge($oldAccountIds, $newAccountIds)) as $id) {
                 Account::withoutGlobalScopes()->find($id)?->recomputeBalance();
             }
-
-            $credit->contact->recomputeApBalance();
 
             $entry = $entry->fresh();
 
@@ -245,15 +240,6 @@ class VendorCreditPoster
                 'voided_at' => now(),
                 'voided_by_user_id' => Auth::id(),
             ])->save();
-
-            // Voiding restores the vendor's GL AP. If this credit had been applied to a
-            // bill via "Close settled balance", release that reconciliation so the bill
-            // re-opens instead of showing a stale, lower balance.
-            if ($credit->contact_id !== null) {
-                $this->billReconciler->releaseExcessReconciliation($credit->company, (int) $credit->contact_id);
-            }
-
-            $credit->contact->recomputeApBalance();
 
             $this->auditRecorder->record(
                 (int) $credit->company_id,

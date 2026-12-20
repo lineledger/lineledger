@@ -245,7 +245,8 @@ it('links journal lines to a matching contact and tolerates unmatched names', fu
         ->where('account_id', $this->ar->id)
         ->first();
 
-    expect($arLine->contact_id)->toBe($contact->id);
+    expect($arLine->contact_id)->toBe($contact->id)
+        ->and($contact->fresh()->ar_balance_cents)->toBe(30000);
 });
 
 it('refuses to replay into a locked company', function () {

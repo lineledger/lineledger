@@ -95,7 +95,7 @@ final class SaveJournalEntry
                 ]);
             }
 
-            $entry->lines()->delete();
+            $this->poster->clearLines($entry);
             // Lines are rewritten without touching the header: move its version.
             if (! $entry->wasRecentlyCreated) {
                 $entry->bumpRowVersion();
