@@ -5,7 +5,9 @@ namespace App\Actions\Portal;
 use App\Enums\SecurityEvent;
 use App\Models\Contact;
 use App\Models\SecurityLog;
+use App\Support\Security\IdentityConfirmation;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 
@@ -30,9 +32,27 @@ final class SetOwnPortalPassword
             'current_password' => $isFirstTime ? ['nullable', 'string'] : ['required', 'string'],
             'password' => ['required', 'string', Password::default(), 'confirmed'],
         ])->after(function ($validator) use ($employee, $input, $isFirstTime): void {
-            if (! $isFirstTime && ! Hash::check((string) ($input['current_password'] ?? ''), (string) $employee->portal_password)) {
-                $validator->errors()->add('current_password', __('The provided password does not match your current password.'));
+            if ($isFirstTime || blank($input['current_password'] ?? null)) {
+                return;
             }
+
+            // As many tries as the app's own password prompts allow, counted
+            // before the password is compared.
+            $key = 'employee-portal-current-password:'.$employee->id;
+
+            if (RateLimiter::hit($key, IdentityConfirmation::ATTEMPTS_DECAY_SECONDS) > IdentityConfirmation::MAX_ATTEMPTS) {
+                $validator->errors()->add('current_password', __('Too many attempts. Please try again in :seconds seconds.', ['seconds' => max(1, RateLimiter::availableIn($key))]));
+
+                return;
+            }
+
+            if (! Hash::check((string) $input['current_password'], (string) $employee->portal_password)) {
+                $validator->errors()->add('current_password', __('The provided password does not match your current password.'));
+
+                return;
+            }
+
+            RateLimiter::clear($key);
         })->validate();
 
         // Deliberately not mass-assignable: portal_password is excluded from

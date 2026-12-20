@@ -4,6 +4,7 @@ namespace App\Support\Security;
 
 use App\Models\User;
 use App\Support\Sso\SsoSettings;
+use Closure;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -46,39 +47,58 @@ final class IdentityConfirmation
      */
     public static function passes(?User $user, #[\SensitiveParameter] string $password): bool
     {
-        if ($user === null) {
-            return false;
-        }
-
-        // Counted before anything is compared, so tries sent all at once are
-        // each counted too. Past the limit, a right answer is refused as well.
-        if (RateLimiter::hit(self::attemptsKey($user), self::ATTEMPTS_DECAY_SECONDS) > self::MAX_ATTEMPTS) {
-            return false;
-        }
-
-        $passes = self::usesProvider($user)
+        return $user !== null && self::attempt($user, fn (): bool => self::usesProvider($user)
             ? now()->timestamp - (int) session('auth.password_confirmed_at', 0) < self::WINDOW_SECONDS
-            : Hash::check($password, (string) $user->password);
+            : Hash::check($password, (string) $user->password));
+    }
 
-        if ($passes) {
-            RateLimiter::clear(self::attemptsKey($user));
-        }
-
-        return $passes;
+    /**
+     * Whether this is the person's password, for changing it: nothing confirmed
+     * elsewhere stands in for it. One of the same tries as {@see passes()}, or
+     * the password could be guessed here and then used on the other prompts.
+     */
+    public static function knowsPassword(?User $user, #[\SensitiveParameter] string $password): bool
+    {
+        return $user !== null && self::attempt($user, fn (): bool => $user->hasPassword() && Hash::check($password, (string) $user->password));
     }
 
     /** What to say when {@see passes()} doesn't. */
     public static function refusal(?User $user): string
     {
-        if ($user !== null && RateLimiter::attempts(self::attemptsKey($user)) > self::MAX_ATTEMPTS) {
-            return __('Too many attempts. Please try again in :seconds seconds.', [
+        return self::usesProvider($user) && ! self::isBlocked($user)
+            ? __('Confirm it\'s you first, using the button above, then try again.')
+            : self::passwordRefusal($user);
+    }
+
+    /** What to say when {@see knowsPassword()} doesn't. */
+    public static function passwordRefusal(?User $user): string
+    {
+        return $user !== null && self::isBlocked($user)
+            ? __('Too many attempts. Please try again in :seconds seconds.', [
                 'seconds' => max(1, RateLimiter::availableIn(self::attemptsKey($user))),
-            ]);
+            ])
+            : __('The password is incorrect.');
+    }
+
+    /**
+     * @param  Closure(): bool  $check
+     */
+    private static function attempt(User $user, Closure $check): bool
+    {
+        // Counted before anything is compared, so tries sent all at once are
+        // each counted too. Past the limit, a right answer is refused as well.
+        if (RateLimiter::hit(self::attemptsKey($user), self::ATTEMPTS_DECAY_SECONDS) > self::MAX_ATTEMPTS || ! $check()) {
+            return false;
         }
 
-        return self::usesProvider($user)
-            ? __('Confirm it\'s you first, using the button above, then try again.')
-            : __('The password is incorrect.');
+        RateLimiter::clear(self::attemptsKey($user));
+
+        return true;
+    }
+
+    private static function isBlocked(User $user): bool
+    {
+        return RateLimiter::attempts(self::attemptsKey($user)) > self::MAX_ATTEMPTS;
     }
 
     private static function attemptsKey(User $user): string

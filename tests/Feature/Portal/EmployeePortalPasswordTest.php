@@ -135,6 +135,24 @@ it('requires the correct current password to change an existing password', funct
         ->and($events->last()->metadata['first_time_setup'])->toBeFalse();
 });
 
+it('allows six tries a minute at the current password', function () {
+    $this->alice->forceFill(['portal_password' => 'first-password-123'])->save();
+    $change = fn (string $current): array => rescue(fn () => [app(SetOwnPortalPassword::class)->handle($this->alice->refresh(), [
+        'current_password' => $current, 'password' => 'second-password-123', 'password_confirmation' => 'second-password-123',
+    ])], fn (Throwable $e): array => $e instanceof ValidationException ? $e->errors() : throw $e, report: false);
+
+    for ($i = 0; $i < 6; $i++) {
+        expect($change("guess-{$i}"))->toBe(['current_password' => ['The provided password does not match your current password.']]);
+    }
+
+    expect($change('first-password-123')['current_password'][0])->toStartWith('Too many attempts.')
+        ->and(Hash::check('first-password-123', $this->alice->refresh()->portal_password))->toBeTrue();
+
+    $this->travel(61)->seconds();
+    $change('first-password-123');
+    expect(Hash::check('second-password-123', $this->alice->refresh()->portal_password))->toBeTrue();
+});
+
 it('shows the same generic error for every failed sign-in and does not authenticate', function () {
     app(SetOwnPortalPassword::class)->handle($this->alice, [
         'password' => 'first-password-123',
