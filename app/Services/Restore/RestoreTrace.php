@@ -54,9 +54,15 @@ final class RestoreTrace
      *                                   work falls to the importing user. The backup
      *                                   verifier's trial restore does this, so it
      *                                   never touches a real user's rows.
+     * @param  bool  $correctOlderData  False leaves the corrections an older backup needs to the
+     *                                  caller ({@see OlderBundleCorrections::run()}): right after the
+     *                                  import, every row is still what the backup holds, and the
+     *                                  verifier compares them then.
      */
-    public function __construct(public readonly bool $matchUsersByEmail = true)
-    {
+    public function __construct(
+        public readonly bool $matchUsersByEmail = true,
+        public readonly bool $correctOlderData = true,
+    ) {
         $this->ids = new IdMapper;
     }
 }

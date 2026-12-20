@@ -58,7 +58,17 @@ class RestoreCompanyDataJob implements ShouldQueue
         // Belt-and-suspenders: the importer's catch block already writes
         // Failed + error_message before re-throwing, but if the worker is
         // killed (timeout, OOM) we still flip the row here.
-        $this->restore->forceFill([
+        $restore = $this->restore->fresh() ?? $this->restore;
+
+        // The organization is in: only corrections to older data were still
+        // running, and the row says which of them are missing.
+        if ($restore->company_id !== null && $restore->status === CompanyRestoreStatus::Running) {
+            $restore->forceFill(['status' => CompanyRestoreStatus::Completed, 'completed_at' => now()])->save();
+
+            return;
+        }
+
+        $restore->forceFill([
             'status' => CompanyRestoreStatus::Failed,
             'error_message' => Str::limit($e->getMessage(), 65000),
         ])->save();

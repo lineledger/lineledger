@@ -2,7 +2,9 @@
 
 namespace App\Services\Backup\Verification;
 
+use App\Models\CompanyRestore;
 use App\Services\Restore\Exceptions\BundleValidationException;
+use App\Services\Restore\OlderBundleCorrections;
 use App\Services\Restore\RestoreTrace;
 use Throwable;
 
@@ -23,6 +25,7 @@ final class BackupVerifier
         private readonly TrialRestore $trial,
         private readonly RowComparator $rows,
         private readonly LedgerChecks $ledger,
+        private readonly OlderBundleCorrections $corrections,
     ) {}
 
     /**
@@ -55,8 +58,8 @@ final class BackupVerifier
             }
 
             try {
-                $this->trial->run($zipPath, function (RestoreTrace $trace) use ($bundle, $report): void {
-                    $this->inspectRestore($bundle, $trace, $report);
+                $this->trial->run($zipPath, function (RestoreTrace $trace, CompanyRestore $restore) use ($bundle, $report): void {
+                    $this->inspectRestore($bundle, $trace, $report, $restore, insideTransaction: true);
                 });
             } catch (Throwable $e) {
                 $report->fail('Trial restore', $e->getMessage());
@@ -71,9 +74,11 @@ final class BackupVerifier
     /**
      * Check an organization a restore has already made from `$zipPath`
      * against it (`backup:import --verify`). Its trace must come from that
-     * restore.
+     * restore. Give the restore itself too when the trace left the corrections
+     * to the caller ({@see RestoreTrace::$correctOlderData}): they are made here,
+     * between the rows and the books.
      */
-    public function verifyRestored(string $zipPath, RestoreTrace $trace): VerificationReport
+    public function verifyRestored(string $zipPath, RestoreTrace $trace, ?CompanyRestore $restore = null): VerificationReport
     {
         $report = new VerificationReport(basename($zipPath));
 
@@ -86,7 +91,7 @@ final class BackupVerifier
         }
 
         try {
-            $this->inspectRestore($bundle, $trace, $report);
+            $this->inspectRestore($bundle, $trace, $report, $restore);
         } finally {
             $bundle->close();
         }
@@ -94,7 +99,7 @@ final class BackupVerifier
         return $report;
     }
 
-    private function inspectRestore(BundleReader $bundle, RestoreTrace $trace, VerificationReport $report): void
+    private function inspectRestore(BundleReader $bundle, RestoreTrace $trace, VerificationReport $report, ?CompanyRestore $restore, bool $insideTransaction = false): void
     {
         $restored = array_sum(array_map('count', $trace->ids->all()));
 
@@ -112,6 +117,12 @@ final class BackupVerifier
             $report->pass('Every row restored', sprintf('%d tables match the backup column for column', count($report->tables())));
         } else {
             $report->fail('Every row restored', count($tablesFailed).' table(s) differ: '.implode(', ', array_keys($tablesFailed)));
+        }
+
+        // Every row is as the backup holds it. What an older backup still needs
+        // corrected comes before the books are checked, which would fail on it.
+        if ($restore !== null && ! $trace->correctOlderData) {
+            $this->corrections->run($restore, $insideTransaction);
         }
 
         $this->ledger->check($bundle, $trace, $report);

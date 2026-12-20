@@ -4,6 +4,7 @@ namespace App\Services\Restore;
 
 use App\Enums\CompanyRestoreStatus;
 use App\Enums\CompanyRole;
+use App\Jobs\RestoreCompanyDataJob;
 use App\Models\Company;
 use App\Models\CompanyRestore;
 use App\Models\Membership;
@@ -55,6 +56,8 @@ use Throwable;
  *  8. Verifies inserted counts against the manifest.
  *  9. Inserts the importing user's Owner Membership LAST — a half-built
  *     restore must never leave a user with an Owner card.
+ * 10. Once that has committed, makes the corrections to the new organization
+ *     that upgrades since the backup made ({@see OlderBundleCorrections}).
  *
  * On any throw the transaction rolls back (Company shell included), the
  * restore goes to Failed with `error_message`, and the temp dir is cleaned up.
@@ -93,6 +96,7 @@ final class CompanyImporter
         private readonly LegacyRoleConverter $roleConverter,
         private readonly BundleExtractor $extractor,
         private readonly BundleRowGuard $guard,
+        private readonly OlderBundleCorrections $corrections,
     ) {}
 
     /**
@@ -152,7 +156,7 @@ final class CompanyImporter
     }
 
     /**
-     * Steps 1–9 of the class docblock, against a local copy of the bundle.
+     * Steps 1–10 of the class docblock, against a local copy of the bundle.
      */
     private function importBundle(CompanyRestore $restore, string $zipAbsolute, RestoreTrace $trace): CompanyRestore
     {
@@ -603,11 +607,19 @@ final class CompanyImporter
                 return $newCompany;
             });
 
+            // On the row before anything else can go wrong: from here on the
+            // organization exists, whatever happens to this process
+            // ({@see RestoreCompanyDataJob::failed()}).
+            $stepResults['_corrections'] = $this->corrections->needed($manifest);
+            $restore->forceFill(['company_id' => $newCompany->id, 'step_results' => $stepResults])->save();
+
+            if ($trace->correctOlderData) {
+                $this->corrections->run($restore);
+            }
+
             $restore->forceFill([
                 'status' => CompanyRestoreStatus::Completed,
-                'company_id' => $newCompany->id,
                 'completed_at' => now(),
-                'step_results' => $stepResults,
                 'error_message' => null,
             ])->save();
 
