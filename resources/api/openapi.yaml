@@ -1773,6 +1773,7 @@ paths:
       operationId: deleteBankReconciliation
       tags: [Banking]
       summary: Cancel an in-progress reconciliation or undo the latest completed one
+      description: "Its service charge and interest entries are reversed on their own dates. A 422 when one is dated in a closed period, or is on a filed tax return; the reconciliation then stays as it was."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       responses:
@@ -4693,7 +4694,7 @@ components:
         marked_line_ids:
           type: array
           maxItems: 100000
-          description: "The complete replacement set of journal line ids to mark as cleared candidates. Every id must be a journal line on the reconciliation's account. Send [] to unmark everything."
+          description: "The complete replacement set of journal line ids to mark as cleared candidates. Every id must be a posted journal line on the reconciliation's account that no other reconciliation has cleared. Send [] to unmark everything."
           items: { type: integer }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
 
