@@ -1934,18 +1934,6 @@ parameters:
 			path: app/Services/Recurring/RecurringJournalEntryGenerator.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/CashBasisCalculator.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/CashBasisCalculator.php
-
-		-
 			message: '#^Call to function in_array\(\) with arguments string, array\{App\\Enums\\AccountType\:\:Income, App\\Enums\\AccountType\:\:Expense\} and true will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
@@ -2018,25 +2006,7 @@ parameters:
 			path: app/Services/Reporting/GifiStatementBuilder.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
-
-		-
 			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
-			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
-
-		-
-			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,App\\Models\\Bill\>\:\:map\(\) contains unresolvable type\.$#'
 			identifier: argument.unresolvableType
 			count: 1
 			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
