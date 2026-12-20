@@ -118,6 +118,7 @@ class CheckLedgerIntegrity extends Command
             }
 
             if ($warnings !== []) {
+                $this->line('  Count the stock first, and record a stock adjustment where the quantity is wrong. Then correct the account with a journal entry for the difference this still shows.');
                 $warningsByCompany[$companyId] = $warnings;
             }
         }
@@ -208,16 +209,17 @@ class CheckLedgerIntegrity extends Command
      * Inventory accounts whose balance is not what the stock in them is worth.
      *
      * Every document that moves stock charges the account exactly what it
-     * changes the stock's value by, so for an account only items use the two
-     * are equal. Reports still read the ledger: a difference means the stock
-     * lists and the cost of later sales are off by it.
+     * changes the stock's value by, so for an account only items use, a
+     * difference never appears or changes by itself.
      *
      * A warning, not a failure: before 1.6.0 a bill's stock was valued at a
-     * unit cost rounded to the cent, and editing or voiding could count stock
-     * twice, so an organization from before then can carry a difference that
-     * upgrading must not trip over. Nothing here repairs it, either. A journal
-     * entry posted to the account by hand shows up too, and only somebody who
-     * has counted the stock can say which side is right.
+     * unit cost rounded to the cent, and an edit or a void could count stock
+     * twice or sell it at an average that was never paid, so an organization
+     * from before then can carry a difference that upgrading must not trip
+     * over. The stock's side is worked out from what its documents say, not
+     * from what was posted, so a journal entry that already corrected the
+     * account settles it and is never asked to be undone. Nothing here repairs
+     * it: only somebody who has counted the stock can say the quantity is right.
      *
      * @return list<string>
      */
@@ -253,7 +255,7 @@ class CheckLedgerIntegrity extends Command
 
             if ($value !== $balance) {
                 $warnings[] = sprintf(
-                    'Account %s (%s) holds %s but the stock in it is worth %s, a difference of %s. Check the count, then correct the account with a journal entry.',
+                    'Account %s (%s) holds %s but the stock in it is worth %s, a difference of %s.',
                     $account->code,
                     $account->name,
                     Money::fromCents($balance)->toDecimalString(),

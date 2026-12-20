@@ -1021,7 +1021,7 @@ it('warns, without failing, when stock is not worth what its account holds', fun
     StockLayer::query()->update(['value_remaining_cents' => null]);
 
     expect(Artisan::call('integrity:check', ['company' => $this->company->id, '--fix' => true, '--no-alert' => true]))->toBe(0)
-        ->and(Artisan::output())->toContain('holds 10.00 but the stock in it is worth 9.99, a difference of 0.01', 'Ledger integrity OK');
+        ->and(Artisan::output())->toContain('holds 10.00 but the stock in it is worth 9.99, a difference of 0.01', 'Count the stock first', 'Ledger integrity OK');
 
     // Reported, never repaired.
     app()->instance('current_company', $this->company);
