@@ -299,6 +299,10 @@ The spec also got stricter and more complete. Everything that changed:
   Before, those requests succeeded and left the bank holding money for a sale that
   was gone or another size. `row_version` and `updated_at` now move when a deposit
   takes or releases a receipt, so `If-Match`, `updated_since` and webhooks see it.
+- **A sales receipt line's `fund_id` reaches the ledger.** The income of the line posts to
+  its fund, and so do the cost of a tracked item and the credit memo of a refund. Before,
+  the fund was kept with the line only. A receipt posted before this keeps its entry as it
+  was until it is updated.
 - **A journal entry is reversed once.** Posting a draft made with **Reverse** is a
   `422` when the entry it reverses has been voided or another reversal of it is posted,
   and so is voiding an entry while its reversal is posted: void the reversal first.
@@ -2036,8 +2040,8 @@ curl -X POST https://your-host/api/v1/sales-receipts \
   taken off as its own line, the total must stay above zero, and Subtotal and
   Discount item lines work as they do on an invoice (a Payment item is refused). A
   line also takes everything in
-  [What a sales line carries](#what-a-sales-line-carries), plus `fund_id`, which is
-  kept with the line and returned but does not split the ledger entry by fund.
+  [What a sales line carries](#what-a-sales-line-carries), plus `fund_id`: the line's
+  income posts to that fund, and so does the cost of a tracked item on it.
 - **Foreign currency.** `currency_code` on create is the home currency or a foreign
   currency the organization has turned on; left out, it is the customer's currency,
   or the home currency when there is no customer. A receipt keeps its currency: an
@@ -2294,7 +2298,7 @@ and it is cleared, like any other optional field.
 | `service_date` | all four | When the work or goods on the line were provided. |
 | `class_id`, `location_id` | all four | The class and location the line is tracked under. No endpoint lists classes or locations yet, so use ids read from lines that already have them. |
 | `line_markup_pct`, `line_markup_cents` | invoices | A markup added before the discount and tax: a percentage (up to 999.9999), and the amount it works out to, on the same terms as the discount. |
-| `fund_id` | sales receipts | The fund recorded on the line. |
+| `fund_id` | sales receipts | The fund the line's income, and the cost of a tracked item on it, posts to. |
 
 `line_subtotal_cents` is already net of the discount and includes the markup, and tax
 is worked out on that. An invoice also has a discount on the whole document:

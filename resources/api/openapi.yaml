@@ -3764,7 +3764,7 @@ components:
         secondary_tax_code_id: { type: [integer, "null"] }
         class_id: { type: [integer, "null"], description: "The class the line is tracked under, when the organization uses classes." }
         location_id: { type: [integer, "null"], description: "The location the line is tracked under, when the organization uses locations." }
-        fund_id: { type: [integer, "null"], description: "Sales receipts only: the fund recorded on the line. It is kept with the line; the receipt's ledger entry is not split by fund." }
+        fund_id: { type: [integer, "null"], description: "Sales receipts only: the fund the line's income, and the cost of a tracked item on it, posts to." }
         line_subtotal_cents: { type: integer }
         line_tax_cents: { type: integer }
         secondary_tax_cents: { type: integer }
@@ -3905,7 +3905,7 @@ components:
         secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
-        fund_id: { type: [integer, "null"], description: "One of the organization's funds. Kept with the line and returned; the receipt's ledger entry is not split by fund." }
+        fund_id: { type: [integer, "null"], description: "One of the organization's funds. The line's income, and the cost of a tracked item on it, posts to it." }
 
     # ---- Contacts -------------------------------------------------------
     Contact:
