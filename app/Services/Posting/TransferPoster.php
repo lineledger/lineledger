@@ -6,6 +6,8 @@ use App\Enums\AuditAction;
 use App\Enums\TransferStatus;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
+use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Models\Transfer;
 use App\Services\Audit\AccountingAuditRecorder;
@@ -62,6 +64,9 @@ class TransferPoster
             if ($transfer->from_amount_cents <= 0 || $transfer->to_amount_cents <= 0) {
                 throw new RuntimeException('Transfer has a zero amount; cannot post.');
             }
+
+            // For a draft saved before SaveTransfer checked this.
+            $this->ensureAmountsAgree($transfer->company, $transfer->fromAccount?->currency_code, $transfer->toAccount?->currency_code, (int) $transfer->from_amount_cents, (int) $transfer->to_amount_cents);
 
             $entry = JournalEntry::create([
                 'entry_no' => $this->entryNumbers->next($transfer->company),
@@ -139,6 +144,29 @@ class TransferPoster
                 $transfer->journalEntry,
             );
         }));
+    }
+
+    /**
+     * Refuse two different amounts between accounts in the same currency: what
+     * leaves one arrives in the other, and the difference would post as an
+     * exchange gain or loss nobody made. A null currency is the home currency.
+     *
+     * @throws PostingValidationException
+     */
+    public function ensureAmountsAgree(Company $company, ?string $fromCurrency, ?string $toCurrency, int $fromCents, int $toCents): void
+    {
+        if ($fromCents === $toCents) {
+            return;
+        }
+
+        $currencies = array_map(
+            fn (?string $code): string => mb_strtoupper($code ?? (string) $company->currency_code),
+            [$fromCurrency, $toCurrency],
+        );
+
+        if ($currencies[0] === $currencies[1]) {
+            throw new PostingValidationException(__('Both accounts are in :currency, so the amount received must equal the amount sent.', ['currency' => $currencies[0]]));
+        }
     }
 
     /**
