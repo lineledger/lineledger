@@ -7,7 +7,7 @@ use App\Enums\StockAdjustmentReason;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\StockAdjustment;
-use App\Models\StockMovement;
+use App\Services\Inventory\ItemInventoryAccount;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\References\ItemReferenceRegistry;
 use App\Services\References\RecordReferences;
@@ -48,7 +48,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class SaveItem
 {
-    public function __construct(protected StockAdjustmentPoster $stockPoster) {}
+    public function __construct(protected StockAdjustmentPoster $stockPoster, protected ItemInventoryAccount $inventoryAccount) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -254,11 +254,7 @@ final class SaveItem
     /**
      * While an item has stock, its value sits in its inventory account and only
      * a sale or an adjustment of a tracked item takes it out. Stop tracking the
-     * item, and that value is left behind.
-     *
-     * Another account would split it, and not only while there is stock: the
-     * documents already posted keep theirs, so voiding an old sale would bring
-     * the stock back to one account and selling it again take it out of another.
+     * item, or give it another account, and that value is left behind.
      */
     private function ensureStockStaysAccountedFor(bool $tracking, ?int $accountId, ?Item $item, Company $company): void
     {
@@ -267,25 +263,36 @@ final class SaveItem
         }
 
         $default = $company->default_inventory_asset_account_id;
-        $now = $item->inventory_asset_account_id ?? ($item->track_inventory ? $default : null);
+        $now = (int) ($item->inventory_asset_account_id ?? ($item->track_inventory ? $default : null));
+        $new = (int) ($accountId ?? $default);
 
-        if ($tracking && $now !== null && (int) ($accountId ?? $default) !== (int) $now
-            && StockMovement::withoutGlobalScopes()->inEffect('item_id', (int) $item->id)->exists()) {
-            throw ValidationException::withMessages([
-                'inventory_asset_account_id' => __('Stock of this item is already posted to the inventory account it has now, and another one would split it. To use another account, make this item inactive and create a new one.'),
-            ]);
-        }
+        $onHand = $this->inventoryAccount->onHand($item);
+        $quantity = ['quantity' => Quantity::format(number_format($onHand, 4, '.', ''))];
 
-        $onHand = (float) $item->newQueryWithoutScopes()->whereKey($item->getKey())->value('qty_on_hand_cached');
+        if (! $tracking) {
+            if ($item->track_inventory && $onHand !== 0.0) {
+                throw ValidationException::withMessages([
+                    'type' => $onHand > 0
+                        ? __('This item still has :quantity in stock, so it must stay an Inventory item. Bring its stock to zero first, with a sale or a stock adjustment.', $quantity)
+                        : __('This item has :quantity in stock, so it must stay an Inventory item. Bring its stock to zero first, with a purchase or a stock adjustment.', $quantity),
+                ]);
+            }
 
-        if ($tracking || ! $item->track_inventory || $onHand === 0.0) {
             return;
         }
 
-        $quantity = Quantity::format(number_format($onHand, 4, '.', ''));
+        if ($now === 0 || $now === $new) {
+            return;
+        }
 
-        throw ValidationException::withMessages([
-            'type' => __('This item still has :quantity in stock, so it must stay an Inventory item. Bring its stock to zero first, with a sale or a stock adjustment.', ['quantity' => $quantity]),
-        ]);
+        if (! $this->inventoryAccount->canChange($item, $new)) {
+            throw ValidationException::withMessages([
+                'inventory_asset_account_id' => $onHand > 0
+                    ? __('This item still has :quantity in stock, and its value would stay in the old inventory account. Bring its stock to zero first, with a sale or a stock adjustment, then change the account.', $quantity)
+                    : __('This item has :quantity in stock, and its value would stay in the old inventory account. Bring its stock to zero first, with a purchase or a stock adjustment, then change the account.', $quantity),
+            ]);
+        }
+
+        $this->inventoryAccount->change($item, $now, $new);
     }
 }

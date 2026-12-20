@@ -11,13 +11,19 @@ use Random\Randomizer;
  */
 function stockPool(array $movements): WeightedAveragePool
 {
-    return WeightedAveragePool::of(array_map(fn (int $i, array $m): object => (object) [
+    return WeightedAveragePool::of(stockPoolRows($movements));
+}
+
+/** @return list<object> */
+function stockPoolRows(array $movements): array
+{
+    return array_map(fn (int $i, array $m): object => (object) [
         'id' => $i + 1,
         'qty_change' => (string) $m[0],
         'total_cost_cents' => $m[1],
         'journal_entry_id' => $m[2],
         'reversal_of_movement_id' => $m[3] ?? null,
-    ], array_keys($movements), $movements));
+    ], array_keys($movements), $movements);
 }
 
 it('shares the value out by quantity, and gives the last units what is left', function () {
@@ -58,6 +64,13 @@ it('counts units an older version let go below zero at what they were sold at', 
     expect([$pool->qty(), $pool->valueCents()])->toBe([-5.0, -5000]);
 });
 
+it('counts what a sale below zero cost the same way in its value and in its cost', function () {
+    // 10 sold with 3 on hand: the 7 missing count at what they were sold at.
+    $pool = stockPool([[3, 1000, 1], [-10, -5000, 2]]);
+
+    expect([$pool->qty(), $pool->valueCents(), $pool->costOfSale(2)])->toBe([-7.0, -3500, 4500]);
+});
+
 it('undoes a sale once, though an older version undid it twice', function () {
     $pool = stockPool([[10, 10000, 1], [-8, -8000, 2], [8, 8000, 2, 2], [-8, -8000, 2], [8, 8000, 2, 2], [8, 8000, 2, 4]]);
 
@@ -69,6 +82,8 @@ it('never strays from what its receipts cost', function () {
         $random = new Randomizer(new Mt19937($seed));
         $rows = [];
         $open = [];
+        $before = null;
+        $added = 0;
 
         foreach (range(1, 40) as $step) {
             $pool = stockPool($rows);
@@ -110,6 +125,16 @@ it('never strays from what its receipts cost', function () {
             }
 
             $pool = stockPool($rows);
+
+            // Adding movements one at a time comes to the same, or asks to start over.
+            $before ??= WeightedAveragePool::of([]);
+            foreach (array_slice(stockPoolRows($rows), $added ?? 0) as $row) {
+                $before = $before?->add($row) ? $before : null;
+            }
+            $before ??= stockPool($rows);
+            $added = count($rows);
+            expect([$before->qty(), $before->valueCents()])->toBe([$pool->qty(), $pool->valueCents()]);
+
             $bought = array_map(fn (int $id): float => $rows[$id - 1][1] / $rows[$id - 1][0], array_filter(array_keys($open), fn (int $id): bool => $rows[$id - 1][0] > 0));
 
             expect($pool->qty())->toBeGreaterThanOrEqual(0.0)

@@ -45,14 +45,24 @@ final class StockValuation
     }
 
     /**
-     * A weighted-average item's stock, now or as it was right after a movement.
+     * A weighted-average item's stock, for a write that has locked the item:
+     * the movements are read with a lock too, which on MySQL shows the ones
+     * committed since the transaction began.
      */
-    public function pool(int $itemId, ?int $upToMovementId = null): WeightedAveragePool
+    public function pool(int $itemId): WeightedAveragePool
     {
-        return WeightedAveragePool::of($this->movements()
-            ->where('item_id', $itemId)
-            ->when($upToMovementId !== null, fn (QueryBuilder $query): QueryBuilder => $query->where('id', '<=', $upToMovementId))
-            ->get());
+        return WeightedAveragePool::of($this->movements()->where('item_id', $itemId)->lockForUpdate()->get());
+    }
+
+    /**
+     * The same stock as an older version left it, up to the last movement
+     * written before 1.6.0 (those name no account).
+     */
+    public function poolBeforeUpgrade(int $itemId): WeightedAveragePool
+    {
+        $last = (int) StockMovement::withoutGlobalScopes()->where('item_id', $itemId)->whereNull('inventory_account_id')->max('id');
+
+        return WeightedAveragePool::of($this->movements()->where('item_id', $itemId)->where('id', '<=', $last)->get());
     }
 
     /**

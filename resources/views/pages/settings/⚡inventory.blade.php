@@ -6,7 +6,9 @@ use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Company;
+use App\Services\Inventory\ItemInventoryAccount;
 use Flux\Flux;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -48,12 +50,15 @@ new #[Title('Inventory settings')] class extends Component {
 
         $newDefault = $validated['f_default_inventory_asset_account_id'] ?: null;
 
-        if ($this->company->default_inventory_asset_account_id !== null && $newDefault !== $this->company->default_inventory_asset_account_id) {
-            $items = $this->company->itemsPostedToDefaultInventoryAccount()->orderBy('name')->limit(3)->pluck('name');
+        $inventoryAccount = app(ItemInventoryAccount::class);
+        $movesStock = $this->company->default_inventory_asset_account_id !== null && $newDefault !== $this->company->default_inventory_asset_account_id;
+
+        if ($movesStock) {
+            $items = $inventoryAccount->heldByDefault($this->company, (int) $newDefault);
 
             if ($items->isNotEmpty()) {
                 throw ValidationException::withMessages([
-                    'f_default_inventory_asset_account_id' => __('Stock of items without an inventory account of their own is posted to the current default (:items). Under Settings → Lists → Items, open each one and save it with that account first.', ['items' => $items->implode(', ')]),
+                    'f_default_inventory_asset_account_id' => __('These items have stock and no inventory account of their own: :items. Their value would stay in the old account. Under Settings → Lists → Items, open each one and save it with the current default account first.', ['items' => $items->take(3)->implode('name', ', ').($items->count() > 3 ? ', …' : '')]),
                 ]);
             }
         }
@@ -67,7 +72,13 @@ new #[Title('Inventory settings')] class extends Component {
             $payload['costing_method'] = $validated['f_costing_method'];
         }
 
-        $this->company->update($payload);
+        DB::transaction(function () use ($inventoryAccount, $movesStock, $newDefault, $payload): void {
+            if ($movesStock) {
+                $inventoryAccount->changeDefault($this->company, (int) $newDefault);
+            }
+
+            $this->company->update($payload);
+        });
 
         Flux::toast(variant: 'success', text: __('Inventory settings saved.'));
     }

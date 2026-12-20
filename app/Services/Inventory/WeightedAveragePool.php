@@ -38,6 +38,12 @@ final class WeightedAveragePool
     /** @var array<int, array{float, int}> quantity and cost each sale was posted at, by movement id */
     private array $posted = [];
 
+    /** @var array<int, true> sales whose units came back, by movement id */
+    private array $returned = [];
+
+    /** @var array<int, int> journal entry id => the first receipt it took back, whose place its receipts have */
+    private array $placeOf = [];
+
     private function __construct() {}
 
     /**
@@ -45,55 +51,67 @@ final class WeightedAveragePool
      */
     public static function of(iterable $movements): self
     {
-        $rows = [];
+        $pool = new self;
         $undone = [];
+        $receipts = [];
 
         foreach ($movements as $row) {
-            $undoes = $row->reversal_of_movement_id === null ? null : (int) $row->reversal_of_movement_id;
-
-            // Older versions could undo the same sale twice; only one counts.
-            if ($undoes !== null && isset($undone[$undoes])) {
-                continue;
+            if ($row->reversal_of_movement_id !== null) {
+                $undone[(int) $row->reversal_of_movement_id] = true;
             }
-
-            if ($undoes !== null) {
-                $undone[$undoes] = true;
-            }
-
-            $rows[] = [(int) $row->id, round((float) $row->qty_change, 4), (int) $row->total_cost_cents, $undoes, (int) $row->journal_entry_id];
         }
 
         // An edited document's receipt takes the place of the first one it replaced.
-        $placeOf = [];
-        $receipts = [];
-
-        foreach ($rows as [$id, $qty, $cost, $undoes, $entryId]) {
-            if ($undoes !== null || $qty <= 0) {
+        foreach ($movements as $row) {
+            if ($row->reversal_of_movement_id !== null || (float) $row->qty_change <= 0) {
                 continue;
             }
 
+            $id = (int) $row->id;
+            $entryId = (int) $row->journal_entry_id;
+
             if (isset($undone[$id])) {
-                $placeOf[$entryId] ??= $id;
+                $pool->placeOf[$entryId] ??= $id;
             } else {
-                $receipts[$entryId !== 0 ? $placeOf[$entryId] ?? $id : $id][] = [$qty, $cost];
+                $receipts[$entryId !== 0 ? $pool->placeOf[$entryId] ?? $id : $id][] = [round((float) $row->qty_change, 4), (int) $row->total_cost_cents];
             }
         }
 
-        $pool = new self;
-
-        foreach ($rows as [$id, $qty, $cost, $undoes]) {
-            foreach ($undoes === null && $qty > 0 ? $receipts[$id] ?? [] : [] as [$received, $paid]) {
-                $pool->receive($received, $paid);
-            }
-
-            if ($undoes === null && $qty < 0) {
-                $pool->issue($id, -$qty, -$cost);
-            } elseif ($undoes !== null && $qty > 0) {
-                $pool->return($undoes);
+        foreach ($movements as $row) {
+            if ($row->reversal_of_movement_id === null && (float) $row->qty_change > 0) {
+                foreach ($receipts[(int) $row->id] ?? [] as [$qty, $cost]) {
+                    $pool->receive($qty, $cost);
+                }
+            } else {
+                $pool->take($row);
             }
         }
 
         return $pool;
+    }
+
+    /**
+     * Add a movement that was just written. False when it changes what came
+     * before it, so that the movements have to be gone through again: a receipt
+     * was taken back, or stands in for one that was.
+     */
+    public function add(object $row): bool
+    {
+        if ((float) $row->qty_change <= 0) {
+            return $this->take($row);
+        }
+
+        if ($row->reversal_of_movement_id !== null) {
+            return $this->take($row);
+        }
+
+        if (isset($this->placeOf[(int) $row->journal_entry_id])) {
+            return false;
+        }
+
+        $this->receive(round((float) $row->qty_change, 4), (int) $row->total_cost_cents);
+
+        return true;
     }
 
     /** Below zero only in books from an older version, which allowed it. */
@@ -109,14 +127,7 @@ final class WeightedAveragePool
      */
     public function valueCents(): int
     {
-        $missing = 0.0;
-
-        foreach ($this->owed as $id => $owed) {
-            [$qty, $cost] = $this->posted[$id];
-            $missing += $cost * $owed / $qty;
-        }
-
-        return $this->value - (int) round($missing);
+        return $this->value - array_sum(array_map($this->missingCost(...), array_keys($this->owed)));
     }
 
     /**
@@ -128,10 +139,49 @@ final class WeightedAveragePool
         return $this->qty - $qty <= self::EPSILON ? $this->value : (int) round($this->value * $qty / $this->qty);
     }
 
-    /** What the units of one sale, by movement id, cost. */
+    /**
+     * What the units of one sale, by movement id, cost. Units it still waits
+     * for count at what they were sold at, as they do in the value.
+     */
     public function costOfSale(int $id): int
     {
-        return $this->costs[$id] ?? 0;
+        return ($this->costs[$id] ?? 0) + $this->missingCost($id);
+    }
+
+    /** What the units a sale still waits for were sold at. */
+    private function missingCost(int $id): int
+    {
+        if (! isset($this->owed[$id])) {
+            return 0;
+        }
+
+        [$qty, $cost] = $this->posted[$id];
+
+        return (int) round($cost * $this->owed[$id] / $qty);
+    }
+
+    /** A sale, or the return of one. False when the movement takes back a receipt. */
+    private function take(object $row): bool
+    {
+        $qty = round((float) $row->qty_change, 4);
+
+        if ($row->reversal_of_movement_id === null) {
+            if ($qty < 0) {
+                $this->issue((int) $row->id, -$qty, -(int) $row->total_cost_cents);
+            }
+
+            return true;
+        }
+
+        $undoes = (int) $row->reversal_of_movement_id;
+
+        // Older versions could undo the same sale twice; only one counts.
+        if ($qty > 0 && ! isset($this->returned[$undoes])) {
+            $this->returned[$undoes] = true;
+            $this->return($undoes);
+        }
+
+        return $qty >= 0;
     }
 
     private function receive(float $qty, int $cost): void

@@ -44,13 +44,13 @@ const BATCH_REQUEST_STATE_DECISIONS = [
     'scoped WebhookEventRecorder::class' => ['survives', 'A batch is one unit of work: the events of every operation wait here, merged per record, and are sent once the batch has answered. Forgetting it between operations would drop the events held so far. Its memo of who is listening is keyed by organization and dropped when an endpoint changes (BatchWebhooksTest).'],
 
     'scoped OrganizationTurn::class' => ['survives', 'Stands back while an API write is in progress. Its count of work standing aside is raised and lowered in a try/finally, and only a web form leaves it a check to run.'],
+    'scoped LinesBeforeEdit::class' => ['survives', 'The items on the lines of a posted document, by document, noted again by every save of it before it is posted again.'],
     'scoped SuggestedNumbers::class' => ['survives', 'Filled by a web form only: the API never suggests a number.'],
 
     // ---- Singletons: one for the process -------------------------------------
     'singleton CompanyAccess::class' => ['survives', 'Answers from the organization it is asked about; keeps nothing between calls.'],
     'singleton StripeClient::class' => ['survives', 'An HTTP client configured from the environment; nothing of a request.'],
     'singleton HostResolver::class' => ['survives', 'Looks a host name up for the outbound address guard; no properties, nothing of a request.'],
-    'singleton WeightedAverageCostingService::class' => ['survives', 'No properties: every figure is read from the database when asked.'],
     'singleton FifoCostingService::class' => ['survives', 'No properties: every figure is read from the database when asked.'],
     'singleton InventoryCostingFactory::class' => ['survives', 'Picks one of the two costing services; holds nothing else.'],
     'singleton LoginResponseContract::class' => ['survives', 'A Fortify response class for the web sign-in pages; the API never resolves it.'],

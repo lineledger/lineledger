@@ -49,6 +49,7 @@ use App\Models\ItemCategory;
 use App\Models\JournalLine;
 use App\Models\MemorizedReport;
 use App\Models\PaymentMethod;
+use App\Models\StockMovement;
 use App\Models\TaxAgency;
 use App\Models\TaxCode;
 use App\Models\TaxReturn;
@@ -56,6 +57,7 @@ use App\Models\TaxReturnLine;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Services\Deletion\TransactionDeleter;
+use App\Services\Inventory\ItemInventoryAccount;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ExpensePoster;
 use App\Services\Posting\InvoicePoster;
@@ -172,7 +174,9 @@ final class AdversarialBackupFixture
     /**
      * FIFO stock in two cost layers, then a sale that consumes both: the
      * issue's movement records the layers it drew down (consumed_layers →
-     * stock_layers, a table restored after stock_movements).
+     * stock_layers, a table restored after stock_movements). And an item given
+     * another inventory account once it was gone, whose movements, from an older
+     * version, then name the one it had.
      *
      * @param  array<string, mixed>  $ctx
      */
@@ -185,6 +189,22 @@ final class AdversarialBackupFixture
             'name' => 'Backup Widget',
             'default_price_cents' => 5000,
         ]);
+
+        $gadget = Item::factory()->tracked()->create(['company_id' => $company->id, 'name' => 'Backup Gadget']);
+        $hadAccount = (int) ($gadget->inventory_asset_account_id ?? $company->default_inventory_asset_account_id);
+
+        foreach ([1, -1] as $qty) {
+            app(StockAdjustmentPoster::class)->post(app(SaveStockAdjustment::class)->handle([
+                'adjustment_date' => now()->subDays(45)->toDateString(),
+                'reason' => 'recount',
+                'lines' => [['item_id' => $gadget->id, 'qty_change' => $qty, 'unit_cost_cents' => 900]],
+            ]));
+        }
+
+        StockMovement::query()->where('item_id', $gadget->id)->update(['inventory_account_id' => null, 'cogs_account_id' => null]);
+        $otherStock = Account::create(['code' => '1498', 'name' => 'Other stock', 'is_active' => true, 'subtype' => AccountSubtype::Inventory, 'type' => AccountType::Asset, 'normal_balance' => AccountType::Asset->normalBalance()]);
+        app(ItemInventoryAccount::class)->change($gadget, $hadAccount, (int) $otherStock->id);
+        $gadget->update(['inventory_asset_account_id' => $otherStock->id]);
 
         foreach ([[4, 1000, 40], [6, 1500, 35]] as [$qty, $cost, $daysAgo]) {
             $adjustment = app(SaveStockAdjustment::class)->handle([

@@ -11,6 +11,7 @@ use App\Models\Contact;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Inventory\LinesBeforeEdit;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\DocumentContactGuard;
 use App\Services\Posting\DocumentNumberGenerator;
@@ -156,6 +157,7 @@ final class SaveBill
 
             $bill->rememberTaxCodesBeingReplaced();
             $kept = KeptLineAmounts::of($existing ?? $madeFrom);
+            app(LinesBeforeEdit::class)->note($bill);
             $bill->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $bill->wasRecentlyCreated) {
