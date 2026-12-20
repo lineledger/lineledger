@@ -58,6 +58,7 @@ class BillPoster
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected BillPaymentPoster $payments,
     ) {}
 
     public function post(Bill $bill): JournalEntry
@@ -137,7 +138,8 @@ class BillPoster
     /**
      * Re-post a posted bill in place after the user edits it.
      * GL is updated atomically; bill payments are not disturbed and status
-     * recomputes (paid/partial/posted) against the new total.
+     * recomputes (paid/partial/posted) against the new total, which may not drop
+     * below what they already applied.
      */
     public function repost(Bill $bill): JournalEntry
     {
@@ -179,6 +181,8 @@ class BillPoster
             if ($bill->lines->isEmpty() || $bill->total_cents <= 0) {
                 throw new RuntimeException('Bill has no lines or zero total; cannot repost.');
             }
+
+            $this->payments->ensureTotalCoversApplications($bill);
 
             // The rebuild deletes and rewrites every line, so refuse it if a
             // completed reconciliation has claimed one of them.

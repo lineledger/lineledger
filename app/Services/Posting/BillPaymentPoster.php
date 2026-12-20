@@ -17,6 +17,7 @@ use App\Models\BillPayment;
 use App\Models\BillPaymentApplication;
 use App\Models\Contact;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Scopes\CompanyScope;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
@@ -419,6 +420,45 @@ class BillPaymentPoster
             ->join('bill_payments as p', 'p.id', '=', 'a.bill_payment_id')
             ->where('p.status', BillPaymentStatus::Posted->value)
             ->whereNull('p.deleted_at');
+    }
+
+    /**
+     * Refuse a bill total below what its payments already apply, as
+     * {@see ReceiptPoster::ensureTotalCoversApplications()} does for an invoice:
+     * by SaveBill before anything is written, and by BillPoster::repost() for
+     * callers that skip the Action. A bill an older version let below its
+     * payments can still be edited, as long as it goes no lower than it is
+     * posted at.
+     */
+    public function ensureTotalCoversApplications(Bill $bill): void
+    {
+        $total = (int) $bill->total_cents;
+        $applied = (int) $this->liveApplications()->where('a.bill_id', $bill->id)->sum('a.amount_cents');
+
+        if ($total >= $applied || $total >= $this->postedTotalCents($bill)) {
+            return;
+        }
+
+        throw new PostingValidationException(__(
+            'Payments have already applied :amount to this bill, so its total can\'t go below that. Reduce the amount applied on the payment first, or enter a vendor credit for the difference.',
+            ['amount' => Money::fromCents($applied)->toDecimalString()],
+        ));
+    }
+
+    /**
+     * The total a bill's journal entry still carries, in the bill's currency: its
+     * payable line, the only one with a contact on it.
+     */
+    private function postedTotalCents(Bill $bill): int
+    {
+        $payable = JournalLine::query()
+            ->where('journal_entry_id', $bill->journal_entry_id)
+            ->whereNotNull('contact_id')
+            ->get();
+
+        return $bill->isForeignCurrency()
+            ? (int) $payable->sum('foreign_credit_cents') - (int) $payable->sum('foreign_debit_cents')
+            : (int) $payable->sum('credit_cents') - (int) $payable->sum('debit_cents');
     }
 
     /**

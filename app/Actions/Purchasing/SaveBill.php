@@ -11,6 +11,7 @@ use App\Models\Contact;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Tax\TaxAgencyGuard;
@@ -59,6 +60,7 @@ final class SaveBill
         protected DocumentNumberGenerator $numbers,
         protected TaxCalculator $taxCalculator,
         protected FixedExchangeRate $fixedRates,
+        protected BillPaymentPoster $payments,
     ) {}
 
     /**
@@ -202,9 +204,11 @@ final class SaveBill
             $bill->refresh();
             $bill->recalculateTotals();
 
-            // Rejected inside this transaction: a posted bill whose recoverable
-            // tax has no agency could not be reposted, so nothing is written.
+            // Rejected inside this transaction, so nothing is written: a paid bill
+            // can't drop below its payments, and one whose recoverable tax has no
+            // agency could not be reposted.
             if ($bill->journal_entry_id !== null) {
+                $this->payments->ensureTotalCoversApplications($bill);
                 TaxAgencyGuard::ensurePurchaseTaxCanPost($bill->lines);
             }
 
