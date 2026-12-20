@@ -175,10 +175,15 @@ class JournalPoster
      * the given date) that flips every line's debit/credit — and its foreign-
      * currency memo, so a voided foreign document leaves no foreign units
      * behind for the period-end revaluation or the AR/AP reconcilers to find.
+     *
+     * $extraLines are balanced lines the void itself causes, added after the
+     * mirrored ones: the cost of stock sold from a bill that is taken back.
+     *
+     * @param  list<array<string, mixed>>  $extraLines
      */
-    public function void(JournalEntry $entry, ?CarbonImmutable $voidDate = null, ?string $memo = null): JournalEntry
+    public function void(JournalEntry $entry, ?CarbonImmutable $voidDate = null, ?string $memo = null, array $extraLines = []): JournalEntry
     {
-        return DB::transaction(function () use ($entry, $voidDate, $memo) {
+        return DB::transaction(function () use ($entry, $voidDate, $memo, $extraLines) {
             // Two people can void the same document at once, each from a page
             // that still shows it as posted. The entry's row is locked and read
             // as it is now, so the second waits for the first and is refused
@@ -232,9 +237,13 @@ class JournalPoster
                 'reverses_entry_id' => $entry->id,
             ]));
 
-            AuditMute::silence(function () use ($entry, $reversal): void {
+            AuditMute::silence(function () use ($entry, $reversal, $extraLines): void {
                 foreach ($entry->lines as $i => $line) {
                     $reversal->lines()->create($line->reversingAttributes($i));
+                }
+
+                foreach ($extraLines as $i => $line) {
+                    $reversal->lines()->create(['line_order' => $entry->lines->count() + $i] + $line);
                 }
             });
 

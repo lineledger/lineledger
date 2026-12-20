@@ -8,6 +8,7 @@ use App\Models\Account;
 use App\Models\Company;
 use Flux\Flux;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -44,6 +45,18 @@ new #[Title('Inventory settings')] class extends Component {
         }
 
         $validated = $this->validate($rules);
+
+        $newDefault = $validated['f_default_inventory_asset_account_id'] ?: null;
+
+        if ($this->company->default_inventory_asset_account_id !== null && $newDefault !== $this->company->default_inventory_asset_account_id) {
+            $items = $this->company->itemsPostedToDefaultInventoryAccount()->orderBy('name')->limit(3)->pluck('name');
+
+            if ($items->isNotEmpty()) {
+                throw ValidationException::withMessages([
+                    'f_default_inventory_asset_account_id' => __('Stock of items without an inventory account of their own is posted to the current default (:items). Under Settings → Lists → Items, open each one and save it with that account first.', ['items' => $items->implode(', ')]),
+                ]);
+            }
+        }
 
         $payload = [
             'default_inventory_asset_account_id' => $validated['f_default_inventory_asset_account_id'] ?: null,

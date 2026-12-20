@@ -16,11 +16,12 @@ use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\ReceiptApplication;
-use App\Models\StockMovement;
 use App\Models\TimeEntry;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Currency\ExchangeRateService;
+use App\Services\Inventory\DocumentStock;
+use App\Services\Inventory\HeldStock;
 use App\Services\Inventory\InventoryCostingFactory;
 use App\Services\Inventory\MovementContext;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
@@ -51,6 +52,7 @@ class InvoicePoster
         protected AccountingAuditRecorder $auditRecorder,
         protected TaxPeriodLockGuard $taxLockGuard,
         protected InventoryCostingFactory $costingFactory,
+        protected DocumentStock $stock,
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
         protected ReceiptPoster $receipts,
@@ -207,14 +209,14 @@ class InvoicePoster
             // recompute their balances after we wipe and rebuild.
             $oldAccountIds = $entry->lines->pluck('account_id')->all();
 
-            // Reverse stock movements created by the original post so on-hand /
-            // FIFO layers reflect the state right before this invoice posted.
-            $this->reverseStockMovementsForInvoice($invoice, $entry);
+            // Put back the stock the edited lines no longer sell. Lines that
+            // still sell the same keep their movement, and the cost it was sold at.
+            $held = $this->stock->releaseChanged($invoice->company, $entry, $invoice->lines, $newEntryDate);
 
             // Now run the pre-flight check against the restored state for the
-            // edited line set. If it fails, the transaction rolls back and the
+            // other lines. If it fails, the transaction rolls back and the
             // stock movement reversals are undone too.
-            $this->preflightStockCheck($invoice);
+            $this->preflightStockCheck($invoice, $held);
 
             $entry->forceFill([
                 'entry_date' => $invoice->invoice_date,
@@ -225,7 +227,7 @@ class InvoicePoster
 
             $order = $this->writeArAndRevenueLines($invoice, $entry, 0);
 
-            $order = $this->writeCogsAndIssues($invoice, $entry, $order);
+            $order = $this->writeCogsAndIssues($invoice, $entry, $order, $held);
             $this->dropZeroLines($invoice, $entry);
 
             $entry->refresh();
@@ -296,9 +298,14 @@ class InvoicePoster
                 throw new RuntimeException(__('Cannot void an invoice with applied payments. Unapply receipts first.'));
             }
 
-            $this->reverseStockMovementsForInvoice($invoice, $invoice->journalEntry);
+            $this->stock->undo($invoice->company, $invoice->journalEntry);
 
-            $this->journalPoster->void($invoice->journalEntry, $voidDate, "Void of invoice {$invoice->invoice_no}");
+            $this->journalPoster->void(
+                $invoice->journalEntry,
+                $voidDate,
+                "Void of invoice {$invoice->invoice_no}",
+                $this->stock->correctionLines($invoice->journalEntry),
+            );
 
             $invoice->forceFill([
                 'status' => InvoiceStatus::Void,
@@ -602,13 +609,13 @@ class InvoicePoster
      * Before writing any stock movements, verify each tracked-item line can be filled
      * from current on-hand. Throws InsufficientStockException so no JE is created.
      */
-    protected function preflightStockCheck(Invoice $invoice): void
+    protected function preflightStockCheck(Invoice $invoice, HeldStock $held = new HeldStock): void
     {
         $byItem = [];
 
         foreach ($invoice->lines as $line) {
             $item = $line->item;
-            if (! $item?->track_inventory) {
+            if ($item === null || ! $held->covers($line) || $held->keeps($line)) {
                 continue;
             }
             $byItem[$item->id] ??= ['item' => $item, 'qty' => 0.0];
@@ -632,24 +639,23 @@ class InvoicePoster
      * cost) and accumulate the cost grouped by (cogs_account, inventory_account)
      * pair. Then write the COGS/Inventory journal lines. Returns the next line_order.
      */
-    protected function writeCogsAndIssues(Invoice $invoice, JournalEntry $entry, int $order): int
+    protected function writeCogsAndIssues(Invoice $invoice, JournalEntry $entry, int $order, HeldStock $held = new HeldStock): int
     {
         $costing = $this->costingFactory->for($invoice->company);
         $byPair = [];
 
         foreach ($invoice->lines as $line) {
             $item = $line->item;
-            if (! $item?->track_inventory) {
+            if ($item === null || ! $held->covers($line)) {
                 continue;
             }
             if ((float) $line->quantity <= 0) {
                 continue;
             }
 
-            $cogsAccountId = (int) ($item->cogs_account_id ?? $invoice->company->default_cogs_account_id ?? 0);
-            $invAccountId = (int) ($item->inventory_asset_account_id ?? $invoice->company->default_inventory_asset_account_id ?? 0);
+            $accounts = $held->accounts($item, $invoice->company);
 
-            if (! $cogsAccountId || ! $invAccountId) {
+            if (! $accounts->cogs || ! $accounts->inventory) {
                 throw new RuntimeException(__('Item \':name\' is tracked but missing COGS or Inventory account configuration.', ['name' => $item->name]));
             }
 
@@ -660,13 +666,14 @@ class InvoicePoster
                 $line->id,
                 $entry->id,
                 "Invoice {$invoice->invoice_no}",
+                $accounts,
             );
 
-            $result = $costing->recordIssue($item, (string) $line->quantity, $ctx);
+            $cost = $held->cost($line) ?? $costing->recordIssue($item, (string) $line->quantity, $ctx)['cost_cents'];
 
-            $key = $cogsAccountId.':'.$invAccountId.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
-            $byPair[$key] ??= ['cogs' => $cogsAccountId, 'inv' => $invAccountId, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'cost' => 0];
-            $byPair[$key]['cost'] += (int) $result['cost_cents'];
+            $key = $accounts->cogs.':'.$accounts->inventory.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
+            $byPair[$key] ??= ['cogs' => $accounts->cogs, 'inv' => $accounts->inventory, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'cost' => 0];
+            $byPair[$key]['cost'] += $cost;
         }
 
         foreach ($byPair as $pair) {
@@ -676,8 +683,8 @@ class InvoicePoster
 
             $entry->lines()->create([
                 'account_id' => $pair['cogs'],
-                'debit_cents' => $pair['cost'],
-                'credit_cents' => 0,
+                'debit_cents' => max(0, $pair['cost']),
+                'credit_cents' => max(0, -$pair['cost']),
                 'memo' => 'COGS',
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
@@ -685,8 +692,8 @@ class InvoicePoster
             ]);
             $entry->lines()->create([
                 'account_id' => $pair['inv'],
-                'debit_cents' => 0,
-                'credit_cents' => $pair['cost'],
+                'debit_cents' => max(0, -$pair['cost']),
+                'credit_cents' => max(0, $pair['cost']),
                 'memo' => 'Inventory consumed',
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
@@ -694,22 +701,12 @@ class InvoicePoster
             ]);
         }
 
-        return $order;
-    }
-
-    protected function reverseStockMovementsForInvoice(Invoice $invoice, JournalEntry $entry): void
-    {
-        $costing = $this->costingFactory->for($invoice->company);
-
-        $movements = StockMovement::query()
-            ->where('journal_entry_id', $entry->id)
-            ->whereNull('reversal_of_movement_id')
-            ->orderByDesc('id')
-            ->get();
-
-        foreach ($movements as $movement) {
-            $costing->reverse($movement);
+        // What an edit changes the cost of units sold since by.
+        foreach ($this->stock->correctionLines($entry) as $line) {
+            $entry->lines()->create($line + ['line_order' => $order++]);
         }
+
+        return $order;
     }
 
     /**

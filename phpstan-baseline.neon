@@ -1117,88 +1117,10 @@ parameters:
 			path: app/Services/Inventory/FifoCostingService.php
 
 		-
-			message: '#^Cannot call method toDateString\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
 			message: '#^Empty array passed to foreach\.$#'
 			identifier: foreach.emptyArray
 			count: 1
 			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>journalEntryId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>notes" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceLineId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceType" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Match arm comparison between string and App\\Enums\\CostingMethod\:\:Fifo is always false\.$#'
-			identifier: match.alwaysFalse
-			count: 1
-			path: app/Services/Inventory/InventoryCostingFactory.php
-
-		-
-			message: '#^Cannot call method toDateString\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>journalEntryId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>notes" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceLineId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceType" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
 
 		-
 			message: '#^Strict comparison using \!\=\= between string and null will always evaluate to true\.$#'
@@ -2235,18 +2157,12 @@ parameters:
 		-
 			message: '#^Cannot call method label\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 3
+			count: 2
 			path: app/Support/Mcp/CompanyProfilePresenter.php
 
 		-
 			message: '#^Cannot call method toFormattedDateString\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: app/Support/Mcp/CompanyProfilePresenter.php
-
-		-
-			message: '#^Using nullsafe method call on non\-nullable type string\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Support/Mcp/CompanyProfilePresenter.php
 

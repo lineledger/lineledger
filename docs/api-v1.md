@@ -2554,6 +2554,20 @@ Three consequences worth designing around:
   recreate."`). Two more `409`s to expect: a voided document of any type can't be
   edited, and a journal entry another document owns (an invoice's, a bill's, …)
   can't be edited from `/journal-entries` — edit the source document instead.
+- **A bill whose stock has been sold can still be edited, up to a point (since 1.6.0).**
+  While its items, quantities and costs stay the same, anything else can change: the
+  memo, the dates, other lines. Changing what it brought in, or voiding it, is refused
+  with `422 insufficient-stock` once the stock is needed elsewhere: under FIFO when any of
+  it has been sold, under weighted average when less than that is left on hand. The same
+  goes for voiding a stock adjustment. Void the sales that used it first.
+- **An item with stock on hand keeps its type (since 1.6.0).** `PUT /items/{id}` with
+  another `type`, or with `track_inventory: false`, is a `422 validation-failed` until its
+  stock is zero.
+- **An item's inventory account is fixed once stock is posted to it (since 1.6.0).** Another
+  `inventory_asset_account_id` is a `422 validation-failed`, at zero on hand too: the
+  documents already posted keep the old account. `cogs_account_id` can change. An update
+  that leaves them out keeps them, and so does one that stops tracking the item. Both are
+  required when you send `track_inventory: true`.
 - **A record open in the web app is off-limits.** While a member is editing an
   invoice, contact, account, … in LineLedger, writes to that record through the API
   return `423` with a `Retry-After` header. Reads and creates are never affected.
@@ -4216,7 +4230,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `422` | `zero-total` | Nothing on the document, or a total it can't be posted with: below zero, or zero on anything but an invoice or a sales receipt. |
 | `422` | `posting-rejected` | Another posting rule, named in `detail`. |
 | `422` | `posting-failed` | Posting failed for an internal reason; `detail` is generic. |
-| `422` | `insufficient-stock` | Not enough of a tracked item on hand. |
+| `422` | `insufficient-stock` | Not enough of a tracked item on hand: for a sale, or to change or void a bill or stock adjustment whose stock has been sold since. |
 | `422` | `reconciliation-out-of-balance` | The marked items don't match the statement. |
 | `422` | `reconciled-line` | The transaction has a reconciled bank line. |
 | `422` | `tax-return-out-of-balance` | The return doesn't agree with the tax payable account. |

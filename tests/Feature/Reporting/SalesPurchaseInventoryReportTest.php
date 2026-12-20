@@ -3,6 +3,7 @@
 use App\Actions\Sales\SaveCreditMemo;
 use App\Enums\AccountSubtype;
 use App\Enums\BillStatus;
+use App\Enums\CostingMethod;
 use App\Enums\InvoiceStatus;
 use App\Models\Account;
 use App\Models\Bill;
@@ -243,6 +244,7 @@ it('reports inventory stock status with below-reorder flag', function () {
 });
 
 it('values inventory from remaining FIFO layers', function () {
+    $this->company->update(['costing_method' => CostingMethod::Fifo]);
     $item = Item::factory()->create(['company_id' => $this->company->id, 'name' => 'Widget', 'track_inventory' => true]);
     $movement = StockMovement::create(['company_id' => $this->company->id, 'item_id' => $item->id, 'movement_date' => CarbonImmutable::now(), 'qty_change' => 6, 'unit_cost_cents' => 0, 'total_cost_cents' => 0]);
     StockLayer::create(['company_id' => $this->company->id, 'item_id' => $item->id, 'stock_movement_id' => $movement->id, 'qty_remaining' => 4, 'unit_cost_cents' => 250]);

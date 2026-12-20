@@ -2,12 +2,14 @@
 
 namespace App\Services\Deletion;
 
+use App\Exceptions\Inventory\StockInUseException;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\StockMovement;
 use App\Services\Inventory\InventoryCostingFactory;
 use App\Services\Inventory\WeightedAverageCostingService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 /**
  * Takes a deleted transaction's stock movements out of the inventory, as if
@@ -18,12 +20,12 @@ use Illuminate\Database\Eloquent\Builder;
  * entries are all of its stock.
  *
  * A movement can only come out when nothing has happened to the item since:
- * a later sale consumed FIFO layers in order, and a later purchase blended the
- * weighted average from what was on hand. Removing an earlier movement would
+ * a later sale consumed FIFO layers in order, and took its cost from everything
+ * on hand under the weighted average. Removing an earlier movement would
  * change what those later transactions cost, but their cost of goods is
  * already posted. So {@see blockers()} refuses while another transaction moved
- * the same item later (by id, the FIFO order, or by date, the weighted-average
- * replay order), and the user voids instead.
+ * the same item later (by id, the order stock is costed in, or by date), and
+ * the user voids instead.
  */
 final class StockUnwinder
 {
@@ -35,7 +37,7 @@ final class StockUnwinder
      */
     public function blockers(Company $company, array $entryIds, string $noun): array
     {
-        $own = $this->movements($company, $entryIds)->get(['id', 'item_id', 'movement_date']);
+        $own = $this->movements($company, $entryIds)->get(['id', 'item_id', 'movement_date', 'qty_change', 'reversal_of_movement_id']);
 
         $blockers = [];
 
@@ -50,17 +52,43 @@ final class StockUnwinder
                 ->where(fn (Builder $q) => $q->where('id', '>', $firstId)->orWhere('movement_date', '>', $firstDate))
                 ->exists();
 
-            if ($movedSince) {
-                $item = Item::withoutGlobalScopes()->find($itemId);
+            $item = Item::withoutGlobalScopes()->find($itemId);
 
+            if ($movedSince) {
                 $blockers[] = new DeletionBlocker(__('Stock of :item has moved since this :document (a later sale, purchase or adjustment). Deleting it would change what those transactions cost, so void it instead.', [
                     'item' => (string) ($item->name ?? '#'.$itemId),
                     'document' => $noun,
                 ]));
+
+                continue;
+            }
+
+            // What the document still brings in: nothing once it is voided. On
+            // hand can only fall short of it for an item an older version let
+            // go below zero.
+            $bringsIn = $this->stillBringsIn($moves);
+
+            if ($item !== null && $bringsIn > 0.00001 && $bringsIn - (float) $item->qty_on_hand_cached > 0.00001) {
+                $blockers[] = new DeletionBlocker(StockInUseException::notEnoughLeft($item, $bringsIn, (float) $item->qty_on_hand_cached)->getMessage());
             }
         }
 
         return $blockers;
+    }
+
+    /**
+     * The quantity these movements come to, leaving out the ones that were
+     * undone, whether once or, by an older version, twice.
+     *
+     * @param  Collection<int, StockMovement>  $movements
+     */
+    private function stillBringsIn(Collection $movements): float
+    {
+        $undone = $movements->pluck('reversal_of_movement_id')->filter()->all();
+
+        return (float) $movements
+            ->filter(fn (StockMovement $m): bool => $m->reversal_of_movement_id === null && ! in_array($m->id, $undone, true))
+            ->sum(fn (StockMovement $m): float => (float) $m->qty_change);
     }
 
     /**
@@ -93,8 +121,8 @@ final class StockUnwinder
         $this->movements($company, $entryIds)->delete();
 
         // FIFO caches come from the layers, which removing movement rows leaves
-        // alone. The weighted average replays the movements, so replay it now
-        // that these are gone.
+        // alone. The weighted average is worked out from the movements, so
+        // do that again now that these are gone.
         if ($costing instanceof WeightedAverageCostingService) {
             foreach (array_keys($work->itemIds) as $itemId) {
                 $item = Item::withoutGlobalScopes()->find($itemId);

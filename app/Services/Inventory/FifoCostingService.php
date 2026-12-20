@@ -3,48 +3,41 @@
 namespace App\Services\Inventory;
 
 use App\Exceptions\Inventory\InsufficientStockException;
+use App\Exceptions\Inventory\StockInUseException;
 use App\Models\Item;
 use App\Models\StockLayer;
 use App\Models\StockMovement;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
  * FIFO costing using a layer table:
- *   On receipt:  create a layer (qty_remaining = qty, unit_cost = received).
+ *   On receipt:  create a layer (qty_remaining = qty, value = what it cost).
  *   On issue:    consume oldest layers until qty satisfied, recording each
- *                layer consumption in the movement's consumed_layers JSON.
+ *                layer consumption in the movement's consumed_layers JSON. The
+ *                last of a layer takes whatever value is left in it, so a layer
+ *                that is used up has given back exactly what it cost.
  *   On reverse:  for a receipt, the layer is unwound (refund layer or fail
  *                if partially consumed). For an issue, each consumed layer
- *                gets its qty_remaining restored.
+ *                gets its quantity and value back.
  */
 class FifoCostingService implements InventoryCostingService
 {
-    public function recordReceipt(Item $item, string $qty, int $unitCostCents, MovementContext $ctx): StockMovement
+    public function __construct(protected StockValuation $valuation) {}
+
+    public function recordReceipt(Item $item, string $qty, int $unitCostCents, MovementContext $ctx, ?int $totalCostCents = null): StockMovement
     {
         if ((float) $qty <= 0) {
             throw new RuntimeException(__('Receipt qty must be positive.'));
         }
 
-        return DB::transaction(function () use ($item, $qty, $unitCostCents, $ctx) {
+        return DB::transaction(function () use ($item, $qty, $unitCostCents, $ctx, $totalCostCents) {
             $item->refresh();
 
-            $recvQty = (float) $qty;
-            $totalCost = (int) round($recvQty * $unitCostCents);
+            $totalCost = $totalCostCents ?? (int) round((float) $qty * $unitCostCents);
 
-            $movement = StockMovement::create([
-                'company_id' => $item->company_id,
-                'item_id' => $item->id,
-                'movement_date' => $ctx->movementDate->toDateString(),
-                'qty_change' => $qty,
-                'unit_cost_cents' => $unitCostCents,
-                'total_cost_cents' => $totalCost,
-                'source_type' => $ctx->sourceType,
-                'source_id' => $ctx->sourceId,
-                'source_line_id' => $ctx->sourceLineId,
-                'journal_entry_id' => $ctx->journalEntryId,
-                'notes' => $ctx->notes,
-            ]);
+            $movement = $this->writeReceipt($item, $qty, $unitCostCents, $totalCost, $ctx);
 
             StockLayer::create([
                 'company_id' => $item->company_id,
@@ -52,6 +45,7 @@ class FifoCostingService implements InventoryCostingService
                 'stock_movement_id' => $movement->id,
                 'qty_remaining' => $qty,
                 'unit_cost_cents' => $unitCostCents,
+                'value_remaining_cents' => $totalCost,
             ]);
 
             $this->refreshItemCaches($item);
@@ -94,7 +88,8 @@ class FifoCostingService implements InventoryCostingService
 
                 $available = (float) $layer->qty_remaining;
                 $take = min($available, $remaining);
-                $layerCost = (int) round($take * $layer->unit_cost_cents);
+                $value = $layer->valueCents();
+                $layerCost = $available - $take <= 0.00001 ? $value : (int) round($value * $take / $available);
 
                 $consumed[] = [
                     'layer_id' => $layer->id,
@@ -107,7 +102,8 @@ class FifoCostingService implements InventoryCostingService
                 $remaining -= $take;
 
                 $layer->forceFill([
-                    'qty_remaining' => $available - $take,
+                    'qty_remaining' => round($available - $take, 4),
+                    'value_remaining_cents' => $value - $layerCost,
                 ])->save();
             }
 
@@ -130,6 +126,8 @@ class FifoCostingService implements InventoryCostingService
                 'source_id' => $ctx->sourceId,
                 'source_line_id' => $ctx->sourceLineId,
                 'journal_entry_id' => $ctx->journalEntryId,
+                'inventory_account_id' => $ctx->accounts?->inventory ?: null,
+                'cogs_account_id' => $ctx->accounts?->cogs ?: null,
                 'consumed_layers' => $consumed,
                 'notes' => $ctx->notes,
             ]);
@@ -147,6 +145,8 @@ class FifoCostingService implements InventoryCostingService
         }
 
         return DB::transaction(function () use ($movement, $ctx) {
+            $reversal = $movement->writeReversal($ctx);
+
             $item = Item::withoutGlobalScopes()->findOrFail($movement->item_id);
 
             if ((float) $movement->qty_change > 0) {
@@ -161,15 +161,13 @@ class FifoCostingService implements InventoryCostingService
                     $consumed = $originalQty - (float) $layer->qty_remaining;
 
                     if ($consumed > 0.00001) {
-                        throw new RuntimeException(
-                            __('Cannot reverse receipt movement :id: layer has been partially consumed (:consumed units). Reverse the dependent issues first.', ['id' => $movement->id, 'consumed' => $consumed])
-                        );
+                        throw StockInUseException::consumed($item, $consumed, $originalQty);
                     }
 
                     $layer->delete();
                 }
             } else {
-                // Issue reversal: restore each consumed layer's qty_remaining.
+                // Issue reversal: give each consumed layer back what it gave up.
                 $consumedLayers = is_array($movement->consumed_layers) ? $movement->consumed_layers : [];
 
                 foreach ($consumedLayers as $row) {
@@ -179,24 +177,10 @@ class FifoCostingService implements InventoryCostingService
                     }
                     $layer->forceFill([
                         'qty_remaining' => bcadd((string) $layer->qty_remaining, (string) $row['qty'], 4),
+                        'value_remaining_cents' => $layer->valueCents() + (int) $row['cost_cents'],
                     ])->save();
                 }
             }
-
-            $reversal = StockMovement::create([
-                'company_id' => $movement->company_id,
-                'item_id' => $movement->item_id,
-                'movement_date' => $ctx?->movementDate?->toDateString() ?? $movement->movement_date->toDateString(),
-                'qty_change' => bcmul((string) $movement->qty_change, '-1', 4),
-                'unit_cost_cents' => $movement->unit_cost_cents,
-                'total_cost_cents' => -$movement->total_cost_cents,
-                'source_type' => $ctx?->sourceType ?? $movement->source_type,
-                'source_id' => $ctx?->sourceId ?? $movement->source_id,
-                'source_line_id' => $ctx?->sourceLineId ?? $movement->source_line_id,
-                'journal_entry_id' => $ctx?->journalEntryId ?? $movement->journal_entry_id,
-                'reversal_of_movement_id' => $movement->id,
-                'notes' => $ctx?->notes ?? "Reversal of movement {$movement->id}",
-            ]);
 
             $this->refreshItemCaches($item);
 
@@ -204,25 +188,123 @@ class FifoCostingService implements InventoryCostingService
         });
     }
 
+    /**
+     * Each receipt is a layer of its own, so one that has been sold from can't
+     * change: the document is refused, and the sales that used it come first.
+     */
+    public function replace(Item $item, Collection $movements, array $receipts, MovementContext $correction, ?MovementContext $reversal = null, int $roundingCents = 0): void
+    {
+        DB::transaction(function () use ($item, $movements, $receipts, $correction, $reversal, $roundingCents): void {
+            // A sale's stock goes back to the layers it came from.
+            [$received, $issued] = $movements->partition(fn (StockMovement $m): bool => (float) $m->qty_change >= 0);
+
+            foreach ($issued as $movement) {
+                $this->reverse($movement, $reversal);
+            }
+
+            // Counted over the whole document first, so the message says how much of it is gone.
+            $layers = StockLayer::query()->whereIn('stock_movement_id', $received->pluck('id'))->lockForUpdate()->get();
+            $brought = (float) $received->whereIn('id', $layers->pluck('stock_movement_id'))->sum(fn (StockMovement $m): float => (float) $m->qty_change);
+            $used = $brought - (float) $layers->sum(fn (StockLayer $layer): float => (float) $layer->qty_remaining);
+
+            if ($used > 0.00001) {
+                if (! $this->followRounding($item, $received, $receipts, $correction, $roundingCents)) {
+                    throw StockInUseException::consumed($item, $used, $brought);
+                }
+
+                return;
+            }
+
+            foreach ($received as $movement) {
+                $this->reverse($movement, $reversal);
+            }
+
+            foreach ($receipts as $receipt) {
+                $this->recordReceipt($item, $receipt->qty, $receipt->unitCostCents(), $receipt->context, $receipt->totalCostCents);
+            }
+        });
+    }
+
+    /**
+     * A bill in another currency is converted as a whole, so adding a fee can
+     * move the cost of a stock line by a cent or two though nothing about the
+     * line changed. Its layer keeps its value; the receipt is written anew at
+     * the new cost, and the cents go to cost of goods sold.
+     *
+     * @param  Collection<int, StockMovement>  $received
+     * @param  list<StockReceipt>  $receipts
+     * @return bool false when the receipts differ by more than that
+     */
+    private function followRounding(Item $item, Collection $received, array $receipts, MovementContext $correction, int $roundingCents): bool
+    {
+        $held = $received->filter(fn (StockMovement $m): bool => (float) $m->qty_change > 0)->keyBy('id');
+        $pairs = [];
+
+        foreach ($receipts as $receipt) {
+            $same = $held->last(fn (StockMovement $m): bool => (float) $m->qty_change === (float) $receipt->qty
+                && abs($m->total_cost_cents - $receipt->totalCostCents) <= $roundingCents);
+
+            if ($same === null) {
+                return false;
+            }
+
+            $held->forget($same->id);
+            $pairs[] = [$same, $receipt];
+        }
+
+        if ($held->isNotEmpty()) {
+            return false;
+        }
+
+        $cents = 0;
+
+        foreach ($pairs as [$movement, $receipt]) {
+            $movement->writeReversal();
+            $new = $this->writeReceipt($item, $receipt->qty, $receipt->unitCostCents(), $receipt->totalCostCents, $receipt->context);
+
+            StockLayer::query()->where('stock_movement_id', $movement->id)->update(['stock_movement_id' => $new->id]);
+
+            $cents += $receipt->totalCostCents - $movement->total_cost_cents;
+        }
+
+        if ($cents !== 0) {
+            $this->writeReceipt($item, '0', 0, -$cents, $correction);
+        }
+
+        return true;
+    }
+
     public function projectedOnHandAfterIssues(Item $item, string $totalIssueQty): string
     {
         return bcsub((string) $item->qty_on_hand_cached, $totalIssueQty, 4);
     }
 
+    private function writeReceipt(Item $item, string $qty, int $unitCostCents, int $totalCostCents, MovementContext $ctx): StockMovement
+    {
+        return StockMovement::create([
+            'company_id' => $item->company_id,
+            'item_id' => $item->id,
+            'movement_date' => $ctx->movementDate->toDateString(),
+            'qty_change' => $qty,
+            'unit_cost_cents' => $unitCostCents,
+            'total_cost_cents' => $totalCostCents,
+            'source_type' => $ctx->sourceType,
+            'source_id' => $ctx->sourceId,
+            'source_line_id' => $ctx->sourceLineId,
+            'journal_entry_id' => $ctx->journalEntryId,
+            'inventory_account_id' => $ctx->accounts?->inventory ?: null,
+            'cogs_account_id' => $ctx->accounts?->cogs ?: null,
+            'notes' => $ctx->notes,
+        ]);
+    }
+
     protected function refreshItemCaches(Item $item): void
     {
-        $totals = StockLayer::query()
-            ->where('item_id', $item->id)
-            ->selectRaw('COALESCE(SUM(qty_remaining), 0) as qty, COALESCE(SUM(qty_remaining * unit_cost_cents), 0) as value')
-            ->first();
-
-        $qty = (float) ($totals->qty ?? 0);
-        $value = (float) ($totals->value ?? 0);
-        $avgCents = $qty > 0 ? (int) round($value / $qty) : 0;
+        ['qty' => $qty, 'value_cents' => $value] = $this->valuation->ofLayers((int) $item->id);
 
         $item->forceFill([
             'qty_on_hand_cached' => $qty,
-            'unit_cost_cents_cached' => $avgCents,
+            'unit_cost_cents_cached' => $qty > 0 ? (int) round($value / $qty) : 0,
         ])->save();
     }
 }

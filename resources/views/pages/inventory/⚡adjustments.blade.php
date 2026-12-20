@@ -141,7 +141,15 @@ new #[Title('Stock adjustments')] class extends Component
     {
         $adj = StockAdjustment::findOrFail($id);
         abort_unless($adj->company_id === $this->company->id, 403);
-        app(StockAdjustmentPoster::class)->void($adj);
+
+        try {
+            app(StockAdjustmentPoster::class)->void($adj);
+        } catch (\RuntimeException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
+
         Flux::toast(variant: 'success', text: __('Adjustment voided.'));
     }
 

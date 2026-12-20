@@ -13,6 +13,7 @@ use App\Models\Company;
 use App\Models\Invoice;
 use App\Notifications\LedgerIntegrityAlert;
 use App\Services\Audit\AuditMute;
+use App\Services\Inventory\StockValuation;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\BillReconciler;
 use App\Services\Posting\ContactBalances;
@@ -53,6 +54,8 @@ use Illuminate\Support\Facades\Notification;
  *  11. Invoices and bills closed against credit the ledger no longer holds — a
  *      warning only, which neither fails the run nor sends the alert; --fix
  *      re-opens them. See {@see settledBalanceWarnings()}.
+ *  12. Stock against its inventory account — a warning only, which neither
+ *      fails the run nor sends the alert; see {@see stockWarnings()}.
  *
  * On any failure it logs, emails ops (unless --no-alert), and exits non-zero so
  * a scheduler/CI run surfaces it. The accumulating run history is also exactly
@@ -66,7 +69,7 @@ class CheckLedgerIntegrity extends Command
         {--no-alert : Report failures without emailing}
         {--no-log : Report failures without writing them to the application log (for a caller that reports them itself)}';
 
-    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency. Warns about invoices and bills closed against credit that is gone.';
+    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency. Warns about invoices and bills closed against credit that is gone, and when stock on hand is not worth what its inventory account holds.';
 
     /**
      * Voided entries that check 6 lists one by one; any beyond are counted in
@@ -104,7 +107,8 @@ class CheckLedgerIntegrity extends Command
         }
 
         $issuesByCompany = [];
-        $warningsByCompany = [];
+        $closedByCompany = [];
+        $stockByCompany = [];
 
         foreach ($companyIds as $companyId) {
             $issues = $this->checkCompany((int) $companyId, $companyArg !== null);
@@ -119,19 +123,29 @@ class CheckLedgerIntegrity extends Command
                 $issuesByCompany[$companyId] = $issues;
             }
 
-            $warnings = $this->settledBalanceWarnings((int) $companyId);
+            $closed = $this->settledBalanceWarnings((int) $companyId);
+            $stock = $this->stockWarnings((int) $companyId);
 
-            foreach ($warnings as $warning) {
+            foreach ([...$closed, ...$stock] as $warning) {
                 $this->warn('  Warning: '.$warning);
             }
 
-            if ($warnings !== []) {
-                $warningsByCompany[$companyId] = $warnings;
+            if ($closed !== []) {
+                $closedByCompany[$companyId] = $closed;
+            }
+
+            if ($stock !== []) {
+                $this->line('  Count the stock first, and record a stock adjustment where the quantity is wrong. Then correct the account with a journal entry for the difference this still shows.');
+                $stockByCompany[$companyId] = $stock;
             }
         }
 
-        if ($warningsByCompany !== [] && ! $this->option('no-log')) {
-            Log::warning('Invoices or bills are closed for more than the credit the ledger holds.', $warningsByCompany);
+        if ($closedByCompany !== [] && ! $this->option('no-log')) {
+            Log::warning('Invoices or bills are closed for more than the credit the ledger holds.', $closedByCompany);
+        }
+
+        if ($stockByCompany !== [] && ! $this->option('no-log')) {
+            Log::warning('Stock on hand is not worth what its inventory account holds.', $stockByCompany);
         }
 
         if ($issuesByCompany === []) {
@@ -309,6 +323,69 @@ class CheckLedgerIntegrity extends Command
         $rest = count($issues) - count($listed);
 
         return [...$listed, ...($rest > 0 ? ["{$rest} {$more}."] : []), $remedy];
+    }
+
+    /**
+     * Inventory accounts whose balance is not what the stock in them is worth.
+     *
+     * Every document that moves stock charges the account exactly what it
+     * changes the stock's value by, so for an account only items use, a
+     * difference never appears or changes by itself.
+     *
+     * A warning, not a failure: before 1.6.0 a bill's stock was valued at a
+     * unit cost rounded to the cent, and an edit or a void could count stock
+     * twice or sell it at an average that was never paid, so an organization
+     * from before then can carry a difference that upgrading must not trip
+     * over. The stock's side is worked out from what its documents say, not
+     * from what was posted, so a journal entry that already corrected the
+     * account settles it and is never asked to be undone. Nothing here repairs
+     * it: only somebody who has counted the stock can say the quantity is right.
+     *
+     * @return list<string>
+     */
+    protected function stockWarnings(int $companyId): array
+    {
+        $company = Company::query()->withoutGlobalScopes()->find($companyId);
+        $stock = $company !== null ? app(StockValuation::class)->byItem($company) : [];
+
+        if ($stock === []) {
+            return [];
+        }
+
+        $accountByItem = DB::table('items')->where('company_id', $companyId)->pluck('inventory_asset_account_id', 'id');
+        $valueByAccount = [];
+
+        foreach ($stock as $itemId => ['value_cents' => $value]) {
+            $accountId = (int) ($accountByItem[$itemId] ?? $company->default_inventory_asset_account_id);
+            $valueByAccount[$accountId] = ($valueByAccount[$accountId] ?? 0) + $value;
+        }
+
+        $balances = DB::table('journal_lines')
+            ->whereIn('account_id', array_keys($valueByAccount))
+            ->where('is_posted', true)
+            ->groupBy('account_id')
+            ->selectRaw('account_id, SUM(debit_cents - credit_cents) as net')
+            ->pluck('net', 'account_id');
+
+        $warnings = [];
+
+        foreach (Account::query()->withoutGlobalScopes()->whereIn('id', array_keys($valueByAccount))->orderBy('code')->get(['id', 'code', 'name']) as $account) {
+            $value = $valueByAccount[$account->id];
+            $balance = (int) ($balances[$account->id] ?? 0);
+
+            if ($value !== $balance) {
+                $warnings[] = sprintf(
+                    'Account %s (%s) holds %s but the stock in it is worth %s, a difference of %s.',
+                    $account->code,
+                    $account->name,
+                    Money::fromCents($balance)->toDecimalString(),
+                    Money::fromCents($value)->toDecimalString(),
+                    Money::fromCents($balance - $value)->toDecimalString(),
+                );
+            }
+        }
+
+        return $warnings;
     }
 
     /**

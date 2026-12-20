@@ -15,7 +15,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Open Inventory → Stock on hand from the sidebar to see the list. Each row shows an item’s Name, SKU, quantity On hand, Avg unit cost, the Asset value of that stock, and the Reorder at point (a dash when none is set). The Total value in the heading adds up every tracked item and should agree with the inventory asset account on your Balance Sheet. Adjustments (top-right) opens the stock-adjustment log and Manage items jumps to the Items list where you turn tracking on. Search by name or SKU, or switch on Low stock only to see just the items whose quantity has dropped below their reorder point — the same ones that carry the amber Low badge. The Inventory group is only in the sidebar while the Inventory feature is on and your role includes the Inventory section. A new organization does not always start with it on: the setup wizard’s Features step suggests switches from the industry you picked, and Inventory starts on only for Contractor / Construction, Manufacturing, Retail, and Restaurant / Food & Beverage — for General business, the default, and every other industry it starts off. Switch it on there, or later under Features on your organization’s page in Settings → Organizations.') }}
+            {{ __('Open Inventory → Stock on hand from the sidebar to see the list. Each row shows an item’s Name, SKU, quantity On hand, Avg unit cost, the Asset value of that stock, and the Reorder at point (a dash when none is set). The average is rounded to the cent, but the value is not worked out from it: it is exactly what the stock cost, so the Total value in the heading, which adds up every tracked item, agrees with the inventory asset account on your Balance Sheet. Adjustments (top-right) opens the stock-adjustment log and Manage items jumps to the Items list where you turn tracking on. Search by name or SKU, or switch on Low stock only to see just the items whose quantity has dropped below their reorder point — the same ones that carry the amber Low badge. The Inventory group is only in the sidebar while the Inventory feature is on and your role includes the Inventory section. A new organization does not always start with it on: the setup wizard’s Features step suggests switches from the industry you picked, and Inventory starts on only for Contractor / Construction, Manufacturing, Retail, and Restaurant / Food & Beverage — for General business, the default, and every other industry it starts off. Switch it on there, or later under Features on your organization’s page in Settings → Organizations.') }}
         </flux:text>
 
         <x-docs.figure
@@ -56,6 +56,10 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('What an opening balance does to your books') }}">
             {{ __('Entering an opening quantity posts a one-time opening-balance stock adjustment: it debits the inventory asset account for the stock’s value and credits Opening Balance Equity — setting up your starting position without touching revenue or expense. (Receiving the same item later on a vendor bill credits accounts payable instead, because you actually owe the supplier.)') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="note" heading="{{ __('An item with stock stays an Inventory item') }}">
+            {{ __('While an item has a quantity on hand you can’t change its Type to one that isn’t tracked: bring the quantity to zero first, with a sale or a stock adjustment. Its Inventory asset account is fixed once stock has been posted to it, because editing or voiding those documents still uses that account. To use another one, make the item inactive and create a new one. The default account under Settings → Inventory is fixed the same way while items without one of their own use it.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('One person edits an item at a time') }}">
@@ -105,6 +109,10 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
 
         <x-docs.callout type="warning" heading="{{ __('You cannot sell what you do not have') }}">
             {{ __('Posting an invoice or a sales receipt checks every tracked line against the quantity on hand — lines for the same item are added together — and refuses the whole document if any item would go below zero. The form shows the error against its lines and nothing is posted, so receive the stock on a bill or a stock adjustment first, then post the sale. A stock adjustment that removes more than you hold is refused too.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="note" heading="{{ __('Changing or voiding a purchase whose stock was sold') }}">
+            {{ __('You can always correct a bill’s memo, date, or other lines: while the items, quantities, and costs stay the same, its stock is left alone, and the same goes for a sale, which keeps the cost it went out at. Changing what a bill brought in, or voiding the bill, depends on your costing method. Under FIFO it is refused once any of that stock has been sold. Under Weighted Average it is allowed as long as enough stock is left: the units still on hand take the new cost, and the difference on the ones already sold goes to cost-of-goods-sold, on the bill’s own journal entry. Voiding or changing a sale follows the same rule: its units come back at what they cost now, even if their purchase was corrected in the meantime. On hand can never go below zero, so when the stock is gone the app asks you to void the sales that used it first.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Returns and credits do not move stock') }}">
@@ -163,7 +171,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('What an adjustment does to your books') }}">
-            {{ __('Posting an adjustment writes one balanced journal entry. Adding stock debits the inventory asset account; removing stock credits it. The offsetting side depends on the reason: an opening balance posts to Opening Balance Equity, while every other reason — recount, shrinkage, damage, write-off, or other — posts to the item’s cost-of-goods-sold (or adjustment) account. A posted adjustment cannot be edited: to correct one, void it and record a replacement. Voiding reverses both the journal entry and the stock it moved. An adjustment dated on or before your closing date is refused.') }}
+            {{ __('Posting an adjustment writes one balanced journal entry. Adding stock debits the inventory asset account; removing stock credits it. The offsetting side depends on the reason: an opening balance posts to Opening Balance Equity, while every other reason — recount, shrinkage, damage, write-off, or other — posts to the item’s cost-of-goods-sold (or adjustment) account. A posted adjustment cannot be edited: to correct one, void it and record a replacement. Voiding reverses both the journal entry and the stock it moved; an adjustment that added stock can’t be voided once that stock has been sold. An adjustment dated on or before your closing date is refused.') }}
         </x-docs.callout>
 
         {{-- ──────────────────────── Item history ──────────────────────── --}}
@@ -182,7 +190,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         <flux:heading size="lg" class="mt-8">{{ __('Reports tied to this area') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Stock Status (in the Inventory group of the Reports hub) — on-hand quantity, reorder point, and unit cost for every tracked item, with a Reorder badge on any item at or below its reorder point. (The Stock on hand list’s Low badge flags only items strictly below it.)') }}</li>
-            <li>{{ __('Inventory Valuation — quantity, average cost, and value per item from the remaining FIFO cost layers. Only a FIFO organization has cost layers, so under Weighted Average every row reads zero; use the Total value on the Stock on hand list instead.') }}</li>
+            <li>{{ __('Inventory Valuation — quantity, average cost, and value per item: what the stock you still hold cost, under either costing method.') }}</li>
             <li>{{ __('Balance Sheet — the inventory asset account carries the value of your unsold stock; the Profit & Loss shows cost-of-goods-sold as you sell it.') }}</li>
         </ul>
         <flux:text>

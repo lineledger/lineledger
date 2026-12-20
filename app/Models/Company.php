@@ -53,6 +53,7 @@ use Illuminate\Support\Facades\Storage;
  *
  * @property OrganizationType|null $organization_type
  * @property PeriodLockMode|null $lock_mode
+ * @property CostingMethod|null $costing_method
  * @property array<string, mixed>|null $settings
  * @property string|null $inbound_email_token
  * @property bool $inbound_email_enabled
@@ -1383,6 +1384,22 @@ class Company extends Model
     public function canChangeCostingMethod(): bool
     {
         return ! StockMovement::query()->where('company_id', $this->id)->exists();
+    }
+
+    /**
+     * Items whose stock is posted to the default inventory account because they
+     * have none of their own. While there are any the default can't change: the
+     * value of their stock would stay behind in the old account.
+     *
+     * @return Builder<Item>
+     */
+    public function itemsPostedToDefaultInventoryAccount(): Builder
+    {
+        return Item::withoutGlobalScopes()
+            ->where('company_id', $this->id)
+            ->where('track_inventory', true)
+            ->whereNull('inventory_asset_account_id')
+            ->whereIn('id', StockMovement::withoutGlobalScopes()->inEffect('company_id', (int) $this->id)->select('item_id'));
     }
 
     public function getRouteKeyName(): string

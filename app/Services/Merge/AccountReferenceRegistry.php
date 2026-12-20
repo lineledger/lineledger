@@ -67,6 +67,9 @@ final class AccountReferenceRegistry
             ['table' => 'items', 'column' => 'inventory_asset_account_id'],
             ['table' => 'items', 'column' => 'cogs_account_id'],
             ['table' => 'items', 'column' => 'deposit_account_id'],
+            // The accounts each stock movement was posted to.
+            ['table' => 'stock_movements', 'column' => 'inventory_account_id'],
+            ['table' => 'stock_movements', 'column' => 'cogs_account_id'],
             ['table' => 'membership_levels', 'column' => 'revenue_account_id'],
 
             // Sales documents.

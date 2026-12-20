@@ -245,12 +245,13 @@ class JournalEntry extends Model
 
     /**
      * Whether debits equal credits, and the entry comes to something. One that
-     * comes to nothing is refused, unless it is a sale's of 0.00.
+     * comes to nothing is refused, unless it is a sale's of 0.00 or adjusts stock
+     * that is worth nothing.
      */
     public function isBalanced(): bool
     {
         return $this->totalDebitsCents() === $this->totalCreditsCents()
-            && ($this->totalDebitsCents() > 0 || $this->recordsSaleForNothing());
+            && ($this->totalDebitsCents() > 0 || $this->recordsSaleForNothing() || $this->adjustsWorthlessStock());
     }
 
     /**
@@ -266,6 +267,16 @@ class JournalEntry extends Model
         return $this->lines->isNotEmpty()
             && ($sale instanceof Invoice || $sale instanceof SalesReceipt)
             && (int) $sale->total_cents === 0;
+    }
+
+    /**
+     * Whether this is the entry of a stock adjustment, or the void of one,
+     * whose stock cost nothing.
+     */
+    private function adjustsWorthlessStock(): bool
+    {
+        return $this->lines->isNotEmpty()
+            && ($this->source_type ?? $this->reverses?->source_type) === StockAdjustment::class;
     }
 
     /**
