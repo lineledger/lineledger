@@ -1,5 +1,8 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
+use App\Actions\Accounting\SaveAccount;
+use App\Actions\Accounting\SaveJournalEntry;
 use App\Enums\AccountSubtype;
 use App\Enums\AuditAction;
 use App\Models\Account;
@@ -9,8 +12,10 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Posting\InvoicePoster;
+use App\Services\Posting\JournalPoster;
 use App\Services\Posting\TaxCalculator;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
@@ -176,4 +181,32 @@ it('refuses to update an AccountingAuditLog via Eloquent', function () {
         $row->action = AuditAction::InvoiceVoided;
         $row->save();
     })->toThrow(LogicException::class);
+});
+
+it('records the currency, rate and foreign amounts of a foreign line, so a new rate alone shows', function () {
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    $bank = app(SaveAccount::class)->handle(['code' => '1015', 'name' => 'USD Chequing', 'subtype' => AccountSubtype::Bank->value, 'currency_code' => 'USD']);
+    $lines = fn (string $rate, int $foreign): array => ['entry_date' => '2026-03-01', 'lines' => [
+        ['account_id' => $bank->id, 'debit_cents' => 13_500, 'credit_cents' => 0, 'fx_rate' => $rate, 'foreign_debit_cents' => $foreign],
+        ['account_id' => $this->incomeAccount->id, 'debit_cents' => 0, 'credit_cents' => 13_500],
+    ]];
+    $entry = app(SaveJournalEntry::class)->handle($lines('1.35', 10_000));
+    app(JournalPoster::class)->post($entry);
+
+    $before = AccountingAuditRecorder::snapshotJournalEntry($entry->fresh('lines'))['lines'];
+    app(SaveJournalEntry::class)->handle($lines('1.25', 10_800), $entry->fresh());
+    $after = AccountingAuditRecorder::snapshotJournalEntry($entry->fresh('lines'))['lines'];
+
+    $memo = fn (array $line): array => Arr::only($line, ['currency_code', 'fx_rate', 'foreign_debit_cents', 'foreign_credit_cents']);
+
+    expect($memo($before[0]))->toBe(['currency_code' => 'USD', 'fx_rate' => '1.35', 'foreign_debit_cents' => 10_000, 'foreign_credit_cents' => 0])
+        ->and($memo($after[0]))->toBe(['currency_code' => 'USD', 'fx_rate' => '1.25', 'foreign_debit_cents' => 10_800, 'foreign_credit_cents' => 0])
+        ->and($after[0]['debit_cents'])->toBe($before[0]['debit_cents'])
+        // A home-currency line is recorded as it always was.
+        ->and($memo($after[1]))->toBe([]);
+
+    $posted = AccountingAuditLog::withoutGlobalScopes()->where('action', AuditAction::JournalEntryPosted)->sole();
+    expect($memo($posted->payload['lines'][0])['fx_rate'])->toBe('1.35');
+
+    $this->artisan('audit:verify', ['company' => $this->company->id, '--full' => true])->assertSuccessful();
 });
