@@ -148,17 +148,18 @@ it('treats an incorporated charity as a registered charity everywhere', function
         ->and($profile)->toContain('T3010')->not->toContain('T1044');
 });
 
-it('asks an incorporated charity only for its number when that is missing', function () {
+it('keeps the T1044 for an incorporated charity with no number, and says what the number would change', function () {
     $company = registeredCharityRuleCompany(OrganizationType::Charity, LegalStructure::NonProfitCorporation, null);
 
     Livewire::test('pages::settings.tax-and-filing', ['company' => $company])
         ->assertSee('No CRA charity registration number is on file')
         ->assertDontSee('change the legal structure')
-        ->assertDontSee('T1044');
+        ->assertSee('If not, the T1044 may apply instead.')
+        ->assertSee('T1044 Non-Profit');
 
-    // Reminded of the return a charity owes, not of a non-profit's.
+    // The CRA may not have registered it, and then it can't file a T3010.
     expect(array_values(array_intersect(array_column(DeadlineSuggester::for($company, new SuggestionChoices), 'key'), ['ca.t3010', 'ca.t1044', 'ca.t2.return'])))
-        ->toBe(['ca.t3010']);
+        ->toBe(['ca.t1044']);
 
     Livewire::test('pages::companies.edit', ['company' => $company])
         ->set('charityRegistrationNumber', REGISTERED_CHARITY_RULE_NUMBER)

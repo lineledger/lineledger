@@ -4950,7 +4950,7 @@
   "No :plural yet.": "Aucun :plural pour le moment.",
   "No API keys yet": "Aucune clé API pour le moment",
   "No CCA classes with activity.": "Aucune catégorie de DPA avec activité.",
-  "No CRA charity registration number is on file for your organization. Enter it in your organization settings to use the T3010 and issue official donation receipts.": "Aucun numéro d’enregistrement d’organisme de bienfaisance de l’ARC n’est au dossier pour votre organisation. Entrez-le dans les paramètres de l’organisation pour utiliser le T3010 et émettre des reçus de don officiels.",
+  "No CRA charity registration number is on file for your organization. If the CRA has registered it as a charity, enter the number in your organization settings: it then files the T3010 and can issue official donation receipts. If not, the T1044 may apply instead.": "Aucun numéro d’enregistrement d’organisme de bienfaisance de l’ARC n’est au dossier pour votre organisation. Si l’ARC l’a enregistrée comme organisme de bienfaisance, entrez le numéro dans les paramètres de l’organisation : elle produit alors le T3010 et peut émettre des reçus de don officiels. Sinon, le T1044 peut s’appliquer.",
   "No CRA income-tax return is generated for this organization type. You may still owe sales tax — see the Sales Tax report.": "Aucune déclaration d’impôt sur le revenu ARC n’est générée pour ce type d’organisation. Vous pouvez tout de même devoir des taxes de vente — voir le rapport Taxes de vente.",
   "No T4A-tracked contractors with payments in :year.": "Aucun entrepreneur suivi T4A avec des paiements en :year.",
   "No accounts mapped.": "Aucun compte associé.",

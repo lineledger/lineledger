@@ -75,6 +75,15 @@ it('gives an incorporated registered charity the T3010 only', function (Organiza
     'a Non-profit that registered later' => [OrganizationType::NonProfit, LegalStructure::RegisteredCharity],
 ]);
 
+it('keeps the T1044 for a charity with another legal structure until its number is on file', function (LegalStructure $structure) {
+    $p = profileFor(OrganizationType::Charity, $structure);
+
+    expect($p->filesT1044())->toBeTrue()
+        ->and($p->filesT3010())->toBeFalse()
+        ->and($p->awaitsCharityNumber())->toBeFalse()
+        ->and($p->charityNotice())->toContain('enter the number')->toContain('the T1044 may apply');
+})->with([LegalStructure::NonProfitCorporation, LegalStructure::UnincorporatedAssociation]);
+
 it('waits for the registration number of a charity that has none on file', function () {
     $p = profileFor(OrganizationType::Charity, LegalStructure::RegisteredCharity);
 
