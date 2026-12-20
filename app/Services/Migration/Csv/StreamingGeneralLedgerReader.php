@@ -408,7 +408,7 @@ class StreamingGeneralLedgerReader
             }
         }
 
-        throw new RuntimeException('Could not find a column header row. Export the QuickBooks "Journal" report to CSV — it has Account and Debit/Credit columns. (The General Ledger report is organised by account and cannot be imported directly.)');
+        throw new RuntimeException(__('Could not find a column header row. Export the QuickBooks "Journal" report to CSV — it has Account and Debit/Credit columns. (The General Ledger report is organised by account and cannot be imported directly.)'));
     }
 
     /**

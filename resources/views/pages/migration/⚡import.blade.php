@@ -1026,8 +1026,8 @@ new #[Title('Import from QuickBooks')] class extends Component {
                                     <tbody>
                                     @foreach ($previewRows as $row)
                                         <tr class="border-t border-border">
-                                            @foreach ($row as $val)
-                                                <td class="px-3 py-2">{{ is_bool($val) ? ($val ? '✓' : '') : $val }}</td>
+                                            @foreach ($row as $col => $val)
+                                                <td class="px-3 py-2">{{ is_bool($val) ? ($val ? '✓' : '') : ($col === 'action' ? \App\Support\Locales::name($val) : $val) }}</td>
                                             @endforeach
                                         </tr>
                                     @endforeach

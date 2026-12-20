@@ -147,6 +147,26 @@ final class RecordCopy
     }
 
     /**
+     * What an import will do with a row, as its preview shows. The importers keep
+     * the English, which some of them count by.
+     *
+     * @return list<string>
+     */
+    public static function importActions(): array
+    {
+        return [
+            __('create'),
+            __('left out (no such item type)'),
+            __('left out (price is a percentage)'),
+            __('merge'),
+            __('remove'),
+            __('skip (exists)'),
+            __('unchanged'),
+            __('update'),
+        ];
+    }
+
+    /**
      * A table group of App\Services\Backup\BackupTableRegistry, as the restore
      * preview heads its record count.
      */

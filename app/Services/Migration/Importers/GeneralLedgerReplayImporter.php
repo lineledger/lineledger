@@ -283,8 +283,8 @@ class GeneralLedgerReplayImporter implements Importer
 
                     $this->addPreviewRow($preview, $block, $entryDate, count($resolved), $debitTotal, match (true) {
                         $nth > 1 => __('ok (repeated in this file)'),
-                        $diff !== 0 => 'rounding adjusted',
-                        default => 'ok',
+                        $diff !== 0 => __('rounding adjusted'),
+                        default => __('ok'),
                     });
 
                     if ($dryRun) {

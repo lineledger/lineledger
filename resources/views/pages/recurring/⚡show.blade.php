@@ -114,7 +114,7 @@ new #[Title('Recurring schedule')] class extends Component {
 
         return match (true) {
             $code !== null => __('Tax code :code has no tax agency, so this schedule\'s invoices are left as drafts instead of being posted. Choose its agency in Settings → Lists → Tax codes, then post those drafts.', ['code' => $code->code]),
-            $refused !== null => trans_choice('An invoice could not be posted, so it was left as a draft. Fix the cause, then post the draft below. Reason: :reason|:count invoices could not be posted, so they were left as drafts. Fix the cause, then post the drafts below. Latest reason: :reason', $this->recurring->refusedDrafts()->count(), ['reason' => $refused]),
+            $refused !== null => trans_choice('An invoice could not be posted, so it was left as a draft. Fix the cause, then post the draft below. Reason: :reason|:count invoices could not be posted, so they were left as drafts. Fix the cause, then post the drafts below. Latest reason: :reason', $this->recurring->refusedDrafts()->count(), ['reason' => \App\Support\Locales::name($refused)]),
             default => null,
         };
     }

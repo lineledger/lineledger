@@ -104,7 +104,7 @@ class CsvParser
         $handle = @fopen($path, 'r');
 
         if ($handle === false) {
-            throw new RuntimeException("Cannot open CSV file at: {$path}");
+            throw new RuntimeException(__('Cannot open CSV file at: :path', ['path' => $path]));
         }
 
         if (fread($handle, 3) !== "\u{FEFF}") {

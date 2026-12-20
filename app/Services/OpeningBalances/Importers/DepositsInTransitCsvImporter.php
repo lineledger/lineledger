@@ -124,7 +124,7 @@ class DepositsInTransitCsvImporter implements CompanyCsvImporter
 
             $preview[] = [
                 'row' => $rowNum,
-                'name' => trim(($row['description'] ?? '') !== '' ? $row['description'] : 'Deposit').' — '.CsvDates::label($date),
+                'name' => trim(($row['description'] ?? '') !== '' ? $row['description'] : __('Deposit')).' — '.CsvDates::label($date),
                 'action' => 'create',
                 'amount' => CsvParser::centsLabel($amount),
             ];

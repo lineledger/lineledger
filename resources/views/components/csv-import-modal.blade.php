@@ -89,7 +89,7 @@
                                     <tr class="border-t border-zinc-100 dark:border-zinc-800">
                                         <td class="px-3 py-1.5 text-muted-foreground">{{ $row['row'] }}</td>
                                         <td class="px-3 py-1.5">{{ $row['name'] }}</td>
-                                        <td class="px-3 py-1.5">{{ $row['action'] }}</td>
+                                        <td class="px-3 py-1.5">{{ \App\Support\Locales::name($row['action']) }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>

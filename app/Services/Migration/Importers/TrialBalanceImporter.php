@@ -126,7 +126,7 @@ class TrialBalanceImporter implements Importer
             }
 
             if ($debit < 0 || $credit < 0) {
-                $errors[] = ['row' => $rowNum, 'message' => 'negative amounts are not allowed — put the value in the other column.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('negative amounts are not allowed — put the value in the other column.')];
 
                 continue;
             }

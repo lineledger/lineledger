@@ -151,7 +151,7 @@ final class RawTabularReader
         $content = @file_get_contents($path);
 
         if ($content === false) {
-            throw new RuntimeException("Cannot open file at: {$path}");
+            throw new RuntimeException(__('Cannot open file at: :path', ['path' => $path]));
         }
 
         $text = TextEncoding::toUtf8($content);

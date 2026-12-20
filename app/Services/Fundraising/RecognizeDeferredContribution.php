@@ -59,7 +59,7 @@ class RecognizeDeferredContribution
             }
 
             $liability = $this->deferred->lock($this->deferredAccountId($grant))
-                ?? throw new RuntimeException('No deferred-contribution liability account is available.');
+                ?? throw new RuntimeException(__('No deferred-contribution liability account is available.'));
             $deferredId = $liability->id;
 
             $grant->loadMissing('company', 'awardJournalEntry');

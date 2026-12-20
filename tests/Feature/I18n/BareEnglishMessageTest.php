@@ -20,6 +20,9 @@ use Symfony\Component\Finder\Finder;
 const BARE_ENGLISH_EXEMPT_PATHS = [
     // Printed in a terminal or written to the log.
     'app/Console/',
+    'app/Actions/Companies/PurgeCompany.php',
+    'app/Jobs/GenerateRecurringDocumentsForCompany.php',
+    'app/Services/Restore/OlderBundleCorrections.php',
     'app/Exceptions/Payroll/MissingPayrollConstantsException.php', // userMessage() is what a person reads
     'app/Services/Backup/',
     'app/Services/Proof/',

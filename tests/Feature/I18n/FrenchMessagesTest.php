@@ -24,6 +24,7 @@ use App\Models\Contact;
 use App\Models\EmployeePayrollProfile;
 use App\Models\InboxItem;
 use App\Models\JournalEntry;
+use App\Models\OpeningBalanceState;
 use App\Models\PayrollSchedule;
 use App\Models\TaxCode;
 use App\Models\TaxReturn;
@@ -44,6 +45,7 @@ use App\Support\Reporting\ReportDatePresets;
 use App\Support\Search\StatusBadge;
 use App\Support\Translation\RecordCopy;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Livewire;
@@ -331,4 +333,25 @@ it('calls a gift of money a gift, not the cash account', function () {
         ->and(GiftType::InKind->label())->toBe('Don en nature')
         ->and(Locales::using('en', fn (): string => GiftType::Cash->label()))->toBe('Cash')
         ->and(__('Cash'))->toBe('Caisse');
+});
+
+it('says in French what an import will do with each row', function () {
+    $registered = Locales::using('en', RecordCopy::importActions(...));
+
+    foreach (glob(app_path('Services/{Migration,OpeningBalances}/Importers/*.php'), GLOB_BRACE) as $file) {
+        // Each 'action' => … or $action = … up to the end of its expression.
+        preg_match_all('/(?:\'action\' =>|\$action =)[^;\]]+?(?:,\n|;|\])/', file_get_contents($file), $actions);
+        preg_match_all("/ '([^']+)'(?! =>)/", implode("\n", $actions[0]), $words);
+
+        expect(array_values(array_diff($words[1], $registered)))->toBe([], basename($file));
+    }
+
+    OpeningBalanceState::create(['company_id' => $this->company->id, 'as_of_date' => '2026-06-30']);
+    $code = frenchMessagesAccount(AccountSubtype::Bank)->code;
+
+    Livewire::test('pages::opening-balances.trial-balance', ['company' => $this->company])
+        ->set('importFile', UploadedFile::fake()->createWithContent('tb.csv', "account_code,debit,credit\n{$code},100.00,\n"))
+        ->call('previewImport')
+        ->assertHasNoErrors()
+        ->assertSeeHtml('<td class="px-3 py-1.5">créer</td>');
 });

@@ -1429,7 +1429,7 @@ new #[Title('Chart of Accounts')] class extends Component {
                                             <td class="px-3 py-1.5 font-mono">{{ $row['code'] }}</td>
                                             <td class="px-3 py-1.5">{{ $row['name'] }}</td>
                                             <td class="px-3 py-1.5 text-muted-foreground" data-test="accounts-import-preview-parent">{{ $row['parent'] ?? '' }}</td>
-                                            <td class="px-3 py-1.5">{{ $row['action'] }}</td>
+                                            <td class="px-3 py-1.5">{{ \App\Support\Locales::name($row['action']) }}</td>
                                         </tr>
                                     @endforeach
                                 </tbody>

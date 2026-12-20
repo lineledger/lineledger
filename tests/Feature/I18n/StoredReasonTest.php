@@ -13,6 +13,7 @@ use App\Enums\CompanyRole;
 use App\Enums\DataMigrationMode;
 use App\Enums\DataMigrationStatus;
 use App\Enums\WebhookEndpointStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Jobs\DeliverWebhook;
 use App\Jobs\ReplayGeneralLedgerImport;
 use App\Jobs\RestoreCompanyDataJob;
@@ -34,6 +35,7 @@ use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Services\Banking\Import\StatementImportProcessor;
 use App\Services\OpeningBalances\OpeningBalanceJournalSynchronizer;
+use App\Services\Posting\InvoicePoster;
 use App\Services\Recurring\NextRunDateCalculator;
 use App\Services\Recurring\RecurringDocumentGenerator;
 use App\Services\Recurring\RecurringJournalEntryGenerator;
@@ -144,6 +146,29 @@ it('keeps why a recurring schedule stopped in a form every reader gets in their 
         expect($schedule->paused_reason)->toBe('A line account no longer exists.')
             ->and(Locales::name($schedule->paused_reason))->toBe('Le compte d’une ligne n’existe plus.');
     }
+});
+
+it('keeps why a schedule’s invoice could not be posted in a form every reader gets in their language', function () {
+    $this->company->update(['locale' => 'fr']);
+    $this->mock(InvoicePoster::class, fn ($mock) => $mock->shouldReceive('post')
+        ->andReturnUsing(fn () => throw new PostingValidationException(__('The invoice total is below zero, so it can\'t be posted. Use a credit memo for a net credit.'))));
+    $today = $this->company->currentDateTime()->toDateString();
+
+    $schedule = app(SaveRecurringDocument::class)->handle([
+        'document_type' => 'invoice', 'contact_id' => Contact::factory()->create(['is_customer' => true])->id, 'name' => 'Rent',
+        'frequency' => 'monthly', 'start_date' => $today, 'end_type' => 'never', 'automation_mode' => 'post',
+        'lines' => [['account_id' => $this->expense->id, 'description' => 'Rent', 'quantity' => '1', 'unit_price_cents' => 5000, 'tax_code_id' => null]],
+    ]);
+    app(RecurringDocumentGenerator::class)->generateDue($schedule, CarbonImmutable::parse($today));
+
+    $stored = $schedule->fresh()->waitingPostProblem();
+    expect($stored)->toStartWith('The invoice total is below zero');
+
+    Livewire::test('pages::recurring.show', ['company' => $this->company, 'recurring' => $schedule->fresh()])
+        ->assertSee('The invoice total is below zero');
+    Locales::apply('fr');
+    Livewire::test('pages::recurring.show', ['company' => $this->company, 'recurring' => $schedule->fresh()])
+        ->assertSee(Locales::name($stored))->assertDontSee('The invoice total is below zero');
 });
 
 it('writes why a recurring journal entry could not be drafted in the organization’s language', function (string $organization, string $server, string $expected) {
