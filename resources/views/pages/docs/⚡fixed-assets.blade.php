@@ -219,17 +219,37 @@ new #[Title('Documentation — Fixed assets')] class extends Component {}; ?>
         />
 
         <flux:text>
-            {{ __('On the T2125 report — Reports → All Reports, in the Accountant & Taxes group as T2125 Business Activities, offered only to a sole proprietorship — Part 7 — Capital cost allowance (Area A) lists every class with its rate. Enter the Opening UCC for each class by hand; the Additions column comes from your register, and the heading tells you which year it is reading.') }}
+            {{ __('On the T2125 report — Reports → All Reports, in the Accountant & Taxes group as T2125 Business Activities, offered only to a sole proprietorship — Part 7 — Capital cost allowance (Area A) lists every class with its rate. Enter the Opening UCC for each class by hand: it is the closing UCC on last year’s return. The Additions column comes from your register, for the period named under the heading. Choose your fiscal period before you use the figures.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('Which assets count as additions') }}">
-            {{ __('An asset lands in a class only when all three are true: it has a Category, that category has a CCA class, and its In-service date falls inside the tax year. The addition is the asset’s full Cost — not its net book value, and salvage value is ignored. An asset with no category, or one whose category has no class, never reaches the schedule, so check both before you rely on the number.') }}
+            {{ __('An asset lands in a class only when all three are true: it has a Category, that category has a CCA class, and its In-service date falls inside the period the report shows. The addition is the asset’s full Cost — not its net book value, and salvage value is ignored. An asset with no category, or one whose category has no class, never reaches the schedule, so check both before you rely on the number.') }}
+        </x-docs.callout>
+
+        <flux:text>
+            {{ __('In an asset’s first year, the rate often applies to a different amount than its cost. The Base amount for CCA column shows what it applies to: the opening UCC, the additions and the first-year adjustment, which depends on the class and on the asset’s Acquired date and In-service date. For assets acquired after 2024:') }}
+        </flux:text>
+        <ul class="list-disc ps-6 space-y-1">
+            <li>{{ __('Classes 1, 8, 10, 10.1, 14.1 and 43 — one and a half times the cost if the asset is in service before 2030, then the cost itself until the end of 2033.') }}</li>
+            <li>{{ __('Class 12 — the full cost is deducted.') }}</li>
+            <li>{{ __('Class 50 — the full cost is deducted if the asset is in service before 2027. After that, the rate applies to the cost until the end of 2033.') }}</li>
+            <li>{{ __('Class 53, manufacturing and processing equipment — the full cost is deducted if the asset is in service before 2030. Class 53 closed at the end of 2025, so equipment acquired later is shown in Class 43. Keep it in a category set to Class 53 so the schedule knows what it is.') }}</li>
+        </ul>
+        <flux:text>
+            {{ __('Assets acquired from November 21, 2018 to the end of 2024 follow the rates of the earlier incentive. Older ones follow the half-year rule: CCA on half the cost.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Net income after CCA replaces book depreciation with CCA: it adds back the amounts on GIFI lines 8570 and 8670, then takes off the CCA. A new expense account starts on line 9270, so set your depreciation expense account to line 8670 in the chart of accounts.') }}
+        </flux:text>
+
+        <x-docs.callout type="warning" heading="{{ __('What the schedule leaves to you') }}">
+            {{ __('The list under the table names what to check for your classes. The schedule does not know who sold you an asset, how much of it you use personally, what you sold during the period or the cost limit for a passenger vehicle, and it does not reduce the claim for a fiscal period shorter than 12 months. It also leaves out extra amounts, such as those for non-residential buildings in a class of their own or the immediate expensing you could choose before 2025, and classes it does not list, such as Class 54 for zero-emission vehicles. Work those out with the CRA’s guide T4002. CCA is a maximum: you can claim less.') }}
         </x-docs.callout>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/fixed-assets/t2125-cca-schedule.png') }}"
-            alt="{{ __('The T2125 report’s Part 7 — Capital cost allowance (Area A) table listing each class with its rate, an editable Opening UCC input, and Additions, CCA, and Closing UCC columns, with the Additions come from your asset register subheading') }}"
-            caption="{{ __('Part 7 of the T2125. Opening UCC is typed in per class; Additions are read from the asset register for the tax year.') }}"
+            alt="{{ __('The T2125 report’s Part 7 — Capital cost allowance (Area A) table listing each class with its rate, an editable Opening UCC input, and Additions, Base amount for CCA, CCA, and Closing UCC columns, with the notes to check under it') }}"
+            caption="{{ __('Part 7 of the T2125. Opening UCC is typed in per class; Additions are read from the asset register for the report’s period.') }}"
         />
 
         {{-- ──────────────────────── Disposal ──────────────────────── --}}

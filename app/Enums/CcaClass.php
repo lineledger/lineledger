@@ -36,6 +36,12 @@ enum CcaClass: string
         };
     }
 
+    /** The class as a form field key. Livewire reads a dot, as in 10.1, as nesting. */
+    public function fieldKey(): string
+    {
+        return str_replace('.', '_', $this->value);
+    }
+
     public function label(): string
     {
         return match ($this) {
