@@ -78,6 +78,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('When the app asks although it found the columns') }}">
             {{ __('Some things a file doesn’t say, so the app asks instead of guessing: whether a credit card file shows charges as positive or negative, whether dates such as 03/04/2026 are day first or month first when no date in the file settles it, and whether 1.250 is 1,250 or 1.25. The answer it starts with comes from your organization’s country and the file’s running balance. Leave Remember this mapping ticked and it asks once per bank format. A PDF has no mapping step: the review screen tells you when its dates could be read both ways.') }}
+            {{ __('When the dates have no year, enter the last day of the statement. That is asked for every file, since it changes each time.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Rows the app can’t read') }}">

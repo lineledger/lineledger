@@ -49,3 +49,10 @@ it('finds nothing unclear in dates that are the same either way, or have a month
 it('ignores a time after the date', function () {
     expect(DateFormatGuesser::guess(['2026-01-03 14:22:05', '2026-01-04T09:00:00Z']))->toBe(['format' => 'Y-m-d', 'ambiguous' => false]);
 });
+
+it('finds dates without a year only when no other format fits', function () {
+    expect(DateFormatGuesser::guess(['15 Jan', '3 Feb']))->toBe(['format' => 'd M', 'ambiguous' => false])
+        ->and(DateFormatGuesser::guess(['Jan 15', 'Feb. 3']))->toBe(['format' => 'M d', 'ambiguous' => false])
+        ->and(DateFormatGuesser::guess(['Jan-15-26']))->toBe(['format' => 'M-d-y', 'ambiguous' => false])
+        ->and(DateFormatGuesser::guess(['20260115120000']))->toBe(['format' => 'Ymd', 'ambiguous' => false]);
+});

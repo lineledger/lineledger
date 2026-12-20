@@ -17,6 +17,7 @@ final readonly class ColumnMapping
 {
     /**
      * @param  list<string>  $descriptionColumns  concatenated, in order, into the description
+     * @param  string|null  $closingDate  Y-m-d, this one statement's last day, when its dates have no year
      */
     public function __construct(
         public string $amountMode,
@@ -31,6 +32,7 @@ final readonly class ColumnMapping
         public string $decimalSeparator = '.',
         public bool $flipSign = false,
         public ?string $directionColumn = null,
+        public ?string $closingDate = null,
     ) {}
 
     public function isComplete(): bool
@@ -96,6 +98,7 @@ final readonly class ColumnMapping
             'decimalSeparator' => $this->decimalSeparator,
             'flipSign' => $this->flipSign,
             'directionColumn' => $this->directionColumn,
+            'closingDate' => $this->closingDate,
         ];
     }
 
@@ -117,6 +120,7 @@ final readonly class ColumnMapping
             decimalSeparator: $data['decimalSeparator'] ?? '.',
             flipSign: (bool) ($data['flipSign'] ?? false),
             directionColumn: ($data['directionColumn'] ?? null) ?: null,
+            closingDate: ($data['closingDate'] ?? null) ?: null,
         );
     }
 }

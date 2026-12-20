@@ -64,7 +64,7 @@ final class PdfStatementParser implements StatementParser
                     beginDate: $result['beginDate'],
                     endDate: $result['endDate'],
                     endBalanceCents: $result['endBalanceCents'],
-                    meta: ['parser' => 'pdf', 'rows_skipped' => $result['skipped'], 'date_format' => $result['dateFormat'], 'ai_used' => false],
+                    meta: ['parser' => 'pdf', 'rows_skipped' => $result['skipped'], 'date_format' => $result['dateFormat'], 'year_assumed' => $result['yearAssumed'], 'ai_used' => false],
                     unreadRows: $result['unread'],
                     dateOrderUnclear: $result['dateOrderUnclear'],
                 );

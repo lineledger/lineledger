@@ -18,6 +18,7 @@ final readonly class ParsedStatement
      * @param  bool  $numberFormatUnclear  every amount could be read with either decimal separator
      * @param  bool  $signUnclear  the amounts and the running balance, or the debit and credit words, contradict each other
      * @param  string|null  $directionColumn  a column that says debit or credit, when the mapping doesn't use it and the amounts don't show it
+     * @param  CarbonImmutable|null  $closingDateGuess  set when the dates have no year and nothing in the file tells which it is: the last day they would have if the statement is a recent one
      * @param  ColumnMapping|null  $betterMapping  the same columns in the date and number format that fit this file, when the mapping's own leave rows unread
      */
     public function __construct(
@@ -34,6 +35,7 @@ final readonly class ParsedStatement
         public ?ColumnMapping $betterMapping = null,
         public bool $signUnclear = false,
         public ?string $directionColumn = null,
+        public ?CarbonImmutable $closingDateGuess = null,
     ) {}
 
     public function count(): int

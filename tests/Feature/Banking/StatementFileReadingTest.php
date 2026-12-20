@@ -242,6 +242,70 @@ it('never turns an impossible date into another one', function () {
         ->and($import->parse_meta['unread_rows'][0])->toMatchArray(['date' => '02/30/2026', 'description' => 'BOOKS', 'amount' => '-20.00']);
 });
 
+it('reads a date however the bank writes it', function (string $written) {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Description,Amount\n\"{$written}\",COFFEE,-4.50\n");
+
+    expect($import->status)->toBe(BankStatementImportStatus::Ready)
+        ->and(statementReadingLines($import))->toBe(['COFFEE' => ['2026-01-15', -450]]);
+})->with([
+    '2026-Jan-15', '2026 Jan 15', 'Jan-15-26', 'Jan 15/26', 'Jan 15, 26', '15/Jan/26', '15/Jan/2026',
+    '20260115120000', '20260115120000.000[-5:EST]', '202601151200', '2026-01-15Z', '2026-01-15-05:00',
+]);
+
+it('asks for the last day of the statement when the dates have no year', function (string $first, string $last) {
+    $this->travelTo('2026-02-03');
+    statementReadingCompany();
+    $csv = "Date,Description,Amount\n{$first},GROCERY STORE,-45.00\n{$last},PARKING,-4.50\n";
+
+    $component = statementReadingUpload(statementReadingAccount(), 'bank.csv', $csv);
+
+    expect(statementReadingLatest()->status)->toBe(BankStatementImportStatus::NeedsMapping)
+        ->and(statementReadingLatest()->parse_meta['unread_rows'] ?? [])->toBe([]);
+
+    $component->assertSee('Last day of the statement')
+        ->assertSet('mapping.closingDate', '2026-01-05')
+        ->set('mapping.closingDate', '')
+        ->call('applyMapping')
+        ->assertHasErrors('mapping.closingDate')
+        ->set('mapping.closingDate', '2026-01-14')
+        ->call('applyMapping')
+        ->assertHasNoErrors();
+
+    expect(array_map(fn (array $line) => $line[0], statementReadingLines(statementReadingLatest())))->toBe(['GROCERY STORE' => '2025-12-28', 'PARKING' => '2026-01-05'])
+        // The mapping is remembered, its year isn't: the next file asks again.
+        ->and(BankImportProfile::query()->sole()->mapping)->not->toHaveKey('closingDate');
+
+    statementReadingLatest()->delete();
+
+    expect(statementReadingImport(statementReadingAccount(), 'next.csv', $csv)->status)->toBe(BankStatementImportStatus::NeedsMapping);
+})->with([
+    'day first' => ['28 Dec', '5 Jan'],
+    'month first' => ['Dec 28', 'Jan. 5'],
+    'with a dash' => ['28-Dec', '05-Jan'],
+]);
+
+it('takes the year from another date in the file', function () {
+    statementReadingCompany();
+
+    $import = statementReadingImport(statementReadingAccount(), 'bank.csv', "Date,Posted,Description,Amount\nDec 28,2025-12-29,GROCERY STORE,-45.00\nJan 05,2026-01-06,PARKING,-4.50\n");
+
+    expect($import->status)->toBe(BankStatementImportStatus::Ready)
+        ->and(array_map(fn (array $line) => $line[0], statementReadingLines($import)))->toBe(['GROCERY STORE' => '2025-12-28', 'PARKING' => '2026-01-05']);
+});
+
+it('says so when a PDF has no year anywhere', function () {
+    $this->travelTo('2026-02-03');
+    statementReadingCompany();
+
+    $component = statementReadingUpload(statementReadingAccount(), 'statement.pdf', statementReadingPdf("Dec 28   GROCERY STORE   -45.00\nFeb 01   PARKING   -4.50\nFeb 02   BOOKS   -20.00\n"));
+
+    expect(array_map(fn (array $line) => $line[0], statementReadingLines(statementReadingLatest())))
+        ->toBe(['GROCERY STORE' => '2025-12-28', 'PARKING' => '2026-02-01', 'BOOKS' => '2026-02-02']);
+    $component->assertSee('The dates in this PDF have no year. We read them as December 28, 2025 to February 2, 2026.');
+});
+
 // ---- Encodings ----
 
 it('reads accented payees from a Windows-1252, UTF-8 with a byte-order mark or UTF-16 file', function (string $file, int $count) {

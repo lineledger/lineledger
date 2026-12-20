@@ -38,7 +38,8 @@ use Throwable;
  * most show the amount owed, which rises with each charge, so the detector's
  * balance check (written for bank accounts) reads it backwards. The same goes for
  * dates that could be day first or month first, for amounts like "1.250", and for
- * amounts whose sign the running balance contradicts. A file that says debit or
+ * amounts whose sign the running balance contradicts, and, each time, for the
+ * statement's last day when its dates have no year. A file that says debit or
  * credit beside each amount has answered the sign itself.
  *
  * Rows that can't be read are listed on the import (`parse_meta.unread_rows`).
@@ -143,6 +144,7 @@ class StatementImportProcessor
                 // A PDF has no mapping step to settle it in, so the review says how
                 // its dates were read.
                 'date_order_assumed' => ! $tabular && $statement->dateOrderUnclear ? ($statement->meta['date_format'] ?? null) : null,
+                'year_assumed' => $statement->meta['year_assumed'] ?? false,
             ],
         ])->save();
 
@@ -186,6 +188,7 @@ class StatementImportProcessor
             'confirm_sign' => $saysDirection || ($statement->signUnclear && ! $signAnswered),
             'confirm_date_order' => $statement->dateOrderUnclear && ($orderGuessed || $suggested->dateFormat !== $mapping->dateFormat),
             'confirm_number_format' => $guessed && $statement->numberFormatUnclear,
+            'confirm_closing_date' => $statement->closingDateGuess !== null,
         ];
 
         if (! $misread && ! in_array(true, $asks, true)) {
@@ -206,6 +209,12 @@ class StatementImportProcessor
                 DateFormatGuesser::swapped($suggested->dateFormat) ?? $suggested->dateFormat,
                 $suggested->decimalSeparator,
             );
+        }
+
+        if ($statement->closingDateGuess !== null) {
+            $suggested = ColumnMapping::fromArray([...$suggested->toArray(), 'closingDate' => $statement->closingDateGuess->toDateString()]);
+            // Without a year none of the dates can be read: that is the question.
+            $misread = false;
         }
 
         $this->askForMapping($import, $probe, $suggested, [...$asks, ...($misread ? $this->unreadRowsMeta($statement) : [])]);

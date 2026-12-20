@@ -37,6 +37,7 @@ use App\Support\Database\OrganizationTurn;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -357,6 +358,7 @@ new #[Title('Import statement')] class extends Component {
                 'balanceColumn' => $suggested['balanceColumn'] ?? '',
                 'dateFormat' => $suggested['dateFormat'] ?? 'Y-m-d',
                 'decimalSeparator' => $suggested['decimalSeparator'] ?? '.',
+                'closingDate' => $suggested['closingDate'] ?? '',
                 'flipSign' => ($suggested['flipSign'] ?? false) ? '1' : '0',
             ];
         }
@@ -384,6 +386,16 @@ new #[Title('Import statement')] class extends Component {
             return;
         }
 
+        $asksClosingDate = (bool) ($import->parse_meta['confirm_closing_date'] ?? false);
+
+        if ($asksClosingDate) {
+            $this->validate(
+                ['mapping.closingDate' => ['required', 'date_format:Y-m-d']],
+                [],
+                ['mapping.closingDate' => __('last day of the statement')],
+            );
+        }
+
         $mapping = [
             'amountMode' => $this->mapping['amountMode'] ?? 'single',
             'dateColumn' => $this->mapping['dateColumn'] ?: null,
@@ -396,6 +408,7 @@ new #[Title('Import statement')] class extends Component {
             'dateFormat' => $this->mapping['dateFormat'] ?: 'Y-m-d',
             'decimalSeparator' => $this->mapping['decimalSeparator'] ?: '.',
             'flipSign' => (bool) ($this->mapping['flipSign'] ?? false),
+            'closingDate' => $asksClosingDate ? $this->mapping['closingDate'] : null,
         ];
 
         // Keep what the detector found that the form doesn't show (a cheque
@@ -447,7 +460,8 @@ new #[Title('Import statement')] class extends Component {
             'name' => trim($this->profileName),
             'source_format' => $import->source_format->value,
             // The person saw and accepted the date format, day and month order included.
-            'mapping' => [...$mapping, 'dateFormatConfirmed' => true],
+            // The last day is this statement's alone.
+            'mapping' => [...Arr::except($mapping, 'closingDate'), 'dateFormatConfirmed' => true],
             'header_signature' => $headerSignature,
             'last_used_at' => now(),
             'created_by_user_id' => $profile->created_by_user_id ?? Auth::id(),
@@ -1436,6 +1450,9 @@ new #[Title('Import statement')] class extends Component {
                         @endforeach
                     </flux:select>
                 @endif
+                @if ($import->parse_meta['confirm_closing_date'] ?? false)
+                    <flux:input type="date" wire:model="mapping.closingDate" :label="__('Last day of the statement')" :description="__('The dates in this file have no year. The last day tells us which one each belongs to.')" data-test="closing-date" />
+                @endif
                 <flux:select wire:model="mapping.decimalSeparator" :label="__('Number format')" :description="($import->parse_meta['confirm_number_format'] ?? false) ? __('An amount such as 1.250 in this file could be 1,250 or 1.25. Choose how the file writes its amounts.') : null" data-test="number-format">
                     <flux:select.option value=".">1,234.56</flux:select.option>
                     <flux:select.option value=",">1.234,56</flux:select.option>
@@ -1527,6 +1544,19 @@ new #[Title('Import statement')] class extends Component {
                     {{ $assumedOrder === 'dmy'
                         ? __('Every date in this PDF could be read either way. We read them day first, the order your organization’s country uses.')
                         : __('Every date in this PDF could be read either way. We read them month first, the order your organization’s country uses.') }}
+                    {{ __('If they are wrong, discard this import and upload a CSV export instead, where you can choose.') }}
+                </flux:callout.text>
+            </flux:callout>
+        @endif
+
+        @if (($import->parse_meta['year_assumed'] ?? false) && $import->statement_begin_date && $import->statement_end_date)
+            <flux:callout variant="warning" icon="calendar" class="mb-4" data-test="year-assumed">
+                <flux:callout.heading>{{ __('Check the year') }}</flux:callout.heading>
+                <flux:callout.text>
+                    {{ __('The dates in this PDF have no year. We read them as :from to :to.', [
+                        'from' => $import->statement_begin_date->locale(app()->getLocale())->isoFormat('LL'),
+                        'to' => $import->statement_end_date->locale(app()->getLocale())->isoFormat('LL'),
+                    ]) }}
                     {{ __('If they are wrong, discard this import and upload a CSV export instead, where you can choose.') }}
                 </flux:callout.text>
             </flux:callout>

@@ -6,7 +6,6 @@ use App\Enums\StatementRowProblem;
 use App\Services\Banking\Import\DTO\ParsedTransaction;
 use App\Services\Banking\Import\DTO\UnreadRow;
 use Carbon\CarbonImmutable;
-use Throwable;
 
 /**
  * Turns the plain text of a bank-statement PDF into transactions.
@@ -26,14 +25,15 @@ use Throwable;
  * On a credit card the balance is what is owed and charges print as plain numbers,
  * payments with a minus or CR; both are turned to the books' side (owed is negative).
  *
- * Dates without a year ("Mar 09") take the year inferred from the statement period.
+ * Dates without a year ("Mar 09") take the year inferred from the statement period,
+ * or the latest one possible when none is printed (`yearAssumed`).
  * A row under another one's date takes that date. A row with an amount that can't be
  * read comes back in `unread`, never as a guess. For genuinely awkward layouts the
  * optional AI layer is the robust path.
  *
  * @phpstan-type MoneyToken array{cents: int, offset: int, right: int, marked: bool, signed: bool}
  * @phpstan-type StatementEvent array{date: ?CarbonImmutable, dateText: string, undated: bool, text: string, rest: string, line: string, tokens: list<MoneyToken>, unreadMoney: bool, isBalance: bool, isTotal: bool, inColumn: bool, isEarly: bool, startsDate: bool}
- * @phpstan-type Structured array{transactions: list<ParsedTransaction>, beginDate: ?CarbonImmutable, endDate: ?CarbonImmutable, endBalanceCents: ?int, skipped: int, unread: list<UnreadRow>, dateOrderUnclear: bool, dateFormat: ?string}
+ * @phpstan-type Structured array{transactions: list<ParsedTransaction>, beginDate: ?CarbonImmutable, endDate: ?CarbonImmutable, endBalanceCents: ?int, skipped: int, unread: list<UnreadRow>, dateOrderUnclear: bool, dateFormat: ?string, yearAssumed: bool}
  */
 final class PdfTextStructurer
 {
@@ -66,7 +66,7 @@ final class PdfTextStructurer
 
         $lines = preg_split('/\r\n|\r|\n/', $text) ?: [];
         $closing = $this->closingDate($lines, $dayFirst);
-        $year = $closing->year ?? $this->inferYear($lines);
+        $year = $closing->year ?? $this->printedYear($lines);
         $dates = DateFormatGuesser::guess($this->numericDates($lines), $dayFirst);
         $separator = $this->decimalSeparator($lines);
 
@@ -83,7 +83,12 @@ final class PdfTextStructurer
 
         $numericDates = $dates['ambiguous'] && $events !== [];
 
-        return [...$built, 'dateOrderUnclear' => $numericDates, 'dateFormat' => $numericDates ? $dates['format'] : null];
+        return [
+            ...$built,
+            'dateOrderUnclear' => $numericDates,
+            'dateFormat' => $numericDates ? $dates['format'] : null,
+            'yearAssumed' => $year === null && array_any($events, static fn (array $event): bool => StatementDateParser::dayWithoutYear($event['dateText']) !== null),
+        ];
     }
 
     /**
@@ -94,7 +99,7 @@ final class PdfTextStructurer
      * @param  list<string>  $lines
      * @return list<StatementEvent>
      */
-    private function events(array $lines, int $year, ?CarbonImmutable $closing, string $dateFormat, string $separator, bool $creditCard): array
+    private function events(array $lines, ?int $year, ?CarbonImmutable $closing, string $dateFormat, string $separator, bool $creditCard): array
     {
         $events = [];
         $above = null;
@@ -450,7 +455,7 @@ final class PdfTextStructurer
      *
      * @return array{date: ?CarbonImmutable, dateText: string, end: int}|null
      */
-    private function leadingDate(string $line, int $year, ?CarbonImmutable $closing, string $numericFormat): ?array
+    private function leadingDate(string $line, ?int $year, ?CarbonImmutable $closing, string $numericFormat): ?array
     {
         // Full dates that carry their own year.
         $full = '/^\s*(\d{4}-\d{1,2}-\d{1,2}(?!\d)|[A-Za-z]{3,9}\.?\s\d{1,2},?\s(?:19|20)\d{2}(?![\d.,])|\d{1,2}[ -][A-Za-z]{3,9}\.?[ -](?:19|20)\d{2}(?![\d.,]))/u';
@@ -635,7 +640,7 @@ final class PdfTextStructurer
     /**
      * @param  list<string>  $lines
      */
-    private function inferYear(array $lines): int
+    private function printedYear(array $lines): ?int
     {
         foreach ($lines as $line) {
             if (preg_match('/(20\d{2})/', $line, $m) === 1
@@ -659,27 +664,19 @@ final class PdfTextStructurer
             return (int) array_key_first($counts);
         }
 
-        return CarbonImmutable::now()->year;
+        return null;
     }
 
     /**
-     * A date without a printed year. On a statement that closes in January, its
-     * December rows belong to the year before.
+     * A date without a printed year: in the statement's, or when it has none, the last
+     * time that day came round.
      */
-    private function makeDate(int $year, int $month, int $day, ?CarbonImmutable $closing): ?CarbonImmutable
+    private function makeDate(?int $year, int $month, int $day, ?CarbonImmutable $closing): ?CarbonImmutable
     {
-        if ($closing !== null && $month > $closing->month + 1) {
-            $year--;
-        }
-
-        try {
-            $date = CarbonImmutable::create($year, $month, $day);
-        } catch (Throwable) {
-            return null;
-        }
-
-        return $date instanceof CarbonImmutable && (int) $date->month === $month && (int) $date->day === $day
-            ? $date
-            : null;
+        return match (true) {
+            $closing !== null => StatementDateParser::inStatement($month, $day, $closing),
+            $year !== null => StatementDateParser::inFormat("{$year}-{$month}-{$day}", 'Y-m-d'),
+            default => StatementDateParser::lastBefore($month, $day, CarbonImmutable::today()),
+        };
     }
 }
