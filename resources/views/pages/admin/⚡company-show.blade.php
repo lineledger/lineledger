@@ -108,9 +108,11 @@ new #[Title('Site Admin — Company')] class extends Component {
         // surviving trace of the company.
         $recorder->record(SecurityEvent::CompanyPurged, auth()->user(), metadata: $this->companyMetadata());
 
-        app(PurgeCompany::class)->handle($this->company);
+        $left = app(PurgeCompany::class)->handle($this->company);
 
-        Flux::toast(variant: 'success', text: __(':name permanently deleted.', ['name' => $this->company->name]));
+        $left === []
+            ? Flux::toast(variant: 'success', text: __(':name permanently deleted.', ['name' => $this->company->name]))
+            : Flux::toast(variant: 'warning', duration: 0, text: trans_choice(':name was permanently deleted, but :count of its files could not be deleted from storage. The log names it.|:name was permanently deleted, but :count of its files could not be deleted from storage. The log names them.', count($left), ['name' => $this->company->name, 'count' => count($left)]));
 
         $this->redirectRoute('admin.companies', navigate: true);
     }

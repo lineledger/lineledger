@@ -233,6 +233,7 @@
   ":name permanently deleted.": ":name définitivement supprimé.",
   ":name rejected estimate :no for :customer, :amount.": ":name a refusé la soumission :no pour :customer, :amount.",
   ":name restored.": ":name restauré.",
+  ":name was permanently deleted, but :count of its files could not be deleted from storage. The log names it.|:name was permanently deleted, but :count of its files could not be deleted from storage. The log names them.": "Suppression définitive de :name effectuée, mais :count de ses fichiers n’a pas pu être supprimé du stockage. Le journal du serveur l’indique.|Suppression définitive de :name effectuée, mais :count de ses fichiers n’ont pas pu être supprimés du stockage. Le journal du serveur les indique.",
   ":name wrote about \":subject\" (:type):": ":name a écrit au sujet de « :subject » (:type) :",
   ":name's email is now verified.": "Le courriel de :name est maintenant vérifié.",
   ":name: :box (:amount) is larger than the CRA’s field for it allows.": ":name : montant trop élevé (:amount) pour le champ de l’ARC — :box.",

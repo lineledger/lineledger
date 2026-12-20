@@ -1,13 +1,22 @@
 <?php
 
 use App\Actions\Companies\PurgeCompany;
+use App\Enums\CompanyBackupStatus;
 use App\Enums\CompanyRestoreStatus;
+use App\Enums\SecurityEvent;
+use App\Models\Attachment;
 use App\Models\Company;
+use App\Models\CompanyBackup;
 use App\Models\CompanyRestore;
+use App\Models\SecurityLog;
+use App\Models\User;
 use App\Support\Storage\StorageDisks;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use Tests\Support\Storage\RefusingDisk;
 
 /*
  * Which files go when an organization's logo is changed or the organization is
@@ -98,4 +107,81 @@ it('deletes the backup an organization was restored from when it is permanently 
         ->and($own->fresh()->file_path)->toBeNull()
         ->and($own->fresh()->company_id)->toBeNull()
         ->and($another->fresh()->file_path)->toBe('restores/another.zip');
+});
+
+/**
+ * An organization due for purge with one of every kind of file it can have,
+ * on disks that refuse to delete anything.
+ */
+function companyOnRefusingDisksForPurge(bool $throws): Company
+{
+    $local = RefusingDisk::install('local', $throws);
+    $logos = RefusingDisk::install('public', $throws);
+
+    $company = Company::factory()->create(['name' => 'Stuck Files Ltd', 'logo_path' => 'company-logos/stuck.png']);
+    $logos->put('company-logos/stuck.png', tinyPng('stuck'));
+
+    $local->put("attachments/{$company->id}/receipt.pdf", 'a receipt');
+    DB::table('attachments')->insert([
+        'company_id' => $company->id, 'attachable_type' => Company::class, 'attachable_id' => $company->id, 'disk' => 'local',
+        'path' => "attachments/{$company->id}/receipt.pdf", 'original_filename' => 'receipt.pdf', 'mime_type' => 'application/pdf',
+        'size_bytes' => 9, 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    $local->put('backups/stuck.zip', 'a backup');
+    CompanyBackup::factory()->for($company)->create(['status' => CompanyBackupStatus::Ready, 'file_path' => 'backups/stuck.zip', 'disk' => 'local']);
+
+    $local->put('restores/stuck.zip', 'the whole books');
+    CompanyRestore::factory()->create(['company_id' => $company->id, 'status' => CompanyRestoreStatus::Completed, 'file_path' => 'restores/stuck.zip', 'disk' => 'local']);
+
+    $company->delete();
+    $company->forceFill(['purge_at' => now()->subDay()])->save();
+
+    return $company;
+}
+
+it('records a purge the storage did not let finish, and reports every file that stayed', function (bool $throws) {
+    Exceptions::fake();
+    $company = companyOnRefusingDisksForPurge($throws);
+    $next = Company::factory()->create();
+    $next->delete();
+    $next->forceFill(['purge_at' => now()->subHour()])->save();
+
+    $this->artisan('companies:purge-deleted')
+        ->expectsOutputToContain('Purged 2 organization(s).')
+        ->expectsOutputToContain('restores/stuck.zip')
+        ->assertSuccessful();
+
+    $recorded = SecurityLog::query()->where('event', SecurityEvent::CompanyPurged->value)->get()->keyBy(fn (SecurityLog $log) => $log->metadata['company_id']);
+    $left = $recorded[$company->id]->metadata['files_not_deleted'] ?? [];
+
+    expect(Company::withTrashed()->whereKey([$company->id, $next->id])->exists())->toBeFalse()
+        ->and(Attachment::query()->withoutGlobalScopes()->where('company_id', $company->id)->exists())->toBeFalse()
+        ->and($recorded)->toHaveCount(2)
+        ->and($recorded[$company->id]->metadata['name'])->toBe('Stuck Files Ltd')
+        ->and($left)->toContain("local:attachments/{$company->id}/receipt.pdf", 'local:backups/stuck.zip', 'public:company-logos/stuck.png', 'local:restores/stuck.zip')
+        ->and($recorded[$next->id]->metadata)->not->toHaveKey('files_not_deleted')
+        // Still on its row, so that the daily clean-up tries it again.
+        ->and(CompanyRestore::query()->where('file_path', 'restores/stuck.zip')->exists())->toBeTrue();
+
+    Exceptions::assertReported(fn (RuntimeException $e): bool => str_contains($e->getMessage(), 'backups/stuck.zip'));
+})->with(['a disk that raises (S3)' => [true], 'a disk that answers false (local)' => [false]]);
+
+it('tells the site administrator about files a purge could not delete', function () {
+    Exceptions::fake();
+    $company = companyOnRefusingDisksForPurge(throws: true);
+
+    Livewire::actingAs(User::factory()->create(['site_admin' => true]))
+        ->test('pages::admin.company-show', ['company' => $company])
+        ->set('purgeName', 'Stuck Files Ltd')
+        ->call('purgeCompany')
+        ->assertHasNoErrors()
+        ->assertRedirect(route('admin.companies'));
+
+    $log = SecurityLog::query()->where('event', SecurityEvent::CompanyPurged->value)->sole();
+
+    expect(Company::withTrashed()->whereKey($company->id)->exists())->toBeFalse()
+        ->and($log->metadata['company_id'])->toBe($company->id);
+
+    Exceptions::assertReported(fn (RuntimeException $e): bool => str_contains($e->getMessage(), 'company-logos/stuck.png'));
 });

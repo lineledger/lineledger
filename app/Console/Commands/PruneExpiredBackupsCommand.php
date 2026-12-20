@@ -5,10 +5,14 @@ namespace App\Console\Commands;
 use App\Enums\CompanyBackupStatus;
 use App\Models\CompanyBackup;
 use App\Models\CompanyRestore;
+use Closure;
 use Illuminate\Console\Command;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+use Throwable;
 
 /**
  * Daily retention sweep for per-company backup ZIPs.
@@ -35,8 +39,12 @@ class PruneExpiredBackupsCommand extends Command
 
     protected $description = 'Delete expired company backup ZIPs, and bundles left over from restores.';
 
+    /** Files the storage refused to delete. */
+    private int $refused = 0;
+
     public function handle(): int
     {
+        $this->refused = 0;
         $pruned = 0;
         $bytesFreed = 0;
 
@@ -53,14 +61,24 @@ class PruneExpiredBackupsCommand extends Command
             ->each(function (CompanyBackup $backup) use (&$pruned, &$bytesFreed): void {
                 $fileExisted = false;
 
-                // Per row, not hoisted: archives written before a move to object
-                // storage still live on the disk they were created on.
-                $disk = Storage::disk($backup->storageDisk());
+                if ($backup->file_path !== null) {
+                    // Per row, not hoisted: archives written before a move to object
+                    // storage still live on the disk they were created on.
+                    $deleted = $this->deleted($backup->storageDisk(), $backup->file_path, function (Filesystem $disk) use ($backup, &$fileExisted): bool {
+                        $fileExisted = $disk->exists($backup->file_path);
 
-                if ($backup->file_path !== null && $disk->exists($backup->file_path)) {
-                    $bytesFreed += (int) $backup->file_size_bytes;
-                    $disk->delete($backup->file_path);
-                    $fileExisted = true;
+                        return ! $fileExisted || $disk->delete($backup->file_path);
+                    });
+
+                    if (! $deleted) {
+                        // Expired, so nobody can download it, but the row keeps
+                        // the path: tomorrow's run tries again.
+                        $backup->forceFill(['status' => CompanyBackupStatus::Expired])->save();
+
+                        return;
+                    }
+
+                    $bytesFreed += $fileExisted ? (int) $backup->file_size_bytes : 0;
                 }
 
                 $alreadyClean = $backup->status === CompanyBackupStatus::Expired
@@ -92,7 +110,33 @@ class PruneExpiredBackupsCommand extends Command
 
         $this->info(sprintf('Pruned %d restore upload(s).', $this->pruneRestoreUploads()));
 
-        return self::SUCCESS;
+        // Non-zero once everything else is done, so the scheduler says so.
+        return $this->refused === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * Whether `$delete` removed the file. One the storage refuses to delete is
+     * reported and left for tomorrow, and never keeps the rest from going.
+     *
+     * @param  Closure(Filesystem): bool  $delete
+     */
+    private function deleted(string $disk, string $path, Closure $delete): bool
+    {
+        try {
+            if ($delete(Storage::disk($disk))) {
+                return true;
+            }
+
+            $error = new RuntimeException("The storage refused to delete {$disk}:{$path}.");
+        } catch (Throwable $e) {
+            $error = $e;
+        }
+
+        report($error);
+        $this->refused++;
+        $this->error("Could not delete {$disk}:{$path}: {$error->getMessage()}");
+
+        return false;
     }
 
     private function pruneRestoreUploads(): int
@@ -105,8 +149,9 @@ class PruneExpiredBackupsCommand extends Command
             ->where('file_path', 'like', 'restores/%')
             ->where('updated_at', '<', $cutoff)
             ->eachById(function (CompanyRestore $restore) use (&$pruned): void {
-                $restore->discardUpload();
-                $pruned++;
+                if ($this->deleted($restore->storageDisk(), (string) $restore->file_path, fn (): bool => $restore->discardUpload())) {
+                    $pruned++;
+                }
             });
 
         foreach (File::isDirectory($tmp = storage_path('app/private/restores/tmp')) ? File::directories($tmp) : [] as $directory) {

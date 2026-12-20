@@ -1360,17 +1360,17 @@ class Company extends Model
      * Delete a logo file this organization is done with. Copies restored before
      * 1.5.0 share their original's file, so one another organization still
      * names, deleted or not, is left for it.
+     *
+     * @return bool false when the disk refused to delete it
      */
-    public function deleteLogoFile(string $path): void
+    public function deleteLogoFile(string $path): bool
     {
         $shared = self::withTrashed()
             ->whereKeyNot($this->getKey())
             ->where(fn (Builder $query) => $query->where('logo_path', $path)->orWhere('document_logo_path', $path))
             ->exists();
 
-        if (! $shared) {
-            Storage::disk(StorageDisks::logos())->delete($path);
-        }
+        return $shared || Storage::disk(StorageDisks::logos())->delete($path);
     }
 
     /**
