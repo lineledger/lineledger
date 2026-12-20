@@ -12,6 +12,7 @@ use App\Services\Payroll\Data\YtdTotals;
 use App\Services\Posting\PayRunPoster;
 use App\Support\Money;
 use App\Support\Payroll\Constants\PayrollConstantsRepository;
+use App\Support\Payroll\EiAnnualMaximum;
 use App\Support\Payroll\PensionPlanTransfer;
 use App\Support\Payroll\RoundingPolicy;
 use Carbon\CarbonImmutable;
@@ -111,7 +112,8 @@ class PayrollYtdService
      * Each employee deduction capped by an annual maximum (T4127 Chapters 6 and
      * 7; Revenu Québec TP-1015.G for QPP and QPIP) must leave the year's posted
      * total, opening balances included, at or under that maximum. CPP and QPP
-     * count together after a move ({@see PensionPlanTransfer}). A line with
+     * count together after a move ({@see PensionPlanTransfer}), and the EI maximum
+     * follows where the year was paid ({@see EiAnnualMaximum}). A line with
      * nothing to deduct always passes, so an employee whose earlier pay already
      * went over (before this check existed) can still be paid.
      */
@@ -120,6 +122,7 @@ class PayrollYtdService
         $c = $this->constants->resolve((string) $line->province_of_employment, $payDate);
         $posted = $this->postedYtd((int) $line->contact_id, $payDate, $line->profile, (int) $line->pay_run_id);
         [$postedPension, $postedPension2] = PensionPlanTransfer::towardMaximums($this->constants, $c, $posted);
+        $eiMaximum = EiAnnualMaximum::premiumCents($this->constants, $c, $posted);
 
         // [label, this line's effective amount, posted year-to-date, maximum].
         // For Quebec the constant set returns the QPP, QPP2 and Quebec EI
@@ -128,13 +131,13 @@ class PayrollYtdService
             ? [
                 [__('QPP contribution'), $line->qppEmployeeCents(), $postedPension, $c->cppMaxContributionCents()],
                 [__('QPP2 contribution'), $line->qpp2EmployeeCents(), $postedPension2, $c->cpp2MaxContributionCents()],
-                [__('EI premium'), $line->eiEmployeeCents(), $posted->eiEmployeeCents, $c->eiMaxPremiumCents()],
+                [__('EI premium'), $line->eiEmployeeCents(), $posted->eiEmployeeCents, $eiMaximum],
                 [__('QPIP premium'), $line->qpipEmployeeCents(), $posted->qpipEmployeeCents, RoundingPolicy::centsTimesRate($c->qpipMaxInsurableCents(), $c->qpipEmployeeRate())],
             ]
             : [
                 [__('CPP contribution'), $line->cppEmployeeCents(), $postedPension, $c->cppMaxContributionCents()],
                 [__('CPP2 contribution'), $line->cpp2EmployeeCents(), $postedPension2, $c->cpp2MaxContributionCents()],
-                [__('EI premium'), $line->eiEmployeeCents(), $posted->eiEmployeeCents, $c->eiMaxPremiumCents()],
+                [__('EI premium'), $line->eiEmployeeCents(), $posted->eiEmployeeCents, $eiMaximum],
             ];
 
         foreach ($limits as [$label, $amount, $postedYtd, $maximum]) {
@@ -183,6 +186,7 @@ class PayrollYtdService
             ->selectRaw('
                 COALESCE(SUM(pay_run_lines.cpp_pensionable_cents), 0) AS pensionable,
                 COALESCE(SUM(pay_run_lines.ei_insurable_cents), 0) AS insurable,
+                COALESCE(SUM(CASE WHEN pay_run_lines.province_of_employment = \'QC\' THEN pay_run_lines.ei_insurable_cents ELSE 0 END), 0) AS insurable_quebec,
                 COALESCE(SUM(COALESCE(pay_run_lines.cpp_employee_override_cents, pay_run_lines.cpp_employee_computed_cents)), 0) AS cpp_ee,
                 COALESCE(SUM(COALESCE(pay_run_lines.cpp2_employee_override_cents, pay_run_lines.cpp2_employee_computed_cents)), 0) AS cpp2_ee,
                 COALESCE(SUM(COALESCE(pay_run_lines.ei_employee_override_cents, pay_run_lines.ei_employee_computed_cents)), 0) AS ei_ee,
@@ -230,9 +234,17 @@ class PayrollYtdService
             $openQpipInsurable = (int) $profile->opening_qpip_insurable_cents;
         }
 
+        $insurable = (int) ($row->insurable ?? 0);
+        $insurableQuebec = (int) ($row->insurable_quebec ?? 0);
+
+        // Opening balances don't say where they were paid, but the pension plan does.
+        // With neither plan, or both, they count as the pay's own province.
+        $openedOutside = $openCpp + $openCpp2 > 0;
+        $openedInQuebec = $openQpp + $openQpp2 > 0;
+
         return new YtdTotals(
             pensionableCents: (int) ($row->pensionable ?? 0) + $openPensionable,
-            insurableCents: (int) ($row->insurable ?? 0) + $openInsurable,
+            insurableCents: $insurable + $openInsurable,
             cppEmployeeCents: (int) ($row->cpp_ee ?? 0) + $openCpp,
             cpp2EmployeeCents: (int) ($row->cpp2_ee ?? 0) + $openCpp2,
             eiEmployeeCents: (int) ($row->ei_ee ?? 0) + $openEi,
@@ -242,6 +254,8 @@ class PayrollYtdService
             qpipInsurableCents: (int) ($row->qpip_insurable ?? 0) + $openQpipInsurable,
             bonusTaxableCents: (int) ($ytdBonus->federal ?? 0),
             provincialBonusTaxableCents: (int) ($ytdBonus->provincial ?? 0),
+            quebecInsurableCents: $insurableQuebec + ($openedInQuebec && ! $openedOutside ? $openInsurable : 0),
+            outsideQuebecInsurableCents: $insurable - $insurableQuebec + ($openedOutside && ! $openedInQuebec ? $openInsurable : 0),
         );
     }
 

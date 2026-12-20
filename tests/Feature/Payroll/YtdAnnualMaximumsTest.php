@@ -327,3 +327,56 @@ it('counts the other plan’s contributions toward the maximum when an employee 
 
     expect(fn () => ytdmax_post($run))->toThrow(AnnualMaximumExceededException::class);
 })->with([['ON', 'QC'], ['QC', 'ON']]);
+
+it('works out the EI maximum on where the first insurable earnings were paid when an employee moves', function (string $from, string $to, int $before, int $after, int $maximum) {
+    // T4127, Chapter 7, and the CRA's T4 slip page, box 24: $30,000 paid in the first
+    // province and $40,000 in the second is $30,000 and $38,900 of insurable earnings.
+    $employee = ytdmax_employee('EI Mover '.$from, $from);
+    $employee->payrollProfile->forceFill(['opening_balances_as_of' => null, 'annual_salary_cents' => 13000000])->save();
+
+    foreach (range(0, 13) as $pay) {
+        if ($pay === 6) {
+            $employee->payrollProfile->fresh()->forceFill(['province_of_employment' => $to])->save();
+        }
+        $run = ytdmax_run(CarbonImmutable::parse('2026-01-09')->addWeeks(2 * $pay)->toDateString(), 0, [$employee->fresh()]);
+        ytdmax_calculate($run);
+        ytdmax_post($run);
+
+        $line = $run->fresh()->lines->first();
+        expect($line->eiEmployerCents())->toBe((int) round($line->eiEmployeeCents() * 1.4));
+    }
+
+    $slips = collect(app(T4SlipCalculator::class)->slipsForYear($this->company, 2026))->where('contact_id', $employee->id)->keyBy('province');
+
+    expect($slips[$from]['box18'])->toBe($before)
+        ->and($slips[$from]['box24'])->toBe(3000000)
+        ->and($slips[$to]['box18'])->toBe($after)
+        ->and($slips[$to]['box24'])->toBe(3890000);
+
+    // Nothing is left, and an adjustment can't go past that maximum.
+    $run = ytdmax_calculate(ytdmax_run('2026-12-31', 0, [$employee->fresh()]));
+    expect($run->lines->first()->eiEmployeeCents())->toBe(0);
+    $run->lines->first()->forceFill(['ei_employee_override_cents' => 100])->save();
+    $run->lines->first()->refresh()->recalculateTotals();
+
+    expect(fn () => ytdmax_post($run))->toThrow(AnnualMaximumExceededException::class, 'annual maximum of '.Money::fromCents($maximum)->format());
+})->with([
+    'to Quebec' => ['ON', 'QC', 48900, 50570, 99470],
+    'from Quebec' => ['QC', 'ON', 39000, 63407, 102407],
+]);
+
+it('places opening balances in the province their pension contributions name', function (string $from, string $to, int $openingEi, int $left) {
+    // $30,000 of insurable earnings was paid in the first province before LineLedger.
+    $employee = ytdmax_employee('Opening Mover '.$from, $from);
+    $employee->payrollProfile->forceFill([
+        'province_of_employment' => $to, 'annual_salary_cents' => 26 * 8000000,
+        'opening_insurable_cents' => 3000000, 'opening_ei_employee_cents' => $openingEi,
+    ])->save();
+
+    $line = ytdmax_calculate(ytdmax_run('2026-12-18', 0, [$employee->fresh()]))->lines->first();
+
+    expect($line->eiEmployeeCents())->toBe($left);
+})->with([
+    'to Quebec' => ['ON', 'QC', 48900, 50570],
+    'from Quebec' => ['QC', 'ON', 39000, 63407],
+]);

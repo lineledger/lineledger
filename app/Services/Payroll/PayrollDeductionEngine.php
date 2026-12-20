@@ -12,6 +12,7 @@ use App\Services\Payroll\Data\PayrollDeductionResult;
 use App\Services\Payroll\Data\QpipResult;
 use App\Services\Payroll\Data\YtdTotals;
 use App\Support\Payroll\Constants\PayrollConstantsRepository;
+use App\Support\Payroll\EiAnnualMaximum;
 use App\Support\Payroll\PensionPlanAges;
 use App\Support\Payroll\PensionPlanTransfer;
 
@@ -69,6 +70,7 @@ class PayrollDeductionEngine
             $ytd->eiEmployeeCents,
             $ytd->insurableCents,
             $context->eiExempt,
+            EiAnnualMaximum::premiumCents($this->constants, $c, $ytd),
         );
 
         // QPIP: Quebec only. Its insurable base may diverge from EI's per item

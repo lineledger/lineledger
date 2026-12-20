@@ -5,7 +5,6 @@ namespace App\Support\Payroll;
 use App\Services\Payroll\Data\YtdTotals;
 use App\Support\Payroll\Constants\PayrollConstantSet;
 use App\Support\Payroll\Constants\PayrollConstantsRepository;
-use Carbon\CarbonImmutable;
 
 /**
  * CPP and QPP for an employee whose employer moves them between Quebec and another
@@ -38,7 +37,7 @@ final class PensionPlanTransfer
             return [$own, $ownSecond];
         }
 
-        $o = self::otherPlan($constants, $c);
+        $o = $constants->acrossQuebecBorder($c);
 
         return [
             $own + self::convert($other, $c->cppRate(), $o->cppRate()),
@@ -60,7 +59,7 @@ final class PensionPlanTransfer
             return 0;
         }
 
-        $o = self::otherPlan($constants, $c);
+        $o = $constants->acrossQuebecBorder($c);
 
         return self::convert($other, bcsub($o->cppBaseRate(), $c->cppBaseRate(), 10), $o->cppRate());
     }
@@ -72,12 +71,6 @@ final class PensionPlanTransfer
         $qpp = [$ytd->qppEmployeeCents, $ytd->qpp2EmployeeCents];
 
         return $c->isQuebec() ? [...$qpp, ...$cpp] : [...$cpp, ...$qpp];
-    }
-
-    /** QPP's constants outside Quebec, CPP's (the same in every other province) in Quebec. */
-    private static function otherPlan(PayrollConstantsRepository $constants, PayrollConstantSet $c): PayrollConstantSet
-    {
-        return $constants->resolve($c->isQuebec() ? 'ON' : 'QC', CarbonImmutable::parse($c->payDate));
     }
 
     private static function convert(int $cents, string $rate, string $otherRate): int
