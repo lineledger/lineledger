@@ -11,6 +11,7 @@ use App\Services\Banking\Import\DTO\ParseOptions;
 use App\Services\Banking\Import\DTO\StatementProbe;
 use App\Services\Banking\Import\Support\PdfTextExtractor;
 use App\Services\Banking\Import\Support\PdfTextStructurer;
+use App\Services\Banking\Import\Support\TextEncoding;
 use RuntimeException;
 use Throwable;
 
@@ -39,7 +40,7 @@ final class PdfStatementParser implements StatementParser
         return $format === BankStatementFormat::Pdf;
     }
 
-    public function sniff(string $absolutePath, BankStatementFormat $format): StatementProbe
+    public function sniff(string $absolutePath, BankStatementFormat $format, ParseOptions $options = new ParseOptions): StatementProbe
     {
         return new StatementProbe(
             format: $format,
@@ -55,7 +56,7 @@ final class PdfStatementParser implements StatementParser
 
         // Tier 1 — deterministic, free, exact when local text extraction worked.
         if ($hasUsableText) {
-            $result = $this->structurer->structure($text);
+            $result = $this->structurer->structure($text, $options->dayFirst, $options->creditCard);
 
             if ($result['transactions'] !== []) {
                 return new ParsedStatement(
@@ -63,7 +64,9 @@ final class PdfStatementParser implements StatementParser
                     beginDate: $result['beginDate'],
                     endDate: $result['endDate'],
                     endBalanceCents: $result['endBalanceCents'],
-                    meta: ['parser' => 'pdf', 'rows_skipped' => $result['skipped'], 'ai_used' => false],
+                    meta: ['parser' => 'pdf', 'rows_skipped' => $result['skipped'], 'date_format' => $result['dateFormat'], 'ai_used' => false],
+                    unreadRows: $result['unread'],
+                    dateOrderUnclear: $result['dateOrderUnclear'],
                 );
             }
         }
@@ -99,7 +102,7 @@ final class PdfStatementParser implements StatementParser
     private function safeExtract(string $absolutePath): string
     {
         try {
-            return $this->extractor->extract($absolutePath);
+            return TextEncoding::toUtf8($this->extractor->extract($absolutePath));
         } catch (Throwable) {
             return '';
         }

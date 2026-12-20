@@ -13,6 +13,10 @@ final readonly class ParsedStatement
     /**
      * @param  list<ParsedTransaction>  $transactions
      * @param  array<string, mixed>  $meta  parser diagnostics (date format, sign, ai_used, skipped rows…)
+     * @param  list<UnreadRow>  $unreadRows  rows left out because their date or amount can't be read
+     * @param  bool  $dateOrderUnclear  every date could be read day first or month first
+     * @param  bool  $numberFormatUnclear  every amount could be read with either decimal separator
+     * @param  ColumnMapping|null  $betterMapping  the same columns in the date and number format that fit this file, when the mapping's own leave rows unread
      */
     public function __construct(
         public array $transactions,
@@ -22,6 +26,10 @@ final readonly class ParsedStatement
         public ?int $endBalanceCents = null,
         public ?string $currency = null,
         public array $meta = [],
+        public array $unreadRows = [],
+        public bool $dateOrderUnclear = false,
+        public bool $numberFormatUnclear = false,
+        public ?ColumnMapping $betterMapping = null,
     ) {}
 
     public function count(): int

@@ -1009,12 +1009,6 @@ parameters:
 			path: app/Services/Banking/Import/AI/ClaudeStatementIntelligence.php
 
 		-
-			message: '#^Strict comparison using \!\=\= between Carbon\\CarbonImmutable\|null and false will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Banking/Import/Parsers/TabularStatementParser.php
-
-		-
 			message: '#^Cannot call method toDateString\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -1057,12 +1051,6 @@ parameters:
 			path: app/Services/Banking/Import/StatementImportProcessor.php
 
 		-
-			message: '#^Using nullsafe property access "\?\-\>currency_code" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Banking/Import/StatementImportProcessor.php
-
-		-
 			message: '#^Parameter \#3 \$date of method App\\Services\\Banking\\Import\\StatementMatcher\:\:candidatesByAmountWithinDays\(\) expects Carbon\\CarbonImmutable, string given\.$#'
 			identifier: argument.type
 			count: 1
@@ -1091,18 +1079,6 @@ parameters:
 			identifier: function.alreadyNarrowedType
 			count: 1
 			path: app/Services/Banking/Import/Support/DateFormatGuesser.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between Carbon\\CarbonImmutable\|null and false will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Banking/Import/Support/DateFormatGuesser.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between Carbon\\CarbonImmutable\|null and false will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Banking/Import/Support/PdfTextStructurer.php
 
 		-
 			message: '#^Cannot call method label\(\) on string\.$#'

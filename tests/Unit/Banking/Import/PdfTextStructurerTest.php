@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\StatementRowProblem;
 use App\Services\Banking\Import\Support\PdfTextStructurer;
 
 function structure(string $text): array
@@ -83,4 +84,49 @@ it('ignores lines without a leading date', function () {
 
     expect($result['transactions'])->toHaveCount(1)
         ->and($result['transactions'][0]->amountCents)->toBe(-150000);
+});
+
+it('reads trailing minus signs, pound signs and overdrawn markers', function () {
+    $text = <<<'TXT'
+        13/01/2026   RENT PAYMENT        -£1,500.00
+        15/01/2026   PARKING                 45.00-
+        16/01/2026   CARD PAYMENT            20.00    1,480.00 OD
+        TXT;
+
+    $result = structure($text);
+
+    expect(array_map(fn ($txn) => $txn->amountCents, $result['transactions']))->toBe([-150000, -4500, 2000])
+        ->and($result['endBalanceCents'])->toBe(-148000);
+});
+
+it('does not take a percentage or the start of a word for an amount or a marker', function () {
+    $text = <<<'TXT'
+        2026-01-13   INTEREST AT 19.99%        -12.50
+        2026-01-14   FARE 21.25 DRUG MART      -45.00      955.00
+        TXT;
+
+    expect(array_map(fn ($txn) => $txn->amountCents, structure($text)['transactions']))->toBe([-1250, -4500]);
+});
+
+it('uses the year printed on a row over the statement’s', function () {
+    $text = <<<'TXT'
+        Statement period December 15, 2025 to January 14, 2026
+        Dec 28, 2025   GROCERY STORE   -45.00
+        Jan 05, 2026   PARKING          -4.50
+        TXT;
+
+    expect(array_map(fn ($txn) => $txn->date->toDateString(), structure($text)['transactions']))->toBe(['2025-12-28', '2026-01-05']);
+});
+
+it('reports a line with an amount in another number format instead of importing its balance', function () {
+    $text = <<<'TXT'
+        2026-01-13   COFFEE          -4.50      995.50
+        2026-01-14   BAKERY          -12,50     983.00
+        2026-01-15   TOTAL WINE      -20.00     963.00
+        TXT;
+
+    $result = structure($text);
+
+    expect($result['transactions'])->toHaveCount(1)
+        ->and(array_map(fn ($row) => $row->problem, $result['unread']))->toBe([StatementRowProblem::Amount, StatementRowProblem::MaybeTotal]);
 });

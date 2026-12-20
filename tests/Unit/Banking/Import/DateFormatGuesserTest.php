@@ -28,3 +28,24 @@ it('flags day/month ambiguity when every value could be read either way', functi
 
     expect($guess['ambiguous'])->toBeTrue();
 });
+
+it('reads dates that could be either in the order it is told to prefer', function () {
+    expect(DateFormatGuesser::guess(['03/04/2026'])['format'])->toBe('m/d/Y')
+        ->and(DateFormatGuesser::guess(['03/04/2026'], dayFirst: true)['format'])->toBe('d/m/Y')
+        ->and(DateFormatGuesser::guess(['3.4.26', '5.6.26'], dayFirst: true))->toBe(['format' => 'd.m.y', 'ambiguous' => true]);
+});
+
+it('lets the dates overrule that preference', function () {
+    expect(DateFormatGuesser::guess(['3/4/2026', '4/13/2026'], dayFirst: true))->toBe(['format' => 'm/d/Y', 'ambiguous' => false])
+        ->and(DateFormatGuesser::guess(['3/4/2026', '13/4/2026']))->toBe(['format' => 'd/m/Y', 'ambiguous' => false]);
+});
+
+it('finds nothing unclear in dates that are the same either way, or have a month name', function () {
+    expect(DateFormatGuesser::guess(['05/05/2026', '06/06/2026'])['ambiguous'])->toBeFalse()
+        ->and(DateFormatGuesser::guess(['05 Mar 2026', '6 March 2026']))->toBe(['format' => 'd M Y', 'ambiguous' => false])
+        ->and(DateFormatGuesser::guess(['05-Mar-26']))->toBe(['format' => 'd-M-y', 'ambiguous' => false]);
+});
+
+it('ignores a time after the date', function () {
+    expect(DateFormatGuesser::guess(['2026-01-03 14:22:05', '2026-01-04T09:00:00Z']))->toBe(['format' => 'Y-m-d', 'ambiguous' => false]);
+});

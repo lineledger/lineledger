@@ -27,12 +27,15 @@ use App\Services\Banking\Import\BankRuleEngine;
 use App\Services\Banking\Import\OpenBillMatcher;
 use App\Services\Banking\Import\StatementImportCommitter;
 use App\Services\Banking\Import\StatementImportUndoer;
+use App\Services\Banking\Import\Support\DateFormatGuesser;
+use App\Services\Banking\Import\Support\StatementDateParser;
 use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Classification\CategorySuggester;
 use App\Services\EditLocks\EditLockManager;
 use App\Support\Banking\LastBankAccount;
 use App\Support\Database\OrganizationTurn;
 use App\Support\Money;
+use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -332,9 +335,10 @@ new #[Title('Import statement')] class extends Component {
         $headers = $import->parse_meta['headers'] ?? [];
         $suggested = $import->parse_meta['suggested_mapping'] ?? null;
 
-        // A credit card file whose columns were found but whose sign wasn't:
-        // start from what was detected, and remember the answer by default so
-        // the question is asked once per bank's file layout.
+        // A file whose columns were found but that leaves something to settle (a
+        // card's sign, day first or month first): start from what was detected,
+        // and remember the answer by default so the question is asked once per
+        // bank's file layout.
         if (is_array($suggested)) {
             if ($this->profileName === '') {
                 $this->saveProfile = true;
@@ -403,21 +407,103 @@ new #[Title('Import statement')] class extends Component {
             }
         }
 
-        if ($this->saveProfile && trim($this->profileName) !== '') {
-            BankImportProfile::create([
-                'account_id' => $import->account_id,
-                'name' => trim($this->profileName),
-                'source_format' => $import->source_format->value,
-                'mapping' => $mapping,
-                'header_signature' => $import->parse_meta['header_signature'] ?? null,
-                'created_by_user_id' => Auth::id(),
-            ]);
-        }
+        $headerSignature = $import->parse_meta['header_signature'] ?? null;
 
         ProcessBankStatementImport::dispatchSync($import->id, $mapping);
 
         unset($this->import);
+
+        if ($this->import?->needsMapping()) {
+            // None of the rows could be read this way: start again from what fits.
+            $this->mapping = [];
+        } elseif ($this->import?->status === BankStatementImportStatus::Ready && $this->saveProfile && trim($this->profileName) !== '') {
+            $this->rememberMapping($import, $mapping, $headerSignature);
+        }
+
         $this->afterStatusResolved($this->import);
+    }
+
+    /**
+     * Save the mapping for the next file with the same columns, over the one
+     * saved before for this account, if any.
+     *
+     * @param  array<string, mixed>  $mapping
+     */
+    private function rememberMapping(BankStatementImport $import, array $mapping, ?string $headerSignature): void
+    {
+        $profile = BankImportProfile::query()
+            ->where('account_id', $import->account_id)
+            ->where('header_signature', $headerSignature)
+            ->latest('last_used_at')
+            ->latest('id')
+            ->firstOrNew();
+
+        $profile->fill([
+            'account_id' => $import->account_id,
+            'name' => trim($this->profileName),
+            'source_format' => $import->source_format->value,
+            // The person saw and accepted the date format, day and month order included.
+            'mapping' => [...$mapping, 'dateFormatConfirmed' => true],
+            'header_signature' => $headerSignature,
+            'last_used_at' => now(),
+            'created_by_user_id' => $profile->created_by_user_id ?? Auth::id(),
+        ])->save();
+    }
+
+    /**
+     * The date formats offered in the mapping step: the usual ones, and whatever
+     * this file was found to use.
+     *
+     * @return array<string, string> PHP date format => its example
+     */
+    #[Computed]
+    public function dateFormatOptions(): array
+    {
+        $formats = ['Y-m-d', 'm/d/Y', 'd/m/Y', 'd-M-Y', 'M d, Y', (string) ($this->import?->parse_meta['suggested_mapping']['dateFormat'] ?? '')];
+        $example = CarbonImmutable::create(2026, 1, 31);
+
+        return collect($formats)
+            ->filter()
+            ->unique()
+            ->mapWithKeys(fn (string $format) => [$format => $example->format($format)." ({$format})"])
+            ->all();
+    }
+
+    /**
+     * The two ways to read the file's dates when every one of them could be day
+     * first or month first, the suggested one first.
+     *
+     * @return array<string, array{dayFirst: bool, written: string, date: string}> keyed by PHP date format
+     */
+    #[Computed]
+    public function dateOrderChoices(): array
+    {
+        $meta = $this->import?->parse_meta ?? [];
+        $suggested = (string) ($meta['suggested_mapping']['dateFormat'] ?? '');
+        $swapped = DateFormatGuesser::swapped($suggested);
+
+        if (! ($meta['confirm_date_order'] ?? false) || $swapped === null) {
+            return [];
+        }
+
+        $samples = collect($meta['sample_rows'] ?? [])
+            ->map(fn (array $row): string => trim((string) ($row[$meta['suggested_mapping']['dateColumn'] ?? ''] ?? '')))
+            ->push(CarbonImmutable::create(2026, 4, 3)->format($suggested));
+
+        // A date whose two readings differ shows the difference.
+        $written = $samples->first(function (string $sample) use ($suggested, $swapped): bool {
+            $date = StatementDateParser::inFormat($sample, $suggested);
+
+            return $date !== null && $date->notEqualTo(StatementDateParser::inFormat($sample, $swapped));
+        });
+
+        return collect([$suggested, $swapped])
+            ->mapWithKeys(fn (string $format) => [$format => [
+                'dayFirst' => StatementDateParser::numericOrder($format) === 'dmy',
+                'written' => $written,
+                'date' => StatementDateParser::inFormat($written, $format)->locale(app()->getLocale())->isoFormat('LL'),
+            ]])
+            ->all();
     }
 
     protected function seedLineState(BankStatementImport $import): void
@@ -1273,6 +1359,10 @@ new #[Title('Import statement')] class extends Component {
                 </flux:callout>
             @endif
 
+            <x-statement-unread-rows :meta="$import->parse_meta ?? []">
+                {{ __('Nothing has been imported yet. Check the columns, the date format and the number format below.') }}
+            </x-statement-unread-rows>
+
             <flux:radio.group wire:model.live="mapping.amountMode" :label="__('Amount columns')" variant="segmented">
                 <flux:radio value="single">{{ __('One signed amount') }}</flux:radio>
                 <flux:radio value="debit_credit">{{ __('Separate money in / out') }}</flux:radio>
@@ -1307,14 +1397,34 @@ new #[Title('Import statement')] class extends Component {
                     <flux:select.option value="">—</flux:select.option>
                     @foreach ($headers as $h) <flux:select.option :value="$h">{{ $h }}</flux:select.option> @endforeach
                 </flux:select>
-                <flux:select wire:model="mapping.dateFormat" :label="__('Date format')">
-                    <flux:select.option value="Y-m-d">2026-01-31 (Y-m-d)</flux:select.option>
-                    <flux:select.option value="m/d/Y">01/31/2026 (m/d/Y)</flux:select.option>
-                    <flux:select.option value="d/m/Y">31/01/2026 (d/m/Y)</flux:select.option>
-                    <flux:select.option value="d-M-Y">31-Jan-2026 (d-M-Y)</flux:select.option>
-                    <flux:select.option value="M d, Y">Jan 31, 2026 (M d, Y)</flux:select.option>
+                @if ($this->dateOrderChoices === [])
+                    <flux:select wire:model="mapping.dateFormat" :label="__('Date format')">
+                        @foreach ($this->dateFormatOptions as $format => $example)
+                            <flux:select.option :value="$format">{{ $example }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                @endif
+                <flux:select wire:model="mapping.decimalSeparator" :label="__('Number format')" :description="($import->parse_meta['confirm_number_format'] ?? false) ? __('An amount such as 1.250 in this file could be 1,250 or 1.25. Choose how the file writes its amounts.') : null" data-test="number-format">
+                    <flux:select.option value=".">1,234.56</flux:select.option>
+                    <flux:select.option value=",">1.234,56</flux:select.option>
                 </flux:select>
             </div>
+
+            @if ($this->dateOrderChoices !== [])
+                <div class="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/40" data-test="date-order-question">
+                    <flux:heading>{{ __('Are these dates day first or month first?') }}</flux:heading>
+                    <flux:text>{{ __('Every date in this file could be read either way. We start with the order your organization’s country uses.') }}</flux:text>
+                    <flux:radio.group wire:model="mapping.dateFormat">
+                        @foreach ($this->dateOrderChoices as $format => $choice)
+                            <flux:radio
+                                :value="$format"
+                                :label="$choice['dayFirst'] ? __('Day first: :written is :date', ['written' => $choice['written'], 'date' => $choice['date']]) : __('Month first: :written is :date', ['written' => $choice['written'], 'date' => $choice['date']])"
+                                data-test="date-order-{{ $choice['dayFirst'] ? 'day' : 'month' }}-first"
+                            />
+                        @endforeach
+                    </flux:radio.group>
+                </div>
+            @endif
 
             @if (($mapping['amountMode'] ?? 'single') === 'single' && ($import->parse_meta['confirm_card_sign'] ?? false))
                 @php $sampleRows = array_slice($import->parse_meta['sample_rows'] ?? [], 0, 5); @endphp
@@ -1366,6 +1476,22 @@ new #[Title('Import statement')] class extends Component {
             $dupes = $lines->where('match_status', \App\Enums\StatementLineMatchStatus::Duplicate)->count();
             $suggestedCount = $lines->filter(fn ($l) => $l->hasUnconfirmedSuggestion())->count();
         @endphp
+
+        <x-statement-unread-rows :meta="$import->parse_meta ?? []" class="mb-4">
+            {{ __('They are not in the list below and will not be imported. Correct them in the file and import it again, or record them by hand.') }}
+        </x-statement-unread-rows>
+
+        @if ($assumedOrder = \App\Services\Banking\Import\Support\StatementDateParser::numericOrder((string) ($import->parse_meta['date_order_assumed'] ?? '')))
+            <flux:callout variant="warning" icon="calendar" class="mb-4" data-test="date-order-assumed">
+                <flux:callout.heading>{{ __('Check the dates') }}</flux:callout.heading>
+                <flux:callout.text>
+                    {{ $assumedOrder === 'dmy'
+                        ? __('Every date in this PDF could be read either way. We read them day first, the order your organization’s country uses.')
+                        : __('Every date in this PDF could be read either way. We read them month first, the order your organization’s country uses.') }}
+                    {{ __('If they are wrong, discard this import and upload a CSV export instead, where you can choose.') }}
+                </flux:callout.text>
+            </flux:callout>
+        @endif
 
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted p-3 text-sm">
             <div>
