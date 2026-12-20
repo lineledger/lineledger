@@ -27,7 +27,7 @@ trait PostsNothingOwed
     /**
      * Refuse a sale with nothing on it, or with a total below zero. On one that
      * comes to 0.00 a line counts once it says something: an item, a
-     * description or an amount. The blank line a new form starts with doesn't,
+     * description or a price, even one discounted to nothing. The blank line a new form starts with doesn't,
      * nor does a Subtotal or Payment line, which sells nothing by itself.
      *
      * @throws PostingValidationException
@@ -47,7 +47,7 @@ trait PostsNothingOwed
         }
 
         $sold = $sale->lines->contains(fn (InvoiceLine|SalesReceiptLine $line): bool => $line->line_type->postsIncome()
-            && ($line->item_id !== null || filled($line->description) || (int) $line->line_subtotal_cents !== 0));
+            && ($line->item_id !== null || filled($line->description) || (int) $line->unit_price_cents !== 0 || (int) $line->line_subtotal_cents !== 0));
 
         if (! $sold) {
             throw PostingValidationException::zeroTotal(__('There is nothing to post: add at least one line with an item, a description or an amount.'));
