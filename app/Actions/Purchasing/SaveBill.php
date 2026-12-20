@@ -71,9 +71,9 @@ final class SaveBill
 
     /**
      * @param  array<string, mixed>  $data
-     * @param  ?Model  $madeFrom  the document a new one is made from, whose line amounts it keeps ({@see KeptLineAmounts})
+     * @param  Model|KeptLineAmounts|null  $madeFrom  the document a new one is made from, whose line amounts it keeps, or what it takes of a purchase order
      */
-    public function handle(array $data, ?Bill $bill = null, ?Model $madeFrom = null): Bill
+    public function handle(array $data, ?Bill $bill = null, Model|KeptLineAmounts|null $madeFrom = null): Bill
     {
         return DB::transaction(function () use ($data, $bill, $madeFrom): Bill {
             $company = app('current_company');
@@ -167,7 +167,7 @@ final class SaveBill
                     0,
                     null,
                     $secondaryTaxCode,
-                    kept: $kept,
+                    kept: $kept->forOrderLine($line['purchase_order_line_id'] ?? null),
                 );
 
                 // A tax amount only means something against a tax code: with no

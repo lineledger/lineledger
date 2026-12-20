@@ -80,9 +80,9 @@ final class SaveInvoice
 
     /**
      * @param  array<string, mixed>  $data
-     * @param  ?Model  $madeFrom  the estimate or sales order a new invoice is made from: it comes to what that quoted
+     * @param  Model|KeptLineAmounts|null  $madeFrom  the estimate a new invoice is made from, or what it takes of a sales order: it comes to what that quoted
      */
-    public function handle(array $data, ?Invoice $invoice = null, ?Model $madeFrom = null): Invoice
+    public function handle(array $data, ?Invoice $invoice = null, Model|KeptLineAmounts|null $madeFrom = null): Invoice
     {
         return DB::transaction(function () use ($data, $invoice, $madeFrom): Invoice {
             $company = app('current_company');

@@ -6,6 +6,7 @@ use App\Actions\Purchasing\FulfillPurchaseOrder;
 use App\Concerns\RefusesRouteBinding;
 use App\Enums\BillStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -84,15 +85,23 @@ class PurchaseOrderLine extends Model
     public function qtyBilled(): float
     {
         if ($this->relationLoaded('billLines')) {
-            return (float) $this->billLines
-                ->filter(fn (BillLine $line): bool => $line->bill !== null
-                    && $line->bill->status !== BillStatus::Void)
-                ->sum(fn (BillLine $line): float => (float) $line->quantity);
+            return (float) $this->countedBillLines()->sum(fn (BillLine $line): float => (float) $line->quantity);
         }
 
         return (float) $this->billLines()
             ->whereHas('bill', fn ($query) => $query->where('status', '!=', BillStatus::Void->value))
             ->sum('quantity');
+    }
+
+    /**
+     * The bill lines that count toward this line: those of bills not voided.
+     *
+     * @return Collection<int, BillLine>
+     */
+    public function countedBillLines(): Collection
+    {
+        return $this->billLines->filter(fn (BillLine $line): bool => $line->bill !== null
+            && $line->bill->status !== BillStatus::Void)->values();
     }
 
     /**

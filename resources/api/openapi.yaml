@@ -338,7 +338,7 @@ paths:
       operationId: fulfillSalesOrder
       tags: [Sales]
       summary: Invoice requested quantities (partial fulfillment)
-      description: "Creates a draft invoice for the requested quantities and returns it."
+      description: "Creates a draft invoice for the requested quantities and returns it. Its lines have the order's prices, discounts, tax codes, service dates, classes and locations. The invoices of a fully invoiced order come to exactly the order's `total_cents`: to make the parts add up, a line's amount or tax can be a cent or two off what its quantity, price and rate round to."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }

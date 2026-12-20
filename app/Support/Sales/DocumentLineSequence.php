@@ -45,6 +45,7 @@ final class DocumentLineSequence
      *   tax_override_cents, secondary_tax_override_cents:  ?int (Standard and Discount: the
      *                        tax for that tax code as stated, in place of the computed amount)
      *   line_discount_cents, line_discount_pct, line_markup_cents, line_markup_pct (Standard only)
+     *   order_line_id:       ?int, the sales order line it invoices, where the caller knows it
      *
      * Each output line (same keys as TaxCalculator::line, plus):
      *   line_type:         DocumentLineType
@@ -88,6 +89,11 @@ final class DocumentLineSequence
                     $amount = $pct !== null
                         ? self::percentOf($previousAmount ?? 0, $pct)
                         : abs((int) ($line['unit_price_cents'] ?? 0));
+                    // A percentage of part of an order takes its part of the order's discount.
+                    $part = $pct !== null && ! $pricesIncludeTax
+                        ? $kept?->forOrderLine($line['order_line_id'] ?? null)->part('1', 0, $pct, null, 0, $taxCode, $secondary)
+                        : null;
+                    $amount = -($part?->amount(-$amount, $previousAmount ?? 0) ?? -$amount);
 
                     $totals = $calculator->line(
                         '1',
@@ -98,6 +104,7 @@ final class DocumentLineSequence
                         taxOverrideCents: $taxOverride,
                         secondaryTaxOverrideCents: $secondaryTaxOverride,
                     );
+                    $totals = $part?->withTax($totals, $taxOverride !== null, $secondaryTaxOverride !== null) ?? $totals;
                     $row = [
                         'line_type' => $type,
                         'quantity' => '1',
@@ -129,7 +136,7 @@ final class DocumentLineSequence
                         $pricesIncludeTax,
                         $taxOverride,
                         $secondaryTaxOverride,
-                        $kept,
+                        $kept?->forOrderLine($line['order_line_id'] ?? null),
                     );
                     $row = [
                         'line_type' => $type,

@@ -62,7 +62,8 @@ class TaxCalculator
      * With $pricesIncludeTax the returned total_cents is exactly the amount
      * after markup and discount, and subtotal_cents is that less the two taxes.
      *
-     * $kept is what a document being saved again keeps of its old amounts.
+     * $kept is what a document being saved again keeps of its old amounts, and what a
+     * line made from part of an order takes of the order's.
      *
      * @return array{subtotal_cents: int, tax_cents: int, secondary_tax_cents: int, total_cents: int, discount_cents: int, markup_cents: int}
      *
@@ -88,6 +89,11 @@ class TaxCalculator
 
         $gross = $kept?->cents($quantity, $unitPriceCents) ?? LineAmount::cents($quantity, $unitPriceCents);
 
+        $part = $pricesIncludeTax || $markupCents !== 0 || (float) $markupPct !== 0.0
+            ? null
+            : $kept?->part($quantity, $unitPriceCents, null, $discountPct, $discountCents, $taxCode, $secondaryTaxCode);
+        $gross = $part?->amount($gross, LineAmount::scaledQuantity($quantity)) ?? $gross;
+
         $markup = $markupPct !== null && $markupPct !== ''
             ? (int) round($gross * ((float) $markupPct) / 100)
             : $markupCents;
@@ -95,16 +101,20 @@ class TaxCalculator
 
         $base = $gross + $markup;
 
-        $discount = $discountPct !== null && $discountPct !== ''
-            ? (int) round($base * ((float) $discountPct) / 100)
-            : $discountCents;
+        $discount = $discountCents;
+
+        if ($discountPct !== null && $discountPct !== '') {
+            $discount = (int) round($base * ((float) $discountPct) / 100);
+            $discount = $part?->discount($discount, $base) ?? $discount;
+        }
+
         $discount = max(0, min($discount, $base));
 
         $subtotal = $base - $discount;
 
         $tax = $this->taxOn($subtotal, $taxCode, $secondaryTaxCode, $pricesIncludeTax, $taxOverrideCents, $secondaryTaxOverrideCents);
 
-        return [
+        $row = [
             'subtotal_cents' => $tax['net_cents'],
             'tax_cents' => $tax['tax_cents'],
             'secondary_tax_cents' => $tax['secondary_tax_cents'],
@@ -112,6 +122,8 @@ class TaxCalculator
             'discount_cents' => $discount,
             'markup_cents' => $markup,
         ];
+
+        return $part?->withTax($row, $taxOverrideCents !== null, $secondaryTaxOverrideCents !== null) ?? $row;
     }
 
     /**
