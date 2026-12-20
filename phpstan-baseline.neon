@@ -1640,12 +1640,6 @@ parameters:
 			path: app/Services/Posting/ChequePoster.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\CreditMemo\:\:\$fx_rate\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
 			message: '#^Strict comparison using \!\=\= between int\<0, max\> and null will always evaluate to true\.$#'
 			identifier: notIdentical.alwaysTrue
 			count: 1

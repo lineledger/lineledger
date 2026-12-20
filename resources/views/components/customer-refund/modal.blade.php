@@ -1,7 +1,9 @@
 {{--
     The "Refund to client" dialog, shared by the credit memo, invoice and payment
     pages. The page's IssuesCustomerRefunds trait owns the wire:model properties
-    and the submitRefund action; this only lays them out.
+    and the submitRefund action; this only lays them out. For a credit in a
+    foreign currency, pass its currency: the amount and the accounts are then
+    labelled with one, and a card refund shows the slot (the Exchange rate box).
 --}}
 @props([
     'contactName',
@@ -13,6 +15,9 @@
     'sourceOptions' => [],
     // The selected source was paid through Stripe: the refund is only recorded here.
     'stripeSource' => false,
+    // The credit's currency when it is a foreign one, and the home currency.
+    'currency' => null,
+    'home' => null,
 ])
 
 <flux:modal wire:model.self="showRefundModal" class="md:w-[32rem]">
@@ -36,8 +41,13 @@
         </flux:radio.group>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <flux:input wire:model="refundAmount" :label="__('Amount')" class="text-right" data-test="refund-amount-input" />
-            <flux:input type="date" wire:model="refundDate" :label="__('Date')" />
+            @if ($currency !== null)
+                <flux:input wire:model.live.blur="refundAmount" :label="__('Amount (:currency)', ['currency' => $currency])" class="text-right" data-test="refund-amount-input" />
+                <flux:input type="date" wire:model.live="refundDate" :label="__('Date')" />
+            @else
+                <flux:input wire:model="refundAmount" :label="__('Amount')" class="text-right" data-test="refund-amount-input" />
+                <flux:input type="date" wire:model="refundDate" :label="__('Date')" />
+            @endif
         </div>
 
         @if ($method === 'cheque')
@@ -46,11 +56,15 @@
                     <flux:select.option :value="$opt->id">{{ $opt->code }} — {{ $opt->displayName() }}</flux:select.option>
                 @endforeach
             </flux:select>
-            <flux:text class="text-sm text-muted-foreground">{{ __('A draft cheque is created (debits Accounts Receivable, credits the bank). Review and post it to print.') }}</flux:text>
+            @if ($currency !== null && $bankAccounts->isEmpty())
+                <flux:text class="text-sm text-muted-foreground" data-test="refund-no-currency-bank">{{ __('This credit memo is in :currency, and there is no bank account in :currency to draw a cheque on. Add one, or refund it by card from a bank account in :home.', ['currency' => $currency, 'home' => $home]) }}</flux:text>
+            @else
+                <flux:text class="text-sm text-muted-foreground">{{ __('A draft cheque is created (debits Accounts Receivable, credits the bank). Review and post it to print.') }}</flux:text>
+            @endif
         @else
             <flux:select wire:model="refundDepositToAccountId" :label="__('Refund from')" data-test="refund-deposit-select">
                 @foreach ($depositAccounts as $opt)
-                    <flux:select.option :value="$opt->id">{{ $opt->code }} — {{ $opt->displayName() }}</flux:select.option>
+                    <flux:select.option :value="$opt->id">{{ $opt->code }} — {{ $opt->displayName() }}{{ $currency !== null ? ' ('.($opt->currency_code ?? $home).')' : '' }}</flux:select.option>
                 @endforeach
             </flux:select>
             <flux:select wire:model="refundPaymentMethodId" :label="__('Payment method')">
@@ -60,7 +74,12 @@
                 @endforeach
             </flux:select>
             <flux:input wire:model="refundReference" :label="__('Reference (optional)')" />
-            <flux:text class="text-sm text-muted-foreground">{{ __('Records a negative receipt to Undeposited Funds. Deposit it with your other card receipts, or on its own deposit if there are none.') }}</flux:text>
+            @if ($currency !== null)
+                {{ $slot }}
+                <flux:text class="text-sm text-muted-foreground">{{ __('Records a negative receipt straight from the bank account. Any difference from the credit memo’s own rate goes to Exchange Gain or Loss.') }}</flux:text>
+            @else
+                <flux:text class="text-sm text-muted-foreground">{{ __('Records a negative receipt to Undeposited Funds. Deposit it with your other card receipts, or on its own deposit if there are none.') }}</flux:text>
+            @endif
         @endif
 
         @if ($stripeSource)

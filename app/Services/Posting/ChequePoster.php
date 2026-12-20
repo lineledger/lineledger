@@ -13,6 +13,7 @@ use App\Models\Account;
 use App\Models\Cheque;
 use App\Models\ChequeLine;
 use App\Models\Contact;
+use App\Models\CreditMemo;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Services\Audit\AccountingAuditRecorder;
@@ -52,6 +53,8 @@ class ChequePoster
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected CustomerRefundGuard $refundGuard,
         protected InvoiceReconciler $invoiceReconciler,
+        protected RefundedCredit $refundedCredit,
+        protected ControlAccountResolver $controlAccounts,
     ) {}
 
     public function post(Cheque $cheque): JournalEntry
@@ -301,7 +304,9 @@ class ChequePoster
      * Write the expense + recoverable-tax debits and the bank credit. The cheque's
      * currency is its bank account's currency: a foreign bank converts every leg to
      * home cents at the cheque-date rate and carries the foreign amount as a memo,
-     * with any rounding plugged onto the largest debit leg.
+     * with any rounding plugged onto the largest debit leg. A refund of a
+     * foreign-currency credit memo takes the receivable off at the credit memo's
+     * own rate, and the difference is the realized exchange gain or loss.
      */
     protected function buildChequeLines(Cheque $cheque, JournalEntry $entry): void
     {
@@ -333,9 +338,13 @@ class ChequePoster
 
         $this->applyRoundingPlug($legs, $bankHome);
 
+        // Leg index => the rate it converts at, where that isn't the cheque's own.
+        $refundedMemo = $isForeign ? $this->refundedCredit->foreignMemo($cheque) : null;
+        $legRates = $refundedMemo !== null ? $this->clearRefundedCredit($cheque, $refundedMemo, $legs) : [];
+
         $order = 0;
 
-        foreach ($legs as $leg) {
+        foreach ($legs as $index => $leg) {
             $entry->lines()->create([
                 'account_id' => $leg['account_id'],
                 'debit_cents' => $leg['home'],
@@ -345,7 +354,7 @@ class ChequePoster
                 'line_order' => $order++,
                 'class_id' => $leg['class_id'],
                 'location_id' => $leg['location_id'],
-                ...Currency::lineMemo($currency, $rate, $leg['foreign'], 0),
+                ...Currency::lineMemo($currency, $legRates[$index] ?? $rate, $leg['foreign'], 0),
             ]);
         }
 
@@ -359,9 +368,64 @@ class ChequePoster
             ...Currency::lineMemo($currency, $rate, 0, $totalForeign),
         ]);
 
+        // What a refund paid out beyond the credit it cleared: a debit is a loss,
+        // a credit a gain. The plug has balanced every other cheque.
+        $residual = $refundedMemo !== null ? $bankHome - array_sum(array_column($legs, 'home')) : 0;
+
+        if ($residual !== 0) {
+            $entry->lines()->create([
+                'account_id' => $this->exchangeGainLossAccountId($cheque),
+                'debit_cents' => max($residual, 0),
+                'credit_cents' => max(-$residual, 0),
+                'memo' => 'Realized exchange '.($residual < 0 ? 'gain' : 'loss'),
+                'line_order' => $order++,
+            ]);
+        }
+
         if ($isForeign) {
             $cheque->forceFill(['fx_rate' => $rate, 'home_amount_cents' => $bankHome])->save();
         }
+    }
+
+    /**
+     * Bring a refund's receivable legs to what they take off the credit memo's
+     * own credit, at its rate ({@see RefundedCredit}). Returns the rate of each
+     * leg changed, by its index.
+     *
+     * @param  list<array{account_id: int, class_id: ?int, location_id: ?int, contact_id: ?int, foreign: int, home: int, memo: ?string}>  $legs
+     * @return array<int, string>
+     */
+    protected function clearRefundedCredit(Cheque $cheque, CreditMemo $memo, array &$legs): array
+    {
+        $ar = $this->controlAccounts->resolve($cheque->company, AccountSubtype::AccountsReceivable, $memo->currency_code);
+
+        $receivable = array_filter(
+            $legs,
+            fn (array $leg): bool => $leg['account_id'] === (int) $ar->id && $leg['contact_id'] === (int) $memo->contact_id,
+        );
+
+        $cleared = $this->refundedCredit->homeCents($memo, $cheque, (int) $ar->id, array_column($receivable, 'foreign'));
+        $rates = [];
+
+        foreach (array_keys($receivable) as $position => $index) {
+            $leg = $legs[$index];
+            $leg['home'] = $cleared[$position];
+            $legs[$index] = $leg;
+            $rates[$index] = (string) $memo->fx_rate;
+        }
+
+        return $rates;
+    }
+
+    protected function exchangeGainLossAccountId(Cheque $cheque): int
+    {
+        $accountId = $cheque->company->exchange_gain_loss_account_id;
+
+        if ($accountId === null) {
+            throw new RuntimeException("Company {$cheque->company_id} has no Exchange Gain/Loss account; enable a foreign currency first.");
+        }
+
+        return (int) $accountId;
     }
 
     /**

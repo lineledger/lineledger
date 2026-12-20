@@ -52,6 +52,7 @@ class ReceiptPoster
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected DepositedReceipts $depositedReceipts,
         protected ReceiptRowLocks $locks,
+        protected RefundedCredit $refundedCredit,
     ) {}
 
     public function post(CustomerReceipt $receipt): JournalEntry
@@ -842,7 +843,9 @@ class ReceiptPoster
      * Deposit debits the home value received at the receipt rate (with the
      * foreign memo when the deposit account is in the receipt's currency); AR is
      * credited per application at each invoice's locked rate (plus the unapplied
-     * remainder at the receipt rate). The home-cents residual balances to
+     * remainder at the receipt rate). A refund of a credit memo debits AR at the
+     * credit memo's locked rate instead, since that is what the credit was
+     * booked at ({@see RefundedCredit}). The home-cents residual balances to
      * Exchange Gain/Loss.
      */
     protected function buildForeignReceiptLines(JournalEntry $entry, CustomerReceipt $receipt, Account $arAccount): void
@@ -894,12 +897,17 @@ class ReceiptPoster
             ]);
         }
 
-        // Unapplied remainder (on-account credit, or the whole of a refund) at the
-        // receipt rate. Signed so refunds (negative) debit AR.
+        // Unapplied remainder: on-account credit at the receipt rate, or the whole
+        // of a refund at the rate of the credit memo it pays back. Signed so
+        // refunds (negative) debit AR.
         $remainderForeign = $amount - $appliedForeign;
 
         if ($remainderForeign !== 0) {
-            $home = Currency::toHomeCents($remainderForeign, $ratePay);
+            $memo = $this->refundedCredit->foreignMemo($receipt);
+            $arRate = $memo !== null ? (string) $memo->fx_rate : $ratePay;
+            $home = $memo !== null
+                ? -$this->refundedCredit->homeCents($memo, $receipt, (int) $arAccount->id, [-$remainderForeign])[0]
+                : Currency::toHomeCents($remainderForeign, $ratePay);
             $arNetCreditHome += $home;
 
             $entry->lines()->create([
@@ -909,7 +917,7 @@ class ReceiptPoster
                 'memo' => 'AR — '.$receipt->contact->display_name,
                 'contact_id' => $receipt->contact_id,
                 'line_order' => $order++,
-                ...Currency::lineMemo($currency, $ratePay, max(-$remainderForeign, 0), max($remainderForeign, 0)),
+                ...Currency::lineMemo($currency, $arRate, max(-$remainderForeign, 0), max($remainderForeign, 0)),
             ]);
         }
 

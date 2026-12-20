@@ -206,6 +206,11 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
             {{ __('A cheque line coded to a control account — Accounts Receivable (USD) when you refund a US customer’s credit balance, say — asks for the customer or vendor whose balance it settles, prefilled from the payee when the payee holds that role, and it carries no sales tax, because the balance already includes the tax the original invoice or bill recorded. The name is required when you post, not when you save a draft.') }}
         </x-docs.callout>
 
+        <flux:heading size="md" class="mt-6">{{ __('Refund a foreign credit memo') }}</flux:heading>
+        <flux:text>
+            {{ __('Refund to client on a foreign credit memo pays the credit back in the credit memo’s own currency. By cheque, the draft is drawn on a bank account in that currency and opens with its own Exchange rate box. By credit card, choose a bank account in that currency or in your home currency and check the Exchange rate: type the rate your bank used if it differs. Undeposited Funds is not offered, because a deposit only takes home-currency receipts. The receivable is cleared at the rate the credit memo was booked at, and the difference lands in Exchange Gain or Loss.') }}
+        </flux:text>
+
         <flux:heading size="md" class="mt-6">{{ __('Use your bank’s rate on a payment') }}</flux:heading>
         <flux:text>
             {{ __('Your bank seldom converts at the published rate. Receive payment and Pay bills show an Exchange rate box whenever the customer or vendor is in a foreign currency. It comes filled in with the rate on file for the payment date, and the note beside it says where that rate came from — fetched automatically, or entered by hand in Settings — and what the payment is worth in your home currency at the rate in the box.') }}
@@ -241,6 +246,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
 
         <flux:text>
             {{ __('Some rates can’t change because other entries depend on them. Payments applied to an invoice or bill clear it at its rate, so while posted payments are applied, its box is read-only and says why: remove the invoice or bill from those payments first. A sales receipt or customer payment held in a deposit is read-only the same way until you take it off the deposit.') }}
+            {{ __('So is a credit memo’s rate while a posted refund has paid some of it back.') }}
         </flux:text>
 
         <flux:text>
