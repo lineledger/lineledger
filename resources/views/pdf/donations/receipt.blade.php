@@ -36,6 +36,9 @@
     </div>
 
     <div class="row"><span class="label">Receipt number:</span> {{ $receipt->receipt_no }}</div>
+    @if ($receipt->reissuedFrom)
+        <div class="row">This receipt cancels and replaces receipt number {{ $receipt->reissuedFrom->receipt_no }}.</div>
+    @endif
     <div class="row"><span class="label">Date receipt issued:</span> {{ $receipt->issued_date?->toDateString() ?? '—' }}</div>
     @if ($receipt->is_consolidated)
         <div class="row"><span class="label">Gifts received in:</span> {{ $receipt->consolidation_year }}</div>

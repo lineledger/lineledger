@@ -5,6 +5,7 @@ use App\Enums\DonationReceiptStatus;
 use App\Models\Company;
 use App\Models\DonationReceipt;
 use App\Services\Charity\DonationReceiptIssuer;
+use App\Services\Charity\DonationReceiptPdfRenderer;
 use Livewire\Livewire;
 
 /*
@@ -94,4 +95,15 @@ it('leaves an issued receipt as it is, and says to check it', function () {
         ->assertSee('so it may state too much');
 
     expect($receipt->fresh()->eligible_amount_cents)->toBe(25000);
+});
+
+it('prints the number of the receipt a replacement replaces', function () {
+    $original = receiptAdvantageCheckReceipt(0, null, DonationReceiptStatus::Issued);
+    $replacement = app(DonationReceiptIssuer::class)->reissue($original);
+    app(DonationReceiptIssuer::class)->issue($replacement);
+
+    $print = fn (DonationReceipt $receipt): string => view('pdf.donations.receipt', app(DonationReceiptPdfRenderer::class)->data($this->company, $receipt->fresh()))->render();
+
+    expect($print($replacement))->toContain('This receipt cancels and replaces receipt number '.$original->receipt_no)
+        ->and($print($original))->toContain('CANCELLED')->not->toContain('cancels and replaces');
 });
