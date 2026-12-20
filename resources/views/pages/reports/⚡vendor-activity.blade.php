@@ -11,6 +11,7 @@ use App\Services\Reporting\CsvExporter;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\VendorActivityBuilder;
 use App\Services\Reporting\XlsxExporter;
+use App\Support\Translation\StatusCopy;
 use Carbon\CarbonImmutable;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
