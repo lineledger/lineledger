@@ -8,10 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // The row an API write locks for as long as it runs, so that an
-        // organization's API writes take turns (OrganizationWriteLock). One per
-        // organization, made by its first API write. None are made here: new and
-        // restored organizations need that path anyway, and most never use the API.
+        // The row a write locks for as long as it runs, so that an organization's
+        // writes take turns: the API's (OrganizationWriteLock) and the web app's
+        // (OrganizationTurn). One per organization, made by its first write. None
+        // are made here: new and restored organizations need that path anyway.
         //
         // Nothing else may lock these rows, so no foreign key may point here: an
         // insert that refers to a row takes a shared lock on it. The key out to

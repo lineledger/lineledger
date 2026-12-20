@@ -34,9 +34,9 @@ use Throwable;
  * shared lock on it, so a long import in the web app would hold up the API, and
  * an API write would hold up that import. No foreign key may point to
  * `api_write_locks`, or the same happens here. The row is made the first time an
- * organization writes over the API, before any transaction of the request and in
- * a statement of its own, so that nothing the insert locked is still locked
- * while the request runs ({@see self::makeRow()}).
+ * organization writes, before any transaction and in a statement of its own, so
+ * that nothing the insert locked is still locked while the write runs
+ * ({@see self::makeRow()}).
  *
  * It has to be the FIRST statement. In the order locks are taken in, it comes
  * before everything else, the receipt rows ({@see ReceiptRowLocks}) included: a
@@ -47,8 +47,8 @@ use Throwable;
  * It is taken as the transaction begins, whoever opens it (posting(), the
  * transaction around a create, TransactionDeleter, DeleteListRecord), rather
  * than by each of them: those two check the edit lock first and are shared with
- * the web app. A write in no transaction at all
- * isn't covered, so an API write always has one (ApiController::writing()).
+ * the web app. A write in no transaction at all isn't covered, so an API write
+ * always has one (ApiController::writing()).
  *
  * The request's own record was read before the wait, and whoever was ahead may
  * have posted, voided or changed it. The controller has decided things by it

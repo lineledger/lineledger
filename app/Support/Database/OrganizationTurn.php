@@ -40,7 +40,8 @@ use WeakMap;
  * being calculated. It neither waits for a save nor makes one wait, and can
  * still collide with one, as it always could. Nobody waits longer than
  * WAIT_SECONDS either, so that a save stuck behind such work can't hold up the
- * others: after that a save goes ahead without its turn.
+ * others: after that a save goes ahead without its turn, as every save did
+ * before there were any.
  *
  * An API request has its own rules on the same row (it waits for as long as it
  * takes, and then checks the record in its URL), so this leaves one alone.
@@ -49,11 +50,18 @@ final class OrganizationTurn
 {
     use DetectsConcurrencyErrors;
 
-    /** The longest a save waits for its turn. One ahead of it takes a fraction of a second. */
+    /**
+     * The longest one request waits for its turns, all together: some forms save
+     * in one transaction and post in another. A save ahead of it takes a
+     * fraction of a second.
+     */
     public const int WAIT_SECONDS = 3;
 
     /** How many aside() calls are in progress. */
     private int $aside = 0;
+
+    /** How long this request has waited for its turns so far, in seconds. */
+    private float $waited = 0;
 
     /** @var list<Closure(): void> run once the next outermost transaction has its turn */
     private array $checks = [];
@@ -182,9 +190,14 @@ final class OrganizationTurn
             return;
         }
 
+        if (($left = (int) ceil(self::WAIT_SECONDS - $this->waited)) < 1) {
+            return;
+        }
+
         // Nothing but a session setting limits how long one statement waits.
         $usual = (int) $connection->scalar('select @@session.innodb_lock_wait_timeout');
-        $connection->statement('set session innodb_lock_wait_timeout = '.min($usual, self::WAIT_SECONDS));
+        $connection->statement('set session innodb_lock_wait_timeout = '.min($usual, $left));
+        $began = hrtime(true);
 
         try {
             $row->clone()->lockForUpdate()->value('company_id');
@@ -202,6 +215,7 @@ final class OrganizationTurn
                 $pdo->beginTransaction();
             }
         } finally {
+            $this->waited += (hrtime(true) - $began) / 1e9;
             $connection->statement('set session innodb_lock_wait_timeout = '.$usual);
         }
     }
