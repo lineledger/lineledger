@@ -180,14 +180,17 @@ it('refuses a markup or an invoice discount sent as an amount with no percentage
     expect(Invoice::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
 });
 
-it('counts a line\'s discount when it checks that an invoice nets above zero', function () {
+it('counts a line\'s discount when it checks that an invoice isn\'t below zero', function () {
     $this->postJson('/api/v1/invoices', [
         'contact_id' => $this->customer->id,
         'invoice_date' => '2026-05-20',
-        'lines' => [['description' => 'Free of charge', 'quantity' => '1', 'unit_price_cents' => 5000, 'line_discount_pct' => '100', 'account_id' => $this->income->id]],
+        'lines' => [
+            ['description' => 'Free of charge', 'quantity' => '1', 'unit_price_cents' => 5000, 'line_discount_pct' => '100', 'account_id' => $this->income->id],
+            ['description' => 'Coupon', 'quantity' => '1', 'unit_price_cents' => -100, 'account_id' => $this->income->id],
+        ],
     ], $this->h)
         ->assertStatus(422)
-        ->assertJsonValidationErrors(['lines' => 'The invoice total must be greater than zero. Use a credit memo for a net credit.']);
+        ->assertJsonValidationErrors(['lines' => 'The invoice total can\'t be below zero. Use a credit memo for a net credit.']);
 
     expect(Invoice::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
 });
