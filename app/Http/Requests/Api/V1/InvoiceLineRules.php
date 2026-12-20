@@ -21,14 +21,54 @@ use Illuminate\Validation\ValidationException;
 final class InvoiceLineRules
 {
     /**
-     * Refuse an item line sent without a price when its item has none either: a
-     * client that left the price out would give the goods away. A price of 0
-     * says so on purpose. Subtotal, Discount and Payment lines aren't priced
-     * this way.
+     * Refuse lines that come to less than zero with their tax, and lines that
+     * come to 0.00 because an item's price is missing. Only a negative line can
+     * take them below zero, so without one the tax isn't needed; with one it is
+     * worked out as the Action will, because the tax on either side can tip the
+     * total (a gift card taken off after tax, a taxed coupon beside an exempt
+     * sale).
      *
      * @param  array<int, mixed>  $lines
      */
-    public static function validatePricesKnown(Validator $validator, array $lines): void
+    public static function validateTotal(Validator $validator, array $lines, SalesDocumentKind $kind, bool $pricesIncludeTax, string $belowZero): void
+    {
+        // A malformed line already has a precise field error; don't stack a
+        // misleading total error on top of it.
+        if ($validator->errors()->hasAny(['lines', 'lines.*'])) {
+            return;
+        }
+
+        $withMarkup = $kind === SalesDocumentKind::Invoice;
+        $subtotals = self::subtotals($lines, $withMarkup);
+        $total = array_sum($subtotals);
+
+        if (min([0, ...$subtotals]) < 0) {
+            try {
+                $rows = app(SalesLineBuilder::class)->build($lines, $kind, $withMarkup, pricesIncludeTax: $pricesIncludeTax);
+            } catch (ValidationException) {
+                return; // The Action refuses the same line, naming the field.
+            }
+
+            $total = (int) array_sum(array_column($rows, 'line_total_cents'));
+        }
+
+        if ($total < 0) {
+            $validator->errors()->add('lines', $belowZero);
+        } elseif ($total === 0) {
+            self::refuseMissingPrices($validator, $lines);
+        }
+    }
+
+    /**
+     * On a sale that comes to 0.00, refuse an item line sent without a price
+     * when its item has none either: a client that left the price out would give
+     * the goods away. A price of 0 says so on purpose. Beside lines that come to
+     * something it stays a line of 0.00. Subtotal, Discount and Payment lines
+     * aren't priced this way.
+     *
+     * @param  array<int, mixed>  $lines
+     */
+    private static function refuseMissingPrices(Validator $validator, array $lines): void
     {
         $items = self::items($lines);
 
@@ -44,40 +84,6 @@ final class InvoiceLineRules
                     'This item has no default price, so send unit_price_cents. Send 0 to give it away.',
                 );
             }
-        }
-    }
-
-    /**
-     * Refuse lines that come to less than zero with their tax. Only a line that
-     * is negative can take them there, so without one the tax isn't needed;
-     * with one it is worked out as the Action will, because the tax on either
-     * side can tip the total (a gift card taken off after tax, a taxed coupon
-     * beside an exempt sale).
-     *
-     * @param  array<int, mixed>  $lines
-     */
-    public static function validateTotalNotBelowZero(Validator $validator, array $lines, SalesDocumentKind $kind, bool $pricesIncludeTax, string $message): void
-    {
-        // A malformed line already has a precise field error; don't stack a
-        // misleading total error on top of it.
-        if ($validator->errors()->hasAny(['lines', 'lines.*'])) {
-            return;
-        }
-
-        $withMarkup = $kind === SalesDocumentKind::Invoice;
-
-        if (min([0, ...self::subtotals($lines, $withMarkup)]) === 0) {
-            return;
-        }
-
-        try {
-            $rows = app(SalesLineBuilder::class)->build($lines, $kind, $withMarkup, pricesIncludeTax: $pricesIncludeTax);
-        } catch (ValidationException) {
-            return; // The Action refuses the same line, naming the field.
-        }
-
-        if ((int) array_sum(array_column($rows, 'line_total_cents')) < 0) {
-            $validator->errors()->add('lines', $message);
         }
     }
 

@@ -195,7 +195,7 @@ it('counts a line\'s discount when it checks that an invoice isn\'t below zero',
     expect(Invoice::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
 });
 
-it('asks for the price of an item that has none, and gives it away only when told to', function (string $resource) {
+it('asks for the price of an item that has none when the sale would come to 0.00, and gives it away only when told to', function (string $resource) {
     app()->instance('current_company', $this->company);
     $items = fn (int $price): Item => Item::factory()->create(['income_account_id' => $this->income->id, 'default_price_cents' => $price]);
     [$unpriced, $priced] = [$items(0), $items(1500)];
@@ -209,8 +209,13 @@ it('asks for the price of an item that has none, and gives it away only when tol
 
     $send(['item_id' => $unpriced->id, 'quantity' => '3'])
         ->assertStatus(422)->assertJsonValidationErrors(['lines.0.unit_price_cents' => $message]);
-    $send(['item_id' => $priced->id, 'quantity' => '1'], ['item_id' => $unpriced->id, 'quantity' => '3', 'unit_price_cents' => null])
-        ->assertStatus(422)->assertJsonValidationErrors(['lines.1.unit_price_cents' => $message]);
+    // A coupon takes the rest of the sale to 0.00: the price is still missing.
+    $send(['item_id' => $priced->id, 'quantity' => '1'], ['description' => 'Coupon', 'account_id' => $this->income->id, 'quantity' => '1', 'unit_price_cents' => -1500], ['item_id' => $unpriced->id, 'quantity' => '3', 'unit_price_cents' => null])
+        ->assertStatus(422)->assertJsonValidationErrors(['lines.2.unit_price_cents' => $message])->assertJsonMissingValidationErrors(['lines.0.unit_price_cents', 'lines.1.unit_price_cents']);
+
+    // Beside lines that come to something, it is a line of 0.00, as it always was.
+    $send(['item_id' => $priced->id, 'quantity' => '1'], ['item_id' => $unpriced->id, 'quantity' => '3'])
+        ->assertCreated()->assertJsonPath('data.total_cents', 1500)->assertJsonPath('data.lines.1.unit_price_cents', 0);
 
     $id = $send(['item_id' => $unpriced->id, 'quantity' => '3', 'unit_price_cents' => 0])->assertCreated()->assertJsonPath('data.total_cents', 0)->json('data.id');
     $send(['item_id' => $priced->id, 'quantity' => '2'])->assertCreated()->assertJsonPath('data.total_cents', 3000);

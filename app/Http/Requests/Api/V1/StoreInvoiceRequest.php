@@ -94,8 +94,7 @@ class StoreInvoiceRequest extends FormRequest
                     );
                 }
             },
-            fn (Validator $validator) => InvoiceLineRules::validatePricesKnown($validator, (array) $this->input('lines', [])),
-            fn (Validator $validator) => InvoiceLineRules::validateTotalNotBelowZero(
+            fn (Validator $validator) => InvoiceLineRules::validateTotal(
                 $validator,
                 (array) $this->input('lines', []),
                 SalesDocumentKind::Invoice,

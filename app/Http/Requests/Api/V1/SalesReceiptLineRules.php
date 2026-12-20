@@ -40,13 +40,13 @@ final class SalesReceiptLineRules
     }
 
     /**
-     * Refuse lines that come to less than zero, tax included. See
-     * {@see InvoiceLineRules::validateTotalNotBelowZero()}.
+     * Refuse lines that come to less than zero, tax included, or to 0.00 for
+     * want of a price. See {@see InvoiceLineRules::validateTotal()}.
      *
      * @param  array<int, mixed>  $lines
      */
-    public static function validateTotalNotBelowZero(Validator $validator, array $lines, bool $pricesIncludeTax): void
+    public static function validateTotal(Validator $validator, array $lines, bool $pricesIncludeTax): void
     {
-        InvoiceLineRules::validateTotalNotBelowZero($validator, $lines, SalesDocumentKind::SalesReceipt, $pricesIncludeTax, 'The sales receipt total can\'t be below zero.');
+        InvoiceLineRules::validateTotal($validator, $lines, SalesDocumentKind::SalesReceipt, $pricesIncludeTax, 'The sales receipt total can\'t be below zero.');
     }
 }

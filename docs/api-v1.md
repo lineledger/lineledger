@@ -51,9 +51,6 @@ in these cases only:
   line with no `quantity`; `class_id`, `location_id` and `sales_receipt_id` on a
   deposit line (a line that names a sales receipt is a receipt line, whatever
   `account_id` it also carries); or an `If-Match` or `Idempotency-Key` header.
-- **An invoice line named an item that has no default price, and left out the price.** That is
-  a `422` on `unit_price_cents` now; it used to add a line of 0.00. Send `0` to give the item
-  away (see "A sale can come to 0.00").
 - **It sent an array as `per_page`**, which is refused where it was read as 1 (see
   "A malformed list parameter").
 - **It sent more than 1,000 items in one of three lists that had no limit** (see "A
@@ -281,15 +278,15 @@ The spec also got stricter and more complete. Everything that changed:
   [Recording tax as it was charged](#recording-tax-as-it-was-charged).
 - **A sale can come to 0.00.** An invoice or a sales receipt whose total is exactly 0.00
   posts, where it was refused: an order a coupon covered in full (a discount on its lines), a
-  free sample, an order paid with a gift card. Stock leaves the shelf and its cost is recorded, the invoice is
-  `paid` at once, and the sales receipt brings no money to deposit or refund. A total below
-  zero is still a `422`, and its message on `lines` now says so ("The invoice total can't
-  be below zero. Use a credit memo for a net credit."). The check now counts tax, so a gift
-  card that covers the tax too is accepted, and a taxed coupon that takes an exempt sale below
-  zero is refused before anything is saved. So that nothing is given away by mistake, a line
-  with an `item_id` needs its price when the item has no default one: send
-  `"unit_price_cents": 0` to give it away. Bills, credit memos and other documents still need a
-  total above zero. See
+  free sample, an order paid with a gift card. Stock leaves the shelf and its cost is
+  recorded, the invoice is `paid` at once, and the sales receipt brings no money to deposit or
+  refund. A total below zero is still a `422`, and its message on `lines` now says so ("The
+  invoice total can't be below zero. Use a credit memo for a net credit."). The check now
+  counts tax, so a gift card that covers the tax too is accepted, and a taxed coupon that takes
+  an exempt sale below zero is refused before anything is saved. So that nothing is given away
+  by mistake, a sale that comes to 0.00 because a line left out the price of an item with no
+  default one is still a `422`, now on that line's `unit_price_cents`: send `0` to give the
+  item away. Bills, credit memos and other documents still need a total above zero. See
   [An order that comes to 0.00](#an-order-that-comes-to-000).
 - **Tax codes need an agency (since 1.5.8).** Tax posts to the payable account of its code's tax
   agency. On a code with no agency it used to post to income on a sale, and to one of
@@ -4236,8 +4233,9 @@ Common causes:
 - Invoice or sales receipt lines that come to less than zero, tax included (`lines`:
   `"The invoice total can't be below zero. Use a credit memo for a net credit."` or
   `"The sales receipt total can't be below zero."`). Exactly 0.00 is fine.
-- An invoice or sales receipt line with an `item_id` and no `unit_price_cents`, when the
-  item's default price is 0 (`lines.N.unit_price_cents`). Send `0` to give it away.
+- An invoice or sales receipt that comes to 0.00 with a line that has an `item_id` and no
+  `unit_price_cents`, when the item's default price is 0 (`lines.N.unit_price_cents`). Send
+  `0` to give it away.
 - Credit memo lines that net to zero or less (`lines`: `"The credit memo total must
   be greater than zero."`), or a credit memo line with a quantity of zero
   (`lines.N.quantity`).
