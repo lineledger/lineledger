@@ -168,6 +168,8 @@ class DepositPoster
                 }
             }
 
+            $this->journalPoster->ensureTaxNotFiled($entry);
+
             $deposit->recalculateAmount();
 
             if ($deposit->lines->isEmpty() || (int) $deposit->amount_cents === 0) {

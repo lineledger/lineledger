@@ -424,14 +424,18 @@ final class TransactionDeleter
 
             $taxCodeIds = array_values(array_unique([...$handler->taxCodeIds($document), ...$lines->pluck('tax_code_id')->filter()->map(fn ($id): int => (int) $id)->all()]));
 
-            foreach ($this->ledgerDates($document, $entries) as $date) {
-                try {
+            try {
+                foreach ($this->ledgerDates($document, $entries) as $date) {
                     $this->taxGuard->ensureNotFiled((int) $company->id, $taxCodeIds, $date);
-                } catch (TaxPeriodFiledException $e) {
-                    $blockers[] = new DeletionBlocker($e->getMessage());
-
-                    break;
                 }
+
+                // And what the entries hold, whatever the document says: a line
+                // typed straight onto the agency's payable account has no code.
+                foreach ($entries as $entry) {
+                    $this->taxGuard->ensureEntryNotFiled($entry, CarbonImmutable::parse($entry->entry_date));
+                }
+            } catch (TaxPeriodFiledException $e) {
+                $blockers[] = new DeletionBlocker($e->getMessage());
             }
 
             $blockers = [

@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
 use App\Services\Reconciliation\BankReconciliationService;
+use App\Services\Tax\TaxPeriodLockGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -25,7 +26,8 @@ use RuntimeException;
  * Because the lines are kept (not rebuilt), the bank line's cleared flag and
  * reconciliation link survive, so the reconciliation's marked set stays valid.
  * A date move re-runs the period-lock check on both the old and the new date,
- * is refused if a completed reconciliation has ticked one of the lines, and is
+ * is refused if a completed reconciliation has ticked one of the lines or a
+ * filed tax return covers either date and the lines touch its tax, and is
  * recorded to the audit trail.
  *
  * Expected $data shape:
@@ -39,6 +41,7 @@ final class UpdateJournalEntryHeader
         private readonly BankReconciliationLockGuard $reconciliationLockGuard,
         private readonly AccountingAuditRecorder $auditRecorder,
         private readonly BankReconciliationService $reconciliations,
+        private readonly TaxPeriodLockGuard $taxLockGuard,
     ) {}
 
     /**
@@ -69,8 +72,13 @@ final class UpdateJournalEntryHeader
                 }
 
                 // Re-dating a line a completed reconciliation has ticked would
-                // move it out of (or within) the period it was reconciled in.
+                // move it out of (or within) the period it was reconciled in,
+                // and one a filed tax return counted out of that return.
                 if (! $newDate->isSameDay($originalDate)) {
+                    foreach ([$originalDate, $newDate] as $date) {
+                        $this->taxLockGuard->ensureEntryNotFiled($entry, $date);
+                    }
+
                     $this->reconciliationLockGuard->ensureLinesNotReconciled((int) $entry->company_id, $entry->lines);
                 }
             }

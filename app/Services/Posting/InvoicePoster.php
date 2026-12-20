@@ -183,9 +183,10 @@ class InvoicePoster
                 throw PeriodLockedException::for($newEntryDate, CarbonImmutable::parse($lockDate));
             }
 
-            $taxCodeIds = TaxPeriodLockGuard::codesOn($invoice->lines)->merge(
-                $entry->lines->pluck('tax_code_id')
-            )->all();
+            // The tax as it was before the edit, then as it is now.
+            $this->journalPoster->ensureTaxNotFiled($entry, $invoice->replacedTaxCodeIds());
+
+            $taxCodeIds = TaxPeriodLockGuard::codesOn($invoice->lines)->all();
 
             $this->taxLockGuard->ensureNotFiled((int) $invoice->company_id, $taxCodeIds, $originalEntryDate);
             $this->taxLockGuard->ensureNotFiled((int) $invoice->company_id, $taxCodeIds, $newEntryDate);

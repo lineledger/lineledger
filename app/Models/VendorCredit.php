@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
+use App\Concerns\RemembersReplacedTaxCodes;
 use App\Enums\VendorCreditStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -21,7 +22,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class VendorCredit extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, RemembersReplacedTaxCodes, SoftDeletes;
 
     /**
      * @return BelongsTo<Contact, $this>

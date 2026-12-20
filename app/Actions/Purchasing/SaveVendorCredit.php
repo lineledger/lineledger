@@ -99,6 +99,7 @@ final class SaveVendorCredit
             // Subtotal, Discount and Payment items belong to sales forms only.
             app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
 
+            $credit->rememberTaxCodesBeingReplaced();
             $credit->lines()->delete();
 
             foreach (array_values($data['lines']) as $index => $line) {

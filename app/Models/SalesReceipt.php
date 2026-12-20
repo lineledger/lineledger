@@ -6,6 +6,7 @@ use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
 use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
+use App\Concerns\RemembersReplacedTaxCodes;
 use App\Enums\CreditMemoStatus;
 use App\Enums\DepositStatus;
 use App\Enums\SalesReceiptStatus;
@@ -43,7 +44,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class SalesReceipt extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, RemembersReplacedTaxCodes, SoftDeletes;
 
     /**
      * @return BelongsTo<Contact, $this>

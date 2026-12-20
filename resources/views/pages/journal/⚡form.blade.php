@@ -9,6 +9,7 @@ use App\Enums\PermissionAction;
 use App\Exceptions\Posting\LinkedJournalEntryException;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\ReconciliationLockedException;
+use App\Exceptions\Posting\TaxPeriodFiledException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\GuardsEditLockedForm;
@@ -930,7 +931,7 @@ new #[Title('Journal entry')] class extends NumberedDocumentForm
             }
 
             return;
-        } catch (UnbalancedJournalException|ReconciliationLockedException $e) {
+        } catch (UnbalancedJournalException|ReconciliationLockedException|TaxPeriodFiledException $e) {
             $this->addError('lines', $e->getMessage());
 
             return;
@@ -1054,7 +1055,7 @@ new #[Title('Journal entry')] class extends NumberedDocumentForm
             }
 
             return;
-        } catch (ReconciliationLockedException $e) {
+        } catch (ReconciliationLockedException|TaxPeriodFiledException $e) {
             $this->addError('lines', $e->getMessage());
 
             return;
@@ -1110,7 +1111,7 @@ new #[Title('Journal entry')] class extends NumberedDocumentForm
             }
 
             return;
-        } catch (ReconciliationLockedException $e) {
+        } catch (ReconciliationLockedException|TaxPeriodFiledException $e) {
             $this->addError('entryDate', $e->getMessage());
 
             return;
@@ -1177,6 +1178,10 @@ new #[Title('Journal entry')] class extends NumberedDocumentForm
             ], $this->entry);
         } catch (ValidationException $e) {
             throw ValidationException::withMessages($this->formLineErrors($e->errors(), array_keys($validatedLines)));
+        } catch (TaxPeriodFiledException $e) {
+            // An edit that brings a posted entry onto the tax a filed return
+            // counted. The save rolled back, so nothing was written.
+            throw ValidationException::withMessages(['lines' => $e->getMessage()]);
         } catch (UniqueConstraintViolationException $e) {
             // A typed number taken by something that doesn't wait its turn,
             // such as an import. The save rolled back, so nothing was written.

@@ -136,6 +136,7 @@ final class SaveInvoice
                 ]);
             }
 
+            $invoice->rememberTaxCodesBeingReplaced();
             $invoice->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $invoice->wasRecentlyCreated) {

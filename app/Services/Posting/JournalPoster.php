@@ -8,6 +8,7 @@ use App\Exceptions\Access\CompanyReadOnlyException;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
+use App\Exceptions\Posting\TaxPeriodFiledException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\Company;
@@ -18,6 +19,7 @@ use App\Models\OpeningBalanceState;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
+use App\Services\Tax\TaxPeriodLockGuard;
 use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -28,8 +30,9 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * The single chokepoint for committing journal entries to the ledger.
- * Posting is atomic, balanced, respects the company lock date, and keeps every
- * line on the entry's own organization's accounts.
+ * Posting is atomic, balanced, respects the company lock date and the periods
+ * of filed tax returns, and keeps every line on the entry's own organization's
+ * accounts.
  * After post, the entry is immutable; corrections happen via void().
  *
  * A read-only organization ({@see CompanyAccess}) can't post, void or repost:
@@ -45,6 +48,7 @@ class JournalPoster
     public function __construct(
         protected AccountingAuditRecorder $auditRecorder,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected TaxPeriodLockGuard $taxLockGuard,
     ) {}
 
     /**
@@ -113,6 +117,9 @@ class JournalPoster
             if ($entry->company->isLockedFor($entryDate)) {
                 throw PeriodLockedException::for($entryDate, CarbonImmutable::parse($entry->company->lock_date));
             }
+
+            // A void's reversing entry comes through here too, on the void's date.
+            $this->taxLockGuard->ensureEntryNotFiled($entry, $entryDate);
 
             $this->ensureLineAccountsInCompany($entry);
             $this->ensureDocumentUnposted($entry);
@@ -292,7 +299,10 @@ class JournalPoster
      * Guard an in-place overwrite of a posted manual entry's lines (the journal
      * form's "Save changes" and the API's PUT). The rewrite deletes every line,
      * so it is refused when the entry sits in, or would move into, a locked
-     * period, or when a completed reconciliation has ticked one of its lines.
+     * period, when a filed tax return counted what is on it now, or when a
+     * completed reconciliation has ticked one of its lines. What the edit puts
+     * on it is checked once the lines are rebuilt
+     * ({@see ensureLineAccountsInCompany()}).
      */
     public function ensurePostedEntryEditable(JournalEntry $entry, CarbonImmutable $newDate): void
     {
@@ -306,7 +316,27 @@ class JournalPoster
             }
         }
 
+        $this->ensureTaxNotFiled($entry);
+
         $this->reconciliationLockGuard->ensureLinesNotReconciled((int) $entry->company_id, $entry->lines);
+    }
+
+    /**
+     * Refuse to rewrite a posted entry that a filed tax return counted. Call it
+     * with the entry as it still stands, before its date or lines change: the
+     * document has been saved by then, so only the entry, and the codes its
+     * Save action noted, still show a tax the edit took off.
+     *
+     * @param  list<int>  $replacedTaxCodeIds  the tax codes the document had before the edit
+     *
+     * @throws TaxPeriodFiledException
+     */
+    public function ensureTaxNotFiled(JournalEntry $entry, array $replacedTaxCodeIds = []): void
+    {
+        $date = CarbonImmutable::parse($entry->entry_date);
+
+        $this->taxLockGuard->ensureNotFiled((int) $entry->company_id, $replacedTaxCodeIds, $date);
+        $this->taxLockGuard->ensureEntryNotFiled($entry, $date);
     }
 
     /**
@@ -320,14 +350,20 @@ class JournalPoster
      *
      * It reads the saved lines rather than the loaded relation, so a line added
      * after the entry was loaded is checked too. Every in-place rewrite calls
-     * it, so it is also where a repost in a read-only organization is refused.
+     * it, so it is also where a repost in a read-only organization is refused,
+     * and one that leaves a posted entry touching a filed tax return.
      *
      * @throws PostingValidationException
      * @throws CompanyReadOnlyException
+     * @throws TaxPeriodFiledException
      */
     public function ensureLineAccountsInCompany(JournalEntry $entry): void
     {
         $this->ensureCompanyWritable($entry);
+
+        if ($entry->isPosted()) {
+            $this->ensureTaxNotFiled($entry);
+        }
 
         $foreign = JournalLine::query()
             ->where('journal_entry_id', $entry->id)
