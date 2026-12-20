@@ -77,6 +77,7 @@ new #[Title('Invoice template')] class extends Component {
                 'secondary_tax' => 0,
                 'total' => 0,
                 ...$this->specialLineState($l),
+                ...$this->statedLineState($l),
             ])->all();
             $this->fillSalesLineAmounts();
 
@@ -111,6 +112,7 @@ new #[Title('Invoice template')] class extends Component {
             'secondary_tax' => 0,
             'total' => 0,
             ...$this->specialLineDefaults(),
+            ...$this->statedLineDefaults(),
         ];
     }
 
@@ -199,6 +201,7 @@ new #[Title('Invoice template')] class extends Component {
             'lines.*.line_type' => ['nullable', 'string'],
             'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
+            ...$this->statedLineRules(),
             'lines.*.markup_pct' => ['nullable', 'numeric', 'min:0'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
@@ -209,22 +212,26 @@ new #[Title('Invoice template')] class extends Component {
         $editing = $this->invoiceTemplate;
         abort_if($editing !== null && $editing->company_id !== $this->company->id, 403);
 
+        $lines = array_values($validated['lines']);
+        $stated = $this->statedLineFields($lines);
+
         $this->invoiceTemplate = app(SaveInvoiceTemplate::class)->handle([
             'name' => $validated['name'],
             'is_active' => $validated['is_active'],
-            'lines' => array_map(fn (array $line): array => [
+            'lines' => array_map(fn (array $line, int $position): array => [
                 'item_id' => $line['item_id'] ?? null,
                 'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
                 'quantity' => $line['quantity'],
                 ...$this->salesLinePriceFields($line),
+                'line_discount_cents' => $stated[$position]['line_discount_cents'],
                 'line_discount_pct' => ($line['discount_pct'] ?? '') !== '' ? $line['discount_pct'] : null,
                 'line_markup_pct' => ($line['markup_pct'] ?? '') !== '' ? $line['markup_pct'] : null,
                 'tax_code_id' => $line['tax_code_id'] ?? null,
                 'secondary_tax_code_id' => $line['secondary_tax_code_id'] ?? null,
                 'class_id' => $line['class_id'] ?? null,
                 'location_id' => $line['location_id'] ?? null,
-            ], $validated['lines']),
+            ], $lines, array_keys($lines)),
         ], $editing);
 
         Flux::toast(variant: 'success', text: __('Template saved.'));
@@ -424,6 +431,7 @@ new #[Title('Invoice template')] class extends Component {
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
                                 @if ($lineType === 'standard')
                                     <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" />
+                                    <x-sales-line.discount-amount :index="$i" :line="$line" />
                                 @endif
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">

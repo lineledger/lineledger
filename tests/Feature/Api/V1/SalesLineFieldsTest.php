@@ -138,7 +138,7 @@ it('takes a line discount and a markup on an invoice as percentages, with the am
     expect((int) $entry->lines->where('account_id', $this->income->id)->sum('credit_cents'))->toBe(29250);
 });
 
-it('takes a discount on the whole invoice as a percentage, and drops it when an update leaves it out', function () {
+it('takes a discount on the whole invoice as a percentage, keeps it when an update leaves it out and drops it on null', function () {
     $body = fn (array $overrides = []): array => array_merge([
         'contact_id' => $this->customer->id,
         'invoice_date' => '2026-05-20',
@@ -155,6 +155,11 @@ it('takes a discount on the whole invoice as a percentage, and drops it when an 
         ->assertJsonPath('data.total_cents', 18900);
 
     $this->putJson('/api/v1/invoices/'.$created->json('data.id'), $body(), $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.document_discount_pct', '10.0000')
+        ->assertJsonPath('data.total_cents', 18900);
+
+    $this->putJson('/api/v1/invoices/'.$created->json('data.id'), $body(['document_discount_pct' => null]), $this->h)
         ->assertOk()
         ->assertJsonPath('data.document_discount_pct', null)
         ->assertJsonPath('data.document_discount_cents', 0)

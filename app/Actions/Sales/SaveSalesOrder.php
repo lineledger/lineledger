@@ -41,6 +41,15 @@ use Illuminate\Support\Facades\DB;
  */
 final class SaveSalesOrder
 {
+    /**
+     * Header fields an update may leave out of $data, and they then stay as saved: the
+     * API has no field for some of them. Null clears one.
+     */
+    private const array KEPT_WHEN_LEFT_OUT = [
+        'sales_rep_id', 'expected_date', 'ship_date', 'ship_via', 'fob', 'tracking_no',
+        'customer_po', 'contract_contact', 'terms_id', 'memo', 'customer_message',
+    ];
+
     public function __construct(
         protected SalesLineBuilder $lineBuilder,
         protected DocumentNumberGenerator $numbers,
@@ -55,6 +64,10 @@ final class SaveSalesOrder
         return DB::transaction(function () use ($data, $salesOrder, $madeFrom): SalesOrder {
             $company = app('current_company');
             $orderDate = CarbonImmutable::parse($data['order_date']);
+
+            if ($salesOrder?->exists) {
+                $data += $salesOrder->only(self::KEPT_WHEN_LEFT_OUT);
+            }
 
             $header = [
                 'contact_id' => $data['contact_id'],

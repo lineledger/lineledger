@@ -307,6 +307,14 @@ The spec also got stricter and more complete. Everything that changed:
   read it and send it back; `document_discount_reduces_tax` says which way an invoice was
   worked out, and sending it as `true` on an update moves an older one. See
   [What a sales line carries](#what-a-sales-line-carries).
+- **An update keeps the header fields it leaves out.** On an invoice, sales receipt,
+  credit memo, sales order or bill, an optional field of the document itself that isn't in
+  the request stays as it was, and `null` clears it. Before, leaving one out cleared it, and
+  so did every update of what only the web app has: an invoice's or credit memo's customer
+  message, an invoice's and sales order's shipping date, method, FOB and tracking number,
+  and a sales order's sales rep, customer PO number and contract contact. An item keeps its
+  category the same way. **If you clear a field by leaving it out, send `null`.** A line is
+  still replaced whole. See [§7](#7-things-v1-does-not-do).
 - **Quantity × unit price is rounded to the cent.** On every document, half a cent rounds
   up (away from zero when it is negative); before, the fraction was dropped, so
   2.5 × 33.33 was 83.32 and is now 83.33. **Check this if you work totals out yourself.**
@@ -2131,8 +2139,8 @@ curl -X POST https://your-host/api/v1/sales-receipts \
   received into a USD bank account must be a USD receipt (`422` otherwise). A foreign
   receipt may also go into a home-currency account, where it lands at its home value.
 - **The rest is the lifecycle above.** `"post": false` leaves a draft,
-  `PATCH`/`PUT` is a full update that reposts a posted receipt in place,
-  `POST …/void` reverses it, and `DELETE …?permanent=true` removes it.
+  `PATCH`/`PUT` takes the whole receipt ([§7](#7-things-v1-does-not-do)) and reposts a
+  posted one in place, `POST …/void` reverses it, and `DELETE …?permanent=true` removes it.
 - **While a deposit holds it, the money has moved.** `deposit_id` names the deposit
   (a draft or posted one). Until the receipt is taken off that deposit, or the
   deposit is deleted, it can't be voided (`422`), its total and
@@ -2357,8 +2365,8 @@ The sales receipt then shows what has gone back and which documents did it:
 Besides its quantity, price, account, item and tax codes, a line on an invoice,
 sales receipt, credit memo or sales order stores the fields below. Each is returned
 on every read and accepted on create and update, so a document you read and send
-back with its lines unchanged stays exactly as it was. Leave one out of an update
-and it is cleared, like any other optional field.
+back with its lines unchanged stays exactly as it was. An update replaces the lines, so
+one you leave out of a line is cleared.
 
 > **An invoice that came from a sales order** (`sales_order_id` is set). Each of its
 > lines is tied to the order line it invoices, which is how the order knows what is
@@ -2398,6 +2406,10 @@ the discount. It is returned with `document_discount_reduces_tax: false` and kee
 tax and total, through an update too, until its discount changes or an update sends
 `document_discount_reduces_tax: true`. An update that sends `false`, or leaves it out,
 changes nothing, and an invoice never moves back. A new invoice is always `true`.
+
+An update that leaves `document_discount_pct` and `document_discount_cents` out keeps the
+invoice's discount, as a percentage of the lines it sends. `document_discount_pct: null`
+takes it off.
 
 Quantity × unit price is rounded to the cent, half a cent up and away from zero when it
 is negative: 2.5 × 33.33 is 83.33. Versions before 1.6.0 dropped the fraction. A document
@@ -2447,7 +2459,7 @@ line you send back as you read it keeps its amounts:
   books its share.
 - `class_id` and `location_id`.
 
-Leave one out of an update and it is cleared.
+An update replaces the lines, so one you leave out of a line is cleared.
 
 ### Recording tax as it was charged
 
@@ -2928,7 +2940,7 @@ curl -s "https://your-host/api/v1/invoices/$INVOICE_ID" \
 
 An invoice also takes an optional `customer_po` — the customer's purchase-order
 number, up to 100 characters, shown as "Customer PO #" on the invoice — on create and
-update, and returns it. Like every optional field on `PATCH`, leaving it out clears it.
+update, and returns it. Leave it out of an update and it stays; `null` clears it.
 
 An invoice reports `balance_cents` — what is still owed by the server's own
 arithmetic (total, less receipts applied, less anything reconciled away by a
@@ -4501,6 +4513,14 @@ others) are collected for an API v2 and won't arrive in v1.
   documents `lines` is **required and replaces the entire set** — the existing lines
   are deleted and rebuilt from what you send. Read the record first, modify, send it
   back whole.
+- **What an update does with a field you leave out.** On invoices, sales receipts, credit
+  memos, sales orders and bills, an optional field outside `lines` keeps its value, and
+  `null` clears it (since 1.6.0; before, leaving it out cleared it). So does what somebody
+  typed in the web app and the API has no field for, such as an invoice's customer message
+  or tracking number. A `due_date` you leave out stays too, unless the update changes the
+  document's date or its terms: then it is worked out from them again, as it is when you
+  send `null`. Inside `lines`, and on every other record, send everything you read: a field
+  you leave out can be cleared.
 
 ---
 

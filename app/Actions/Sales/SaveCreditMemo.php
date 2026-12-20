@@ -61,6 +61,12 @@ use Illuminate\Validation\ValidationException;
  */
 final class SaveCreditMemo
 {
+    /**
+     * Header fields an update may leave out of $data, and they then stay as saved: the
+     * API has no field for the customer message. Null clears one.
+     */
+    private const array KEPT_WHEN_LEFT_OUT = ['sales_rep_id', 'memo', 'customer_message'];
+
     public function __construct(
         protected SalesLineBuilder $lineBuilder,
         protected DocumentNumberGenerator $numbers,
@@ -99,6 +105,10 @@ final class SaveCreditMemo
             app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
 
             $company = app('current_company');
+
+            if ($existing) {
+                $data += $existing->only(self::KEPT_WHEN_LEFT_OUT);
+            }
 
             $header = [
                 'contact_id' => $data['contact_id'],

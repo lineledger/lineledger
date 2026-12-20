@@ -63,6 +63,12 @@ use Illuminate\Support\Facades\DB;
  */
 final class SaveBill
 {
+    /**
+     * Header fields an update may leave out of $data, and they then stay as saved. Null
+     * clears one.
+     */
+    private const array KEPT_WHEN_LEFT_OUT = ['vendor_reference', 'terms_id', 'memo'];
+
     public function __construct(
         protected DocumentNumberGenerator $numbers,
         protected TaxCalculator $taxCalculator,
@@ -83,7 +89,13 @@ final class SaveBill
                 : ($bill?->bill_type ?? BillType::Vendor);
 
             $billDate = CarbonImmutable::parse($data['bill_date']);
-            $dueDate = $this->resolveDueDate($data, $billDate);
+            $existing = $bill && $bill->exists ? $bill : null;
+
+            if ($existing) {
+                $data += $existing->only(self::KEPT_WHEN_LEFT_OUT);
+            }
+
+            $dueDate = $this->resolveDueDate($data, $billDate, $existing);
 
             $header = [
                 'contact_id' => $data['contact_id'],
@@ -104,7 +116,6 @@ final class SaveBill
             // A bill keeps the currency it was created in. A rate sent with it
             // is this bill's own; one already saved stays unless replaced, and
             // can't be while payments clear the bill at it.
-            $existing = $bill && $bill->exists ? $bill : null;
             app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
@@ -248,12 +259,24 @@ final class SaveBill
     }
 
     /**
+     * The due date given, else the terms' from the bill date. An update that gives none
+     * keeps the saved one while the date and terms it follows stay the same.
+     *
      * @param  array<string, mixed>  $data
      */
-    protected function resolveDueDate(array $data, CarbonImmutable $billDate): CarbonImmutable
+    protected function resolveDueDate(array $data, CarbonImmutable $billDate, ?Bill $existing = null): CarbonImmutable
     {
         if (! empty($data['due_date'])) {
             return CarbonImmutable::parse($data['due_date']);
+        }
+
+        if (
+            $existing?->due_date !== null
+            && ! array_key_exists('due_date', $data)
+            && CarbonImmutable::parse($existing->bill_date)->isSameDay($billDate)
+            && (int) $existing->terms_id === (int) ($data['terms_id'] ?? 0)
+        ) {
+            return CarbonImmutable::parse($existing->due_date);
         }
 
         if (! empty($data['terms_id'])) {
