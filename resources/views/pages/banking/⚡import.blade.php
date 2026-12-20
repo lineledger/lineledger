@@ -223,7 +223,10 @@ new #[Title('Import statement')] class extends Component {
     #[Computed]
     public function import(): ?BankStatementImport
     {
-        return $this->importId ? BankStatementImport::with(['lines.suggestedAccount', 'lines.suggestedBill'])->find($this->importId) : null;
+        // The lines stay in the file's order; without one the database picks its own.
+        return $this->importId
+            ? BankStatementImport::with(['lines' => fn ($query) => $query->orderBy('id'), 'lines.suggestedAccount', 'lines.suggestedBill'])->find($this->importId)
+            : null;
     }
 
     /**

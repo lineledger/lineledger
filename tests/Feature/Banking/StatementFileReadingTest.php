@@ -11,6 +11,7 @@ use App\Models\BankImportProfile;
 use App\Models\BankReconciliation;
 use App\Models\BankStatementImport;
 use App\Models\Company;
+use App\Models\Contact;
 use App\Services\Banking\Import\StatementImportCommitter;
 use App\Services\Banking\Import\StatementImportProcessor;
 use App\Services\Banking\Import\StatementMetadataExtractor;
@@ -518,7 +519,7 @@ it('reads OFX 1.x with decimal commas and accents, and OFX 2.x', function () {
         'FRAIS' => ['2026-01-07', -750],
     ])
         ->and($first->statement_end_balance_cents)->toBe(219800)
-        ->and($first->lines()->pluck('external_id')->all())->toBe(['A-1', 'A-2', 'A-3'])
+        ->and($first->lines()->orderBy('id')->pluck('external_id')->all())->toBe(['A-1', 'A-2', 'A-3'])
         ->and(statementReadingLines($second))->toBe([
             'Boulangerie Léa' => ['2026-02-03', -104510],
             'CLIENT TRANSFER' => ['2026-02-04', 150000],
@@ -565,6 +566,27 @@ it('reports each row it can’t read, by its number in the file, and imports the
         ->assertSee('TOTAL WINE')
         ->assertSee(StatementRowProblem::Date->label())
         ->assertSee(StatementRowProblem::Columns->label());
+});
+
+it('lists the lines on the review screen in the file’s order', function () {
+    statementReadingCompany();
+
+    statementReadingUpload(statementReadingAccount(), 'bank.csv', "Date,Description,Amount\n2026-01-13,FIRST SHOP,-4.50\n2026-01-14,SECOND SHOP,-12.00\n2026-01-15,THIRD SHOP,-20.00\n");
+
+    // MySQL finds an import's lines through the index on their fingerprint, SQLite
+    // through the one on their suggested contact: both give them the other way round.
+    $contacts = Contact::factory()->count(3)->create()->pluck('id')->sortDesc()->values();
+
+    foreach (['FIRST SHOP' => 'c', 'SECOND SHOP' => 'b', 'THIRD SHOP' => 'a'] as $description => $letter) {
+        statementReadingLatest()->lines()->where('description', $description)->update([
+            'fingerprint' => str_repeat($letter, 40),
+            'suggested_contact_id' => $contacts->shift(),
+        ]);
+    }
+
+    Livewire::test('pages::banking.import', ['company' => app('current_company')])
+        ->set('account_id', statementReadingAccount()->id)
+        ->assertSeeInOrder(['FIRST SHOP', 'SECOND SHOP', 'THIRD SHOP']);
 });
 
 it('refuses half of a debit and credit pair it can’t read', function () {
