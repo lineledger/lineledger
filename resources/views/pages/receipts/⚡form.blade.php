@@ -297,7 +297,8 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
         $editingSameContact = $this->receipt?->exists && $this->receipt->contact_id === $this->contact_id;
 
         if ($editingSameContact) {
-            $existingApplications = $this->receipt->applications->keyBy('invoice_id');
+            // Added up, because the API lets a payment name an invoice twice.
+            $existingApplications = $this->receipt->applications->groupBy('invoice_id')->map(fn ($rows): int => (int) $rows->sum('amount_cents'));
         }
 
         $invoices = Invoice::query()
@@ -320,8 +321,7 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
         $balances = app(ReceiptPoster::class)->openBalancesFor($invoices, $this->receipt);
 
         foreach ($invoices as $inv) {
-            $existing = $existingApplications->get($inv->id);
-            $existingApplied = (int) ($existing->amount_cents ?? 0);
+            $existingApplied = $existingApplications->get($inv->id, 0);
 
             $this->applyTable[] = [
                 'invoice_id' => $inv->id,
