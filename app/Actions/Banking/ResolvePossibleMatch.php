@@ -8,6 +8,8 @@ use App\Models\BankReconciliation;
 use App\Models\BankStatementLine;
 use App\Models\JournalLine;
 use App\Services\Banking\AccountCurrencyAmounts;
+use App\Services\Banking\Import\BookLineClaims;
+use App\Services\Banking\Import\KnownTransactions;
 use App\Services\Banking\Import\LateMatchFinder;
 use App\Services\Banking\Import\StatementMatcher;
 use App\Services\Reconciliation\BankReconciliationService;
@@ -30,7 +32,11 @@ use Illuminate\Support\Facades\DB;
  */
 final class ResolvePossibleMatch
 {
-    public function __construct(private readonly BankReconciliationService $reconciliations) {}
+    public function __construct(
+        private readonly BankReconciliationService $reconciliations,
+        private readonly BookLineClaims $claims,
+        private readonly KnownTransactions $known,
+    ) {}
 
     /**
      * @throws PostingValidationException when the suggested entry can no longer be this line
@@ -38,6 +44,7 @@ final class ResolvePossibleMatch
     public function confirm(BankStatementLine $line): void
     {
         DB::transaction(function () use ($line): void {
+            $this->known->lockAccounts([(int) $line->account_id]);
             $line = $this->lockPossibleMatch($line);
 
             // Locked so two statement lines can't both take the same entry.
@@ -48,6 +55,7 @@ final class ResolvePossibleMatch
             }
 
             $line->forceFill(['match_status' => StatementLineMatchStatus::Matched->value])->save();
+            $this->claims->withdrawSuggestions((int) $line->account_id, [(int) $bookLine->id]);
 
             $reconciliation = $this->openReconciliationFor($line);
 
@@ -102,11 +110,7 @@ final class ResolvePossibleMatch
 
         return $candidate !== null
             && $amounts->signedCents($candidate) === (int) $line->amount_cents
-            && ! BankStatementLine::query()
-                ->whereKeyNot($line->id)
-                ->where('matched_journal_line_id', $bookLine->id)
-                ->whereIn('match_status', [StatementLineMatchStatus::Matched->value, StatementLineMatchStatus::Created->value])
-                ->exists();
+            && ! $this->claims->isTakenFrom($line);
     }
 
     /**

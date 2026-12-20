@@ -2,6 +2,7 @@
 
 use App\Actions\Banking\ConfirmStatementLineSuggestions;
 use App\Actions\Banking\CreateBankRuleFromLine;
+use App\Actions\Banking\ResolvePossibleMatch;
 use App\Enums\AccountSubtype;
 use App\Enums\BankStatementFormat;
 use App\Enums\BankStatementImportStatus;
@@ -27,6 +28,7 @@ use App\Services\Banking\Import\BankRuleEngine;
 use App\Services\Banking\Import\OpenBillMatcher;
 use App\Services\Banking\Import\StatementImportCommitter;
 use App\Services\Banking\Import\StatementImportUndoer;
+use App\Services\Banking\Import\StatementMatcher;
 use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Classification\CategorySuggester;
 use App\Services\EditLocks\EditLockManager;
@@ -1004,9 +1006,33 @@ new #[Title('Import statement')] class extends Component {
     {
         $line = $this->lineFor($lineId);
 
-        if ($line && $line->matched_journal_line_id !== null) {
-            $line->forceFill(['match_status' => StatementLineMatchStatus::Matched->value])->save();
-            unset($this->import);
+        if ($line === null || ! $line->isPossibleMatch()) {
+            return;
+        }
+
+        if (! $this->confirmMatch($line)) {
+            Flux::toast(variant: 'danger', text: __('That entry was changed, or belongs to another transaction. Choose a category for this one, or skip it.'));
+        }
+
+        unset($this->import);
+    }
+
+    /**
+     * Take the entry a line points at, or let go of it when it is no longer free.
+     */
+    private function confirmMatch(BankStatementLine $line): bool
+    {
+        try {
+            app(ResolvePossibleMatch::class)->confirm($line);
+
+            return true;
+        } catch (PostingValidationException) {
+            BankStatementLine::query()
+                ->whereKey($line->id)
+                ->where('match_status', StatementLineMatchStatus::Suggested->value)
+                ->update(BankStatementLine::UNMATCHED);
+
+            return false;
         }
     }
 
@@ -1039,13 +1065,21 @@ new #[Title('Import statement')] class extends Component {
     {
         $line = $this->lineFor($lineId);
 
-        if ($line) {
-            $status = $line->matched_journal_line_id !== null
-                ? StatementLineMatchStatus::Matched
-                : StatementLineMatchStatus::Unmatched;
-            $line->forceFill(['match_status' => $status->value])->save();
-            unset($this->import);
+        if ($line === null || $line->match_status !== StatementLineMatchStatus::Ignored) {
+            return;
         }
+
+        // It comes back as it was: a match, a possible match still to confirm,
+        // or a new line when its entry went to another one meanwhile.
+        $line->forceFill(['match_status' => $line->matched_journal_line_id !== null
+            ? StatementLineMatchStatus::Suggested->value
+            : StatementLineMatchStatus::Unmatched->value])->save();
+
+        if ($line->isPossibleMatch() && $line->match_confidence >= StatementMatcher::SURE) {
+            $this->confirmMatch($line);
+        }
+
+        unset($this->import);
     }
 
     /**
@@ -1102,19 +1136,25 @@ new #[Title('Import statement')] class extends Component {
             return;
         }
 
-        $leftBehind = $leaveUnconfirmed ? app(StatementImportCommitter::class)->unconfirmedSuggestionCount($import) : 0;
+        $duplicates = (int) $import->duplicate_count;
 
         try {
             OrganizationTurn::aside(fn () => app(StatementImportCommitter::class)->commit($import, Auth::id(), $leaveUnconfirmed));
         } catch (\Throwable $e) {
+            // The import may have sent lines back to be looked at.
+            unset($this->import);
             Flux::toast(variant: 'danger', text: $e->getMessage());
 
             return;
         }
 
-        Flux::toast(variant: 'success', text: $leftBehind > 0
+        $leftBehind = $leaveUnconfirmed ? app(StatementImportCommitter::class)->unconfirmedSuggestionCount($import) : 0;
+        $skipped = (int) $import->duplicate_count - $duplicates;
+
+        Flux::toast(variant: 'success', text: ($leftBehind > 0
             ? trans_choice('{1} Statement imported. :count line is waiting in For Review.|[2,*] Statement imported. :count lines are waiting in For Review.', $leftBehind, ['count' => $leftBehind])
-            : __('Statement imported — review and finish the reconciliation.'));
+            : __('Statement imported — review and finish the reconciliation.'))
+            .($skipped > 0 ? ' '.trans_choice('{1} :count line was skipped: another statement already brought it in.|[2,*] :count lines were skipped: another statement already brought them in.', $skipped, ['count' => $skipped]) : ''));
 
         $this->redirectRoute('banking.reconcile', ['company' => $this->company->slug, 'account' => $import->account_id], navigate: true);
     }

@@ -1063,30 +1063,6 @@ parameters:
 			path: app/Services/Banking/Import/StatementImportProcessor.php
 
 		-
-			message: '#^Parameter \#3 \$date of method App\\Services\\Banking\\Import\\StatementMatcher\:\:candidatesByAmountWithinDays\(\) expects Carbon\\CarbonImmutable, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
-			message: '#^Parameter \#3 \$date of method App\\Services\\Banking\\Import\\StatementMatcher\:\:claimExact\(\) expects Carbon\\CarbonImmutable, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
-			message: '#^Parameter &\$available by\-ref type of method App\\Services\\Banking\\Import\\StatementMatcher\:\:claim\(\) expects array\<int, list\<array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\>, array\<int, array\<int\<0, max\>, array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\> given\.$#'
-			identifier: parameterByRef.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
-			message: '#^Parameter &\$available by\-ref type of method App\\Services\\Banking\\Import\\StatementMatcher\:\:claimExact\(\) expects array\<int, list\<array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\>, array\<int, array\<int\<0, max\>, array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\> given\.$#'
-			identifier: parameterByRef.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
 			message: '#^Call to function is_string\(\) with string will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
 			count: 1

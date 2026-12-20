@@ -7,6 +7,7 @@ use App\Enums\StatementLineMatchStatus;
 use App\Models\BankStatementImport;
 use App\Models\BankStatementLine;
 use App\Services\Banking\AccountCurrencyAmounts;
+use App\Services\Banking\ClosestDatePairs;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -19,15 +20,24 @@ use Illuminate\Support\Facades\DB;
  * Sign convention: a statement line's amount_cents is a signed book-delta in the
  * account's currency, compared directly to a candidate's signed amount in that
  * currency ({@see AccountCurrencyAmounts}): debit_cents - credit_cents on a
- * home-currency account, the foreign memo on a foreign one. Matching is greedy and
- * one-to-one (a book line is claimed by at most one statement line), highest
- * confidence first: exact (amount + date) → amount + near date → amount only.
+ * home-currency account, the foreign memo on a foreign one. Matching is one-to-one
+ * (a book line goes to at most one statement line, and one another statement's line
+ * has is not looked at: {@see BookLineClaims}), highest confidence first: exact
+ * (amount + date) → amount + near date → amount only, the closest dates first.
+ *
+ * A line other statements already brought in is a duplicate. They are counted, so two
+ * identical transactions on one statement stay two ({@see KnownTransactions}).
  */
 class StatementMatcher
 {
+    /** The confidence from which a match is made without asking. */
+    public const int SURE = 85;
+
     public function __construct(
         protected StatementSuggestionPipeline $suggestions,
         protected UnclearedBookLines $bookLines,
+        protected BookLineClaims $claims,
+        protected KnownTransactions $known,
     ) {}
 
     /**
@@ -39,74 +49,74 @@ class StatementMatcher
 
         $lines = $import->lines()->orderBy('txn_date')->orderBy('id')->get();
 
-        $seenFingerprints = $this->committedFingerprints($import);
-        $available = $this->bookLines->byAmount($import->account()->firstOrFail());
+        $account = $import->account()->firstOrFail();
+        $known = $this->known->onOtherStatements($import);
+        $available = $this->claims->withoutTaken($this->bookLines->byAmount($account), $account, $import);
 
         $summary = ['matched' => 0, 'suggested' => 0, 'unmatched' => 0, 'duplicate' => 0];
 
-        // First split out duplicates (already-committed, or repeated within this file)
-        // so they never claim a candidate or get proposed as an add.
+        // First split out the duplicates, so they never claim a candidate or get
+        // proposed as an add. Each transaction already brought in accounts for one
+        // line; one with the bank's own id accounts for every line with that id.
         $active = [];
+        $bankIds = [];
         foreach ($lines as $line) {
-            if (isset($seenFingerprints[$line->fingerprint])) {
+            $fingerprint = $line->fingerprint;
+
+            if (($known[$fingerprint] ?? 0) > 0) {
+                if (! $line->hasBankId()) {
+                    $known[$fingerprint]--;
+                }
+
                 $this->record($line, StatementLineMatchStatus::Duplicate, null, null, __('Already imported in a previous statement.'));
                 $summary['duplicate']++;
 
                 continue;
             }
-            $seenFingerprints[$line->fingerprint] = true;
+
+            if ($line->hasBankId()) {
+                if (isset($bankIds[$fingerprint])) {
+                    $this->record($line, StatementLineMatchStatus::Duplicate, null, null, __('Listed more than once in this file.'));
+                    $summary['duplicate']++;
+
+                    continue;
+                }
+
+                $bankIds[$fingerprint] = true;
+            }
+
             $active[] = $line;
         }
 
-        $resolved = [];
-
         // Pass A — exact amount and date.
-        foreach ($active as $i => $line) {
-            $id = $this->claimExact($available, (int) $line->amount_cents, $line->txn_date);
-            if ($id !== null) {
-                $this->record($line, StatementLineMatchStatus::Matched, $id, 100, __('Exact amount and date.'));
-                $summary['matched']++;
-                $resolved[$i] = true;
-            }
+        foreach ($this->closest($active, $available, 0) as $i => $pick) {
+            $this->record($active[$i], StatementLineMatchStatus::Matched, $pick['id'], 100, __('Exact amount and date.'));
+            $summary['matched']++;
+            unset($active[$i]);
         }
 
-        // Pass B — amount with date within tolerance; unique candidate auto-matches,
-        // several candidates becomes a suggestion the user confirms.
-        foreach ($active as $i => $line) {
-            if (isset($resolved[$i])) {
-                continue;
-            }
-
-            $near = $this->candidatesByAmountWithinDays($available, (int) $line->amount_cents, $line->txn_date, $tolerance);
-
-            if (count($near) === 1) {
-                $id = $this->claim($available, (int) $line->amount_cents, $near[0]['id']);
-                $this->record($line, StatementLineMatchStatus::Matched, $id, 85, __(':n-day amount match.', ['n' => $tolerance]));
+        // Pass B — amount with date within tolerance; a line with one candidate
+        // auto-matches, one with several gets a suggestion the user confirms.
+        foreach ($this->closest($active, $available, $tolerance) as $i => $pick) {
+            if ($pick['candidates'] === 1) {
+                $this->record($active[$i], StatementLineMatchStatus::Matched, $pick['id'], self::SURE, __(':n-day amount match.', ['n' => $tolerance]));
                 $summary['matched']++;
-                $resolved[$i] = true;
-            } elseif (count($near) > 1) {
-                // Suggest the nearest by date but do not claim — the user decides.
-                $this->record($line, StatementLineMatchStatus::Suggested, $near[0]['id'], 60, __('Amount matches several nearby entries.'));
+            } else {
+                $this->record($active[$i], StatementLineMatchStatus::Suggested, $pick['id'], 60, __('Amount matches several nearby entries.'));
                 $summary['suggested']++;
-                $resolved[$i] = true;
             }
+
+            unset($active[$i]);
         }
 
         // Pass C — amount matches somewhere in the ledger but outside the date window.
-        foreach ($active as $i => $line) {
-            if (isset($resolved[$i])) {
-                continue;
-            }
+        foreach ($this->closest($active, $available, null) as $i => $pick) {
+            $this->record($active[$i], StatementLineMatchStatus::Suggested, $pick['id'], 50, __('Amount matches an entry on a different date.'));
+            $summary['suggested']++;
+            unset($active[$i]);
+        }
 
-            $any = $this->candidatesByAmount($available, (int) $line->amount_cents);
-
-            if (count($any) >= 1) {
-                $this->record($line, StatementLineMatchStatus::Suggested, $any[0]['id'], 50, __('Amount matches an entry on a different date.'));
-                $summary['suggested']++;
-
-                continue;
-            }
-
+        foreach ($active as $line) {
             $this->record($line, StatementLineMatchStatus::Unmatched, null, null, __('No matching entry — add it.'));
             $summary['unmatched']++;
         }
@@ -122,80 +132,71 @@ class StatementMatcher
     }
 
     /**
-     * Fingerprints already committed for this account — the basis for skipping
-     * re-uploaded transactions.
+     * Pair the lines with the book lines of their amount at most $within days
+     * away (any date when null), closest first, and take those off the list. A
+     * book line suggested to another statement's line is used only where nothing
+     * else fits and the match is sure enough to make by itself.
      *
-     * @return array<string, true>
+     * @param  array<int, BankStatementLine>  $lines
+     * @param  array<int, array<int, array{id: int, entry_id: int, date: CarbonImmutable, claims: list<array{sure: bool, waiting_on: string|null}>}>>  $available
+     * @return array<int, array{id: int, candidates: int}> by key in $lines: the book line, and how many it could have been
      */
-    private function committedFingerprints(BankStatementImport $import): array
+    private function closest(array $lines, array &$available, ?int $within): array
     {
-        $fingerprints = BankStatementLine::query()
-            ->where('account_id', $import->account_id)
-            ->where('bank_statement_import_id', '!=', $import->id)
-            ->whereHas('import', fn ($q) => $q->where('status', BankStatementImportStatus::Committed->value))
-            ->pluck('fingerprint')
-            ->all();
+        $options = [];
+        $candidates = [];
+        $sameAmount = array_count_values(array_map(fn (BankStatementLine $line): int => (int) $line->amount_cents, $lines));
 
-        return array_fill_keys($fingerprints, true);
-    }
+        foreach ($lines as $i => $line) {
+            $cents = (int) $line->amount_cents;
+            $date = CarbonImmutable::parse($line->txn_date);
+            $day = $date->toDateString();
+            $free = [];
+            $suggested = [];
 
-    /**
-     * @param  array<int, list<array{id: int, entry_id: int, date: CarbonImmutable}>>  $available
-     */
-    private function claimExact(array &$available, int $amount, CarbonImmutable $date): ?int
-    {
-        foreach ($available[$amount] ?? [] as $key => $candidate) {
-            if ($candidate['date']->isSameDay($date)) {
-                unset($available[$amount][$key]);
+            foreach ($available[$cents] ?? [] as $bookLine) {
+                $days = ClosestDatePairs::daysApart($bookLine['date'], $date);
 
-                return $candidate['id'];
+                if ($within !== null && $days > $within) {
+                    continue;
+                }
+
+                $standing = BookLineClaims::standing($bookLine, $day);
+
+                if ($standing === BookLineClaims::CLAIMED) {
+                    continue;
+                }
+
+                if ($standing === BookLineClaims::SUGGESTED) {
+                    $suggested[] = [$i, $bookLine['id'], $days];
+                } else {
+                    $free[] = [$i, $bookLine['id'], $days];
+                }
             }
+
+            $candidates[$i] = count($free) + count($suggested);
+            $sure = $within === 0 || ($within !== null && $candidates[$i] === 1);
+            $usable = $free === [] && $sure ? $suggested : $free;
+
+            // The other lines of this amount can take no more than one each, so
+            // the line gets one of its nearest; the rest only take up memory.
+            if (count($usable) > $sameAmount[$cents]) {
+                usort($usable, fn (array $a, array $b): int => [$a[2], $a[1]] <=> [$b[2], $b[1]]);
+                $usable = array_slice($usable, 0, $sameAmount[$cents]);
+            }
+
+            array_push($options, ...$usable);
         }
 
-        return null;
-    }
+        $closest = [];
 
-    /**
-     * @param  array<int, list<array{id: int, entry_id: int, date: CarbonImmutable}>>  $available
-     * @return list<array{id: int, days: int}> candidates within tolerance, nearest first
-     */
-    private function candidatesByAmountWithinDays(array $available, int $amount, CarbonImmutable $date, int $tolerance): array
-    {
-        $matches = [];
-        foreach ($available[$amount] ?? [] as $candidate) {
-            $days = (int) abs($candidate['date']->diffInDays($date));
-            if ($days <= $tolerance) {
-                $matches[] = ['id' => $candidate['id'], 'days' => $days];
-            }
+        foreach (ClosestDatePairs::pick($options) as $i => $pick) {
+            $closest[$i] = ['id' => $pick['right'], 'candidates' => $candidates[$i]];
+            $cents = (int) $lines[$i]->amount_cents;
+            $available[$cents] = array_filter($available[$cents], fn (array $bookLine): bool => $bookLine['id'] !== $pick['right']);
         }
 
-        usort($matches, fn ($a, $b) => $a['days'] <=> $b['days']);
-
-        return $matches;
-    }
-
-    /**
-     * @param  array<int, list<array{id: int, entry_id: int, date: CarbonImmutable}>>  $available
-     * @return list<array{id: int}>
-     */
-    private function candidatesByAmount(array $available, int $amount): array
-    {
-        return array_map(fn ($c) => ['id' => $c['id']], $available[$amount] ?? []);
-    }
-
-    /**
-     * @param  array<int, list<array{id: int, entry_id: int, date: CarbonImmutable}>>  $available
-     */
-    private function claim(array &$available, int $amount, int $candidateId): int
-    {
-        foreach ($available[$amount] ?? [] as $key => $candidate) {
-            if ($candidate['id'] === $candidateId) {
-                unset($available[$amount][$key]);
-                break;
-            }
-        }
-
-        return $candidateId;
+        return $closest;
     }
 
     private function record(BankStatementLine $line, StatementLineMatchStatus $status, ?int $journalLineId, ?int $confidence, string $reason): void
