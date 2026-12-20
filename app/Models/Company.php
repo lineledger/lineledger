@@ -989,20 +989,28 @@ class Company extends Model
      * official donation receipts and file the T3010. The one rule for both: the
      * filing profile, the reports, the receipts and the sidebar all ask here.
      *
-     * A receipt is a legal document only a registered charity may issue, so every
-     * sign has to agree: a non-profit in Canada, whose legal structure is
-     * Registered charity, with its CRA registration number on file. The legal
-     * structure decides, not the organization type: a non-profit can register
-     * later, and the type is set once. A Charity that now records another
-     * structure is not one either. {@see FilingProfile::whyNotRegisteredCharity()}
-     * says what is missing.
+     * A receipt is a legal document only a registered charity may issue, so being
+     * set up as one isn't enough: the CRA registration number has to be on file.
+     * {@see FilingProfile::whyNotRegisteredCharity()} says what is missing.
      */
     public function isRegisteredCharity(): bool
     {
+        return $this->isSetUpAsCharity() && filled($this->charity_registration_number);
+    }
+
+    /**
+     * Whether the settings say this is a Canadian charity, with or without its CRA
+     * registration number. Either field may say so. The Charity type does, whatever
+     * legal structure it recorded: most registered charities are incorporated, so
+     * "Non-profit corporation" is just as true of them. So does the Registered
+     * charity legal structure, which is how a non-profit or club that registers
+     * later says so, as the type is set once.
+     */
+    public function isSetUpAsCharity(): bool
+    {
         return $this->jurisdiction === Country::Canada
-            && (bool) $this->organization_type?->isNonProfit()
-            && $this->resolvedLegalStructure() === LegalStructure::RegisteredCharity
-            && filled($this->charity_registration_number);
+            && ($this->organization_type === OrganizationType::Charity
+                || ($this->organization_type?->isNonProfit() && $this->resolvedLegalStructure() === LegalStructure::RegisteredCharity));
     }
 
     /**

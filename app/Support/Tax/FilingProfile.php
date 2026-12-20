@@ -32,6 +32,7 @@ final class FilingProfile
         public readonly OrganizationType $orgType,
         public readonly ?LegalStructure $legalStructure,
         public readonly bool $isRegisteredCharity,
+        private readonly bool $isSetUpAsCharity,
         private readonly bool $hasCharityNumber,
     ) {}
 
@@ -42,6 +43,7 @@ final class FilingProfile
             $company->organization_type ?? OrganizationType::Other,
             $company->resolvedLegalStructure(),
             $company->isRegisteredCharity(),
+            $company->isSetUpAsCharity(),
             filled($company->charity_registration_number),
         );
     }
@@ -76,16 +78,13 @@ final class FilingProfile
     }
 
     /**
-     * Set up as a registered charity, but with no CRA registration number on file
-     * yet. It owes the CRA a T3010 all the same, so it is still reminded of the
-     * deadline; the report and the receipts wait for the number.
+     * Set up as a charity, but with no CRA registration number on file yet. It owes
+     * the CRA a T3010 all the same, so it is still reminded of the deadline; the
+     * report and the receipts wait for the number.
      */
     public function awaitsCharityNumber(): bool
     {
-        return $this->isCanadian
-            && $this->orgType->isNonProfit()
-            && $this->legalStructure === LegalStructure::RegisteredCharity
-            && ! $this->hasCharityNumber;
+        return $this->isSetUpAsCharity && ! $this->isRegisteredCharity;
     }
 
     /** What keeps the organization from being a registered charity here, and what to change; null when it is one. */
@@ -94,7 +93,7 @@ final class FilingProfile
         return match (true) {
             $this->isRegisteredCharity => null,
             ! $this->isCanadian || ! $this->orgType->isNonProfit() => __('The T3010 and official donation receipts are only for registered charities in Canada.'),
-            $this->awaitsCharityNumber() => __('Your legal structure is Registered charity, but no CRA charity registration number is on file. Enter the number in your organization settings to use the T3010 and issue official donation receipts.'),
+            $this->awaitsCharityNumber() => __('No CRA charity registration number is on file for your organization. Enter it in your organization settings to use the T3010 and issue official donation receipts.'),
             default => __('The T3010 and official donation receipts are only for registered charities, and your legal structure is :structure. If the CRA has registered your organization as a charity, change the legal structure to Registered charity and enter its registration number in your organization settings.', [
                 'structure' => $this->legalStructure?->label() ?? __('Not specified'),
             ]),
@@ -107,11 +106,8 @@ final class FilingProfile
      */
     public function charityNotice(): ?string
     {
-        $mayBeCharity = $this->isCanadian && $this->orgType->isNonProfit() && (
-            $this->orgType === OrganizationType::Charity
-            || $this->legalStructure === LegalStructure::RegisteredCharity
-            || $this->hasCharityNumber
-        );
+        $mayBeCharity = $this->isSetUpAsCharity
+            || ($this->isCanadian && $this->orgType->isNonProfit() && $this->hasCharityNumber);
 
         return $mayBeCharity ? $this->whyNotRegisteredCharity() : null;
     }
@@ -119,13 +115,14 @@ final class FilingProfile
     /**
      * Whether a non-profit/club must also file the T1044 information return. We
      * surface it as guidance for every NPO tier (the thresholds are the user's to
-     * assess); registered charities file the T3010 instead, not the T1044.
+     * assess); charities file the T3010 instead, not the T1044, whatever their
+     * legal structure.
      */
     public function filesT1044(): bool
     {
         return $this->isCanadian
             && $this->orgType->isNonProfit()
-            && $this->legalStructure !== LegalStructure::RegisteredCharity;
+            && ! $this->isSetUpAsCharity;
     }
 
     /**

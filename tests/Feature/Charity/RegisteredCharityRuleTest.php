@@ -6,13 +6,17 @@ use App\Enums\JurisdictionCapability;
 use App\Enums\LegalStructure;
 use App\Enums\OrganizationType;
 use App\Enums\TaxForm;
+use App\Mcp\Prompts\YearEndTaxPrepChecklistPrompt;
 use App\Models\Company;
 use App\Models\DonationReceipt;
 use App\Services\Charity\DonationReceiptIssuer;
+use App\Services\Deadlines\Suggestions\DeadlineSuggester;
+use App\Services\Deadlines\Suggestions\SuggestionChoices;
 use App\Support\Mcp\CompanyProfilePresenter;
 use App\Support\Navigation\SidebarNavCatalog;
 use App\Support\Reporting\ReportCatalog;
 use App\Support\Tax\FilingProfile;
+use Laravel\Mcp\Request;
 use Livewire\Livewire;
 
 /*
@@ -58,11 +62,12 @@ dataset('organizations', function () {
     foreach ($types as $type) {
         foreach ($structures as $structure) {
             foreach ([REGISTERED_CHARITY_RULE_NUMBER, null] as $number) {
-                $charity = $number !== null
-                    && in_array($type, [OrganizationType::Club, OrganizationType::NonProfit, OrganizationType::Charity], true)
-                    && ($structure === LegalStructure::RegisteredCharity || ($structure === null && $type === OrganizationType::Charity));
+                $charity = $number !== null && ($type === OrganizationType::Charity
+                    || (in_array($type, [OrganizationType::Club, OrganizationType::NonProfit], true) && $structure === LegalStructure::RegisteredCharity));
 
-                yield implode(', ', [$type->value ?? 'no type', $structure->value ?? 'no structure', $number === null ? 'no number' : 'number']) => [$type, $structure, $number, 'CA', $charity];
+                $name = implode(', ', [$type->value ?? 'no type', $structure->value ?? 'no structure', $number === null ? 'no number' : 'number']);
+
+                yield $name === 'charity, non_profit_corporation, number' ? 'an incorporated registered charity' : $name => [$type, $structure, $number, 'CA', $charity];
             }
         }
     }
@@ -89,6 +94,13 @@ it('gives every page the same answer', function (?OrganizationType $type, ?Legal
         'new receipt page' => $this->get(route('donation-receipts.create', ['company' => $company->slug]))->status() === 200,
         'nothing to change' => $profile->whyNotRegisteredCharity() === null,
     ])->each->toBe($charity);
+
+    // A registered charity files the T3010 and nothing its legal structure would add.
+    if ($charity) {
+        expect(array_column($profile->forms(), 'form'))->toBe([TaxForm::T3010])
+            ->and($profile->mapsGifiCodes())->toBeFalse()
+            ->and($profile->charityNotice())->toBeNull();
+    }
 })->with('organizations');
 
 it('lets a non-profit that registers with the CRA later use the T3010 and issue receipts', function () {
@@ -113,8 +125,52 @@ it('lets a non-profit that registers with the CRA later use the T3010 and issue 
         ->and($company->organization_type)->toBe(OrganizationType::NonProfit);
 });
 
-it('says what to change when the legal structure is not Registered charity', function () {
+it('treats an incorporated charity as a registered charity everywhere', function () {
     $company = registeredCharityRuleCompany(OrganizationType::Charity, LegalStructure::NonProfitCorporation, REGISTERED_CHARITY_RULE_NUMBER);
+
+    Livewire::test('pages::settings.tax-and-filing', ['company' => $company])
+        ->assertSeeHtml('data-test="filing-form-report"')->assertSee('T3010')->assertDontSee('T1044')->assertDontSeeHtml('charity-notice');
+    Livewire::test('pages::donations.form', ['company' => $company])->assertSeeHtml('donation-issue-receipt')->assertDontSeeHtml('charity-notice');
+    // Its number has to be in reach, whatever the legal structure.
+    Livewire::test('pages::companies.edit', ['company' => $company])->assertSeeHtml('company-charity-number-input');
+
+    $receipt = registeredCharityRuleReceipt();
+    app(DonationReceiptIssuer::class)->issue($receipt);
+
+    $deadlines = array_column(DeadlineSuggester::for($company, new SuggestionChoices), 'key');
+    $prompt = (string) (new YearEndTaxPrepChecklistPrompt)->handle(new Request([]))->content();
+    $profile = app(CompanyProfilePresenter::class)->render($company);
+
+    expect($receipt->fresh()->status)->toBe(DonationReceiptStatus::Issued)
+        ->and(array_values(array_intersect($deadlines, ['ca.t3010', 'ca.t1044', 'ca.t2.return', 'ca.t2.balance', 'ca.t2.instalments'])))->toBe(['ca.t3010'])
+        ->and($prompt)->toContain('T3010')->not->toContain('T1044')
+        ->and($prompt)->not->toContain('GIFI')
+        ->and($profile)->toContain('T3010')->not->toContain('T1044');
+});
+
+it('asks an incorporated charity only for its number when that is missing', function () {
+    $company = registeredCharityRuleCompany(OrganizationType::Charity, LegalStructure::NonProfitCorporation, null);
+
+    Livewire::test('pages::settings.tax-and-filing', ['company' => $company])
+        ->assertSee('No CRA charity registration number is on file')
+        ->assertDontSee('change the legal structure')
+        ->assertDontSee('T1044');
+
+    // Reminded of the return a charity owes, not of a non-profit's.
+    expect(array_values(array_intersect(array_column(DeadlineSuggester::for($company, new SuggestionChoices), 'key'), ['ca.t3010', 'ca.t1044', 'ca.t2.return'])))
+        ->toBe(['ca.t3010']);
+
+    Livewire::test('pages::companies.edit', ['company' => $company])
+        ->set('charityRegistrationNumber', REGISTERED_CHARITY_RULE_NUMBER)
+        ->call('updateCompany')
+        ->assertHasNoErrors();
+
+    expect($company->fresh()->isRegisteredCharity())->toBeTrue()
+        ->and($company->fresh()->legal_structure)->toBe(LegalStructure::NonProfitCorporation);
+});
+
+it('says what to change when the legal structure of a non-profit is not Registered charity', function () {
+    $company = registeredCharityRuleCompany(OrganizationType::NonProfit, LegalStructure::NonProfitCorporation, REGISTERED_CHARITY_RULE_NUMBER);
     $message = 'your legal structure is Non-profit corporation. If the CRA has registered your organization as a charity, change the legal structure to Registered charity';
 
     Livewire::test('pages::settings.tax-and-filing', ['company' => $company])->assertSee($message)->assertDontSeeHtml('reports/t3010');
@@ -125,7 +181,7 @@ it('says what to change when the legal structure is not Registered charity', fun
 
 it('says the registration number is missing, and doesn\'t offer a report that would refuse', function () {
     $company = registeredCharityRuleCompany(OrganizationType::Charity, LegalStructure::RegisteredCharity, null);
-    $message = 'no CRA charity registration number is on file';
+    $message = 'No CRA charity registration number is on file';
 
     Livewire::test('pages::settings.tax-and-filing', ['company' => $company])
         ->assertSee($message)
@@ -144,7 +200,7 @@ it('doesn\'t mention charities to a non-profit with no sign of being one', funct
 });
 
 it('keeps receipts on file open when the organization is no longer a registered charity, but issues none', function () {
-    $company = registeredCharityRuleCompany(OrganizationType::Charity, LegalStructure::RegisteredCharity, REGISTERED_CHARITY_RULE_NUMBER);
+    $company = registeredCharityRuleCompany(OrganizationType::NonProfit, LegalStructure::RegisteredCharity, REGISTERED_CHARITY_RULE_NUMBER);
     $issued = registeredCharityRuleReceipt();
     app(DonationReceiptIssuer::class)->issue($issued);
     $draft = registeredCharityRuleReceipt();

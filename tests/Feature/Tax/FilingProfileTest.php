@@ -64,6 +64,17 @@ it('routes a registered charity to the T3010 and not GIFI', function () {
         ->and($p->primaryForm())->toBe(TaxForm::T3010);
 });
 
+it('gives an incorporated registered charity the T3010 only', function (OrganizationType $type, LegalStructure $structure) {
+    $p = profileFor($type, $structure, charityNumber: '123456789RR0001');
+
+    expect(array_column($p->forms(), 'form'))->toBe([TaxForm::T3010])
+        ->and($p->filesT1044())->toBeFalse()
+        ->and($p->filesGifiStatement())->toBeFalse();
+})->with([
+    'a Charity that recorded Non-profit corporation' => [OrganizationType::Charity, LegalStructure::NonProfitCorporation],
+    'a Non-profit that registered later' => [OrganizationType::NonProfit, LegalStructure::RegisteredCharity],
+]);
+
 it('waits for the registration number of a charity that has none on file', function () {
     $p = profileFor(OrganizationType::Charity, LegalStructure::RegisteredCharity);
 

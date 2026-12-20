@@ -1270,14 +1270,14 @@ new class extends Component
                                         <flux:subheading>{{ __('Your legal tier and how you account for restricted contributions.') }}</flux:subheading>
                                     </div>
 
-                                    <flux:select wire:model.live="legalStructure" :label="__('Legal structure')" :description="$companyModel->jurisdiction === Country::Canada ? __('Only Registered charity, with its CRA number, turns on the T3010 and official donation receipts.') : null" data-test="company-legal-structure-select">
+                                    <flux:select wire:model.live="legalStructure" :label="__('Legal structure')" :description="$companyModel->jurisdiction === Country::Canada && $companyModel->organization_type !== OrganizationType::Charity ? __('Only Registered charity, with its CRA number, turns on the T3010 and official donation receipts.') : null" data-test="company-legal-structure-select">
                                         <flux:select.option value="">{{ __('Not specified') }}</flux:select.option>
                                         @foreach (LegalStructure::options() as $option)
                                             <flux:select.option value="{{ $option['value'] }}">{{ $option['label'] }}</flux:select.option>
                                         @endforeach
                                     </flux:select>
 
-                                    @if (LegalStructure::tryFrom($legalStructure)?->requiresCharityRegistration())
+                                    @if ($companyModel->isSetUpAsCharity() || LegalStructure::tryFrom($legalStructure)?->requiresCharityRegistration())
                                         <flux:input
                                             wire:model="charityRegistrationNumber"
                                             :label="__('CRA charity registration number')"
