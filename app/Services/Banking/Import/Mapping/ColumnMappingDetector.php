@@ -389,7 +389,7 @@ final class ColumnMappingDetector
             $balance = AmountParser::toCents($row[$mapping->balanceColumn] ?? null, $mapping->decimalSeparator);
 
             if ($balance !== null) {
-                $amount = AmountParser::isMarked($row[$mapping->amountColumn] ?? null) ? 0 : $amounts->read($row);
+                $amount = AmountParser::isMarked($row[$mapping->amountColumn ?? ''] ?? null) ? 0 : $amounts->read($row);
                 $pairs[] = ['amount' => is_int($amount) ? $amount : 0, 'balance' => $balance];
             }
         }
