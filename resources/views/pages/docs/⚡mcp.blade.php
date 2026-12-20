@@ -295,6 +295,7 @@ new #[Title('Documentation — AI assistants (MCP)')] class extends Component
 
         <x-docs.callout type="note" heading="{{ __('Amounts are in dollars here') }}">
             {{ __('Unlike the REST API, the propose tools take amounts in dollars (for example a unit price of 19.99) — the server converts to exact integer cents for you. A proposal posts to the ledger by default; the assistant can pass post=false to stage a draft document instead. Accounts accept the numeric API id, an exact account code, or a name; customers and vendors accept the numeric API id or a display name; a line\'s tax code takes only the numeric tax_code_id. The Q&A listings above are how the assistant finds them.') }}
+            {{ __('A proposed invoice or bill is always in the currency its customer or vendor uses. When the assistant says the amounts are in another one, nothing is proposed and the answer says why.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Turning it on') }}</flux:heading>

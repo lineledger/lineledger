@@ -19,6 +19,7 @@ use App\Models\PaymentMethod;
 use App\Rules\MoneyString;
 use App\Rules\PaymentDepositAccount;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Services\Posting\DocumentCurrencyGuard;
 use App\Services\Posting\ReceiptPoster;
 use App\Support\Money;
 use Flux\Flux;
@@ -150,7 +151,8 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
             $inv = Invoice::find((int) request('invoice'));
             if ($inv) {
                 $this->contact_id = $inv->contact_id;
-                $this->amount = number_format($inv->balanceCents() / 100, 2, '.', '');
+                // An invoice in another currency can't take this payment (see otherCurrencyNotes()).
+                $this->amount = $this->otherCurrencyNote($inv) === null ? number_format($inv->balanceCents() / 100, 2, '.', '') : '';
                 $this->refreshApplyTable();
                 $this->applyContactPaymentDefault();
             }
@@ -299,6 +301,7 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
         }
 
         $invoices = Invoice::query()
+            ->with('contact:id,currency_code')
             ->where('contact_id', $this->contact_id)
             ->where(function ($q) use ($existingApplications) {
                 $q->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value]);
@@ -310,7 +313,9 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
             })
             ->orderBy('due_date')
             ->orderBy('id')
-            ->get();
+            ->get()
+            // One an earlier release applied this receipt to stays, whatever its currency.
+            ->filter(fn (Invoice $inv): bool => $existingApplications->has($inv->id) || $this->otherCurrencyNote($inv) === null);
 
         // The same open balance SaveReceipt holds each application to: what the
         // invoice owes, treating this receipt's own existing application as
@@ -338,6 +343,46 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
         }
 
         $this->autoApply();
+    }
+
+    /**
+     * Why this payment can't pay the invoice, when they are in different
+     * currencies. A saved payment keeps its own; any other is in the customer's.
+     */
+    protected function otherCurrencyNote(Invoice $invoice): ?string
+    {
+        $currency = $this->receipt !== null && $this->receipt->contact_id === $invoice->contact_id
+            ? $this->receipt->currency_code
+            : $invoice->contact?->currency_code;
+
+        return app(DocumentCurrencyGuard::class)->refusal($this->company, $invoice, $currency);
+    }
+
+    /**
+     * Why the customer's open invoices in another currency than this payment
+     * aren't among those to apply it to.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function otherCurrencyNotes(): array
+    {
+        if (! $this->contact_id) {
+            return [];
+        }
+
+        return Invoice::query()
+            ->with('contact:id,currency_code')
+            ->where('contact_id', $this->contact_id)
+            ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
+            ->whereNotIn('id', array_column($this->applyTable, 'invoice_id'))
+            ->orderBy('due_date')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Invoice $invoice): ?string => $this->otherCurrencyNote($invoice))
+            ->filter()
+            ->values()
+            ->all();
     }
 
     /**
@@ -521,11 +566,13 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
     {
         return Invoice::query()
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
-            ->with('contact:id,display_name')
+            ->with('contact:id,display_name,currency_code')
             ->orderByDesc('invoice_date')
             ->orderByDesc('id')
             ->limit(20)
-            ->get(['id', 'contact_id', 'invoice_no', 'invoice_date', 'total_cents', 'amount_paid_cents']);
+            ->get(['id', 'contact_id', 'invoice_no', 'invoice_date', 'total_cents', 'amount_paid_cents', 'currency_code'])
+            // A payment is in the customer's currency and can't pay one in another.
+            ->filter(fn (Invoice $invoice): bool => app(DocumentCurrencyGuard::class)->refusal($this->company, $invoice, $invoice->contact?->currency_code) === null);
     }
 
     #[Computed]
@@ -808,6 +855,8 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
                 @error('applyTable') <flux:text class="mt-2 text-red-600">{{ $message }}</flux:text> @enderror
             </div>
         @endif
+
+        <x-other-currency-notes :notes="$this->otherCurrencyNotes" />
 
         @error('amount') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
 

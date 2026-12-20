@@ -525,7 +525,8 @@ class InvoicePoster
             ->orderBy('receipt_date')
             ->orderBy('id')
             ->lockForUpdate()
-            ->get(['id', 'amount_cents']);
+            ->get()
+            ->filter(fn (CustomerReceipt $receipt): bool => $this->documentCurrency($receipt) === $this->documentCurrency($invoice));
 
         if ($receipts->isEmpty()) {
             return;
@@ -578,6 +579,11 @@ class InvoicePoster
 
         $this->recomputeStatus($invoice);
         $this->contactBalances->creditApplied($invoice);
+    }
+
+    private function documentCurrency(Invoice|CustomerReceipt $document): ?string
+    {
+        return $document->isForeignCurrency() ? mb_strtoupper((string) $document->currency_code) : null;
     }
 
     /**

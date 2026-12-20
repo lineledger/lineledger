@@ -71,14 +71,7 @@ new #[Title('Bill')] class extends Component {
     #[Computed]
     public function reconcilableCents(): int
     {
-        if ($this->bill->contact_id === null || ! $this->bill->status->isOpen()) {
-            return 0;
-        }
-
-        $available = app(BillReconciler::class)
-            ->availableToReconcile($this->company, (int) $this->bill->contact_id, $this->company->currentDateTime());
-
-        return min($this->bill->balanceCents(), $available);
+        return app(BillReconciler::class)->closableCents($this->bill);
     }
 
     #[Requires(null, PermissionAction::Modify)]

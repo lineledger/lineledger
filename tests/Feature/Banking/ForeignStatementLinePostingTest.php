@@ -357,15 +357,17 @@ it('applies a USD deposit to a USD invoice, and refuses one in the home currency
     $customer = Contact::factory()->create(['is_customer' => true, 'currency_code' => 'USD']);
     $invoice = function (?string $currency) use ($customer): Invoice {
         $invoice = app(SaveInvoice::class)->handle([
-            'contact_id' => $customer->id, 'invoice_date' => '2026-03-01', 'due_date' => '2026-03-31', 'currency_code' => $currency,
+            'contact_id' => $customer->id, 'invoice_date' => '2026-03-01', 'due_date' => '2026-03-31',
             'lines' => [['account_id' => $this->income->id, 'description' => 'Work', 'quantity' => '1', 'unit_price_cents' => 10000]],
         ]);
-        app(InvoicePoster::class)->post($invoice);
+        // One in another currency than the customer's, as an earlier release could leave it.
+        $invoice->forceFill(['currency_code' => $currency])->saveQuietly();
+        app(InvoicePoster::class)->post($invoice->fresh());
 
         return $invoice->fresh();
     };
     $usd = $invoice('USD');
-    $cad = $invoice('CAD');
+    $cad = $invoice(null);
     $line = fn (): BankStatementLine => BankStatementLine::factory()->create([
         'bank_statement_import_id' => $this->import->id, 'account_id' => $this->usdBank->id,
         'txn_date' => '2026-03-01', 'amount_cents' => 10000, 'match_status' => 'unmatched', 'suggested_contact_id' => $customer->id,

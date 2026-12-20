@@ -4100,6 +4100,7 @@ components:
         document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, leaving it out removes the discount. Where prices_include_tax is true it is a percentage of the lines' gross amounts." }
         document_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount document_discount_pct works out to, as a read returns it. Accepted beside document_discount_pct so an invoice can be sent back as it was read; the percentage is what is used. Above zero with no document_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
         prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the invoice keeps the setting it has, so a client that doesn't know the field can't change it." }
+        currency_code: { type: [string, "null"], description: "Optional check: the currency the amounts are in. 422 unless it is the customer's currency, or on update the one the invoice was created in. Left out, they are taken to be in it." }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the invoice's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this invoice alone and never changes the organization's exchange rates. Left out or null on create, the invoice takes the rate on file for invoice_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when invoice_date changes; sent on update, it replaces the saved rate and a posted invoice is reposted at it. 422 on a home-currency invoice, and 422 for a different rate while posted receipts are applied to the invoice (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/InvoiceLineInput' } }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
@@ -4158,7 +4159,7 @@ components:
         applications:
           type: array
           maxItems: 1000
-          description: "Invoices this receipt pays. The sum may not exceed amount_cents and every invoice must belong to contact_id. On create the invoice must be posted or partial; on update paid is also accepted (the receipt being edited may already have driven it to paid)."
+          description: "Invoices this receipt pays. The sum may not exceed amount_cents and every invoice must belong to contact_id and be in the receipt's currency. On create the invoice must be posted or partial; on update paid is also accepted (the receipt being edited may already have driven it to paid)."
           items:
             type: object
             required: [invoice_id, amount_cents]
@@ -4386,6 +4387,7 @@ components:
         due_date: { type: [string, "null"], format: date, description: "On or after bill_date." }
         terms_id: { type: [integer, "null"] }
         memo: { type: [string, "null"] }
+        currency_code: { type: [string, "null"], description: "Optional check: the currency the amounts are in. 422 unless it is the vendor's currency, or on update the one the bill was created in. Left out, they are taken to be in it." }
         fx_rate: { type: [string, number, "null"], description: "Only for a vendor in a foreign currency: the bill's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this bill alone and never changes the organization's exchange rates. Left out or null on create, the bill takes the rate on file for bill_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when bill_date changes; sent on update, it replaces the saved rate and a posted bill is reposted at it. 422 on a home-currency bill, and 422 for a different rate while posted payments are applied to the bill (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/BillLineInput' } }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
@@ -4440,7 +4442,7 @@ components:
         applications:
           type: array
           maxItems: 1000
-          description: "Bills this payment settles. The sum may not exceed amount_cents; each bill must belong to contact_id, be of payment_type and be open (posted or partial; paid is also accepted on update)."
+          description: "Bills this payment settles. The sum may not exceed amount_cents; each bill must belong to contact_id, be in the payment's currency, be of payment_type and be open (posted or partial; paid is also accepted on update)."
           items:
             type: object
             required: [bill_id, amount_cents]

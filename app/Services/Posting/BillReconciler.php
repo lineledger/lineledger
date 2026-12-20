@@ -13,9 +13,11 @@ use App\Models\Contact;
 use App\Models\JournalEntry;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
+use App\Support\Accounting\ContactCurrency;
 use App\Support\Accounting\ControlAccountBalances;
 use App\Support\Accounting\ControlAccountRoles;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -48,15 +50,7 @@ class BillReconciler
      */
     public function reconcileBill(Bill $bill): int
     {
-        if ($bill->contact_id === null || ! $bill->status->isOpen() || $bill->bill_type !== BillType::Vendor) {
-            return 0;
-        }
-
-        $company = $bill->company;
-        $asOf = $company->currentDateTime();
-
-        $available = $this->availableToReconcile($company, (int) $bill->contact_id, $asOf);
-        $amount = min($bill->balanceCents(), $available);
+        $amount = $this->closableCents($bill);
 
         if ($amount <= 0) {
             return 0;
@@ -65,6 +59,22 @@ class BillReconciler
         $this->applyReconciliation($bill, $amount);
 
         return $amount;
+    }
+
+    /**
+     * How much of this bill's balance the ledger has already settled for its vendor.
+     * Nothing for one in another currency than theirs: the credit they hold isn't
+     * in its currency.
+     */
+    public function closableCents(Bill $bill): int
+    {
+        $company = $bill->company;
+
+        if ($bill->contact_id === null || ! $bill->status->isOpen() || ! ContactCurrency::documents(Bill::query()->whereKey($bill->id), $company)->exists() || $bill->bill_type !== BillType::Vendor) {
+            return 0;
+        }
+
+        return min($bill->balanceCents(), $this->availableToReconcile($company, (int) $bill->contact_id, $company->currentDateTime()));
     }
 
     /**
@@ -82,7 +92,7 @@ class BillReconciler
             return ['bills' => 0, 'cents' => 0];
         }
 
-        $openByContact = Bill::query()
+        $openByContact = ContactCurrency::documents(Bill::query(), $company)
             ->vendor()
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
             ->whereNotNull('contact_id')
@@ -134,7 +144,7 @@ class BillReconciler
             return 0;
         }
 
-        $openDoc = (int) Bill::query()
+        $openDoc = (int) ContactCurrency::documents(Bill::query(), $company)
             ->vendor()
             ->where('contact_id', $contactId)
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
@@ -169,7 +179,7 @@ class BillReconciler
         // afterwards) takes no credit, so it isn't counted.
         $open = 'total_cents - amount_paid_cents';
 
-        $closed = Bill::query()
+        $closed = ContactCurrency::documents(Bill::query(), $company)
             ->vendor()
             ->where('company_id', $company->id)
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value, BillStatus::Paid->value])
@@ -187,7 +197,7 @@ class BillReconciler
             return [];
         }
 
-        $ledger = ControlAccountBalances::withoutCharges((int) $company->id, $closed->pluck('contact_id')->map(fn ($id): int => (int) $id)->values()->all());
+        $ledger = ControlAccountBalances::withoutCharges($company, $closed->pluck('contact_id')->map(fn ($id): int => (int) $id)->values()->all());
         $excess = [];
 
         foreach ($closed as $row) {
@@ -224,7 +234,7 @@ class BillReconciler
             return 0;
         }
 
-        $bills = Bill::query()
+        $bills = ContactCurrency::documents(Bill::query(), $company)
             ->vendor()
             ->where('company_id', $company->id)
             ->where('contact_id', $contactId)
@@ -311,11 +321,12 @@ class BillReconciler
             ->whereIn('jl.account_id', $apAccountIds)
             ->where('jl.contact_id', $contactId)
             ->where('je.entry_date', '<=', $asOf)
+            ->tap(fn (Builder $lines) => ContactCurrency::controlLines($lines, $company, 'jl'))
             ->sum(DB::raw($expression));
 
         // A bill dated ahead is among the documents, so it is counted here too.
         // Closing it would take credit this vendor doesn't hold.
-        $ahead = ControlAccountBalances::withoutCharges((int) $company->id, [$contactId]);
+        $ahead = ControlAccountBalances::withoutCharges($company, [$contactId]);
 
         return max($balance, $ahead[$contactId][ControlAccountRoles::VENDOR][$foreign ? 'foreign' : 'home'] ?? 0);
     }

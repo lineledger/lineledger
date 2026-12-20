@@ -51,6 +51,7 @@ class ReceiptPoster
         protected DepositedReceipts $depositedReceipts,
         protected ReceiptRowLocks $locks,
         protected RefundedCredit $refundedCredit,
+        protected DocumentCurrencyGuard $currencies,
     ) {}
 
     public function post(CustomerReceipt $receipt): JournalEntry
@@ -73,7 +74,7 @@ class ReceiptPoster
 
             $this->assertAmountValid($receipt);
             $this->refundGuard->assertWithinSource($receipt);
-            $this->ensureApplicationsPayable((int) $receipt->company_id, (int) $receipt->contact_id, $receipt->applications, $receipt);
+            $this->ensureApplicationsPayable((int) $receipt->company_id, (int) $receipt->contact_id, $receipt->currency_code, $receipt->applications, $receipt);
 
             $ar = $this->controlAccounts->resolve($receipt->company, AccountSubtype::AccountsReceivable, $receipt->currency_code);
 
@@ -294,15 +295,18 @@ class ReceiptPoster
      * invoice of the receipt's own organization and customer, never another
      * organization's or another customer's, for a positive amount no larger
      * than the invoice still has open for this receipt ({@see openBalancesFor()});
-     * an invoice named twice is held to the two amounts together. Used by
+     * an invoice named twice is held to the two amounts together. Nor can it be
+     * in another currency than the receipt ({@see DocumentCurrencyGuard}), except
+     * for what this receipt already pays of one since an earlier release. Used by
      * SaveReceipt before anything is written, and by post() for a draft saved
      * earlier, whose invoice may have been paid since.
      *
+     * @param  ?string  $currencyCode  the receipt's; null for the home currency
      * @param  iterable<array<string, mixed>|ReceiptApplication>  $applications
      *
      * @throws PostingValidationException
      */
-    public function ensureApplicationsPayable(int $companyId, int $contactId, iterable $applications, ?CustomerReceipt $receipt = null): void
+    public function ensureApplicationsPayable(int $companyId, int $contactId, ?string $currencyCode, iterable $applications, ?CustomerReceipt $receipt = null): void
     {
         $amounts = [];
 
@@ -348,6 +352,16 @@ class ReceiptPoster
 
             if (! in_array($invoice->status, [InvoiceStatus::Posted, InvoiceStatus::Partial, InvoiceStatus::Paid], true)) {
                 throw new PostingValidationException(__('Invoice :no is not open for payment.', $no));
+            }
+
+            $otherCurrency = $this->currencies->refusal($invoice->company, $invoice, $currencyCode);
+
+            if ($otherCurrency !== null) {
+                $already = $receipt?->exists ? $this->liveAppliedCentsByInvoice([$invoiceId], (int) $receipt->id)[$invoiceId] ?? 0 : 0;
+
+                if ($cents > $already) {
+                    throw new PostingValidationException($otherCurrency);
+                }
             }
 
             $available = $open[$invoiceId] ?? 0;

@@ -47,7 +47,8 @@ in these cases only:
   date, class and location fields of a sales line and an invoice's own discount
   ("Line discounts"); `metadata` ("`metadata` on every record", also refused with a
   `422` when it breaks the rules in [§2.8](#28-metadata)); a stated tax, `prices_include_tax` or a discount amount on an
-  invoice or credit memo ("Tax as it was charged"); `qty_ordered` on a sales order
+  invoice or credit memo ("Tax as it was charged"); `currency_code` on an invoice or
+  bill, which must be its customer's or vendor's currency ([§5.3](#53-invoice--payment-end-to-end)); `qty_ordered` on a sales order
   line with no `quantity`; `class_id`, `location_id` and `sales_receipt_id` on a
   deposit line (a line that names a sales receipt is a receipt line, whatever
   `account_id` it also carries); or an `If-Match` or `Idempotency-Key` header.
@@ -69,6 +70,10 @@ in these cases only:
   leave the payments with the old customer or vendor, the second let an amount in one
   currency be paid with the same amount in another (see
   [§5.3](#53-invoice--payment-end-to-end)).
+- **It applied a payment to an invoice or bill in another currency than the payment's.**
+  That is a `422` naming both currencies. It used to count one currency's cents as the
+  other's. New invoices and bills are in their customer's or vendor's currency, as their
+  payments are, so only one an earlier version left in another currency is affected.
 - **It refunded a credit memo in a foreign currency.** The refund now posts in that
   currency, and out of Undeposited Funds it is a `422`. It used to book the foreign
   amount as home currency (see "Refunding a foreign-currency credit memo"). Already so
@@ -2857,6 +2862,13 @@ at all while payments recorded separately are applied to it (`422`, with their n
 Take it off those payments first; the payments an invoice's own Payment lines recorded
 move with it.
 
+On an invoice or bill you may send `currency_code`, the currency your amounts are in, as
+a check: it is a `422` when the customer or vendor uses another one, or on an update when
+the document is in another one. Nothing is converted. Left out, the amounts are taken to
+be in that currency. A receipt or bill payment is in the currency of its customer or
+vendor too, and applying it to an invoice or bill in another is a `422`: void that
+document and enter it again for a contact who uses its currency.
+
 ### 5.4 Retries and idempotency
 
 A network error after you send a `POST` leaves you not knowing whether it ran.
@@ -4080,8 +4092,8 @@ Common causes:
 - A document number that already exists in the organization (`invoice_no`,
   `bill_no`, `deposit_no`, … — [§2.2](#22-document-numbers)).
 - `bank_account_id` on a cheque that isn't a `bank`-subtype account.
-- `applications.*.invoice_id` doesn't belong to the same `contact_id`, or is in
-  `draft` / `void` / `paid`.
+- `applications.*.invoice_id` doesn't belong to the same `contact_id`, is in another
+  currency than the payment, or is in `draft` / `void` / `paid`.
 - Sum of `applications[].amount_cents` exceeds `amount_cents`.
 - Invoice lines that net to zero or to a credit (`lines`: `"The invoice total must
   be greater than zero. Use a credit memo for a net credit."`).

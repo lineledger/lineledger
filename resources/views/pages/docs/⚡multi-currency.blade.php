@@ -22,6 +22,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
         <flux:text>
             {{ __('Each customer or vendor transacts in one declared currency. All of their invoices, bills, and payments use it, and the app keeps separate receivable and payable control accounts per currency so foreign balances stay visible. Bank and credit-card accounts can be denominated in a foreign currency too, and the cheques, expenses, and deposits that move through them take that currency.') }}
             {{ __('An invoice, bill, credit memo, vendor credit or payment stays in the currency it was entered in, so it can’t be moved to a customer or vendor who uses another one: enter it again for them.') }}
+            {{ __('A payment only pays invoices and bills in its own currency. An earlier version could leave one in another currency than its customer or vendor uses: Receive payment and Pay bills leave it out and say why. Void it and enter it again for somebody who uses its currency. A payment already applied to one stays as it is, and can still be voided or deleted.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('Three things that lock') }}">
