@@ -119,6 +119,7 @@ class CheckLedgerIntegrity extends Command
 
             if ($warnings !== []) {
                 $this->line('  Count the stock first, and record a stock adjustment where the quantity is wrong. Then correct the account with a journal entry for the difference this still shows.');
+                $this->line('  Voiding or changing a sale from before 1.6.0 later takes back exactly what it posted, and with it its part of the difference. Run this check again after that: the same part of your journal entry then has to be reversed.');
                 $warningsByCompany[$companyId] = $warnings;
             }
         }
