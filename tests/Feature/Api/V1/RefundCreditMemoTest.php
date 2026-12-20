@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
+use App\Actions\Accounting\SaveAccount;
 use App\Enums\AccountSubtype;
 use App\Models\Account;
 use App\Models\Company;
@@ -7,6 +9,9 @@ use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
+use App\Models\JournalLine;
+use App\Services\Currency\ExchangeRateProvider;
+use App\Services\Currency\Providers\NullExchangeRateProvider;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -151,4 +156,68 @@ it('rejects an update that takes a refunded credit memo below its refunds, and v
     ], $auth)
         ->assertStatus(200)
         ->assertJsonPath('data.total_cents', 6000);
+});
+
+describe('a credit memo in a foreign currency', function () {
+    beforeEach(function () {
+        app()->instance(ExchangeRateProvider::class, new NullExchangeRateProvider);
+        app()->instance('current_company', $this->company);
+
+        app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+        $this->customer->update(['currency_code' => 'USD']);
+        $this->homeBank = Account::query()->where('subtype', AccountSubtype::Bank->value)->whereNull('currency_code')->orderBy('code')->first();
+        $this->usdBank = app(SaveAccount::class)->handle(['code' => '1015', 'name' => 'USD Chequing', 'subtype' => AccountSubtype::Bank->value, 'currency_code' => 'USD']);
+
+        app()->forgetInstance('current_company');
+
+        $this->usdMemo = fn (): int => $this->postJson('/api/v1/credit-memos', [
+            'contact_id' => $this->customer->id,
+            'credit_memo_date' => '2026-06-12',
+            'fx_rate' => '1.35',
+            'post' => true,
+            'lines' => [['description' => 'returned goods', 'quantity' => '1', 'unit_price_cents' => 100000, 'account_id' => $this->income->id]],
+        ], ['Authorization' => "Bearer {$this->plain}"])->assertCreated()->json('data.id');
+
+        $this->refund = fn (int $memoId, array $data) => $this->postJson("/api/v1/credit-memos/{$memoId}/refund", [
+            'refund_date' => '2026-07-02', 'amount_cents' => 100000, ...$data,
+        ], ['Authorization' => "Bearer {$this->plain}"]);
+    });
+
+    it('refunds it in its own currency, at the rate the bank used', function (string $from, bool $inUsd) {
+        $memoId = ($this->usdMemo)();
+
+        $data = ($this->refund)($memoId, ['deposit_to_account_id' => $this->{$from}->id, 'fx_rate' => '1.40'])->assertCreated()->json('data');
+
+        expect($data)->toMatchArray([
+            'credit_memo_id' => $memoId, 'amount_cents' => -100000, 'currency_code' => 'USD', 'fx_rate' => '1.4', 'home_amount_cents' => -140000, 'status' => 'posted',
+        ]);
+
+        // Entries carry no organization of their own; this is the only refund.
+        $lines = JournalLine::query()->where('journal_entry_id', $data['journal_entry_id'])->with('account')->get()->keyBy('account.name');
+
+        expect($lines[$this->{$from}->name]->credit_cents)->toBe(140000)
+            ->and($lines[$this->{$from}->name]->foreign_credit_cents)->toBe($inUsd ? 100000 : 0)
+            ->and($lines['Accounts Receivable (USD)']->debit_cents)->toBe(135000)
+            ->and($lines['Accounts Receivable (USD)']->foreign_debit_cents)->toBe(100000)
+            ->and($lines['Exchange Gain or Loss']->debit_cents)->toBe(5000)
+            ->and($lines)->toHaveCount(3);
+    })->with([['usdBank', true], ['homeBank', false]]);
+
+    it('refuses Undeposited Funds, and a date with no rate on file, each on its field', function () {
+        $memoId = ($this->usdMemo)();
+
+        ($this->refund)($memoId, ['deposit_to_account_id' => $this->undeposited->id, 'fx_rate' => '1.40'])->assertStatus(422)->assertJsonValidationErrors(['deposit_to_account_id']);
+        ($this->refund)($memoId, ['deposit_to_account_id' => $this->usdBank->id])->assertStatus(422)->assertJsonValidationErrors(['fx_rate']);
+
+        expect(CustomerReceipt::query()->withoutGlobalScopes()->count())->toBe(0);
+    });
+
+    it('takes no rate on a home-currency credit memo', function () {
+        $this->customer->update(['currency_code' => null]);
+        $memoId = makeCreditMemo(5000);
+
+        ($this->refund)($memoId, ['amount_cents' => 5000, 'deposit_to_account_id' => $this->undeposited->id, 'fx_rate' => '1.40'])->assertStatus(422);
+        ($this->refund)($memoId, ['amount_cents' => 5000, 'deposit_to_account_id' => $this->undeposited->id])->assertCreated()
+            ->assertJsonPath('data.currency_code', null)->assertJsonPath('data.fx_rate', null);
+    });
 });

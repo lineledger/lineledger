@@ -146,6 +146,7 @@ class CreditMemoController extends ApiController
             'amount_cents' => (int) $data['amount_cents'],
             'refund_date' => $data['refund_date'],
             'deposit_to_account_id' => (int) $data['deposit_to_account_id'],
+            'fx_rate' => $data['fx_rate'] ?? null,
             'payment_method_id' => $data['payment_method_id'] ?? null,
             'reference' => $data['reference'] ?? null,
             'receipt_no' => $data['receipt_no'] ?? null,

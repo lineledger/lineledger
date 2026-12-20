@@ -260,6 +260,8 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <flux:text>
             {{ __('When the customer would rather have their money back than a credit on account, open the posted credit memo and select Refund to client. Choose By cheque to create a draft refund cheque you review and post — it debits Accounts Receivable and credits your bank — or By credit card to record the refund straight away. The card option books a negative customer receipt against Undeposited Funds, so you deposit it with your other card takings on a bank deposit. Either way the credit memo tracks how much has been refunded and shows a Partly refunded or Refunded badge, and you can drop a refund back off by voiding it. While a refund stands, the credit memo can’t be voided or edited below the amount refunded, so void the refund first.') }}
+            {{ __('A credit memo in a foreign currency is refunded in that currency, straight from a bank account. See') }}
+            <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}
         </flux:text>
 
         {{-- ────────────────────── Receive a payment ──────────────────────── --}}

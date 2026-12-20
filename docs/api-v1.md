@@ -730,6 +730,17 @@ rate, and a posted payment is reposted at the new one. On a home-currency paymen
 `fx_rate` is a `422`. Receipts and bill payments report `currency_code`, `fx_rate`
 and `home_amount_cents` (the amount at that rate), all `null` in the home currency.
 
+**So does a refund of a foreign-currency credit memo.** `POST /credit-memos/{id}/refund`
+takes `amount_cents` in the credit memo's currency and the same optional `fx_rate`, for
+`refund_date`. The credit comes off the receivable at the rate the credit memo was
+booked at, the bank posts at the refund's rate, and the difference posts to Exchange
+Gain or Loss. Pay it from a bank account in the credit memo's currency or in the home
+currency: Undeposited Funds is a `422`, because it is a home-currency account. With no
+`fx_rate` and no rate on file it is a `422` on `fx_rate`. A refund can't be edited, so
+to correct its rate void it (`POST /receipts/{id}/void`) and refund the credit memo
+again. Refunding a foreign-currency *payment* (`POST /invoices/{id}/refund`) isn't
+supported yet and is a `422`.
+
 **So does a foreign-currency document.** Invoices, bills and credit memos to a
 customer or vendor in a foreign currency, and cheques and deposits on a foreign bank
 account, take the same optional `fx_rate`, saved on that document alone. Without it
@@ -739,9 +750,11 @@ replaces the rate and a posted document is reposted at it. A cheque or deposit m
 to a bank account in another currency drops the old rate. While posted payments are
 applied to an invoice or bill, they clear it at its rate, so a different `fx_rate` is
 a `422` (remove the invoice or bill from those payments first; the same rate again is
-accepted). On a home-currency document `fx_rate` is a `422`. These resources report
-`currency_code`, `fx_rate` and the home value: `home_total_cents` on invoices, bills
-and credit memos, `home_amount_cents` on cheques and deposits.
+accepted). So is a different rate on a credit memo that a posted refund has paid back in
+part or in full, until the refund is voided. On a home-currency document `fx_rate` is a
+`422`. These resources report `currency_code`, `fx_rate` and the home value:
+`home_total_cents` on invoices, bills and credit memos, `home_amount_cents` on cheques
+and deposits.
 
 ### 5.4 Reconcile what you've sent
 

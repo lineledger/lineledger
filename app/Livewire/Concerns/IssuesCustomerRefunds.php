@@ -52,9 +52,16 @@ use Throwable;
  * payment whose credit the refund spends, but wrong for an invoice that the
  * refund leaves untouched. A source that isn't the page's record is guarded
  * here instead.
+ *
+ * A foreign-currency credit memo is refunded in its own currency: the accounts
+ * offered are the ones that can pay it out, and a card refund shows the
+ * Exchange rate box of {@see EntersExchangeRate}. A refund cheque takes its rate
+ * on the cheque form, where its draft opens.
  */
 trait IssuesCustomerRefunds
 {
+    use EntersExchangeRate;
+
     public bool $showRefundModal = false;
 
     /** @var 'cheque'|'card' */
@@ -83,6 +90,7 @@ trait IssuesCustomerRefunds
         'refund_date' => 'refundDate',
         'bank_account_id' => 'refundBankAccountId',
         'deposit_to_account_id' => 'refundDepositToAccountId',
+        'fx_rate' => 'fx_rate',
     ];
 
     /**
@@ -138,31 +146,53 @@ trait IssuesCustomerRefunds
     }
 
     /**
+     * The bank accounts a refund cheque can be drawn on: those in the credit's
+     * own currency, since a cheque is in its bank account's.
+     *
      * @return EloquentCollection<int, Account>
      */
     #[Computed]
     public function refundBankAccounts(): EloquentCollection
     {
+        $currency = $this->exchangeRateCurrency();
+
         return Account::query()
             ->where('subtype', AccountSubtype::Bank->value)
             ->where('is_active', true)
-            ->whereNull('currency_code')
+            ->when(
+                $currency === null,
+                fn (Builder $query) => $query->whereNull('currency_code'),
+                fn (Builder $query) => $query->where('currency_code', $currency),
+            )
             ->orderBy('code')
-            ->get(['id', 'code', 'name']);
+            ->get(['id', 'code', 'name', 'currency_code']);
     }
 
     /**
+     * The accounts a card refund can be paid from. For a foreign-currency
+     * credit memo those are the bank accounts in its currency, then the
+     * home-currency ones, and not Undeposited Funds, which only a home-currency
+     * deposit can clear.
+     *
      * @return EloquentCollection<int, Account>
      */
     #[Computed]
     public function refundDepositAccounts(): EloquentCollection
     {
-        return Account::query()
-            ->whereIn('subtype', [AccountSubtype::UndepositedFunds->value, AccountSubtype::Bank->value])
+        $currency = $this->exchangeRateCurrency();
+
+        $accounts = Account::query()
+            ->whereIn('subtype', $currency === null
+                ? [AccountSubtype::UndepositedFunds->value, AccountSubtype::Bank->value]
+                : [AccountSubtype::Bank->value])
             ->where('is_active', true)
-            ->whereNull('currency_code')
+            ->where(fn (Builder $query) => $query
+                ->whereNull('currency_code')
+                ->when($currency !== null, fn (Builder $query) => $query->orWhere('currency_code', $currency)))
             ->orderBy('code')
-            ->get(['id', 'code', 'name']);
+            ->get(['id', 'code', 'name', 'currency_code']);
+
+        return $accounts->sortBy(fn (Account $account): int => $account->currency_code === $currency ? 0 : 1)->values();
     }
 
     /**
@@ -184,21 +214,31 @@ trait IssuesCustomerRefunds
 
         $this->resetErrorBag();
         $this->refundSourceId = (int) $source->getKey();
+        unset($this->selectedRefundSource);
         $this->refundMethod = RefundMethod::Cheque->value;
         $this->refundAmount = Money::fromCents($source->remainingRefundableCents())->toDecimalString();
         $this->refundDate = $this->company->currentDateTime()->toDateString();
         $this->refundReference = '';
+        $this->forgetRefundAccounts();
         $this->refundBankAccountId = $this->refundBankAccounts->first()?->id;
         // A card refund usually goes back through the card terminal.
         $this->refundPaymentMethodId = ($this->refundPaymentMethods->first(fn (PaymentMethod $m) => str_contains(mb_strtolower($m->name), 'card'))
             ?? $this->refundPaymentMethods->first())?->id;
-        $this->refundDepositToAccountId = Account::query()
-            ->where('subtype', AccountSubtype::UndepositedFunds->value)
-            ->where('is_active', true)
-            ->whereNull('currency_code')
-            ->value('id');
+        $this->refundDepositToAccountId = $this->exchangeRateCurrency() !== null
+            ? $this->refundDepositAccounts->first()?->id
+            : Account::query()
+                ->where('subtype', AccountSubtype::UndepositedFunds->value)
+                ->where('is_active', true)
+                ->whereNull('currency_code')
+                ->value('id');
 
-        unset($this->selectedRefundSource);
+        // With no bank account in the credit's currency there is nothing to
+        // draw a cheque on; the card refund can still come from a home one.
+        if ($this->exchangeRateCurrency() !== null && $this->refundBankAccountId === null) {
+            $this->refundMethod = RefundMethod::Card->value;
+        }
+
+        $this->syncExchangeRate();
         $this->showRefundModal = true;
     }
 
@@ -215,6 +255,52 @@ trait IssuesCustomerRefunds
             $this->refundSourceId = (int) $source->getKey();
             $this->refundAmount = Money::fromCents($source->remainingRefundableCents())->toDecimalString();
         }
+
+        $this->forgetRefundAccounts();
+        $this->syncExchangeRate();
+    }
+
+    /**
+     * The rate box follows the refund's date until a rate is typed.
+     */
+    public function updatedRefundDate(): void
+    {
+        $this->syncExchangeRate();
+    }
+
+    /**
+     * The amount typed, for the rate box's home value; 0 while it isn't one.
+     */
+    protected function refundAmountCents(): int
+    {
+        return Money::tryFromString($this->refundAmount)->cents ?? 0;
+    }
+
+    private function forgetRefundAccounts(): void
+    {
+        unset($this->refundBankAccounts, $this->refundDepositAccounts);
+    }
+
+    /**
+     * A refund is recorded new each time, never edited, so no saved rate
+     * comes with it.
+     */
+    protected function exchangeRateDocument(): ?Model
+    {
+        return null;
+    }
+
+    /**
+     * A refund is in the currency of the credit it pays back.
+     */
+    protected function exchangeRateCurrencyCode(): ?string
+    {
+        return $this->selectedRefundSource?->currency_code;
+    }
+
+    protected function exchangeRateDate(): string
+    {
+        return $this->refundDate;
     }
 
     protected function processRefund(RecordCustomerRefund $action): void
@@ -229,7 +315,8 @@ trait IssuesCustomerRefunds
             'refundMethod' => ['required', Rule::enum(RefundMethod::class)],
             'refundAmount' => ['required', 'string'],
             'refundDate' => ['required', 'date'],
-        ]);
+            ...($this->refundMethod === RefundMethod::Card->value ? $this->exchangeRateRules() : []),
+        ], $this->exchangeRateMessages());
 
         try {
             $amountCents = Money::fromString($this->refundAmount)->cents;
@@ -249,6 +336,7 @@ trait IssuesCustomerRefunds
             'deposit_to_account_id' => $this->refundDepositToAccountId,
             'payment_method_id' => $this->refundPaymentMethodId,
             'reference' => $this->refundReference,
+            'fx_rate' => $method === RefundMethod::Card ? $this->exchangeRateForSave() : null,
         ];
 
         try {
@@ -282,7 +370,9 @@ trait IssuesCustomerRefunds
         $this->showRefundModal = false;
         $this->refundChanged();
 
-        Flux::toast(variant: 'success', text: __('Credit-card refund recorded. Deposit it with your other card receipts.'));
+        Flux::toast(variant: 'success', text: $refund->isForeignCurrency()
+            ? __('Refund recorded.')
+            : __('Credit-card refund recorded. Deposit it with your other card receipts.'));
     }
 
     /**

@@ -456,12 +456,12 @@ new #[Title('Credit memo')] class extends Component {
                 <flux:text class="text-sm text-muted-foreground">
                     {{ __('Refunded :refunded of :total', [
                         'refunded' => number_format($creditMemo->refundedCents() / 100, 2),
-                        'total' => number_format($creditMemo->total_cents / 100, 2),
+                        'total' => number_format($creditMemo->total_cents / 100, 2).($creditMemo->isForeignCurrency() ? ' '.mb_strtoupper((string) $creditMemo->currency_code) : ''),
                     ]) }}
                 </flux:text>
             </div>
 
-            <x-customer-refund.list :company="$company" :cheques="$this->refundCheques" :receipts="$this->refundReceipts" />
+            <x-customer-refund.list :company="$company" :cheques="$this->refundCheques" :receipts="$this->refundReceipts" :show-currency="$creditMemo->isForeignCurrency()" />
         </div>
     @endif
 
@@ -471,7 +471,19 @@ new #[Title('Credit memo')] class extends Component {
         :bank-accounts="$this->refundBankAccounts"
         :deposit-accounts="$this->refundDepositAccounts"
         :payment-methods="$this->refundPaymentMethods"
-    />
+        :currency="$this->exchangeRateCurrency()"
+        :home="$company->currency_code"
+    >
+        @if ($this->exchangeRateCurrency() !== null)
+            <x-exchange-rate-field
+                :currency="$this->exchangeRateCurrency()"
+                :home="$company->currency_code"
+                :rate="$fx_rate"
+                :amount-cents="$this->refundAmountCents()"
+                :on-file="$fxRateOnFile"
+            />
+        @endif
+    </x-customer-refund.modal>
 
     <div class="mt-6 space-y-3 rounded-lg border border-border p-4" data-test="credit-memo-attachments">
         <flux:heading size="sm">{{ __('Attachments') }}</flux:heading>
