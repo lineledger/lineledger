@@ -16,6 +16,7 @@ use App\Services\Audit\AuditMute;
 use App\Services\Posting\EntryNumberGenerator;
 use App\Services\Posting\JournalPoster;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
+use App\Support\Database\LockedRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -79,6 +80,8 @@ class OpeningBalanceJournalSynchronizer
     public function apply(OpeningBalanceState $state): ?JournalEntry
     {
         return DB::transaction(fn () => AuditMute::silence(function () use ($state) {
+            // Another owner may have created the entry since it was read.
+            LockedRecord::reload($state);
             $state->loadMissing('company');
 
             if ($state->isFinalized()) {

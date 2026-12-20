@@ -14,6 +14,7 @@ use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Livewire\Concerns\ManagesLineContacts;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -44,16 +45,14 @@ use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Unique;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
-use Livewire\Component;
 use App\Support\Access\RecordRedirect;
 
-new #[Title('Journal entry')] class extends Component
+new #[Title('Journal entry')] class extends NumberedDocumentForm
 {
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
@@ -64,14 +63,6 @@ new #[Title('Journal entry')] class extends Component
     public ?JournalEntry $entry = null;
 
     public string $entryNo = '';
-
-    /**
-     * The number a new entry's page suggested when it opened. Left as is it is
-     * only a preview: every posting in the company draws from the same JE
-     * sequence, so the real number is taken when the entry is first saved.
-     */
-    #[Locked]
-    public string $suggestedEntryNo = '';
 
     public string $entryDate = '';
 
@@ -149,6 +140,11 @@ new #[Title('Journal entry')] class extends Component
         return $this->entry;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['entryNo', JournalEntry::class, $this->entry, 'entry_no'];
+    }
+
     public function mount(Company $company, ?JournalEntry $entry = null): void
     {
         $this->company = $company;
@@ -200,7 +196,7 @@ new #[Title('Journal entry')] class extends Component
         }
 
         $this->entryDate = $this->company->currentDateTime()->toDateString();
-        $this->entryNo = $this->suggestedEntryNo = app(EntryNumberGenerator::class)->next($company);
+        $this->suggestNumber(app(EntryNumberGenerator::class)->next($company));
         $this->lines = [$this->emptyLine(), $this->emptyLine()];
 
         if ($this->duplicateFromId) {
@@ -1097,10 +1093,10 @@ new #[Title('Journal entry')] class extends Component
     protected function saveHeaderOnly(): void
     {
         $validated = $this->validate([
-            'entryNo' => ['required', 'string', 'max:40', $this->entryNoIsFree()],
+            'entryNo' => $this->numberRules(),
             'entryDate' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
-        ], $this->entryNoMessages());
+        ], $this->numberMessages());
 
         try {
             $this->entry = app(UpdateJournalEntryHeader::class)->handle($this->entry, [
@@ -1128,13 +1124,10 @@ new #[Title('Journal entry')] class extends Component
     {
         $companyId = $this->company->id;
 
-        // A new entry still showing the number its page suggested takes the
-        // next free one as it saves (someone may have posted since the page
-        // opened); a number typed by hand is kept, and must be free.
-        $autoNumber = ! $this->entry?->exists && trim($this->entryNo) === $this->suggestedEntryNo;
-
         $validated = $this->validate([
-            'entryNo' => $autoNumber ? ['required', 'string', 'max:40'] : ['required', 'string', 'max:40', $this->entryNoIsFree()],
+            // Every posting draws from the same JE sequence, so the number the
+            // page suggested has often been used by the time the entry is saved.
+            'entryNo' => $this->numberRules(),
             'entryDate' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
             'lines' => ['array', 'min:2'],
@@ -1148,7 +1141,7 @@ new #[Title('Journal entry')] class extends Component
             'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
             'lines.*.fund_id' => ['nullable', 'integer', Rule::exists('funds', 'id')->where('company_id', $companyId)],
             ...$this->foreignLineRules(),
-        ], [...$this->entryNoMessages(), ...$this->foreignLineMessages()]);
+        ], [...$this->numberMessages(), ...$this->foreignLineMessages()]);
 
         $this->resolveNewLineContacts();
         $this->validateLineContacts();
@@ -1177,7 +1170,7 @@ new #[Title('Journal entry')] class extends Component
 
         try {
             $this->entry = app(SaveJournalEntry::class)->handle([
-                'entry_no' => $autoNumber ? null : $validated['entryNo'],
+                'entry_no' => $this->numberToSave(),
                 'entry_date' => $validated['entryDate'],
                 'memo' => $validated['memo'] ?: null,
                 'lines' => $lines,
@@ -1185,13 +1178,13 @@ new #[Title('Journal entry')] class extends Component
         } catch (ValidationException $e) {
             throw ValidationException::withMessages($this->formLineErrors($e->errors(), array_keys($validatedLines)));
         } catch (UniqueConstraintViolationException $e) {
-            // A typed number taken between validation and the insert. The
-            // save rolled back, so nothing was written.
+            // A typed number taken by something that doesn't wait its turn,
+            // such as an import. The save rolled back, so nothing was written.
             if (! str_contains($e->getMessage(), 'entry_no')) {
                 throw $e;
             }
 
-            throw ValidationException::withMessages(['entryNo' => $this->entryNoMessages()['entryNo.unique']]);
+            throw ValidationException::withMessages(['entryNo' => $this->numberMessages()['entryNo.unique']]);
         }
 
         $this->entryNo = $this->entry->entry_no;
@@ -1274,20 +1267,12 @@ new #[Title('Journal entry')] class extends Component
     }
 
     /**
-     * Entry numbers are unique per company (any entry, including another
-     * document's posting), apart from this entry's own.
-     */
-    private function entryNoIsFree(): Unique
-    {
-        return Rule::unique('journal_entries', 'entry_no')
-            ->where('company_id', $this->company->id)
-            ->ignore($this->entry?->id);
-    }
-
-    /**
+     * Entry numbers are unique per company: any entry, including another
+     * document's posting.
+     *
      * @return array<string, string>
      */
-    private function entryNoMessages(): array
+    protected function numberMessages(): array
     {
         return ['entryNo.unique' => __('Entry # :input is already used. Pick another number.')];
     }

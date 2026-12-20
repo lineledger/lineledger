@@ -5,6 +5,7 @@ namespace App\Actions\Purchasing;
 use App\Models\Bill;
 use App\Models\PurchaseOrder;
 use App\Services\Posting\BillPoster;
+use App\Support\Database\LockedRecord;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -27,11 +28,14 @@ final class FulfillPurchaseOrder
      */
     public function handle(PurchaseOrder $purchaseOrder, array $lineQuantities): Bill
     {
-        if (! $purchaseOrder->effectiveStatus()->canReceive()) {
-            throw new RuntimeException(__('This purchase order cannot be received.'));
-        }
-
         return DB::transaction(function () use ($purchaseOrder, $lineQuantities): Bill {
+            // What is left to bill may have changed since it was read.
+            LockedRecord::reload($purchaseOrder);
+
+            if (! $purchaseOrder->effectiveStatus()->canReceive()) {
+                throw new RuntimeException(__('This purchase order cannot be received.'));
+            }
+
             $purchaseOrder->loadMissing('lines.billLines.bill');
 
             $billLines = [];

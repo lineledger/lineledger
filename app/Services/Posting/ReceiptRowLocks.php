@@ -9,6 +9,7 @@ use App\Models\Deposit;
 use App\Models\DepositLine;
 use App\Models\SalesReceipt;
 use App\Support\Api\OrganizationWriteLock;
+use App\Support\Database\OrganizationTurn;
 use App\Support\EditLocks\EditLockables;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
@@ -25,9 +26,9 @@ use Illuminate\Support\Facades\DB;
  *   3. customer payments and refunds, by id
  *   4. the deposit
  *
- * An API write has taken its organization's turn before any of them
- * ({@see OrganizationWriteLock}), on a row that only API writes lock; the web
- * app's don't.
+ * A write has taken its organization's turn before any of them: in the web app
+ * as {@see OrganizationTurn} says, over the API as {@see OrganizationWriteLock}
+ * does. Work that stands aside from the turns meets the others here only.
  *
  * A deposit therefore locks the receipts on it (and those being put on it)
  * before its own row, and a receipt's guard, which reads the deposit holding
@@ -38,7 +39,7 @@ use Illuminate\Support\Facades\DB;
  * sale already locked. Two of these paths wait for each other's row locks but
  * never in a circle.
  *
- * {@see self::transaction()} makes them the FIRST statement of the transaction.
+ * {@see self::transaction()} makes them the first statements after it.
  * On MySQL (REPEATABLE READ) a transaction's plain reads all see the database
  * as it was at its first plain read: one made before the lock would go on
  * showing a receipt or a deposit as it was before whoever held the lock

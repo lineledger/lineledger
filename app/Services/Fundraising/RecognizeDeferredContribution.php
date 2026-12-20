@@ -14,6 +14,7 @@ use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Posting\EntryNumberGenerator;
 use App\Services\Posting\JournalPoster;
+use App\Support\Database\LockedRecord;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -34,6 +35,8 @@ class RecognizeDeferredContribution
     public function recognize(Grant $grant, int $amountCents, string $date, ?string $memo = null): GrantRecognition
     {
         return DB::transaction(fn () => AuditMute::silence(function () use ($grant, $amountCents, $date, $memo) {
+            // Somebody else may have recognized part of it since it was read.
+            LockedRecord::reload($grant);
             $grant->loadMissing('company');
             $company = $grant->company;
 

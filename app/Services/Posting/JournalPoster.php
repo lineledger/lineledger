@@ -11,13 +11,17 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\Company;
+use App\Models\CurrencyRevaluation;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
+use App\Models\OpeningBalanceState;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
+use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -111,6 +115,7 @@ class JournalPoster
             }
 
             $this->ensureLineAccountsInCompany($entry);
+            $this->ensureDocumentUnposted($entry);
 
             // No reconciliation check here: a new entry has no lines a completed
             // reconciliation has claimed, so a back-dated posting changes no
@@ -240,6 +245,42 @@ class JournalPoster
 
             return $reversal->fresh(['lines.account']);
         });
+    }
+
+    /**
+     * Refuse to post a document that is already in the ledger, or gone. Each
+     * poster has asked the document it was given, but that was read before this
+     * transaction began, and somebody else may have posted or deleted the same
+     * one while it waited for its turn ({@see OrganizationTurn}). Every
+     * document's post comes through here, so this covers them all.
+     *
+     * A document names its entry in `journal_entry_id`. What posts several
+     * entries doesn't have that (a grant, a reconciliation, a tax return), or
+     * looks for itself (opening balances, a currency revaluation).
+     *
+     * @throws AlreadyPostedException
+     * @throws PostingValidationException
+     */
+    private function ensureDocumentUnposted(JournalEntry $entry): void
+    {
+        $type = (string) $entry->source_type;
+
+        if ($entry->source_id === null || ! is_subclass_of($type, Model::class)
+            || in_array($type, [OpeningBalanceState::class, CurrencyRevaluation::class], true)) {
+            return;
+        }
+
+        $document = $type::query()->withoutGlobalScopes()->whereKey($entry->source_id)->lockForUpdate()->first();
+
+        if ($document === null || $document->getAttribute('deleted_at') !== null) {
+            throw new PostingValidationException(__('This has already been deleted.'));
+        }
+
+        $postedAs = $document->getAttribute('journal_entry_id');
+
+        if ($postedAs !== null && (int) $postedAs !== (int) $entry->id) {
+            throw AlreadyPostedException::for((int) $postedAs);
+        }
     }
 
     protected function recomputeAffectedAccounts(JournalEntry $entry): void

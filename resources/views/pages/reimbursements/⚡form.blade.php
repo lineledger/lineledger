@@ -7,6 +7,7 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Concerns\AppliesBusinessUse;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
@@ -26,10 +27,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 use App\Support\Access\RecordRedirect;
 
-new #[Title('Reimbursement')] class extends Component {
+new #[Title('Reimbursement')] class extends NumberedDocumentForm {
     use AppliesBusinessUse;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
@@ -61,6 +61,11 @@ new #[Title('Reimbursement')] class extends Component {
     protected function editLockRecord(): ?Model
     {
         return $this->bill;
+    }
+
+    protected function numberedDocument(): array
+    {
+        return ['bill_no', Bill::class, $this->bill];
     }
 
     public function mount(Company $company, ?Bill $bill = null): void
@@ -105,7 +110,7 @@ new #[Title('Reimbursement')] class extends Component {
         } else {
             $this->bill_date = $this->company->currentDateTime()->toDateString();
             $this->due_date = $this->company->currentDateTime()->toDateString();
-            $this->bill_no = app(DocumentNumberGenerator::class)->next($company, Bill::class, 'bill_no', 'REIM');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, Bill::class, 'bill_no', 'REIM'));
             $this->lines = [$this->emptyLine()];
         }
     }
@@ -275,7 +280,7 @@ new #[Title('Reimbursement')] class extends Component {
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_employee', true)],
-            'bill_no' => ['required', 'string', 'max:40'],
+            'bill_no' => $this->numberRules(),
             'bill_date' => ['required', 'date'],
             'due_date' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
@@ -294,7 +299,7 @@ new #[Title('Reimbursement')] class extends Component {
         $this->bill = app(SaveBill::class)->handle([
             'contact_id' => $validated['contact_id'],
             'bill_type' => BillType::Reimbursement->value,
-            'bill_no' => $validated['bill_no'],
+            'bill_no' => $this->numberToSave(),
             'bill_date' => $validated['bill_date'],
             'due_date' => $validated['due_date'],
             'memo' => $validated['memo'] ?: null,

@@ -29,16 +29,23 @@ final class CreateInvoiceFromTimeEntries
      */
     public function handle(Contact $customer, Collection $entries): Invoice
     {
-        $billable = $entries->filter(fn (TimeEntry $entry): bool => $entry->billable
-            && $entry->status === TimeEntryStatus::Approved
-            && $entry->invoice_id === null
-            && (int) $entry->customer_id === (int) $customer->id);
+        return DB::transaction(function () use ($customer, $entries): Invoice {
+            // As they are now: somebody else may have billed some of them since
+            // they were read.
+            $now = TimeEntry::query()->whereKey($entries->pluck('id')->all())->lockForUpdate()->get()->keyBy('id');
 
-        if ($billable->isEmpty()) {
-            throw new \RuntimeException(__('No approved, billable, un-billed time for this customer.'));
-        }
+            $billable = $entries
+                ->map(fn (TimeEntry $entry): ?TimeEntry => $now->get($entry->id))
+                ->filter(fn (?TimeEntry $entry): bool => $entry !== null
+                    && $entry->billable
+                    && $entry->status === TimeEntryStatus::Approved
+                    && $entry->invoice_id === null
+                    && (int) $entry->customer_id === (int) $customer->id);
 
-        return DB::transaction(function () use ($customer, $billable): Invoice {
+            if ($billable->isEmpty()) {
+                throw new \RuntimeException(__('No approved, billable, un-billed time for this customer.'));
+            }
+
             $company = app('current_company');
 
             // Last-resort income account so a missing item/customer default still

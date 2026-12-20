@@ -10,6 +10,7 @@ use App\Models\DataMigrationRun;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Services\Audit\AuditMute;
+use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -174,13 +175,13 @@ class QuickBooksMigrationService
             ->distinct()
             ->pluck('account_id');
 
-        AuditMute::silence(function () use ($importedEntries, $companyId): void {
+        AuditMute::silence(fn () => OrganizationTurn::aside(function () use ($importedEntries, $companyId): void {
             DB::transaction(function () use ($importedEntries, $companyId): void {
                 $this->deleteReconstructedDocuments($companyId, $importedEntries);
                 JournalLine::query()->whereIn('journal_entry_id', $importedEntries)->delete();
                 DB::table('journal_entries')->where('company_id', $companyId)->whereNotNull('source_external_id')->delete();
             });
-        });
+        }));
 
         foreach ($accountIds as $id) {
             Account::withoutGlobalScopes()->find($id)?->recomputeBalance();

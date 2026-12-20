@@ -9,6 +9,7 @@ use App\Services\Migration\ImportContext;
 use App\Services\Migration\Importers\GeneralLedgerReplayImporter;
 use App\Services\Migration\ImportResult;
 use App\Support\CurrentCompany;
+use App\Support\Database\OrganizationTurn;
 use App\Support\Storage\TemporaryLocalFile;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -65,7 +66,7 @@ class ReplayGeneralLedgerImport implements ShouldQueue
         $company = Company::query()->findOrFail($this->companyId);
 
         // Everything the import creates is stamped with the bound organization.
-        CurrentCompany::during($company, fn () => $this->replay($company, $importer, $backfiller));
+        CurrentCompany::during($company, fn () => OrganizationTurn::aside(fn () => $this->replay($company, $importer, $backfiller)));
     }
 
     private function replay(Company $company, GeneralLedgerReplayImporter $importer, ContactLinkBackfiller $backfiller): void

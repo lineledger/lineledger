@@ -98,6 +98,9 @@ it('swaps a code for a key, once, with the organization it belongs to', function
 });
 
 it('keeps only the hash of a code', function () {
+    // The expiry is compared with the clock below, so the clock has to stand still.
+    $this->freezeSecond();
+
     $code = ConnectLink::approve($this->company, $this->owner);
     $row = ApiConnectCode::query()->withoutGlobalScopes()->sole();
 
@@ -250,6 +253,9 @@ it('takes its turn among the API writes of the organization the code is for', fu
     $other->members()->attach($this->owner, ['role' => 'owner']);
     ConnectLink::approve($other, $this->owner);
     $code = ConnectLink::approve($this->company, $this->owner);
+
+    // What setting this up has saved took turns of its own.
+    DB::table('api_write_locks')->delete();
 
     // The first makes the key, the second revokes it: one transaction each,
     // which begins by locking the organization's row.

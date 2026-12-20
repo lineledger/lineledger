@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Database\OrganizationTurn;
 use App\Enums\DataMigrationMode;
 use App\Jobs\ReplayGeneralLedgerImport;
 use App\Models\Company;
@@ -495,7 +496,7 @@ new #[Title('Import from QuickBooks')] class extends Component {
             ? array_map(fn ($file) => $file->getRealPath(), $this->glFiles)
             : $this->upload->getRealPath();
 
-        return $importer->{$method}($paths, $ctx);
+        return OrganizationTurn::aside(fn (): ImportResult => $importer->{$method}($paths, $ctx));
     }
 
     protected function resolveImporter(): Importer

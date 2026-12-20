@@ -5,6 +5,7 @@ use App\Enums\SalesDocumentKind;
 use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -24,9 +25,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Sales Order')] class extends Component
+new #[Title('Sales Order')] class extends NumberedDocumentForm
 {
     use ComputesSalesLines;
     use FillsLineTaxes;
@@ -94,6 +94,11 @@ new #[Title('Sales Order')] class extends Component
         return $this->salesOrder;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['order_no', SalesOrder::class, $this->salesOrder];
+    }
+
     public function mount(Company $company, ?SalesOrder $salesOrder = null): void
     {
         $this->company = $company;
@@ -139,7 +144,7 @@ new #[Title('Sales Order')] class extends Component
             $this->fillSalesLineAmounts();
         } else {
             $this->order_date = $this->company->currentDateTime()->toDateString();
-            $this->order_no = app(DocumentNumberGenerator::class)->next($company, SalesOrder::class, 'order_no', 'SO');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, SalesOrder::class, 'order_no', 'SO'));
             $this->lines = [$this->emptyLine()];
         }
     }
@@ -317,12 +322,7 @@ new #[Title('Sales Order')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_customer', true)],
-            'order_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('sales_orders', 'order_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->salesOrder?->id),
-            ],
+            'order_no' => $this->numberRules(),
             'order_date' => ['required', 'date'],
             'expected_date' => ['nullable', 'date'],
             'terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $companyId)],
@@ -354,7 +354,7 @@ new #[Title('Sales Order')] class extends Component
         $this->salesOrder = app(SaveSalesOrder::class)->handle([
             'contact_id' => $validated['contact_id'],
             'sales_rep_id' => $validated['sales_rep_id'] ?: null,
-            'order_no' => $validated['order_no'],
+            'order_no' => $this->numberToSave(),
             'order_date' => $validated['order_date'],
             'expected_date' => $validated['expected_date'] ?: null,
             'ship_date' => $validated['ship_date'] ?: null,

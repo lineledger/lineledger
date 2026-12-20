@@ -9,6 +9,7 @@ use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -30,9 +31,8 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Estimate')] class extends Component
+new #[Title('Estimate')] class extends NumberedDocumentForm
 {
     use ComputesSalesLines;
     use FillsLineTaxes;
@@ -124,6 +124,11 @@ new #[Title('Estimate')] class extends Component
         return $this->estimate;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['estimate_no', Estimate::class, $this->estimate];
+    }
+
     public function mount(Company $company, ?Estimate $estimate = null): void
     {
         $this->company = $company;
@@ -167,7 +172,7 @@ new #[Title('Estimate')] class extends Component
         } else {
             $this->estimate_date = $this->company->currentDateTime()->toDateString();
             $this->expires_on = $this->company->currentDateTime()->addDays(30)->toDateString();
-            $this->estimate_no = app(DocumentNumberGenerator::class)->next($company, Estimate::class, 'estimate_no', 'EST');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, Estimate::class, 'estimate_no', 'EST'));
             $this->lines = [$this->emptyLine()];
         }
     }
@@ -425,12 +430,7 @@ new #[Title('Estimate')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_customer', true)],
-            'estimate_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('estimates', 'estimate_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->estimate?->id),
-            ],
+            'estimate_no' => $this->numberRules(),
             'estimate_date' => ['required', 'date'],
             'expires_on' => ['nullable', 'date'],
             'terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $companyId)],
@@ -458,7 +458,7 @@ new #[Title('Estimate')] class extends Component
         $this->estimate = app(SaveEstimate::class)->handle([
             'contact_id' => $validated['contact_id'],
             'sales_rep_id' => $validated['sales_rep_id'] ?: null,
-            'estimate_no' => $validated['estimate_no'],
+            'estimate_no' => $this->numberToSave(),
             'estimate_date' => $validated['estimate_date'],
             'expires_on' => $validated['expires_on'] ?: null,
             'customer_po' => $validated['customer_po'] ?: null,

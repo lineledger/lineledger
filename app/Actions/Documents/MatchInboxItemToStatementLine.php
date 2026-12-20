@@ -8,6 +8,7 @@ use App\Models\Expense;
 use App\Models\InboxItem;
 use App\Services\Banking\StatementLineCurrencyGuard;
 use App\Services\Posting\ExpensePoster;
+use App\Support\Database\LockedRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -36,13 +37,16 @@ final class MatchInboxItemToStatementLine
      */
     public function handle(InboxItem $item, BankStatementLine $line, array $overrides): Expense
     {
-        if ($line->created_journal_entry_id !== null) {
-            throw new RuntimeException('That bank transaction has already been recorded.');
-        }
-
-        $line->ensureNotPossibleMatch();
-
         return DB::transaction(function () use ($item, $line, $overrides): Expense {
+            // Somebody else may have recorded it since it was read.
+            LockedRecord::reload($line);
+
+            if ($line->created_journal_entry_id !== null) {
+                throw new RuntimeException('That bank transaction has already been recorded.');
+            }
+
+            $line->ensureNotPossibleMatch();
+
             // The bank line dictates which account the money left and when — pay the
             // expense from it, dated to the transaction, so posting credits that
             // account and the legs reconcile against the statement.

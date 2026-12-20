@@ -8,6 +8,7 @@ use App\Models\Account;
 use App\Models\PayrollCheque;
 use App\Models\PayRun;
 use App\Services\Posting\PayrollChequePoster;
+use App\Support\Database\LockedRecord;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -29,6 +30,8 @@ final class IssuePayrollCheques
     public function handle(PayRun $payRun, int $startingChequeNumber, ?int $bankAccountId = null): Collection
     {
         return DB::transaction(function () use ($payRun, $startingChequeNumber, $bankAccountId): Collection {
+            // Somebody else may have written some of them since it was read.
+            LockedRecord::reload($payRun);
             $payRun->loadMissing('lines.contact', 'cheques');
 
             if (! $payRun->isPosted()) {

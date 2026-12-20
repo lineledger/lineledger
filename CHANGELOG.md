@@ -663,13 +663,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **REST API: two requests at the same moment for one organization no longer fail.** On
   MySQL, two orders sent in the same second could both reach for the next document or
   journal entry number, and one of them was lost with an error. An organization's API
-  writes now wait for each other and all go through. Other organizations' writes, and
-  people working in the web app, aren't part of that queue. If the record a request is
+  writes now wait for each other and all go through. Other organizations' writes aren't
+  part of that queue. If the record a request is
   about changes while it waits (two requests posting the same invoice, or someone saving it
   in the web app), it is stopped before anything is saved and can be sent again, instead of
   working from what the record was before. Run the migration: a new `api_write_locks`
-  table, with one row for each organization that writes over the API (not included in
+  table, with one row for each organization that saves something (not included in
   organization backups).
+
+- **Two people saving at the same moment no longer lose a save.** On MySQL, when two people
+  of one organization saved or posted a document in the same instant, both could reach for
+  the same document or journal entry number, and one of them got an error and lost the
+  save. Saves in an organization now take turns, with each other and with the REST API, and
+  all go through under numbers of their own. A form still shows the next number when it
+  opens. If someone else has used it by the time you save, your document gets the next free
+  one instead of "already been taken". A number you type yourself is never changed, and is
+  still refused when it is taken. The nightly recurring and
+  depreciation runs take turns too. Imports, backups, file uploads and calculating a pay
+  run stay out of them, and a save in the web app waits about three seconds at most for
+  its turn. Nothing
+  was saved wrongly in an error like that, so a document that went missing only has to be
+  entered again. An account's balance could in rare cases be left out of step with its
+  ledger by two such saves: `php artisan integrity:check` lists any, and `--fix` corrects
+  them. No migration of its own.
 
 - **A list over its limit is refused at once.** A document takes at most 1,000 lines,
   but every line sent was checked before they were counted: 50,000 empty lines, a

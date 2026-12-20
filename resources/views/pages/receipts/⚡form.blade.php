@@ -9,6 +9,7 @@ use App\Livewire\Attributes\LockedRows;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
@@ -27,9 +28,8 @@ use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Receive payment')] class extends Component {
+new #[Title('Receive payment')] class extends NumberedDocumentForm {
     use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
@@ -100,6 +100,11 @@ new #[Title('Receive payment')] class extends Component {
         return $this->receipt_date;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['receipt_no', CustomerReceipt::class, $this->receipt];
+    }
+
     public function mount(Company $company, ?CustomerReceipt $receipt = null): void
     {
         $this->company = $company;
@@ -135,7 +140,7 @@ new #[Title('Receive payment')] class extends Component {
         }
 
         $this->receipt_date = $this->company->currentDateTime()->toDateString();
-        $this->receipt_no = app(DocumentNumberGenerator::class)->next($company, CustomerReceipt::class, 'receipt_no', 'REC');
+        $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, CustomerReceipt::class, 'receipt_no', 'REC'));
 
         $undeposited = Account::query()->where('subtype', AccountSubtype::UndepositedFunds->value)->where('is_active', true)->first();
 
@@ -389,12 +394,7 @@ new #[Title('Receive payment')] class extends Component {
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_customer', true)],
-            'receipt_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('customer_receipts', 'receipt_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->receipt?->id),
-            ],
+            'receipt_no' => $this->numberRules(),
             'receipt_date' => ['required', 'date'],
             'deposit_to_account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId), new PaymentDepositAccount($this->receipt?->deposit_to_account_id)],
             'payment_method_id' => ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $companyId)],
@@ -455,7 +455,7 @@ new #[Title('Receive payment')] class extends Component {
             $receipt = DB::transaction(function () use ($validated, $amountCents, $applications, $wasPosted, $poster): CustomerReceipt {
                 $receipt = app(SaveReceipt::class)->handle([
                     'contact_id' => $validated['contact_id'],
-                    'receipt_no' => $validated['receipt_no'],
+                    'receipt_no' => $this->numberToSave(),
                     'receipt_date' => $validated['receipt_date'],
                     'deposit_to_account_id' => $validated['deposit_to_account_id'],
                     'payment_method_id' => $validated['payment_method_id'] ?: null,

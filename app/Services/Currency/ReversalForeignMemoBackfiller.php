@@ -14,6 +14,7 @@ use App\Services\Posting\BillReconciler;
 use App\Services\Posting\CurrencyRevaluationService;
 use App\Services\Posting\InvoiceReconciler;
 use App\Services\Posting\JournalPoster;
+use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
@@ -171,7 +172,7 @@ class ReversalForeignMemoBackfiller
             ];
         };
 
-        return $dryRun ? $run() : DB::transaction($run);
+        return $dryRun ? $run() : OrganizationTurn::aside(fn (): mixed => DB::transaction($run));
     }
 
     /**

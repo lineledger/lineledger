@@ -54,10 +54,6 @@ function stcEntry(?string $sourceType, array $legs, string $date = '2026-08-15')
         'entry_no' => 'JE-'.uniqid(),
         'entry_date' => CarbonImmutable::parse($date),
         'memo' => 'Test',
-        'source_type' => $sourceType,
-        // A document source points at a (here, absent) record; a QuickBooks
-        // replay carries only the 'qbd_import' marker, never an id.
-        'source_id' => $sourceType !== null && class_exists($sourceType) ? 999999 : null,
     ]);
 
     foreach ($legs as $i => [$account, $debit, $credit]) {
@@ -69,7 +65,17 @@ function stcEntry(?string $sourceType, array $legs, string $date = '2026-08-15')
         ]);
     }
 
-    return app(JournalPoster::class)->post($entry->refresh());
+    $entry = app(JournalPoster::class)->post($entry->refresh());
+
+    // A document source points at a (here, absent) record, so it is named once
+    // the entry is posted: posting looks for the document. A QuickBooks replay
+    // carries only the 'qbd_import' marker, never an id.
+    $entry->forceFill([
+        'source_type' => $sourceType,
+        'source_id' => $sourceType !== null && class_exists($sourceType) ? 999999 : null,
+    ])->saveQuietly();
+
+    return $entry;
 }
 
 /**

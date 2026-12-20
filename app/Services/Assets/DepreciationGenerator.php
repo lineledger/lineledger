@@ -102,9 +102,11 @@ class DepreciationGenerator
         ksort($due);
 
         foreach ($due as $periodKey => $items) {
-            $created->push(DB::transaction(
+            // Bound as the transaction begins: that is when it takes its turn
+            // with the saves people make (OrganizationTurn).
+            $created->push($this->withCompany($company, fn (): JournalEntry => DB::transaction(
                 fn (): JournalEntry => $this->createDraftFor($company, CarbonImmutable::parse($periodKey), $items)
-            ));
+            )));
         }
 
         return $created;

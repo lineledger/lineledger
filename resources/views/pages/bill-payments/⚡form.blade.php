@@ -9,6 +9,7 @@ use App\Livewire\Attributes\LockedRows;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
@@ -26,9 +27,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Pay bills')] class extends Component {
+new #[Title('Pay bills')] class extends NumberedDocumentForm {
     use EntersExchangeRate;
     use GuardsEditLockedForm;
     use HandlesPeriodLockOverride;
@@ -83,6 +83,11 @@ new #[Title('Pay bills')] class extends Component {
         return $this->payment_date;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['payment_no', BillPayment::class, $this->payment];
+    }
+
     public function mount(Company $company, ?BillPayment $payment = null): void
     {
         $this->company = $company;
@@ -107,7 +112,7 @@ new #[Title('Pay bills')] class extends Component {
         }
 
         $this->payment_date = $this->company->currentDateTime()->toDateString();
-        $this->payment_no = app(DocumentNumberGenerator::class)->next($company, BillPayment::class, 'payment_no', 'PAY');
+        $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, BillPayment::class, 'payment_no', 'PAY'));
 
         $bank = Account::query()->where('subtype', AccountSubtype::Bank->value)->where('is_active', true)->orderBy('code')->first();
         $this->paid_from_account_id = $bank?->id;
@@ -211,12 +216,7 @@ new #[Title('Pay bills')] class extends Component {
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where($roleFilter, true)],
-            'payment_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('bill_payments', 'payment_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->payment?->id),
-            ],
+            'payment_no' => $this->numberRules(),
             'payment_date' => ['required', 'date'],
             'paid_from_account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId), new BillPaymentSource($this->payment?->paid_from_account_id)],
             'payment_method_id' => ['nullable', 'integer', Rule::exists('payment_methods', 'id')->where('company_id', $companyId)],
@@ -262,7 +262,7 @@ new #[Title('Pay bills')] class extends Component {
                 $payment = app(SaveBillPayment::class)->handle([
                     'contact_id' => $validated['contact_id'],
                     'payment_type' => $billType->value,
-                    'payment_no' => $validated['payment_no'],
+                    'payment_no' => $this->numberToSave(),
                     'payment_date' => $validated['payment_date'],
                     'paid_from_account_id' => $validated['paid_from_account_id'],
                     'payment_method_id' => $validated['payment_method_id'] ?: null,

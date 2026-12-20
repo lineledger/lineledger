@@ -22,6 +22,7 @@ use App\Services\Banking\StatementLineCurrencyGuard;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\ExpensePoster;
 use App\Services\Posting\ReceiptPoster;
+use App\Support\Database\LockedRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -92,6 +93,9 @@ final class RecordStatementLine
         ?array $invoiceAllocations = null,
     ): JournalEntry {
         return DB::transaction(function () use ($line, $accountId, $contactId, $billId, $rememberVendorDefault, $taxCodeId, $secondaryTaxCodeId, $billAllocations, $invoiceAllocations): JournalEntry {
+            // Somebody else may have added it since it was read.
+            LockedRecord::reload($line);
+
             if ($line->created_journal_entry_id !== null) {
                 throw new PostingValidationException(__('This transaction has already been added to your books.'));
             }

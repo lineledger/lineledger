@@ -7,6 +7,7 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Invoice;
 use App\Models\SalesOrder;
 use App\Services\Posting\InvoicePoster;
+use App\Support\Database\LockedRecord;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,11 +29,14 @@ final class FulfillSalesOrder
      */
     public function handle(SalesOrder $salesOrder, array $lineQuantities): Invoice
     {
-        if (! $salesOrder->effectiveStatus()->canFulfill()) {
-            throw new PostingValidationException(__('This sales order cannot be fulfilled.'));
-        }
-
         return DB::transaction(function () use ($salesOrder, $lineQuantities): Invoice {
+            // What is left to invoice may have changed since it was read.
+            LockedRecord::reload($salesOrder);
+
+            if (! $salesOrder->effectiveStatus()->canFulfill()) {
+                throw new PostingValidationException(__('This sales order cannot be fulfilled.'));
+            }
+
             $salesOrder->loadMissing('lines.invoiceLines.invoice');
             $company = app('current_company');
 

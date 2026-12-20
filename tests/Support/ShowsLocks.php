@@ -22,7 +22,7 @@ final class ShowsLocks
             {
                 protected function compileLock(Builder $query, $value): string
                 {
-                    return $value === true ? '/* for update */' : '';
+                    return is_string($value) ? "/* {$value} */" : ($value ? '/* for update */' : '');
                 }
             });
         }

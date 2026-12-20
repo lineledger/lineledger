@@ -15,6 +15,7 @@ use App\Models\PayRunLine;
 use App\Models\PayRunLineManualEarning;
 use App\Models\TimeOffPolicy;
 use App\Services\Payroll\Data\EmployeePayrollContext;
+use App\Support\Database\OrganizationTurn;
 use App\Support\Payroll\BankedOvertimeRules;
 use App\Support\Payroll\EarningTypeCatalogue;
 use App\Support\Payroll\TimeEntryPayCodeCatalogue;
@@ -40,7 +41,8 @@ class CalculatePayRun
 
     public function calculate(PayRun $payRun): PayRun
     {
-        return DB::transaction(function () use ($payRun): PayRun {
+        // Numbers nothing, and can take a while for a long list of employees.
+        return OrganizationTurn::aside(fn (): PayRun => DB::transaction(function () use ($payRun): PayRun {
             if (! $payRun->status->isEditable()) {
                 throw new RuntimeException('Only draft pay runs can be calculated.');
             }
@@ -74,7 +76,7 @@ class CalculatePayRun
             $payRun->forceFill(['status' => PayRunStatus::Calculated, 'pay_periods_per_year' => $taxPeriods])->save();
 
             return $payRun->refresh();
-        });
+        }));
     }
 
     /**

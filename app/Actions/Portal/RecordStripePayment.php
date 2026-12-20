@@ -41,17 +41,23 @@ final class RecordStripePayment
      */
     public function handle(Company $company, string $paymentIntentId, int $amountCents, int $feeCents, int $contactId, array $invoiceIds): CustomerReceipt
     {
-        $existing = CustomerReceipt::withTrashed()
+        $recorded = fn (): ?CustomerReceipt => CustomerReceipt::withTrashed()
             ->where('stripe_payment_intent_id', $paymentIntentId)
             ->first();
 
-        if ($existing !== null) {
+        if (($existing = $recorded()) !== null) {
             return $existing;
         }
 
         $ledger = $this->accounts->handle($company);
 
-        return DB::transaction(function () use ($company, $paymentIntentId, $amountCents, $feeCents, $contactId, $invoiceIds, $ledger): CustomerReceipt {
+        return DB::transaction(function () use ($company, $paymentIntentId, $amountCents, $feeCents, $contactId, $invoiceIds, $ledger, $recorded): CustomerReceipt {
+            // Stripe and the customer's return to the portal can both report the
+            // payment at once: the second finds the first's receipt here.
+            if (($existing = $recorded()) !== null) {
+                return $existing;
+            }
+
             $receipt = $this->saveReceipt->handle([
                 'contact_id' => $contactId,
                 'receipt_date' => $company->currentDateTime()->toDateString(),
