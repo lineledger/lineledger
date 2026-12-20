@@ -61,6 +61,14 @@ class BankStatementLine extends Model
 {
     use BelongsToCompany, HasFactory;
 
+    /** What a line holds when no entry in the books is it. */
+    public const array UNMATCHED = [
+        'match_status' => StatementLineMatchStatus::Unmatched->value,
+        'matched_journal_line_id' => null,
+        'match_confidence' => null,
+        'match_reason' => null,
+    ];
+
     /**
      * @return BelongsTo<BankStatementImport, $this>
      */
@@ -186,6 +194,12 @@ class BankStatementLine extends Model
             $this->suggested_tax_code_id !== null ? (int) $this->suggested_tax_code_id : null,
             $this->suggested_secondary_tax_code_id !== null ? (int) $this->suggested_secondary_tax_code_id : null,
         ];
+    }
+
+    /** Whether the file gave the bank's own id for it (an OFX FITID). */
+    public function hasBankId(): bool
+    {
+        return $this->external_id !== null && $this->external_id !== '';
     }
 
     public function isInflow(): bool

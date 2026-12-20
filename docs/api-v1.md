@@ -72,6 +72,9 @@ in these cases only:
   `422` now (see "Tax codes need an agency"). Already so in 1.5.8.
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
+- **It ticked a line that another bank reconciliation had already cleared**, or took back
+  a reconciliation whose service charge or interest is dated in a closed period. Both are a
+  `422` now (see "Bank reconciliations").
 
 The spec also got stricter and more complete. Everything that changed:
 
@@ -302,6 +305,12 @@ The spec also got stricter and more complete. Everything that changed:
   the difference stayed there for good. Receive foreign money straight into the bank
   account. A sales receipt into a bank account in a foreign currency must be in that
   currency.
+- **Bank reconciliations keep to their own lines and period.** `marked_line_ids` refuses
+  (`422`) a line that another reconciliation has cleared, or that isn't posted; it used to
+  accept one, and completing then took the line from the reconciliation that cleared it.
+  `DELETE /bank-reconciliations/{id}` reverses the service charge and interest on their
+  own dates instead of today's, and answers `422` when one is dated in a closed period
+  (`period-locked`) or is on a filed tax return (`tax-period-filed`).
 - **Sales orders can be sent back as read.** A sales order line takes `qty_ordered`
   (what a read returns) as its quantity when `quantity` is left out; before, an item
   line sent back fell to a quantity of 1. On sales orders and credit memos a Discount

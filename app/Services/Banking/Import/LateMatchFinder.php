@@ -6,6 +6,7 @@ use App\Actions\Banking\ResolvePossibleMatch;
 use App\Enums\BankStatementImportStatus;
 use App\Enums\StatementLineMatchStatus;
 use App\Models\BankStatementLine;
+use App\Services\Banking\ClosestDatePairs;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
@@ -19,12 +20,16 @@ use Illuminate\Support\Collection;
  * A line whose amount is the same and whose date is within the import's
  * tolerance becomes a Possible match, which a person confirms or rejects
  * ({@see ResolvePossibleMatch}); nothing is matched by itself and nothing
- * posts. An entry another statement line already has, or one rejected for this
- * line before, is not offered.
+ * posts. An entry another statement line already has ({@see BookLineClaims}), or
+ * one rejected for this line before, is not offered, and each is offered to the
+ * line closest to it in date.
  */
 final class LateMatchFinder
 {
-    public function __construct(private readonly UnclearedBookLines $bookLines) {}
+    public function __construct(
+        private readonly UnclearedBookLines $bookLines,
+        private readonly BookLineClaims $claims,
+    ) {}
 
     /**
      * Look again at every line of the current organization waiting in For Review.
@@ -59,59 +64,49 @@ final class LateMatchFinder
         $tolerance = (int) config('banking.statement_import.match.date_tolerance_days', 4);
         $dates = $lines->map(fn (BankStatementLine $line): string => CarbonImmutable::parse($line->txn_date)->toDateString());
 
-        $candidates = $this->bookLines->byAmount(
+        $candidates = $this->claims->withoutTaken($this->bookLines->byAmount(
             $account,
             CarbonImmutable::parse((string) $dates->min())->subDays($tolerance),
             CarbonImmutable::parse((string) $dates->max())->addDays($tolerance),
-        );
+        ), $account);
 
         if ($candidates === []) {
             return 0;
         }
 
-        $taken = BankStatementLine::query()
-            ->where('account_id', $account->id)
-            ->whereNotNull('matched_journal_line_id')
-            ->where('match_status', '!=', StatementLineMatchStatus::Ignored->value)
-            ->pluck('matched_journal_line_id')
-            ->mapWithKeys(fn ($id): array => [(int) $id => true])
-            ->all();
+        $lines = $lines->values();
+        $options = [];
+
+        foreach ($lines as $i => $line) {
+            $date = CarbonImmutable::parse($line->txn_date);
+
+            foreach ($candidates[(int) $line->amount_cents] ?? [] as $candidate) {
+                $days = ClosestDatePairs::daysApart($candidate['date'], $date);
+
+                if ($days <= $tolerance
+                    && BookLineClaims::standing($candidate, $date->toDateString()) === BookLineClaims::FREE
+                    && ! in_array($candidate['entry_id'], $line->rejectedJournalEntryIds(), true)) {
+                    $options[] = [$i, $candidate['id'], $days];
+                }
+            }
+        }
 
         $found = 0;
 
-        foreach ($lines as $line) {
-            $date = CarbonImmutable::parse($line->txn_date);
-            $best = null;
-
-            foreach ($candidates[(int) $line->amount_cents] ?? [] as $candidate) {
-                $days = (int) abs($candidate['date']->diffInDays($date));
-
-                if ($days <= $tolerance
-                    && ! isset($taken[$candidate['id']])
-                    && ! in_array($candidate['entry_id'], $line->rejectedJournalEntryIds(), true)
-                    && ($best === null || $days < $best['days'])) {
-                    $best = ['id' => $candidate['id'], 'days' => $days];
-                }
-            }
-
-            if ($best === null) {
-                continue;
-            }
-
+        foreach (ClosestDatePairs::pick($options) as $i => $pick) {
             // Compare-and-set: someone may be accepting the line right now.
             $updated = BankStatementLine::query()
-                ->whereKey($line->id)
+                ->whereKey($lines[$i]->id)
                 ->where('match_status', StatementLineMatchStatus::Unmatched->value)
                 ->whereNull('created_journal_entry_id')
                 ->update([
                     'match_status' => StatementLineMatchStatus::Suggested->value,
-                    'matched_journal_line_id' => $best['id'],
-                    'match_confidence' => $best['days'] === 0 ? 100 : 85,
+                    'matched_journal_line_id' => $pick['right'],
+                    'match_confidence' => $pick['days'] === 0 ? 100 : 85,
                     'match_reason' => __('Found in your books after the statement was imported.'),
                 ]);
 
             if ($updated > 0) {
-                $taken[$best['id']] = true;
                 $found++;
             }
         }
