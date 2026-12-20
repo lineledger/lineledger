@@ -28,6 +28,7 @@ use App\Services\Reporting\FinancialMetrics;
 use App\Services\Reporting\ReportCalculator;
 use App\Support\Access\CurrentViewer;
 use App\Support\Reporting\ChartContext;
+use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\ReportChartBuilder;
 use App\Support\Reporting\ReportDatePresets;
 use App\Support\Reporting\StatementLabels;
@@ -155,7 +156,7 @@ new #[Title('Dashboard')] class extends Component {
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
             ->where('bill_date', '<=', $today)
             ->whereRaw('total_cents - amount_paid_cents > 0')
-            ->whereBetween('due_date', [$today->startOfDay(), $today->startOfDay()->addDays(7)])
+            ->whereBetween('due_date', DateBounds::between($today, $today->addDays(7)))
             ->count();
 
         return ['cents' => $cents, 'dueThisWeek' => $dueThisWeek];
@@ -204,7 +205,7 @@ new #[Title('Dashboard')] class extends Component {
         $rows = [];
 
         for ($i = 5; $i >= 0; $i--) {
-            $monthStart = $now->subMonths($i)->startOfMonth();
+            $monthStart = $now->startOfMonth()->subMonths($i);
             $monthEnd = $monthStart->endOfMonth();
 
             // Net each entry's cash lines so transfers between cash accounts
@@ -214,7 +215,7 @@ new #[Title('Dashboard')] class extends Component {
                 ->whereIn('account_id', $accountIds)
                 ->whereHas('journalEntry', fn ($q) => $q
                     ->where('is_posted', true)
-                    ->whereBetween('entry_date', [$monthStart, $monthEnd])
+                    ->whereBetween('entry_date', DateBounds::between($monthStart, $monthEnd))
                 )
                 ->selectRaw('journal_entry_id, SUM(debit_cents - credit_cents) AS net')
                 ->groupBy('journal_entry_id')

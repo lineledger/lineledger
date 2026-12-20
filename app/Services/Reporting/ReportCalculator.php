@@ -26,6 +26,8 @@ use App\Models\TaxReturnPayment;
 use App\Models\VendorCredit;
 use App\Support\Access\PayrollDetail;
 use App\Support\Reporting\CashFlowBucket;
+use App\Support\Reporting\DateBounds;
+use App\Support\Reporting\ReportDatePresets;
 use App\Support\Reporting\SectionPartitioner;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -153,7 +155,7 @@ class ReportCalculator
         $query = JournalLine::query()
             ->where('account_id', $account->id)
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end]);
+            ->whereBetween('entry_date', DateBounds::between($start, $end));
 
         if ($classId !== null) {
             $query->where('class_id', $classId);
@@ -194,7 +196,7 @@ class ReportCalculator
         return $this->sumNaturalForType(
             $company,
             $type,
-            fn ($query) => $query->whereBetween('journal_lines.entry_date', [$start, $end]),
+            fn ($query) => $query->whereBetween('journal_lines.entry_date', DateBounds::between($start, $end)),
         );
     }
 
@@ -520,7 +522,7 @@ class ReportCalculator
             ->where('account_id', $account->id)
             ->whereHas('journalEntry', fn ($q) => $q
                 ->where('is_posted', true)
-                ->whereBetween('entry_date', [$start, $end])
+                ->whereBetween('entry_date', DateBounds::between($start, $end))
             )
             ->with('journalEntry')
             ->get()
@@ -585,7 +587,7 @@ class ReportCalculator
     {
         $entries = JournalEntry::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->with(['lines' => fn ($q) => $q->orderBy('line_order')->orderBy('id'), 'lines.account'])
             ->orderBy('entry_date')
             ->orderBy('id')
@@ -658,7 +660,7 @@ class ReportCalculator
         $base = fn () => JournalLine::query()
             ->where('account_id', $account->id)
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId));
 
@@ -751,7 +753,7 @@ class ReportCalculator
 
         $paginator = JournalEntry::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null || $locationId !== null, fn ($q) => $q->whereHas('lines', $lineFilter))
             ->with(['lines' => fn ($q) => $lineFilter($q)->orderBy('line_order')->orderBy('id'), 'lines.account'])
             ->orderBy('entry_date')
@@ -791,7 +793,7 @@ class ReportCalculator
 
         $totals = JournalLine::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
             ->selectRaw('COALESCE(SUM(debit_cents), 0) as d, COALESCE(SUM(credit_cents), 0) as c, COUNT(*) as n')
@@ -841,7 +843,7 @@ class ReportCalculator
         $net = (int) JournalLine::query()
             ->where('account_id', $account->id)
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
             ->sum(DB::raw('debit_cents - credit_cents'));
@@ -867,7 +869,7 @@ class ReportCalculator
             $rows = JournalLine::query()
                 ->where('account_id', $account->id)
                 ->where('is_posted', true)
-                ->whereBetween('entry_date', [$start, $end])
+                ->whereBetween('entry_date', DateBounds::between($start, $end))
                 ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
                 ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
                 ->when($lastDate !== null, fn ($q) => $q->where(fn ($w) => $w
@@ -908,7 +910,7 @@ class ReportCalculator
     {
         $totals = JournalLine::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
             ->selectRaw('COALESCE(SUM(debit_cents), 0) as d, COALESCE(SUM(credit_cents), 0) as c, COUNT(*) as n')
@@ -917,7 +919,7 @@ class ReportCalculator
         // With a dimension filter, count only entries that have at least one matching line.
         $entryCount = (int) JournalEntry::query()
             ->where('is_posted', true)
-            ->whereBetween('entry_date', [$start, $end])
+            ->whereBetween('entry_date', DateBounds::between($start, $end))
             ->when($classId !== null || $locationId !== null, fn ($q) => $q->whereHas('lines', fn ($w) => $w
                 ->when($classId !== null, fn ($c) => $c->where('class_id', $classId))
                 ->when($locationId !== null, fn ($c) => $c->where('location_id', $locationId))))
@@ -950,7 +952,7 @@ class ReportCalculator
         do {
             $entries = JournalEntry::query()
                 ->where('is_posted', true)
-                ->whereBetween('entry_date', [$start, $end])
+                ->whereBetween('entry_date', DateBounds::between($start, $end))
                 ->when($classId !== null || $locationId !== null, fn ($q) => $q->whereHas('lines', $lineFilter))
                 ->when($lastDate !== null, fn ($q) => $q->where(fn ($w) => $w
                     ->where('entry_date', '>', $lastDate)
@@ -1242,16 +1244,13 @@ class ReportCalculator
     }
 
     /**
-     * Determine fiscal-year start date for an as-of date.
+     * Determine fiscal-year start date for an as-of date. Goes by the calendar
+     * day $asOf shows in its own timezone, so "now" where the organization is
+     * stays in the old fiscal year until midnight there, not midnight UTC.
      */
     public function fiscalYearStart(Company $company, CarbonInterface $asOf): CarbonImmutable
     {
-        $month = (int) ($company->fiscal_year_start_month ?? 1);
-        $asOf = CarbonImmutable::parse($asOf);
-
-        $candidate = CarbonImmutable::create($asOf->year, $month, 1);
-
-        return $candidate->lessThanOrEqualTo($asOf) ? $candidate : $candidate->subYear();
+        return ReportDatePresets::fiscalYearStart(CarbonImmutable::parse($asOf), (int) ($company->fiscal_year_start_month ?? 1));
     }
 
     /**
