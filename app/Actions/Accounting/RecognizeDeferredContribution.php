@@ -65,6 +65,8 @@ final class RecognizeDeferredContribution
 
     protected function ensureStillDeferred(Company $company, Account $liability, int $amountCents, string $date): void
     {
+        $this->deferred->ensureGrantsAreWhole($liability, (string) $company->currency_code);
+
         $money = fn (int $cents): string => Money::fromCents(max(0, $cents), (string) $company->currency_code)->format();
         $left = $this->deferred->recognizableCents($liability, $date);
 

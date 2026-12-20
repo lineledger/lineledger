@@ -11,6 +11,7 @@ use App\Models\Account;
 use App\Models\Company;
 use App\Models\Grant;
 use App\Models\JournalEntry;
+use App\Services\Deletion\TransactionDeleter;
 use App\Services\Fundraising\DonationPoster;
 use App\Services\Fundraising\GrantPoster;
 use App\Services\Fundraising\RecognizeDeferredContribution;
@@ -150,7 +151,7 @@ it('does not let a grant recognize money its deferred account has already releas
 
     foreach (['2026-07-01', '2026-03-01'] as $date) {
         expect(fn () => app(RecognizeDeferredContribution::class)->recognize($grant->fresh(), 120000, $date))
-            ->toThrow(RuntimeException::class, 'Only CA$0.00 can be recognized on '.$date);
+            ->toThrow(InvalidArgumentException::class, 'CA$1,200.00 held for grants');
     }
 
     expect($grant->fresh()->recognized_to_date_cents)->toBe(0)
@@ -223,4 +224,87 @@ it('releases a grant from the account its award went into', function () {
 
     expect($grant->deferred_account_id)->toBeNull()
         ->and(deferredRecognitionBalance())->toBe(100000);
+});
+
+it('does not recognize a grant released elsewhere out of another grant’s money', function () {
+    $released = deferredRecognitionGrant();
+    $other = deferredRecognitionGrant(50000);
+    $entry = deferredRecognitionEntry('2026-03-01', $this->deferred, $this->revenue, 30000);
+
+    // Which grant the entry was for isn't recorded, so both wait, and so does the report's dialog.
+    foreach ([$released, $other] as $grant) {
+        expect(fn () => app(RecognizeDeferredContribution::class)->recognize($grant->fresh(), 10000, '2026-06-30'))
+            ->toThrow(InvalidArgumentException::class, 'CA$300.00 held for grants in '.$this->deferred->code);
+    }
+    expect(fn () => deferredRecognitionRelease('2026-06-30', 10000))->toThrow(InvalidArgumentException::class, 'Delete or void that entry first')
+        ->and(deferredRecognitionBalance())->toBe(140000);
+
+    app(JournalPoster::class)->void($entry, CarbonImmutable::parse('2026-07-01'));
+    app(RecognizeDeferredContribution::class)->recognize($released->fresh(), 120000, '2026-07-01');
+    app(RecognizeDeferredContribution::class)->recognize($other->fresh(), 50000, '2026-07-01');
+
+    expect(deferredRecognitionBalance())->toBe(0);
+});
+
+it('does not recognize a grant released elsewhere out of a gift received later', function () {
+    $grant = deferredRecognitionGrant();
+    $entry = deferredRecognitionEntry('2026-03-01', $this->deferred, $this->revenue, 120000);
+    deferredRecognitionGift('2026-04-01', 120000);
+
+    expect(fn () => app(RecognizeDeferredContribution::class)->recognize($grant->fresh(), 120000, '2026-06-30'))
+        ->toThrow(InvalidArgumentException::class, 'CA$1,200.00 held for grants')
+        ->and(fn () => deferredRecognitionRelease('2026-06-30', 120000))->toThrow(InvalidArgumentException::class, 'CA$1,200.00 held for grants');
+
+    app(TransactionDeleter::class)->delete($entry->fresh());
+    app(RecognizeDeferredContribution::class)->recognize($grant->fresh(), 120000, '2026-06-30');
+
+    expect(deferredRecognitionBalance())->toBe(120000);
+});
+
+it('takes an entry that puts the money back for the undoing of a release', function () {
+    $grant = deferredRecognitionGrant();
+    deferredRecognitionEntry('2026-03-01', $this->deferred, $this->revenue, 120000);
+    deferredRecognitionEntry('2026-05-01', $this->revenue, $this->deferred, 120000);
+
+    app(RecognizeDeferredContribution::class)->recognize($grant->fresh(), 120000, '2026-06-30');
+
+    expect(deferredRecognitionBalance())->toBe(0);
+});
+
+it('does not blame a grant’s account for a gift recognized before it arrived', function () {
+    deferredRecognitionEntry('2026-01-10', $this->deferred, $this->revenue, 40000);
+    deferredRecognitionGift('2026-01-20', 40000);
+    $grant = deferredRecognitionGrant(start: '2026-02-01');
+
+    app(RecognizeDeferredContribution::class)->recognize($grant, 120000, '2026-06-30');
+
+    expect(deferredRecognitionBalance())->toBe(0);
+});
+
+it('links both pages to the entry that released the grant’s money', function () {
+    $grant = deferredRecognitionGrant();
+    deferredRecognitionGift('2026-04-01', 500000);
+    deferredRecognitionEntry('2026-03-01', $this->deferred, $this->revenue, 30000);
+    $ledger = e(route('reports.general-ledger', ['company' => $this->company->slug, 'account' => $this->deferred->id, 'start' => '2026-03-01']));
+
+    Livewire::test('pages::grants.show', ['company' => $this->company, 'grant' => $grant])
+        ->call('openRecognize')
+        ->assertDontSeeHtml($ledger)
+        ->set('recognizeDate', '2026-06-30')
+        ->call('recognize')
+        ->assertHasErrors('recognizeAmount')
+        ->assertSee('CA$300.00 held for grants')
+        ->assertSeeHtml($ledger);
+
+    Livewire::test('pages::reports.statement-of-operations', ['company' => $this->company])
+        ->set('recLiabilityAccountId', $this->deferred->id)
+        ->set('recRevenueAccountId', $this->revenue->id)
+        ->set('recAmount', '100.00')
+        ->set('recDate', '2026-06-30')
+        ->call('recognizeDeferred')
+        ->assertHasErrors('recAmount')
+        ->assertSee('CA$300.00 held for grants')
+        ->assertSeeHtml($ledger);
+
+    expect($grant->fresh()->recognized_to_date_cents)->toBe(0);
 });

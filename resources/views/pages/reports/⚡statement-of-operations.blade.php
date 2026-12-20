@@ -9,6 +9,7 @@ use App\Concerns\Memorizable;
 use App\Enums\AccountType;
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
+use App\Exceptions\Fundraising\ReleasedOutsideGrantsException;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\Requires;
 use Flux\Flux;
@@ -29,6 +30,7 @@ use App\Support\Reporting\SectionPartitioner;
 use App\Support\Reporting\StatementLabels;
 use Carbon\CarbonImmutable;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -56,6 +58,10 @@ new #[Title('Statement of Operations')] class extends Component
     public string $recDate = '';
 
     public string $recMemo = '';
+
+    /** The ledger to look in when an entry outside the grants has released their money. */
+    #[Locked]
+    public ?string $releasedElsewhereUrl = null;
 
     public function mount(Company $company): void
     {
@@ -117,6 +123,8 @@ new #[Title('Statement of Operations')] class extends Component
             'recMemo' => ['nullable', 'string', 'max:255'],
         ]);
 
+        $this->releasedElsewhereUrl = null;
+
         try {
             $action->handle(
                 company: $this->company,
@@ -128,6 +136,7 @@ new #[Title('Statement of Operations')] class extends Component
             );
         } catch (InvalidArgumentException|PeriodLockedException $e) {
             $this->addError('recAmount', $e->getMessage());
+            $this->releasedElsewhereUrl = $e instanceof ReleasedOutsideGrantsException ? $e->ledgerUrl($this->company->slug) : null;
 
             return;
         }
@@ -558,6 +567,12 @@ new #[Title('Statement of Operations')] class extends Component
                 <flux:input wire:model="recAmount" type="number" step="0.01" min="0" :label="__('Amount')" required data-test="rec-amount" />
                 <flux:input wire:model="recDate" type="date" :label="__('Date')" required data-test="rec-date" />
             </div>
+
+            @if ($releasedElsewhereUrl !== null)
+                @reaches('reports.general-ledger')
+                <flux:link :href="$releasedElsewhereUrl" wire:navigate data-test="released-elsewhere-link">{{ __('Open the account’s ledger to find the entry') }}</flux:link>
+                @endreaches
+            @endif
 
             <flux:input wire:model="recMemo" :label="__('Memo')" :placeholder="__('Optional')" data-test="rec-memo" />
 

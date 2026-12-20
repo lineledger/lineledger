@@ -143,6 +143,8 @@ class RecognizeDeferredContribution
             throw new RuntimeException(__('This grant’s award is dated :date, so nothing can be recognized before then.', ['date' => $awardedOn]));
         }
 
+        $this->deferred->ensureGrantsAreWhole($liability, (string) $grant->company->currency_code);
+
         $left = $this->deferred->recognizableCents($liability, $date);
 
         if ($amountCents > $left) {
