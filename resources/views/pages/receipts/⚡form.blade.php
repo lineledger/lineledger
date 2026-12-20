@@ -9,6 +9,7 @@ use App\Livewire\Attributes\LockedRows;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Company;
@@ -25,6 +26,7 @@ use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
@@ -371,7 +373,46 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
         $this->distributionIsAuto = true;
     }
 
+    /**
+     * Save and (re)post as ONE unit of work, as the API does: a repost refused
+     * by the poster (locked period, bad amount) must roll the rewritten
+     * applications back too, or the invoices would be left re-applied on paper
+     * with nothing recomputed.
+     */
     public function save(ReceiptPoster $poster): void
+    {
+        $wasPosted = $this->receipt?->journal_entry_id !== null;
+
+        try {
+            $receipt = DocumentSave::whole($this, function () use ($wasPosted, $poster): CustomerReceipt {
+                $receipt = app(SaveReceipt::class)->handle($this->validatedPaymentData(), $this->receipt);
+
+                $wasPosted ? $poster->repost($receipt) : $poster->post($receipt);
+
+                return $receipt;
+            }, $this->receipt);
+        } catch (PeriodLockedException $e) {
+            if (! $this->offerPeriodLockOverride($e, 'save')) {
+                $this->addError('amount', $e->getMessage());
+            }
+
+            return;
+        } catch (\RuntimeException $e) {
+            $this->addError('amount', $e->getMessage());
+
+            return;
+        }
+
+        Flux::toast(variant: 'success', text: $wasPosted ? __('Receipt updated.') : __('Payment recorded.'));
+        $this->redirectRoute('receipts.show', ['company' => $this->company->slug, 'receipt' => $receipt->id], navigate: true);
+    }
+
+    /**
+     * Validate the form and shape it into the payload {@see SaveReceipt} takes.
+     *
+     * @return array<string, mixed>
+     */
+    protected function validatedPaymentData(): array
     {
         $companyId = $this->company->id;
 
@@ -407,9 +448,7 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
         $amountCents = Money::fromString($validated['amount'])->cents;
 
         if ($amountCents <= 0) {
-            $this->addError('amount', __('Amount must be greater than zero.'));
-
-            return;
+            throw ValidationException::withMessages(['amount' => __('Amount must be greater than zero.')]);
         }
 
         $applications = [];
@@ -431,65 +470,29 @@ new #[Title('Receive payment')] class extends NumberedDocumentForm {
         }
 
         if ($totalApplied > $amountCents) {
-            $this->addError('applyTable', __('Applied total exceeds payment amount.'));
-
-            return;
+            throw ValidationException::withMessages(['applyTable' => __('Applied total exceeds payment amount.')]);
         }
 
         if ($this->refundedCents > 0 && $totalApplied + $this->refundedCents > $amountCents) {
-            $this->addError('applyTable', __(':refunded of this payment has been refunded to the customer, so at most :max can be applied to invoices.', [
+            throw ValidationException::withMessages(['applyTable' => __(':refunded of this payment has been refunded to the customer, so at most :max can be applied to invoices.', [
                 'refunded' => Money::fromCents($this->refundedCents)->toDecimalString(),
                 'max' => Money::fromCents(max(0, $amountCents - $this->refundedCents))->toDecimalString(),
-            ]));
-
-            return;
+            ])]);
         }
 
-        $wasPosted = $this->receipt?->journal_entry_id !== null;
-
-        // Save and (re)post as ONE unit of work, as the API does: a repost
-        // refused by the poster (locked period, bad amount) must roll the
-        // rewritten applications back too, or the invoices would be left
-        // re-applied on paper with nothing recomputed.
-        try {
-            $receipt = DB::transaction(function () use ($validated, $amountCents, $applications, $wasPosted, $poster): CustomerReceipt {
-                $receipt = app(SaveReceipt::class)->handle([
-                    'contact_id' => $validated['contact_id'],
-                    'receipt_no' => $this->numberToSave(),
-                    'receipt_date' => $validated['receipt_date'],
-                    'deposit_to_account_id' => $validated['deposit_to_account_id'],
-                    'payment_method_id' => $validated['payment_method_id'] ?: null,
-                    'reference' => $validated['reference'] ?: null,
-                    'amount_cents' => $amountCents,
-                    // The bank's rate, on a foreign-currency payment only.
-                    'fx_rate' => $this->exchangeRateForSave(),
-                    'memo' => $validated['memo'] ?: null,
-                    'applications' => $applications,
-                ], $this->receipt);
-
-                $wasPosted ? $poster->repost($receipt) : $poster->post($receipt);
-
-                return $receipt;
-            });
-        } catch (PeriodLockedException $e) {
-            // The rolled-back save mutated the bound model in memory; put it back.
-            $this->receipt?->refresh();
-
-            if (! $this->offerPeriodLockOverride($e, 'save')) {
-                $this->addError('amount', $e->getMessage());
-            }
-
-            return;
-        } catch (\RuntimeException $e) {
-            // The rolled-back save mutated the bound model in memory; put it back.
-            $this->receipt?->refresh();
-            $this->addError('amount', $e->getMessage());
-
-            return;
-        }
-
-        Flux::toast(variant: 'success', text: $wasPosted ? __('Receipt updated.') : __('Payment recorded.'));
-        $this->redirectRoute('receipts.show', ['company' => $this->company->slug, 'receipt' => $receipt->id], navigate: true);
+        return [
+            'contact_id' => $validated['contact_id'],
+            'receipt_no' => $this->numberToSave(),
+            'receipt_date' => $validated['receipt_date'],
+            'deposit_to_account_id' => $validated['deposit_to_account_id'],
+            'payment_method_id' => $validated['payment_method_id'] ?: null,
+            'reference' => $validated['reference'] ?: null,
+            'amount_cents' => $amountCents,
+            // The bank's rate, on a foreign-currency payment only.
+            'fx_rate' => $this->exchangeRateForSave(),
+            'memo' => $validated['memo'] ?: null,
+            'applications' => $applications,
+        ];
     }
 
     #[Computed]

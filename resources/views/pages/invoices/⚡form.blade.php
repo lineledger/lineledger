@@ -15,6 +15,7 @@ use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
@@ -40,6 +41,7 @@ use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use App\Support\Access\RecordRedirect;
@@ -748,11 +750,10 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
         $wasPosted = $this->invoice?->journal_entry_id !== null;
 
         try {
-            // Inside the try: SaveInvoice refuses an edit that would drop a paid
-            // invoice below its receipts, and rolls the whole save back.
-            $this->persist();
-
-            $wasPosted ? $poster->repost($this->invoice) : $poster->post($this->invoice);
+            DocumentSave::andPost($this, $this->invoice,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->invoice) : $poster->post($this->invoice),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postInvoice')) {
                 $this->addError('lines', $e->getMessage());
@@ -812,9 +813,9 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
         }
 
         if (! $accountColumnVisible && collect($this->lines)->contains(fn (array $l): bool => empty($l['account_id']) && ($l['line_type'] ?? 'standard') !== 'subtotal')) {
-            $this->addError('lines', __('Set a default sales account in invoice settings, or show the Account column to code each line.'));
-
-            return;
+            throw ValidationException::withMessages([
+                'lines' => __('Set a default sales account in invoice settings, or show the Account column to code each line.'),
+            ]);
         }
 
         // Membership-level picks carry a "level:{id}" sentinel in item_id purely to

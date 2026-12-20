@@ -10,6 +10,7 @@ use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Attachment;
@@ -35,6 +36,7 @@ use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -487,11 +489,10 @@ new #[Title('Bill')] class extends NumberedDocumentForm
         $wasPosted = $this->bill?->journal_entry_id !== null;
 
         try {
-            // Inside the try: SaveBill refuses a new rate on a bill that
-            // payments clear at its rate, and rolls the whole save back.
-            $this->persist();
-
-            $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill);
+            DocumentSave::andPost($this, $this->bill,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postBill')) {
                 $this->addError('lines', $e->getMessage());
@@ -639,11 +640,14 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             ], $validated['lines']),
         ], $this->bill);
 
-        if ($this->newAttachments !== []) {
-            app(AttachmentService::class)->upload($this->bill, $this->newAttachments, Auth::id());
-            $this->newAttachments = [];
-            unset($this->attachments);
-        }
+        // Not before the save is committed: a refused repost must leave no file.
+        DB::afterCommit(function (): void {
+            if ($this->newAttachments !== []) {
+                app(AttachmentService::class)->upload($this->bill, $this->newAttachments, Auth::id());
+                $this->newAttachments = [];
+                unset($this->attachments);
+            }
+        });
     }
 
     /**

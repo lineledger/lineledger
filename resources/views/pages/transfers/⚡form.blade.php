@@ -7,6 +7,7 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\ReconciliationLockedException;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Transfer;
@@ -143,10 +144,11 @@ new #[Title('Transfer')] class extends Component
             return;
         }
 
-        $this->persist();
-
         try {
-            $poster->post($this->transfer);
+            DocumentSave::andPost($this, $this->transfer,
+                save: fn () => $this->persist(),
+                post: fn () => $poster->post($this->transfer),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postTransfer')) {
                 $this->addError('from_amount', $e->getMessage());

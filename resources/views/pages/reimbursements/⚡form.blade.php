@@ -7,6 +7,7 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Concerns\AppliesBusinessUse;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
@@ -254,10 +255,11 @@ new #[Title('Reimbursement')] class extends NumberedDocumentForm {
     {
         $wasPosted = $this->bill?->journal_entry_id !== null;
 
-        $this->persist();
-
         try {
-            $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill);
+            DocumentSave::andPost($this, $this->bill,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'post')) {
                 $this->addError('lines', $e->getMessage());

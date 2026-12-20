@@ -11,6 +11,7 @@ use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
@@ -510,11 +511,10 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
         $wasPosted = $this->creditMemo?->journal_entry_id !== null;
 
         try {
-            // Inside the try: SaveCreditMemo refuses an edit that would take a
-            // refunded credit memo below its refunds, and rolls the save back.
-            $this->persist();
-
-            $wasPosted ? $poster->repost($this->creditMemo) : $poster->post($this->creditMemo);
+            DocumentSave::andPost($this, $this->creditMemo,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->creditMemo) : $poster->post($this->creditMemo),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postCreditMemo')) {
                 $this->addError('lines', $e->getMessage());
