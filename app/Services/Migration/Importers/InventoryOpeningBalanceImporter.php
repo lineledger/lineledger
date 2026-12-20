@@ -65,21 +65,30 @@ class InventoryOpeningBalanceImporter implements Importer
 
         $accepted = [];
         $totalValueCents = 0;
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['qty_on_hand', 'unit_cost']));
 
         foreach ($rows as $i => $row) {
             $rowNum = $i + 2;
             $sku = $row['sku'];
-            $qty = (float) ($row['qty_on_hand'] ?? 0);
-            $unitCostCents = CsvParser::parseCents($row['unit_cost']);
+            $qty = CsvParser::parseDecimal($row['qty_on_hand'], 4, $mark);
+            $unitCostCents = CsvParser::parseCents($row['unit_cost'], $mark);
+
+            $unreadable = CsvParser::unreadable($row, ['qty_on_hand' => $qty, 'unit_cost' => $unitCostCents]);
 
             if (! $sku || $unitCostCents === null) {
-                $errors[] = ['row' => $rowNum, 'message' => 'sku, qty_on_hand and unit_cost are required.'];
+                $errors[] = ['row' => $rowNum, 'message' => $unreadable ?? 'sku, qty_on_hand and unit_cost are required.'];
 
                 continue;
             }
 
-            if ($qty <= 0) {
-                $errors[] = ['row' => $rowNum, 'message' => 'qty_on_hand must be greater than zero.'];
+            if ($qty === null || $qty <= 0) {
+                $errors[] = ['row' => $rowNum, 'message' => $unreadable ?? 'qty_on_hand must be greater than zero.'];
+
+                continue;
+            }
+
+            if ($unitCostCents < 0) {
+                $errors[] = ['row' => $rowNum, 'message' => __('unit_cost cannot be negative.')];
 
                 continue;
             }
@@ -99,17 +108,18 @@ class InventoryOpeningBalanceImporter implements Importer
             }
 
             $accepted[] = ['item' => $item, 'qty' => $qty, 'unit_cost_cents' => $unitCostCents];
+            $valueCents = (int) round((float) $qty * $unitCostCents); // as StockAdjustmentPoster posts it
 
             $preview[] = [
                 'row' => $rowNum,
                 'sku' => $sku,
                 'item' => $item->name,
-                'qty' => number_format($qty, 4),
+                'qty' => number_format((float) $qty, 4),
                 'unit_cost' => CsvParser::centsLabel($unitCostCents),
-                'value' => CsvParser::centsLabel((int) round($qty * $unitCostCents)),
+                'value' => CsvParser::centsLabel($valueCents),
             ];
 
-            $totalValueCents += (int) round($qty * $unitCostCents);
+            $totalValueCents += $valueCents;
         }
 
         if ($dryRun || $errors !== [] || $accepted === []) {

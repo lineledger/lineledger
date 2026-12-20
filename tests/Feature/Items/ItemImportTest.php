@@ -142,3 +142,39 @@ it('errors and creates nothing when an account code is unknown', function () {
     expect($component->get('importErrors'))->not->toBe([]);
     expect(Item::query()->where('sku', 'BAD-1')->exists())->toBeFalse();
 });
+
+it('reads prices, percentages and reorder points as written', function () {
+    $csv = "sku,name,type,default_price,reorder_point\n"
+        ."A,Widget,service,\"1 249,50\",\"1,200\"\n"
+        ."B,Wholesale,discount,\"-12,5%\",\n"
+        ."C,Coupon,discount,\"-5,00\",\n"
+        ."D,Pallet,service,\"1.200\",\"1.200\"\n"
+        ."E,Free,service,,\n";
+
+    Livewire::test('pages::settings.lists.items', ['company' => $this->company])
+        ->set('importFile', itemsCsvUpload($csv))
+        ->call('runImport')
+        ->assertSet('importErrors', []);
+
+    $item = fn (string $sku): Item => Item::query()->where('sku', $sku)->sole();
+
+    // The decimal commas settle it: 1,200 is 1.2 and 1.200 is 1200.
+    expect($item('A'))->default_price_cents->toBe(124950)->reorder_point->toBe('1.2000')
+        ->and($item('B'))->default_rate_pct->toBe('12.5000')->default_price_cents->toBe(0)
+        ->and($item('C'))->default_price_cents->toBe(500)
+        ->and($item('D'))->default_price_cents->toBe(120000)->reorder_point->toBe('1200.0000')
+        ->and($item('E'))->default_price_cents->toBe(0)->reorder_point->toBeNull();
+});
+
+it('reports a price or reorder point it cannot read instead of importing a zero', function (string $row, string $message) {
+    Livewire::test('pages::settings.lists.items', ['company' => $this->company])
+        ->set('importFile', itemsCsvUpload("sku,name,type,default_price,reorder_point\nA,Widget,{$row}\n"))
+        ->call('runImport')
+        ->assertSet('importErrors', [['row' => 2, 'message' => $message]]);
+
+    expect(Item::query()->where('sku', 'A')->exists())->toBeFalse();
+})->with([
+    'price' => ['service,call us,', "Could not read default_price 'call us' as a number."],
+    'percentage' => ['discount,ten%,', "Could not read default_price 'ten%' as a number."],
+    'reorder point' => ['service,10.00,a dozen', "Could not read reorder_point 'a dozen' as a number."],
+]);

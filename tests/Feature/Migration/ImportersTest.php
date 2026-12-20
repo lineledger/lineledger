@@ -593,12 +593,12 @@ it('imports a historical asset with its dates read year first', function () {
         ->and($asset->in_service_date->toDateString())->toBe('2023-11-15');
 });
 
-it('reads a slashed date only when its day and month cannot be swapped', function (string $value, ?string $expected) {
+it('reads the dates of a fixed-asset register, and refuses one that is not a date', function (string $value, ?string $expected) {
     $result = app(FixedAssetsImporter::class)->preview(fixedAssetCsv($this, $value, ''), $this->ctx);
 
     if ($expected === null) {
         expect($result->errors)->toHaveCount(1)
-            ->and($result->errors[0]['message'])->toContain('Use YYYY-MM-DD for acquired_date');
+            ->and($result->errors[0]['message'])->toContain('Could not read acquired_date');
 
         return;
     }
@@ -614,21 +614,31 @@ it('reads a slashed date only when its day and month cannot be swapped', functio
     'year first with a time' => ['2023-11-15 00:00:00', '2023-11-15'],
     'month first, day over 12' => ['11/15/2023', '2023-11-15'],
     'day first, day over 12' => ['15/11/2023', '2023-11-15'],
-    'ambiguous day and month' => ['05/11/2023', null],
+    'ambiguous day and month, the way Canada writes them' => ['05/11/2023', '2023-05-11'],
     'not a date' => ['next tuesday', null],
     'impossible day' => ['2023-02-30', null],
     'six-digit year from a mistyped date field' => ['111520-02-03', null],
 ]);
 
 it('catches a bad date in preview, before commit can abort the import', function () {
-    $path = fixedAssetCsv($this, '2023-11-01', '05/11/2023');
+    $path = fixedAssetCsv($this, '2023-11-01', '31/11/2023');
 
     $preview = app(FixedAssetsImporter::class)->preview($path, $this->ctx);
     $commit = app(FixedAssetsImporter::class)->commit($path, $this->ctx);
 
-    expect($preview->errors[0]['message'])->toContain('Use YYYY-MM-DD for in_service_date')
-        ->and($commit->errors[0]['message'])->toContain('Use YYYY-MM-DD for in_service_date')
+    expect($preview->errors[0]['message'])->toContain('Could not read in_service_date')
+        ->and($commit->errors[0]['message'])->toContain('Could not read in_service_date')
         ->and(Asset::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
+});
+
+it('writes the dates out in the preview, and says when they could be read another way', function () {
+    $result = app(FixedAssetsImporter::class)->preview(fixedAssetCsv($this, '05/11/2023', '06/11/2023'), $this->ctx);
+
+    expect($result->previewRows[0])
+        ->acquired_date->toBe('May 11, 2023')
+        ->in_service_date->toBe('Jun 11, 2023')
+        ->and($result->warnings)->toHaveCount(1)
+        ->and($result->warnings[0])->toContain('05/11/2023');
 });
 
 it('rejects an in-service date before the acquired date', function () {
@@ -676,6 +686,87 @@ it('dates the opening trial-balance entry on the conversion date, not today', fu
         ->first();
 
     expect($entry->entry_date->toDateString())->toBe('2026-07-31');
+});
+
+it('reports a trial balance amount it cannot read, or a negative one, and posts nothing', function (string $debit, string $message) {
+    $path = makeCsv(['account_code', 'debit', 'credit'], [
+        ['1000', $debit, ''],
+        ['3000', '', '500.00'],
+    ]);
+
+    $result = app(TrialBalanceImporter::class)->commit($path, $this->ctx);
+
+    expect($result->errors)->toBe([['row' => 2, 'message' => $message]])
+        ->and(JournalEntry::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
+})->with([
+    'unreadable' => ['500.00 CR', "Could not read debit '500.00 CR' as a number."],
+    'brackets' => ['(500.00)', 'negative amounts are not allowed — put the value in the other column.'],
+]);
+
+it('reads open invoices and bills with decimal commas and their country’s dates', function () {
+    Contact::withoutGlobalScopes()->create(['company_id' => $this->company->id, 'display_name' => 'Café Montréal', 'is_customer' => true, 'is_vendor' => true]);
+
+    $invoices = makeCsv(['customer_display_name', 'invoice_no', 'invoice_date', 'due_date', 'balance_remaining'], [
+        [mb_convert_encoding('Café Montréal', 'Windows-1252', 'UTF-8'), 'INV-1', '06/05/2026', '07/05/2026', '1 250,50'],
+    ]);
+    $bills = makeCsv(['vendor_display_name', 'bill_no', 'bill_date', 'due_date', 'balance_remaining'], [
+        ['Café Montréal', 'BILL-1', '15/06/2026', '05/07/2026', '425,00'],
+    ]);
+
+    $preview = app(OpenInvoicesImporter::class)->preview($invoices, $this->ctx);
+
+    expect($preview->errors)->toBe([])
+        ->and($preview->previewRows[0])->invoice_date->toBe('Jun 5, 2026')->due_date->toBe('Jul 5, 2026')
+        ->and($preview->warnings)->toHaveCount(1)
+        ->and(app(OpenInvoicesImporter::class)->commit($invoices, $this->ctx)->isOk())->toBeTrue()
+        ->and(app(OpenBillsImporter::class)->commit($bills, $this->ctx))->errors->toBe([])->warnings->toBe([]);
+
+    $invoice = Invoice::withoutGlobalScopes()->where('invoice_no', 'INV-1')->sole();
+    $bill = Bill::withoutGlobalScopes()->where('bill_no', 'BILL-1')->sole();
+
+    expect($invoice->total_cents)->toBe(125050)
+        ->and($invoice->invoice_date->toDateString())->toBe('2026-06-05')
+        ->and($bill->total_cents)->toBe(42500)
+        ->and($bill->bill_date->toDateString())->toBe('2026-06-15')
+        // Settled by the bill date next to it: day first.
+        ->and($bill->due_date->toDateString())->toBe('2026-07-05');
+});
+
+it('reports an open invoice or bill it cannot read on its own row', function () {
+    Contact::withoutGlobalScopes()->create(['company_id' => $this->company->id, 'display_name' => 'Acme Co', 'is_customer' => true, 'is_vendor' => true]);
+
+    $rows = fn (string $prefix): array => [
+        ['Acme Co', $prefix.'1', '2026-06-15', '', '100.00'],
+        ['Acme Co', $prefix.'2', '2026-06-31', '', '100.00'],
+        ['Acme Co', $prefix.'3', '2026-06-15', 'net 30', '100.00'],
+        ['Acme Co', $prefix.'4', '2026-06-15', '', '1OO.00'],
+    ];
+
+    $invoices = app(OpenInvoicesImporter::class)->preview(makeCsv(['customer_display_name', 'invoice_no', 'invoice_date', 'due_date', 'balance_remaining'], $rows('INV-')), $this->ctx);
+    $bills = app(OpenBillsImporter::class)->preview(makeCsv(['vendor_display_name', 'bill_no', 'bill_date', 'due_date', 'balance_remaining'], $rows('BILL-')), $this->ctx);
+
+    expect($invoices->errors)->toBe([
+        ['row' => 3, 'message' => "Could not read invoice_date '2026-06-31' as a date. Write it as YYYY-MM-DD."],
+        ['row' => 4, 'message' => "Could not read due_date 'net 30' as a date. Write it as YYYY-MM-DD."],
+        ['row' => 5, 'message' => "Could not read balance_remaining '1OO.00' as a number."],
+    ])->and($bills->errors)->toBe([
+        ['row' => 3, 'message' => "Could not read bill_date '2026-06-31' as a date. Write it as YYYY-MM-DD."],
+        ['row' => 4, 'message' => "Could not read due_date 'net 30' as a date. Write it as YYYY-MM-DD."],
+        ['row' => 5, 'message' => "Could not read balance_remaining '1OO.00' as a number."],
+    ]);
+});
+
+it('does not read an invoice date that the conversion date replaces', function () {
+    Contact::withoutGlobalScopes()->create(['company_id' => $this->company->id, 'display_name' => 'Acme Co', 'is_customer' => true]);
+    $this->ctx->useOriginalDates = false;
+
+    $result = app(OpenInvoicesImporter::class)->preview(makeCsv(
+        ['customer_display_name', 'invoice_no', 'invoice_date', 'balance_remaining'],
+        [['Acme Co', 'INV-1', 'unknown', '100.00']],
+    ), $this->ctx);
+
+    expect($result->errors)->toBe([])
+        ->and($result->previewRows[0]['invoice_date'])->toBe('Jul 31, 2026');
 });
 
 it('skips trial-balance rows with zero on both sides without erroring', function () {

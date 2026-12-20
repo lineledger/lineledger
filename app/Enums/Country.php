@@ -336,6 +336,15 @@ enum Country: string
     }
 
     /**
+     * Whether {@see shortDateFormat()} puts the day before the month, so
+     * 03/04/2026 is 3 April.
+     */
+    public function writesDayFirst(): bool
+    {
+        return str_starts_with($this->shortDateFormat(), 'd');
+    }
+
+    /**
      * The fiscal-year start month a new company is given unless the owner
      * picks one. Canadian and US businesses mostly run calendar years; UK
      * sole traders and partnerships are taxed on the 6 April tax year, which

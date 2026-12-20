@@ -80,6 +80,9 @@ new #[Title('Import from QuickBooks')] class extends Component {
     /** @var array<int, array{row:int,message:string}> */
     public array $previewErrors = [];
 
+    /** @var list<string> How the file's dates were read, when they could mean two things. */
+    public array $previewWarnings = [];
+
     /** @var array<string, mixed> */
     public array $previewSummary = [];
 
@@ -301,6 +304,12 @@ new #[Title('Import from QuickBooks')] class extends Component {
         Flux::toast(text: __('Step skipped.'));
     }
 
+    /** A preview is only good for the file it read. */
+    public function updatedUpload(): void
+    {
+        $this->clearPreview();
+    }
+
     public function previewUpload(): void
     {
         if (! $this->hasFilesForStep()) {
@@ -314,15 +323,22 @@ new #[Title('Import from QuickBooks')] class extends Component {
         } catch (\Throwable $e) {
             $this->previewRows = [];
             $this->previewErrors = [['row' => 0, 'message' => $e->getMessage()]];
+            $this->previewWarnings = [];
             $this->previewSummary = [];
 
             return;
         }
 
+        $this->showResult($result);
+    }
+
+    protected function showResult(ImportResult $result): void
+    {
         // Cap what we hold in component state — Livewire serialises it on every
         // request and a few thousand rows would blow past its payload limit.
         $this->previewRows = array_slice($result->previewRows, 0, 200);
         $this->previewErrors = array_slice($result->errors, 0, 100);
+        $this->previewWarnings = $result->warnings;
         $this->previewSummary = $result->summary;
     }
 
@@ -340,19 +356,30 @@ new #[Title('Import from QuickBooks')] class extends Component {
             return;
         }
 
+        $previewed = $this->previewRows !== null;
+
         try {
-            $result = $this->runImporter(dryRun: false);
+            // Check the whole file first: a commit on its own would save the good
+            // rows around a bad one.
+            $result = $this->runImporter(dryRun: true);
+
+            if (! $result->hasErrors()) {
+                if ($result->warnings !== [] && ! $previewed) {
+                    $this->showResult($result);
+                    Flux::toast(variant: 'warning', text: __('Check how the dates were read, then select Commit again.'));
+
+                    return;
+                }
+
+                $result = $this->runImporter(dryRun: false);
+            }
         } catch (\Throwable $e) {
             Flux::toast(variant: 'danger', text: __('Import failed: ').$e->getMessage());
 
             return;
         }
 
-        // Cap what we hold in component state — Livewire serialises it on every
-        // request and a few thousand rows would blow past its payload limit.
-        $this->previewRows = array_slice($result->previewRows, 0, 200);
-        $this->previewErrors = array_slice($result->errors, 0, 100);
-        $this->previewSummary = $result->summary;
+        $this->showResult($result);
 
         if ($result->hasErrors()) {
             Flux::toast(variant: 'danger', text: __('Import has errors — nothing was saved.'));
@@ -554,8 +581,14 @@ new #[Title('Import from QuickBooks')] class extends Component {
     {
         $this->upload = null;
         $this->glFiles = [];
+        $this->clearPreview();
+    }
+
+    protected function clearPreview(): void
+    {
         $this->previewRows = null;
         $this->previewErrors = [];
+        $this->previewWarnings = [];
         $this->previewSummary = [];
     }
 
@@ -739,6 +772,20 @@ new #[Title('Import from QuickBooks')] class extends Component {
                                     {{ __('If you imported open invoices/bills as documents, exclude those same transactions from the GL file so AR/AP is not double-counted.') }}
                                 </flux:text>
                             </div>
+
+                            @if (($gl['warnings'] ?? []) !== [])
+                                <flux:callout variant="warning" icon="exclamation-triangle" data-test="history-warnings">
+                                    <flux:callout.heading>{{ __('Check the imported history') }}</flux:callout.heading>
+                                    <flux:callout.text>
+                                        {{ __('A transaction with a problem was left out. Fix it in the file and import the file again: transactions already imported are skipped.') }}
+                                        <ul class="list-disc pl-5">
+                                            @foreach ($gl['warnings'] as $warning)
+                                                <li>{{ $warning['row'] > 0 ? __('Row :n: ', ['n' => $warning['row']]) : '' }}{{ $warning['message'] }}</li>
+                                            @endforeach
+                                        </ul>
+                                    </flux:callout.text>
+                                </flux:callout>
+                            @endif
                         @endif
 
                         @php $asOf = $this->run->conversion_date->toDateString(); @endphp
@@ -900,6 +947,12 @@ new #[Title('Import from QuickBooks')] class extends Component {
                                 </flux:callout.text>
                             </flux:callout>
                         @endif
+
+                        @foreach ($previewWarnings as $warning)
+                            <flux:callout variant="warning" icon="exclamation-triangle" data-test="preview-warning">
+                                <flux:callout.text>{{ $warning }}</flux:callout.text>
+                            </flux:callout>
+                        @endforeach
 
                         @if ($previewRows !== null && $previewRows !== [])
                             <div class="rounded-md border border-border overflow-x-auto">

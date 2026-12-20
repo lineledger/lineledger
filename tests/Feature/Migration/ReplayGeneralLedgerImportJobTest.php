@@ -91,3 +91,30 @@ it('reads source files staged on object storage and deletes them there', functio
 
     Storage::disk('s3')->assertMissing('migrations/gl.csv');
 });
+
+it('keeps what the import left out, and how it read ambiguous dates, for the review step', function () {
+    Storage::fake('local');
+
+    $bank = Account::withoutGlobalScopes()->where('company_id', $this->company->id)->where('subtype', AccountSubtype::Bank->value)->orderBy('code')->first();
+    $income = Account::withoutGlobalScopes()->where('company_id', $this->company->id)->where('subtype', AccountSubtype::Income->value)->orderBy('code')->first();
+
+    Storage::disk('local')->put('migrations/gl.csv', "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Deposit,05/06/2024,,,,{$bank->name},750.00,\n,,,,,,{$income->name},,750.00\n"
+        ."2,Deposit,06/06/2024,,,,{$bank->name},75O.00,\n,,,,,,{$income->name},,75O.00\n");
+
+    (new ReplayGeneralLedgerImport(
+        companyId: (int) $this->company->id,
+        runId: (int) $this->run->id,
+        storedPaths: ['migrations/gl.csv'],
+        sourceFormat: 'csv',
+        autoCreateAccounts: false,
+        linkContactNames: true,
+    ))->handle(app(GeneralLedgerReplayImporter::class), app(ContactLinkBackfiller::class));
+
+    $warnings = $this->run->fresh()->step_results['general_ledger']['warnings'];
+
+    expect($warnings)->toHaveCount(2)
+        ->and($warnings[0]['row'])->toBe(0)
+        ->and($warnings[0]['message'])->toContain('Dates such as 05/06/2024 can be read two ways')
+        ->and($warnings[1])->toBe(['row' => 2, 'message' => "Could not read '75O.00' as an amount."]);
+});

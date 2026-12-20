@@ -11,6 +11,7 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Services\Migration\AccountResolver;
+use App\Services\Migration\Csv\CsvDates;
 use App\Services\Migration\Csv\CsvParser;
 use App\Services\Migration\Csv\StreamingGeneralLedgerReader;
 use App\Services\Migration\ImportContext;
@@ -18,9 +19,11 @@ use App\Services\Migration\ImportResult;
 use App\Services\Migration\QuickBooksDocumentReconstructor;
 use App\Services\Posting\JournalPoster;
 use Carbon\CarbonImmutable;
+use Generator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -134,6 +137,7 @@ class GeneralLedgerReplayImporter implements Importer
         $varianceAccountId = null;
 
         $errors = [];
+        $warnings = [];
         $preview = [];
         $createdIds = [];
         $affectedAccountIds = [];
@@ -151,6 +155,10 @@ class GeneralLedgerReplayImporter implements Importer
 
         try {
             foreach ($paths as $path) {
+                // A file whose own dates don't settle day or month first goes by the
+                // others, which came from the same QuickBooks.
+                $dates = new CsvDates($ctx->company->jurisdiction, $this->writtenDates([$path, ...array_diff($paths, [$path])], $format));
+
                 foreach ($this->reader->read($path, $format) as $block) {
                     $stats['transactions']++;
                     $rowRef = $stats['transactions'];
@@ -161,8 +169,14 @@ class GeneralLedgerReplayImporter implements Importer
                         continue;
                     }
 
+                    if ($block['unreadable'] !== []) {
+                        $this->addError($errors, $rowRef, __("Could not read ':value' as an amount.", ['value' => Str::limit($block['unreadable'][0], 40)]));
+
+                        continue;
+                    }
+
                     // Date.
-                    $entryDate = $this->parseDate($block['date']);
+                    $entryDate = $dates->read($block['date']);
                     if ($entryDate === null) {
                         $this->addError($errors, $rowRef, "Could not parse transaction date '".($block['date'] ?? '')."'.");
 
@@ -252,7 +266,7 @@ class GeneralLedgerReplayImporter implements Importer
                     if (count($preview) < self::PREVIEW_LIMIT) {
                         $preview[] = [
                             'trans' => $block['key'],
-                            'date' => $entryDate->toDateString(),
+                            'date' => CsvDates::label($entryDate),
                             'type' => $block['type'],
                             'num' => $block['num'],
                             'name' => $block['name'],
@@ -283,6 +297,8 @@ class GeneralLedgerReplayImporter implements Importer
                         $onProgress($stats['committed']);
                     }
                 }
+
+                $warnings = [...$warnings, ...$dates->warnings()];
             }
         } catch (Throwable $e) {
             // A malformed file (e.g. no recognisable header) surfaces as a single error
@@ -311,7 +327,7 @@ class GeneralLedgerReplayImporter implements Importer
         $stats['unresolved_account_names'] = array_values($unresolvedNames);
         $stats['unmatched_names'] = $unmatchedNames;
 
-        return $this->result($dryRun, $preview, $errors, $createdIds, $stats);
+        return $this->result($dryRun, $preview, $errors, $createdIds, $stats, $warnings);
     }
 
     /**
@@ -575,16 +591,16 @@ class GeneralLedgerReplayImporter implements Importer
         ]));
     }
 
-    protected function parseDate(?string $value): ?CarbonImmutable
+    /**
+     * The transaction dates as the files write them.
+     *
+     * @param  list<string>  $paths
+     * @return Generator<int, ?string>
+     */
+    protected function writtenDates(array $paths, string $format): Generator
     {
-        if ($value === null || trim($value) === '') {
-            return null;
-        }
-
-        try {
-            return CarbonImmutable::parse(trim($value));
-        } catch (Throwable) {
-            return null;
+        foreach ($paths as $path) {
+            yield from $this->reader->values($path, $format, ['date']);
         }
     }
 
@@ -652,8 +668,9 @@ class GeneralLedgerReplayImporter implements Importer
      * @param  list<array{row:int, message:string}>  $errors
      * @param  list<int>  $createdIds
      * @param  array<string, mixed>  $summary
+     * @param  list<string>  $warnings
      */
-    protected function result(bool $dryRun, array $preview, array $errors, array $createdIds = [], array $summary = []): ImportResult
+    protected function result(bool $dryRun, array $preview, array $errors, array $createdIds = [], array $summary = [], array $warnings = []): ImportResult
     {
         return new ImportResult(
             isDryRun: $dryRun,
@@ -661,6 +678,7 @@ class GeneralLedgerReplayImporter implements Importer
             errors: $errors,
             createdIds: $createdIds,
             summary: $summary,
+            warnings: $warnings,
         );
     }
 }

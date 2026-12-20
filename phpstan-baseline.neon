@@ -1259,12 +1259,6 @@ parameters:
 			message: '#^Strict comparison using \=\=\= between non\-empty\-list\<string\|null\> and false will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 1
-			path: app/Services/Migration/Csv/CsvParser.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between non\-empty\-list\<string\|null\> and false will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
 			path: app/Services/Migration/Csv/StreamingGeneralLedgerReader.php
 
 		-

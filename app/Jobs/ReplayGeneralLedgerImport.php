@@ -135,7 +135,10 @@ class ReplayGeneralLedgerImport implements ShouldQueue
         // skipped (e.g. a truncated file's last entry) — surface those as warnings.
         $run->recordStepResult('general_ledger', array_merge($result->summary, [
             'status' => 'done',
-            'warnings' => array_slice($result->errors, 0, 100),
+            'warnings' => array_slice([
+                ...array_map(fn (string $warning): array => ['row' => 0, 'message' => $warning], $result->warnings),
+                ...$result->errors,
+            ], 0, 100),
         ]));
     }
 

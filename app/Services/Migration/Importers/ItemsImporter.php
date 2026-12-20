@@ -83,6 +83,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
         $createdIds = [];
         $created = 0;
         $skipped = 0;
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['default_price', 'reorder_point']));
 
         $accountByCode = Account::withoutGlobalScopes()
             ->where('company_id', $company->id)
@@ -117,7 +118,7 @@ class ItemsImporter implements CompanyCsvImporter, Importer
             ->orderByDesc('is_system')
             ->value('id');
 
-        $runner = function () use ($rows, $company, &$errors, &$preview, &$createdIds, &$created, &$skipped, $dryRun, $accountByCode, $taxCodeByCode, &$seenSkus, &$categoryByName, $validTypes, $undepositedFundsId): void {
+        $runner = function () use ($rows, $mark, $company, &$errors, &$preview, &$createdIds, &$created, &$skipped, $dryRun, $accountByCode, $taxCodeByCode, &$seenSkus, &$categoryByName, $validTypes, $undepositedFundsId): void {
             foreach ($rows as $i => $row) {
                 $rowNum = $i + 2;
                 $name = $row['name'];
@@ -187,6 +188,19 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                     }
                 }
 
+                // QuickBooks lists a percentage discount's "Amount or %" as e.g.
+                // "-10.0%"; a payment item lands in Undeposited Funds.
+                $isRate = $type === ItemType::Discount && str_ends_with((string) $row['default_price'], '%');
+                $ratePct = $isRate ? CsvParser::parseDecimal(rtrim($row['default_price'], '% '), 4, $mark) : null;
+                $priceCents = $isRate ? null : CsvParser::parseCents($row['default_price'], $mark);
+                $reorderPoint = CsvParser::parseDecimal($row['reorder_point'], 4, $mark);
+
+                $unreadable = CsvParser::unreadable($row, ['default_price' => $ratePct ?? $priceCents, 'reorder_point' => $reorderPoint]);
+
+                if ($unreadable !== null) {
+                    $errors[] = ['row' => $rowNum, 'message' => $unreadable];
+                }
+
                 // Resolve (or, on commit, auto-create) the category by name.
                 $categoryId = null;
                 if ($row['item_category']) {
@@ -211,17 +225,6 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                     continue;
                 }
 
-                // QuickBooks lists a percentage discount's "Amount or %" as e.g.
-                // "-10.0%"; a payment item lands in Undeposited Funds.
-                $ratePct = null;
-                $priceCents = null;
-                if ($type === ItemType::Discount && str_ends_with(trim((string) $row['default_price']), '%')) {
-                    $ratePct = (string) abs((float) rtrim(trim((string) $row['default_price']), '%'));
-                } else {
-                    $priceCents = CsvParser::parseCents($row['default_price']);
-                    $priceCents = $priceCents === null ? 0 : ($type === ItemType::Discount ? abs($priceCents) : $priceCents);
-                }
-
                 $item = Item::withoutGlobalScopes()->create([
                     'company_id' => $company->id,
                     'sku' => $sku,
@@ -234,11 +237,11 @@ class ItemsImporter implements CompanyCsvImporter, Importer
                     'expense_account_id' => $expenseId,
                     'inventory_asset_account_id' => $tracksInventory ? $invAssetId : null,
                     'cogs_account_id' => $tracksInventory ? $cogsId : null,
-                    'default_price_cents' => $priceCents ?? 0,
-                    'default_rate_pct' => $ratePct,
+                    'default_price_cents' => $type === ItemType::Discount ? abs($priceCents ?? 0) : ($priceCents ?? 0),
+                    'default_rate_pct' => $ratePct === null ? null : ltrim($ratePct, '-'),
                     'deposit_account_id' => $type === ItemType::Payment ? $undepositedFundsId : null,
                     'default_tax_code_id' => $taxCodeId,
-                    'reorder_point' => $row['reorder_point'],
+                    'reorder_point' => $reorderPoint,
                     'qty_on_hand_cached' => 0,
                     'unit_cost_cents_cached' => 0,
                     'is_active' => true,

@@ -88,19 +88,29 @@ class TrialBalanceImporter implements Importer
         $totalDebit = 0;
         $totalCredit = 0;
 
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['debit', 'credit']));
         $blockedValues = array_map(fn (AccountSubtype $s) => $s->value, self::BLOCKED_SUBTYPES);
 
         foreach ($rows as $i => $row) {
             $rowNum = $i + 2;
             $code = $row['account_code'];
-            $debit = CsvParser::parseCents($row['debit']) ?? 0;
-            $credit = CsvParser::parseCents($row['credit']) ?? 0;
+            $debit = CsvParser::parseCents($row['debit'], $mark);
+            $credit = CsvParser::parseCents($row['credit'], $mark);
 
             if (! $code) {
                 $errors[] = ['row' => $rowNum, 'message' => 'account_code is required.'];
 
                 continue;
             }
+
+            if (($unreadable = CsvParser::unreadable($row, ['debit' => $debit, 'credit' => $credit])) !== null) {
+                $errors[] = ['row' => $rowNum, 'message' => $unreadable];
+
+                continue;
+            }
+
+            $debit ??= 0;
+            $credit ??= 0;
 
             if ($debit === 0 && $credit === 0) {
                 // Zero-balance account — nothing to carry over. QuickBooks trial
@@ -111,6 +121,12 @@ class TrialBalanceImporter implements Importer
 
             if ($debit !== 0 && $credit !== 0) {
                 $errors[] = ['row' => $rowNum, 'message' => 'a row cannot have both debit and credit values.'];
+
+                continue;
+            }
+
+            if ($debit < 0 || $credit < 0) {
+                $errors[] = ['row' => $rowNum, 'message' => 'negative amounts are not allowed — put the value in the other column.'];
 
                 continue;
             }

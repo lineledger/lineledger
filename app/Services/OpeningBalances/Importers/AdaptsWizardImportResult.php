@@ -19,7 +19,7 @@ trait AdaptsWizardImportResult
     protected function forWorkspaceModal(ImportResult $result, callable $name): ImportResult
     {
         $rows = array_map(
-            fn (array $row): array => $row + ['name' => $name($row), 'action' => 'create'],
+            fn (array $row): array => ['name' => $name($row), 'action' => 'create'] + $row,
             $result->previewRows,
         );
 
@@ -35,6 +35,7 @@ trait AdaptsWizardImportResult
             errors: $result->errors,
             createdIds: $result->createdIds,
             summary: $summary,
+            warnings: $result->warnings,
         );
     }
 }
