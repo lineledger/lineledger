@@ -136,6 +136,7 @@ final class SaveSalesReceipt
                 ]);
             }
 
+            $receipt->rememberTaxCodesBeingReplaced();
             $receipt->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $receipt->wasRecentlyCreated) {

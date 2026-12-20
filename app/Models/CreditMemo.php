@@ -6,6 +6,7 @@ use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
 use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
+use App\Concerns\RemembersReplacedTaxCodes;
 use App\Concerns\TracksCustomerRefunds;
 use App\Enums\CreditMemoStatus;
 use App\Services\Posting\SalesReceiptRefunds;
@@ -34,7 +35,7 @@ use Illuminate\Support\Carbon;
 ])]
 class CreditMemo extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes, TracksCustomerRefunds;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, RemembersReplacedTaxCodes, SoftDeletes, TracksCustomerRefunds;
 
     /**
      * A sales receipt reports the refunds made of it (refunded_cents and the

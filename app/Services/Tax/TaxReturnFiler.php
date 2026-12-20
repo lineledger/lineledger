@@ -238,8 +238,10 @@ class TaxReturnFiler
             ->where('tax_agency_id', $return->tax_agency_id)
             ->where('id', '!=', $return->id)
             ->where('status', TaxReturnStatus::Filed->value)
-            ->where('period_start', '<=', $return->period_end)
-            ->where('period_end', '>=', $return->period_start)
+            // Compared as dates: SQLite would compare the text of a stored
+            // date with the text of a time, and miss a shared first or last day.
+            ->whereDate('period_start', '<=', $return->period_end)
+            ->whereDate('period_end', '>=', $return->period_start)
             ->exists();
 
         if ($exists) {

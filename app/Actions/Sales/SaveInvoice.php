@@ -142,6 +142,7 @@ final class SaveInvoice
 
             $lines = OrderLineLinks::forInvoice($invoice, $data['lines']);
 
+            $invoice->rememberTaxCodesBeingReplaced();
             $invoice->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $invoice->wasRecentlyCreated) {

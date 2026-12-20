@@ -167,6 +167,9 @@ class ChequePoster
             $originalEntryDate = CarbonImmutable::parse($entry->entry_date);
             $newEntryDate = CarbonImmutable::parse($cheque->cheque_date);
 
+            // The tax as it was before the edit; as it is now, in the loop.
+            $this->journalPoster->ensureTaxNotFiled($entry, $cheque->replacedTaxCodeIds());
+
             foreach ([$originalEntryDate, $newEntryDate] as $date) {
                 if ($cheque->company->isLockedFor($date)) {
                     throw PeriodLockedException::for($date, CarbonImmutable::parse($lockDate));

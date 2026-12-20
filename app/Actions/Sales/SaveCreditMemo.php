@@ -136,6 +136,7 @@ final class SaveCreditMemo
                 ]);
             }
 
+            $memo->rememberTaxCodesBeingReplaced();
             $memo->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $memo->wasRecentlyCreated) {

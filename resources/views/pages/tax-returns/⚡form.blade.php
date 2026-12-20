@@ -4,6 +4,7 @@ use App\Enums\FlatRateTreatment;
 use App\Enums\SalesTaxBucket;
 use App\Enums\TaxReturnAdjustmentKind;
 use App\Enums\TaxReturnStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
@@ -434,7 +435,11 @@ new #[Title('Tax return')] class extends NumberedDocumentForm {
         ]);
     }
 
-    protected function persistDraft(): TaxReturn
+    /**
+     * Null, with a message, when somebody else has filed or voided the return
+     * since this page was opened.
+     */
+    protected function persistDraft(): ?TaxReturn
     {
         $data = $this->validatedAttributes();
 
@@ -463,12 +468,22 @@ new #[Title('Tax return')] class extends NumberedDocumentForm {
             'memo' => $row['memo'] ?? null,
         ], array_values($this->adjustments));
 
-        return $this->taxReturn = app(\App\Actions\Tax\SaveTaxReturn::class)->handle($data, $this->taxReturn);
+        try {
+            return $this->taxReturn = app(\App\Actions\Tax\SaveTaxReturn::class)->handle($data, $this->taxReturn);
+        } catch (PostingValidationException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return null;
+        }
     }
 
     public function saveDraft(): void
     {
         $return = $this->persistDraft();
+
+        if ($return === null) {
+            return;
+        }
 
         Flux::toast(variant: 'success', text: __('Draft saved.'));
         $this->redirectRoute('tax-returns.show', ['company' => $this->company->slug, 'tax_return' => $return->id], navigate: true);
@@ -477,6 +492,10 @@ new #[Title('Tax return')] class extends NumberedDocumentForm {
     public function fileReturn(TaxReturnFiler $filer): void
     {
         $return = $this->persistDraft();
+
+        if ($return === null) {
+            return;
+        }
 
         try {
             $filed = $filer->file($return, $this->acceptDifference ? $this->acceptedDifferenceCents : null);

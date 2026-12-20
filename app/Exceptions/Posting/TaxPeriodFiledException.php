@@ -17,6 +17,20 @@ class TaxPeriodFiledException extends RuntimeException implements ClientSafeExce
         );
     }
 
+    /**
+     * A line sits on the agency's payable account, whether or not it names a
+     * tax code.
+     */
+    public static function forPayableAccount(string $agencyName, CarbonInterface $entryDate, CarbonInterface $periodStart, CarbonInterface $periodEnd): self
+    {
+        return new self(__('The :agency tax return for :start to :end is filed, and an entry on :date would change that agency’s tax payable account. Use a date outside the period, or void the return first. To record a payment to the agency, use Record payment on the return.', [
+            'agency' => $agencyName,
+            'start' => $periodStart->toDateString(),
+            'end' => $periodEnd->toDateString(),
+            'date' => $entryDate->toDateString(),
+        ]));
+    }
+
     public function clientSafeMessage(): string
     {
         return 'A filed tax return covers this date; void the return before posting.';

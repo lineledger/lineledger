@@ -6,6 +6,7 @@ use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
 use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
+use App\Concerns\RemembersReplacedTaxCodes;
 use App\Enums\ChequeStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -30,7 +31,7 @@ use Illuminate\Support\Carbon;
 ])]
 class Cheque extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, RemembersReplacedTaxCodes, SoftDeletes;
 
     /**
      * @return BelongsTo<Account, $this>

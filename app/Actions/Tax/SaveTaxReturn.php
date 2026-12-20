@@ -4,6 +4,7 @@ namespace App\Actions\Tax;
 
 use App\Enums\TaxReturnAdjustmentKind;
 use App\Enums\TaxReturnStatus;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Account;
 use App\Models\TaxReturn;
 use App\Services\Posting\DocumentNumberGenerator;
@@ -58,6 +59,10 @@ final class SaveTaxReturn
         return DB::transaction(function () use ($data, $taxReturn, $adjustments): TaxReturn {
             $company = app('current_company');
 
+            if ($taxReturn?->exists) {
+                $this->ensureStillDraft($taxReturn);
+            }
+
             $header = [
                 'tax_agency_id' => $data['tax_agency_id'],
                 'period_start' => CarbonImmutable::parse($data['period_start'])->toDateString(),
@@ -107,6 +112,23 @@ final class SaveTaxReturn
 
             return $taxReturn;
         });
+    }
+
+    /**
+     * Refuse to change a return that has been filed or voided: it is the
+     * record of what was filed. The caller read it before this transaction
+     * began, so look again at its locked row, where a filing that got there
+     * first is seen and one still to come has to wait.
+     *
+     * @throws PostingValidationException
+     */
+    private function ensureStillDraft(TaxReturn $taxReturn): void
+    {
+        $status = TaxReturn::query()->whereKey($taxReturn->getKey())->lockForUpdate()->value('status');
+
+        if ($status !== TaxReturnStatus::Draft) {
+            throw new PostingValidationException(__('Only a draft tax return can be changed. To correct a filed one, void it and file a new return.'));
+        }
     }
 
     /**

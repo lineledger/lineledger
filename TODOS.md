@@ -284,14 +284,6 @@ Currency symbols and day-first document dates are already per-country.
 
 ## Known issues found during the 1.2.0 docs capture
 
-### Filed and completed timestamps print in UTC
-
-**What:** A filed tax return's "Filed 2026-10-18 05:48:26 by …" stamp and a completed bank
-reconciliation's Completed time show the raw UTC timestamp, not the organization's timezone
-(a BC club saw 05:59 for a reconciliation finished at 22:59 the evening before).
-
-**Effort:** S · **Priority:** P2 · **Depends on:** None
-
 ### Narrow inputs clip their values on line-item forms
 
 **What:** The per-tax amount field on cheque and expense lines shows "26.0(" for 26.00; the

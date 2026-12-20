@@ -138,6 +138,7 @@ final class SaveBill
 
             $lines = OrderLineLinks::forBill($bill, $data['lines']);
 
+            $bill->rememberTaxCodesBeingReplaced();
             $bill->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $bill->wasRecentlyCreated) {

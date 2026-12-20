@@ -6,6 +6,7 @@ use App\Concerns\BelongsToCompany;
 use App\Concerns\GuardsPostedDeletion;
 use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
+use App\Concerns\RemembersReplacedTaxCodes;
 use App\Enums\InvoiceStatus;
 use App\Enums\ReceiptStatus;
 use App\Support\Currency;
@@ -40,7 +41,7 @@ use Illuminate\Support\Carbon;
 ])]
 class Invoice extends Model
 {
-    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, SoftDeletes;
+    use BelongsToCompany, GuardsPostedDeletion, HasRowVersion, RecordsApiTombstones, RemembersReplacedTaxCodes, SoftDeletes;
 
     /**
      * @return BelongsTo<Contact, $this>
