@@ -191,7 +191,7 @@ new #[Title('T2125 Business Activities')] class extends Component {
     }
 
     /**
-     * @return list<array{0: string, 1: string, 2: string, 3: int}>
+     * @return list<array{0: string, 1: string, 2: string, 3: int|null}>
      */
     private function exportRows(): array
     {
@@ -212,11 +212,25 @@ new #[Title('T2125 Business Activities')] class extends Component {
         }
         $rows[] = [__('CCA'), '', __('Total CCA'), $this->cca['total_cca_cents']];
 
+        // A period shorter than 12 months: the most that can be claimed if it is the whole fiscal period.
+        if ($this->cca['prorated_days'] !== null) {
+            $prorated = ' × '.$this->cca['prorated_days'].' ÷ 365';
+
+            foreach ($this->cca['rows'] as $row) {
+                $rows[] = [__('CCA'), $row['class'], $row['label'].$prorated, $row['prorated_cents']];
+            }
+            $rows[] = [__('CCA'), '', __('Total CCA').$prorated, $this->cca['total_prorated_cents']];
+        }
+
         if ($this->bookAmortization() !== 0) {
             $rows[] = [__('CCA'), '', __('Book amortization added back (lines 8570 and 8670)'), $this->bookAmortization()];
         }
 
         $rows[] = [__('CCA'), '', __('Net income after CCA'), $this->netAfterCca()];
+
+        foreach ($this->cca['notes'] as $note) {
+            $rows[] = [__('Notes'), '', $note, null];
+        }
 
         foreach ($r['bs']['halves'] as $half) {
             foreach ($half['sections'] as $section) {
@@ -235,7 +249,7 @@ new #[Title('T2125 Business Activities')] class extends Component {
         return app(CsvExporter::class)->stream(
             "t2125-{$this->taxYear()}.csv",
             ['Section', 'Code', 'Description', 'Amount'],
-            collect($this->exportRows())->map(fn (array $r) => [$r[0], $r[1], $r[2], CsvExporter::cents($r[3])]),
+            collect($this->exportRows())->map(fn (array $r) => [$r[0], $r[1], $r[2], $r[3] === null ? '' : CsvExporter::cents($r[3])]),
         );
     }
 
@@ -308,7 +322,11 @@ new #[Title('T2125 Business Activities')] class extends Component {
                             </td>
                             <td class="px-3 py-2 text-right font-mono">{{ number_format(($row['additions_cents'] ?? 0) / 100, 2) }}</td>
                             <td class="px-3 py-2 text-right font-mono">{{ number_format(($row['base_cents'] ?? 0) / 100, 2) }}</td>
-                            <td class="px-3 py-2 text-right font-mono">{{ number_format(($row['cca_cents'] ?? 0) / 100, 2) }}</td>
+                            <td class="px-3 py-2 text-right font-mono">{{ number_format(($row['cca_cents'] ?? 0) / 100, 2) }}
+                                @if (($row['prorated_cents'] ?? 0) > 0)
+                                    <div class="whitespace-nowrap text-xs text-muted-foreground" data-test="t2125-prorated">× {{ $this->cca['prorated_days'] }} ÷ 365 = {{ number_format($row['prorated_cents'] / 100, 2) }}</div>
+                                @endif
+                            </td>
                             <td class="px-3 py-2 text-right font-mono">{{ number_format(($row['closing_cents'] ?? 0) / 100, 2) }}</td>
                         </tr>
                     @endforeach
@@ -316,7 +334,12 @@ new #[Title('T2125 Business Activities')] class extends Component {
                 <tfoot class="bg-muted">
                     <tr class="font-semibold">
                         <td class="px-3 py-2" colspan="5">{{ __('Total CCA') }}</td>
-                        <td class="px-3 py-2 text-right font-mono" data-test="t2125-total-cca">{{ number_format($this->cca['total_cca_cents'] / 100, 2) }}</td>
+                        <td class="px-3 py-2 text-right font-mono">
+                            <span data-test="t2125-total-cca">{{ number_format($this->cca['total_cca_cents'] / 100, 2) }}</span>
+                            @if (($this->cca['total_prorated_cents'] ?? 0) > 0)
+                                <div class="whitespace-nowrap text-xs" data-test="t2125-total-prorated">× {{ $this->cca['prorated_days'] }} ÷ 365 = {{ number_format($this->cca['total_prorated_cents'] / 100, 2) }}</div>
+                            @endif
+                        </td>
                         <td></td>
                     </tr>
                 </tfoot>
@@ -324,14 +347,16 @@ new #[Title('T2125 Business Activities')] class extends Component {
         </div>
 
         @if ($this->cca['notes'] !== [])
-            <div class="mt-4 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm" data-test="t2125-cca-notes">
-                <div class="font-medium">{{ __('Check before you rely on this schedule') }}</div>
-                <ul class="mt-1 list-disc space-y-1 ps-5 text-muted-foreground">
-                    @foreach ($this->cca['notes'] as $note)
-                        <li>{{ $note }}</li>
-                    @endforeach
-                </ul>
-            </div>
+            <flux:callout variant="warning" icon="exclamation-triangle" class="mt-4" :heading="__('Check before you rely on this schedule')" data-test="t2125-cca-notes">
+                <flux:callout.text>
+                    <p class="font-semibold" data-test="t2125-cca-main-note">{{ $this->cca['notes'][0] }}</p>
+                    <ul class="mt-2 list-disc space-y-1 ps-5">
+                        @foreach (array_slice($this->cca['notes'], 1) as $note)
+                            <li>{{ $note }}</li>
+                        @endforeach
+                    </ul>
+                </flux:callout.text>
+            </flux:callout>
         @endif
 
         <div class="mt-4 flex justify-end">

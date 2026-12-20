@@ -22,7 +22,9 @@ use Carbon\CarbonInterface;
  * the most that can be claimed; the remainder carries forward as closing UCC.
  *
  * What the register can't tell (who sold the property, personal use, dispositions,
- * a short first year) isn't guessed: `notes` says it, for the page and the PDF.
+ * the day the business started or ended) isn't guessed: `notes` says it, for the
+ * page and its exports. Only a period shorter than 12 months gets prorated figures,
+ * beside the full ones, because it may also be just part of a fiscal period.
  * Dispositions are not auto-detected (proceeds aren't tracked); adjust the next
  * year's opening UCC to reflect them.
  */
@@ -32,7 +34,7 @@ class CcaCalculator
      * The schedule for the fiscal period $start to $end, which by default is the
      * calendar year. $taxYear, the year the period ends in, finds the opening UCC.
      *
-     * @return array{rows: list<array{class: string, label: string, rate: float, opening_cents: int, additions_cents: int, base_cents: int, cca_cents: int, closing_cents: int}>, total_cca_cents: int, notes: list<string>}
+     * @return array{rows: list<array{class: string, label: string, rate: float, opening_cents: int, additions_cents: int, base_cents: int, cca_cents: int, prorated_cents: int|null, closing_cents: int}>, total_cca_cents: int, prorated_days: int|null, total_prorated_cents: int|null, notes: list<string>}
      */
     public function schedule(Company $company, int $taxYear, ?CarbonInterface $start = null, ?CarbonInterface $end = null): array
     {
@@ -46,6 +48,7 @@ class CcaCalculator
             ->mapWithKeys(fn (CcaPool $p) => [$p->cca_class->value => (int) $p->opening_ucc_cents]);
 
         $additions = $this->additions($company, $start, $end);
+        $days = $this->proratedDays($start, $end);
 
         $rows = [];
         $totalCca = 0;
@@ -77,13 +80,35 @@ class CcaCalculator
                 'additions_cents' => $cost,
                 'base_cents' => $base,
                 'cca_cents' => $cca,
+                'prorated_cents' => $days === null ? null : intdiv(2 * $cca * $days + 365, 2 * 365),
                 'closing_cents' => $pool - $cca,
             ];
 
             $totalCca += $cca;
         }
 
-        return ['rows' => $rows, 'total_cca_cents' => $totalCca, 'notes' => $this->notes($rows, $additions, $start, $end)];
+        return [
+            'rows' => $rows,
+            'total_cca_cents' => $totalCca,
+            'prorated_days' => $days,
+            'total_prorated_cents' => $days === null ? null : array_sum(array_column($rows, 'prorated_cents')),
+            'notes' => $this->notes($rows, $additions, $start, $end, $days),
+        ];
+    }
+
+    /**
+     * The days of 365 that a claim for a period shorter than 12 months is cut to, or null
+     * for a full one. Regulation 1100(3), which covers every class here; CRA guide T4002
+     * (2025), page 70: "$3,500 × 214 ÷ 365" for June 1 to December 31.
+     */
+    private function proratedDays(CarbonInterface $start, CarbonInterface $end): ?int
+    {
+        $first = CarbonImmutable::parse($start->toDateString());
+        $next = CarbonImmutable::parse($end->toDateString())->addDay();
+
+        return $next->lt($first->addYearNoOverflow())
+            ? max(0, min(365, (int) $first->diffInDays($next)))
+            : null;
     }
 
     /**
@@ -138,27 +163,26 @@ class CcaCalculator
      * What to check before relying on the figures: facts the rules turn on that the
      * asset register doesn't hold, and rules the schedule doesn't apply.
      *
-     * @param  list<array{class: string, label: string, rate: float, opening_cents: int, additions_cents: int, base_cents: int, cca_cents: int, closing_cents: int}>  $rows
+     * @param  list<array{class: string, label: string, rate: float, opening_cents: int, additions_cents: int, base_cents: int, cca_cents: int, prorated_cents: int|null, closing_cents: int}>  $rows
      * @param  list<array{class: CcaClass, factor: array{int, int}, former_class_53: bool, acquired: string, cost_cents: int}>  $additions
      * @return list<string>
      */
-    private function notes(array $rows, array $additions, CarbonInterface $start, CarbonInterface $end): array
+    private function notes(array $rows, array $additions, CarbonInterface $start, CarbonInterface $end, ?int $days): array
     {
         if ($rows === []) {
             return [];
         }
 
-        $notes = [__('CCA is the most you can claim for a 12-month fiscal period. The schedule does not take off personal use or property you sold during the period.')];
+        // The first note is the one that changes the figures most: the page sets it apart.
+        $notes = [$days === null
+            ? __('The CCA shown is the most you can claim for 12 months. If the business started or ended during this period, multiply the claim by the number of days it was in business ÷ 365, such as 214 ÷ 365 from June 1 to December 31. Choose a period that covers only those days and this page shows the result.')
+            : __('This period is shorter than 12 months. If it is your whole fiscal period, claim no more than the amounts marked × :days ÷ 365. Closing UCC and net income after CCA use the full CCA, so add the difference to both. If it is only part of your fiscal period, choose the whole period first.', ['days' => $days])];
 
-        // Regulation 1100(3): a fiscal period shorter than 12 months claims days ÷ 365.
-        $nextStart = CarbonImmutable::parse($end->toDateString())->addDay();
-        $yearLater = CarbonImmutable::parse($start->toDateString())->addYearNoOverflow();
-
-        if ($nextStart->lt($yearLater)) {
-            $notes[] = __('This period is shorter than 12 months. If it is your whole fiscal period, such as your first year in business, you can claim only the share of the CCA that its number of days is of 365. The schedule does not reduce it.');
-        } elseif ($nextStart->gt($yearLater)) {
+        if (CarbonImmutable::parse($end->toDateString())->addDay()->gt(CarbonImmutable::parse($start->toDateString())->addYearNoOverflow())) {
             $notes[] = __('This period is longer than 12 months. Choose one fiscal period before you use these figures on a return.');
         }
+
+        $notes[] = __('The schedule does not take off personal use or property you sold during the period, and it does not work out recapture of CCA or a terminal loss.');
 
         foreach ($rows as $row) {
             if ($row['opening_cents'] < 0) {

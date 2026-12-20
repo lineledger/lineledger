@@ -35,7 +35,7 @@
                 <td class="num">{{ \App\Support\DocumentNumbers::number($row['opening_cents'] / 100, 2) }}</td>
                 <td class="num">{{ \App\Support\DocumentNumbers::number($row['additions_cents'] / 100, 2) }}</td>
                 <td class="num">{{ \App\Support\DocumentNumbers::number($row['base_cents'] / 100, 2) }}</td>
-                <td class="num">{{ \App\Support\DocumentNumbers::number($row['cca_cents'] / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number($row['cca_cents'] / 100, 2) }}@if (($row['prorated_cents'] ?? 0) > 0)<br><span style="font-size:8px; white-space:nowrap;">× {{ $cca['prorated_days'] }} ÷ 365 = {{ \App\Support\DocumentNumbers::number($row['prorated_cents'] / 100, 2) }}</span>@endif</td>
                 <td class="num">{{ \App\Support\DocumentNumbers::number($row['closing_cents'] / 100, 2) }}</td>
             </tr>
         @empty
@@ -43,7 +43,7 @@
         @endforelse
     </tbody>
     <tfoot>
-        <tr><td colspan="4" style="text-align:right;">{{ __('Total CCA') }}</td><td class="num">{{ \App\Support\DocumentNumbers::number($cca['total_cca_cents'] / 100, 2) }}</td><td></td></tr>
+        <tr><td colspan="4" style="text-align:right;">{{ __('Total CCA') }}</td><td class="num">{{ \App\Support\DocumentNumbers::number($cca['total_cca_cents'] / 100, 2) }}@if (($cca['total_prorated_cents'] ?? 0) > 0)<br><span style="font-size:8px; white-space:nowrap;">× {{ $cca['prorated_days'] }} ÷ 365 = {{ \App\Support\DocumentNumbers::number($cca['total_prorated_cents'] / 100, 2) }}</span>@endif</td><td></td></tr>
         @if ($bookAmortization !== 0)
             <tr><td colspan="4" style="text-align:right;">{{ __('Book amortization added back (lines 8570 and 8670)') }}</td><td class="num">{{ \App\Support\DocumentNumbers::number($bookAmortization / 100, 2) }}</td><td></td></tr>
         @endif
@@ -54,8 +54,9 @@
 @if ($cca['notes'] !== [])
     <div style="font-size:10px; color:#4b5563; margin-top:6px;">
         <strong>{{ __('Check before you rely on this schedule') }}</strong>
+        <div style="margin-top:2px; font-weight:bold;">{{ $cca['notes'][0] }}</div>
         <ul style="margin:2px 0 0; padding-left:14px;">
-            @foreach ($cca['notes'] as $note)
+            @foreach (array_slice($cca['notes'], 1) as $note)
                 <li>{{ $note }}</li>
             @endforeach
         </ul>

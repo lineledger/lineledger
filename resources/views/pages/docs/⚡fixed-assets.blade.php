@@ -242,8 +242,12 @@ new #[Title('Documentation — Fixed assets')] class extends Component {}; ?>
             {{ __('Net income after CCA replaces book depreciation with CCA: it adds back the amounts on GIFI lines 8570 and 8670, then takes off the CCA. A new expense account starts on line 9270, so set your depreciation expense account to line 8670 in the chart of accounts.') }}
         </flux:text>
 
+        <x-docs.callout type="warning" heading="{{ __('The first or last year of a business') }}">
+            {{ __('For a fiscal period shorter than 12 months, the CRA allows only part of the CCA: multiply it by the number of days in the period ÷ 365. LineLedger does not know the day your business started or ended, so the report’s usual 12-month period shows the full amount. Choose the period yourself, such as June 1 to December 31, and the report also shows the reduced amount under each figure: $9,000.00 of CCA becomes $5,276.71 for 214 days. Your closing UCC and your net income are then higher by the difference.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="warning" heading="{{ __('What the schedule leaves to you') }}">
-            {{ __('The list under the table names what to check for your classes. The schedule does not know who sold you an asset, how much of it you use personally, what you sold during the period or the cost limit for a passenger vehicle, and it does not reduce the claim for a fiscal period shorter than 12 months. It also leaves out extra amounts, such as those for non-residential buildings in a class of their own or the immediate expensing you could choose before 2025, and classes it does not list, such as Class 54 for zero-emission vehicles. Work those out with the CRA’s guide T4002. CCA is a maximum: you can claim less.') }}
+            {{ __('The list under the table names what to check for your classes. The schedule does not know who sold you an asset, how much of it you use personally, what you sold during the period or the cost limit for a passenger vehicle, and it does not work out recapture of CCA or a terminal loss when you sell. It also leaves out extra amounts, such as those for non-residential buildings in a class of their own or the immediate expensing you could choose before 2025, and classes it does not list, such as Class 54 for zero-emission vehicles. Work those out with the CRA’s guide T4002. CCA is a maximum: you can claim less.') }}
         </x-docs.callout>
 
         <x-docs.figure

@@ -169,31 +169,60 @@ it('adds back book amortization so it is not deducted on top of the CCA', functi
         ->assertDontSee('Book amortization added back');
 });
 
-it('exports the schedule with its notes', function () {
-    CcaPool::create(['company_id' => $this->company->id, 'tax_year' => 2026, 'cca_class' => CcaClass::Class8->value, 'opening_ucc_cents' => 100000]);
+it('shows the notes and any prorated maximum on the page, the PDF and the CSV', function (string $start, string $mainNote, ?string $prorated, string $otherNote) {
+    $category = AssetCategory::factory()->for($this->company)->create(['cca_class' => CcaClass::Class10->value]);
+    Asset::factory()->for($this->company)->create([
+        'asset_category_id' => $category->id,
+        'cost_cents' => 2000000,
+        'acquired_date' => '2026-06-01',
+        'in_service_date' => '2026-06-01',
+        'status' => AssetStatus::InService->value,
+    ]);
 
     $page = Livewire::test('pages::reports.t2125', ['company' => $this->company])
-        ->call('exportPdf')
-        ->assertFileDownloaded('t2125-2026.pdf');
+        ->set('startDate', $start)
+        ->set('endDate', '2026-12-31')
+        ->assertSee(['9,000.00', $mainNote, 'recapture of CCA or a terminal loss'])
+        ->assertDontSee($otherNote);
+    $prorated === null ? $page->assertDontSee('5,276.71') : $page->assertSee("{$prorated} = 5,276.71");
 
-    $html = view('pdf.reports.t2125', [
+    $page->call('exportPdf')->assertFileDownloaded('t2125-2026.pdf');
+
+    $instance = $page->instance();
+    $pdf = html_entity_decode(view('pdf.reports.t2125', [
         'company' => $this->company,
-        'report' => $page->instance()->report(),
-        'cca' => $page->instance()->cca(),
+        'report' => $instance->report(),
+        'cca' => $instance->cca(),
         'bookAmortization' => 15000,
         'netAfterCca' => -5000,
-        'period' => 'Tax year 2026 · 2026-01-01 to 2026-12-31',
-    ])->render();
+        'period' => "Tax year 2026 · {$start} to 2026-12-31",
+    ])->render(), ENT_QUOTES);
 
-    expect($html)->toContain('Base amount for CCA')
-        ->toContain('2026-01-01 to 2026-12-31')
+    ob_start();
+    $instance->exportCsv()->sendContent();
+    $csv = (string) ob_get_clean();
+
+    expect($pdf)->toContain($mainNote)
+        ->toContain('recapture of CCA or a terminal loss')
+        ->toContain('Base amount for CCA')
+        ->toContain("{$start} to 2026-12-31")
         ->toContain('Book amortization added back')
-        ->toContain('CCA is the most you can claim');
+        ->not->toContain($otherNote);
+    expect($csv)->toContain($mainNote)
+        ->toContain('recapture of CCA or a terminal loss')
+        ->toContain('"Total CCA",9000.00')
+        ->toContain('"Net income after CCA",-9000.00')
+        ->not->toContain($otherNote);
 
-    Livewire::test('pages::reports.t2125', ['company' => $this->company])
-        ->call('exportCsv')
-        ->assertFileDownloaded('t2125-2026.csv');
-});
+    if ($prorated === null) {
+        expect($pdf)->not->toContain('5,276.71')->and($csv)->not->toContain('5276.71');
+    } else {
+        expect($pdf)->toContain("{$prorated} = 5,276.71")->and($csv)->toContain("\"Total CCA {$prorated}\",5276.71");
+    }
+})->with([
+    'the whole year, the default' => ['2026-01-01', 'multiply the claim by the number of days it was in business ÷ 365', null, 'claim no more than the amounts marked'],
+    'from the first day of business' => ['2026-06-01', 'claim no more than the amounts marked × 214 ÷ 365', '× 214 ÷ 365', 'multiply the claim'],
+]);
 
 it('reduces net income by the CCA claimed', function () {
     t2125Entry($this->bank, $this->income, 100000, '2026-03-15');
