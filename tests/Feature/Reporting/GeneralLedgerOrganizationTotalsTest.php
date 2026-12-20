@@ -97,6 +97,27 @@ it('shows the organization\'s own grand total on the page', function (?string $f
     }
 })->with('ledger filters');
 
+it('counts and totals the same entries in the export', function (?string $filter, int $times, int $lines, int $entries) {
+    foreach ([$this->own, $this->other] as $books) {
+        app()->instance('current_company', $books->company);
+
+        $report = app(ReportCalculator::class)->generalLedgerAllAccountsStreamReport(
+            $this->start,
+            $this->end,
+            $filter === 'class' ? $books->class->id : null,
+            $filter === 'location' ? $books->location->id : null,
+        );
+        $rows = collect(iterator_to_array($report['entries']));
+
+        expect($report['total_debit'])->toBe($books->cents * $times)
+            ->and($report['total_credit'])->toBe($books->cents * $times)
+            ->and($report['line_count'])->toBe($lines)
+            ->and($report['entry_count'])->toBe($entries)
+            ->and($rows)->toHaveCount($entries)
+            ->and($rows->sum('total_debit'))->toBe($report['total_debit']);
+    }
+})->with('ledger filters');
+
 it('finds the lines to total through an index', function () {
     app()->instance('current_company', $this->own->company);
 
