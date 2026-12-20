@@ -25,7 +25,8 @@ use Illuminate\Support\Facades\DB;
  * has is not looked at: {@see BookLineClaims}), highest confidence first: exact
  * (amount + date) → amount + near date → amount only, the closest dates first.
  *
- * A line other statements already brought in is a duplicate. They are counted, so two
+ * A line another statement already brought in is a duplicate, and one that may be
+ * is suggested the entry the other has, for a person to say. They are counted, so two
  * identical transactions on one statement stay two ({@see KnownTransactions}).
  */
 class StatementMatcher
@@ -50,42 +51,27 @@ class StatementMatcher
         $lines = $import->lines()->orderBy('txn_date')->orderBy('id')->get();
 
         $account = $import->account()->firstOrFail();
-        $known = $this->known->onOtherStatements($import);
+        $this->claims->relink($account);
+        $repeats = $this->known->elsewhere($import, $lines);
         $available = $this->claims->withoutTaken($this->bookLines->byAmount($account), $account, $import);
 
         $summary = ['matched' => 0, 'suggested' => 0, 'unmatched' => 0, 'duplicate' => 0];
 
         // First split out the duplicates, so they never claim a candidate or get
-        // proposed as an add. Each transaction already brought in accounts for one
-        // line; one with the bank's own id accounts for every line with that id.
+        // proposed as an add.
+        $duplicates = $repeats->certain($lines);
         $active = [];
-        $bankIds = [];
         foreach ($lines as $line) {
-            $fingerprint = $line->fingerprint;
-
-            if (($known[$fingerprint] ?? 0) > 0) {
-                if (! $line->hasBankId()) {
-                    $known[$fingerprint]--;
-                }
-
-                $this->record($line, StatementLineMatchStatus::Duplicate, null, null, __('Already imported in a previous statement.'));
-                $summary['duplicate']++;
+            if (! array_key_exists($line->id, $duplicates)) {
+                $active[] = $line;
 
                 continue;
             }
 
-            if ($line->hasBankId()) {
-                if (isset($bankIds[$fingerprint])) {
-                    $this->record($line, StatementLineMatchStatus::Duplicate, null, null, __('Listed more than once in this file.'));
-                    $summary['duplicate']++;
-
-                    continue;
-                }
-
-                $bankIds[$fingerprint] = true;
-            }
-
-            $active[] = $line;
+            $this->record($line, StatementLineMatchStatus::Duplicate, null, null, $duplicates[$line->id] === null
+                ? __('Listed more than once in this file.')
+                : __('Already imported in a previous statement.'));
+            $summary['duplicate']++;
         }
 
         // Pass A — exact amount and date.
@@ -93,6 +79,24 @@ class StatementMatcher
             $this->record($active[$i], StatementLineMatchStatus::Matched, $pick['id'], 100, __('Exact amount and date.'));
             $summary['matched']++;
             unset($active[$i]);
+        }
+
+        // Then the lines another statement has for the same date and amount, though
+        // they don't look the same. Only a person can tell: confirming the entry the
+        // other one has makes the line a duplicate. One that has none yet can't be
+        // offered, so the line only says so.
+        $alike = $repeats->possible(collect($active));
+        $notes = [];
+        foreach ($active as $i => $line) {
+            $known = $alike[$line->id] ?? null;
+
+            if ($known?->journalLineId !== null) {
+                $this->record($line, StatementLineMatchStatus::Suggested, $known->journalLineId, 60, KnownTransactions::question());
+                $summary['suggested']++;
+                unset($active[$i]);
+            } elseif ($known !== null) {
+                $notes[] = $line->id;
+            }
         }
 
         // Pass B — amount with date within tolerance; a line with one candidate
@@ -125,6 +129,11 @@ class StatementMatcher
         // bank rules first, then history, then an AI guess (each only filling
         // lines still without a suggestion). The user confirms on review.
         $this->suggestions->fill($import);
+
+        $import->lines()
+            ->whereIn('id', $notes)
+            ->where('match_status', StatementLineMatchStatus::Unmatched->value)
+            ->update(['match_reason' => __('Another statement also has a transaction with this date and amount, which is not in your books. Skip this one if it is the same.')]);
 
         $this->persistCounts($import, $summary, $lines->count());
 

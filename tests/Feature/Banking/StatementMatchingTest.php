@@ -275,6 +275,212 @@ it('will not commit one statement twice from two pages that both show it waiting
         ->and((int) $this->bank->fresh()->balance_cents)->toBe(-450);
 });
 
+// ---- One statement in two formats, or with a description the bank changed ----
+
+const JANUARY_CSV = [['2026-01-05', 'COFFEE SHOP', '-4.50'], ['2026-01-15', 'PAYROLL ACME', '1000.00']];
+const JANUARY_OFX = [['2026-01-05', 'COFFEE SHOP #12', '-4.50', 'F1'], ['2026-01-15', 'PAYROLL', '1000.00', 'F2']];
+
+/** The bank's lines in the books, so a transaction recorded twice shows as two. */
+function statementMatchingBooked(): array
+{
+    return JournalLine::query()->where('account_id', test()->bank->id)->orderBy('entry_date')->orderBy('id')->get()
+        ->map(fn (JournalLine $l): int => (int) $l->debit_cents - (int) $l->credit_cents)->all();
+}
+
+it('skips a statement imported before in another format', function (array $first, array $second, string $how) {
+    if ($how !== 'added') {
+        statementMatchingEntry(-450, '2026-01-05');
+        statementMatchingEntry(100000, '2026-01-15');
+    }
+
+    $rec = statementMatchingCommit(statementMatchingCategorize(statementMatchingImport($first)));
+
+    if ($how === 'reconciled') {
+        $rec->forceFill(['ending_balance_cents' => 99550])->save();
+        app(BankReconciliationService::class)->complete($rec->fresh());
+    }
+
+    $again = statementMatchingImport($second);
+
+    expect(statementMatchingStatuses($again))->toBe(['duplicate', 'duplicate'])
+        ->and($again->duplicate_count)->toBe(2);
+
+    statementMatchingCommit(statementMatchingCategorize($again));
+    expect(statementMatchingBooked())->toBe([-450, 100000]);
+})->with([
+    'CSV, then OFX' => [JANUARY_CSV, JANUARY_OFX],
+    'OFX, then CSV' => [JANUARY_OFX, JANUARY_CSV],
+])->with(['added', 'matched', 'reconciled']);
+
+it('skips the second format when both were waiting', function (string $how) {
+    if ($how === 'matched') {
+        statementMatchingEntry(-450, '2026-01-05');
+        statementMatchingEntry(100000, '2026-01-15');
+    }
+
+    $csv = statementMatchingCategorize(statementMatchingImport(JANUARY_CSV));
+    $ofx = statementMatchingCategorize(statementMatchingImport(JANUARY_OFX));
+
+    statementMatchingCommit($csv);
+    statementMatchingCommit($ofx);
+
+    expect(statementMatchingStatuses($ofx))->toBe(['duplicate', 'duplicate'])
+        ->and($ofx->fresh()->duplicate_count)->toBe(2)
+        ->and(statementMatchingBooked())->toBe([-450, 100000]);
+})->with(['added', 'matched']);
+
+it('counts the transactions of one day in another format, and keeps the ones it has not seen', function () {
+    statementMatchingCommit(statementMatchingCategorize(statementMatchingImport([...TWO_COFFEES, ['2026-01-04', 'COFFEE SHOP', '-4.50']])));
+
+    $ofx = statementMatchingImport([
+        ['2026-01-03', 'TIM HORTONS', '-4.50', 'F1'], ['2026-01-03', 'COFFEE SHOP #12', '-4.50', 'F2'], ['2026-01-03', 'COFFEE SHOP #12', '-4.50', 'F3'],
+        ['2026-01-04', 'COFFEE SHOP #12', '-4.50', 'F4'],
+    ]);
+
+    // Three that day where the first file had two: the one that looks different is new.
+    expect(statementMatchingStatuses($ofx))->toBe(['unmatched', 'duplicate', 'duplicate', 'duplicate']);
+
+    statementMatchingCommit(statementMatchingCategorize($ofx));
+    expect(statementMatchingBooked())->toHaveCount(4)
+        ->and(statementMatchingStatuses(statementMatchingImport([...TWO_COFFEES, ['2026-01-03', 'TIMS', '-4.50']])))->toBe(['duplicate', 'duplicate', 'duplicate']);
+});
+
+it('asks about a line of the same date and amount as one on an earlier statement of the same kind', function (array $first, array $second) {
+    statementMatchingCommit(statementMatchingCategorize(statementMatchingImport($first)));
+    $again = statementMatchingImport($second);
+    $coffee = $again->lines()->where('amount_cents', -450)->firstOrFail();
+
+    expect($coffee->isPossibleMatch())->toBeTrue()
+        ->and($coffee->match_reason)->toContain('Another statement')
+        ->and($coffee->matched_journal_line_id)->toBe(JournalLine::query()->where('account_id', $this->bank->id)->where('credit_cents', 450)->value('id'));
+
+    // What the page offers can be confirmed, and then nothing is recorded for it.
+    Livewire::test('pages::banking.import', ['company' => $this->company])->call('confirm', $coffee->id);
+    expect($coffee->fresh()->match_status)->toBe(StatementLineMatchStatus::Duplicate);
+
+    statementMatchingCommit($again);
+    expect(statementMatchingBooked())->toBe([-450, 100000])
+        ->and(statementMatchingStatuses($again))->toBe(['duplicate', 'duplicate'])
+        ->and($again->fresh()->duplicate_count)->toBe(2);
+})->with([
+    'a CSV whose description changed' => [JANUARY_CSV, [['2026-01-05', 'POS COFFEE SHOP VANCOUVER', '-4.50'], JANUARY_CSV[1]]],
+    'an OFX whose id changed' => [JANUARY_OFX, [['2026-01-05', 'COFFEE SHOP #12', '-4.50', 'X1'], JANUARY_OFX[1]]],
+]);
+
+it('asks before it records what a statement imported meanwhile has for the same date and amount', function (string $how) {
+    if ($how === 'matched') {
+        statementMatchingEntry(-450, '2026-01-05');
+    }
+
+    $first = statementMatchingCategorize(statementMatchingImport([JANUARY_CSV[0]]));
+    $second = statementMatchingCategorize(statementMatchingImport([['2026-01-05', 'POS COFFEE SHOP', '-4.50']]));
+    statementMatchingCommit($first);
+
+    expect(fn () => statementMatchingCommit($second))->toThrow(PostingValidationException::class, 'Possible match')
+        ->and(statementMatchingStatuses($second))->toBe(['suggested'])
+        ->and($second->fresh()->isCommitted())->toBeFalse();
+
+    // Left undecided it waits in For Review, where it can be settled the same way.
+    statementMatchingCommit($second);
+    $line = $second->lines()->firstOrFail();
+
+    Livewire::test('pages::banking.review', ['company' => $this->company])
+        ->assertSeeHtml('data-state="possible-match"')
+        ->call('confirmMatch', $line->id)
+        ->assertDontSeeHtml('data-test="review-row"');
+
+    expect($line->fresh()->match_status)->toBe(StatementLineMatchStatus::Duplicate)
+        ->and($second->fresh()->duplicate_count)->toBe(1)
+        ->and(statementMatchingBooked())->toBe([-450]);
+})->with(['added', 'matched']);
+
+it('records a second transaction of the same date and amount once someone says it is one', function (string $where) {
+    statementMatchingCommit(statementMatchingCategorize(statementMatchingImport([JANUARY_CSV[0]])));
+    $import = statementMatchingImport([['2026-01-05', 'TIM HORTONS', '-4.50']]);
+    $line = $import->lines()->firstOrFail();
+
+    if ($where === 'import') {
+        Livewire::test('pages::banking.import', ['company' => $this->company])->call('rejectMatch', $line->id);
+        statementMatchingCommit(statementMatchingCategorize($import));
+    } else {
+        statementMatchingCommit($import);
+        Livewire::test('pages::banking.review', ['company' => $this->company])
+            ->call('rejectMatch', $line->id);
+        expect(app(LateMatchFinder::class)->run())->toBe(0); // and it isn't asked again
+
+        Livewire::test('pages::banking.review', ['company' => $this->company])
+            ->set("categories.{$line->id}", $this->expense->id)
+            ->call('accept', $line->id);
+    }
+
+    expect($line->fresh()->match_status)->toBe(StatementLineMatchStatus::Created)
+        ->and(statementMatchingBooked())->toBe([-450, -450]);
+})->with(['import', 'for review']);
+
+it('offers a line waiting in For Review the entry another statement added for it since', function (array $first, array $second) {
+    $waiting = statementMatchingImport([$first]);
+    $other = statementMatchingImport([$second]);
+    $line = $waiting->lines()->firstOrFail();
+    app(RecordStatementLine::class)->handle($other->lines()->firstOrFail(), $this->expense->id);
+
+    // Also from a page that was open since before.
+    expect(fn () => app(RecordStatementLine::class)->handle($line, $this->expense->id))->toThrow(PostingValidationException::class, 'another statement');
+
+    Livewire::test('pages::banking.review', ['company' => $this->company])->call('confirmMatch', $line->id);
+
+    expect($line->fresh()->match_status)->toBe(StatementLineMatchStatus::Duplicate)
+        ->and(statementMatchingBooked())->toBe([-450]);
+})->with([
+    'the same line' => [JANUARY_CSV[0], JANUARY_CSV[0]],
+    'the bank’s own id on another date' => [JANUARY_OFX[0], ['2026-01-06', 'COFFEE SHOP #12', '-4.50', 'F1']],
+    'another format' => [JANUARY_CSV[0], JANUARY_OFX[0]],
+    'another description' => [JANUARY_CSV[0], ['2026-01-05', 'POS COFFEE SHOP', '-4.50']],
+]);
+
+it('says so when an earlier statement has the same date and amount and it is not in the books', function (string $status) {
+    $first = statementMatchingImport([JANUARY_CSV[0]]);
+    $first->lines()->update(['match_status' => $status]);
+    statementMatchingCommit($first);
+
+    $line = statementMatchingImport([['2026-01-05', 'POS COFFEE SHOP', '-4.50']])->lines()->firstOrFail();
+
+    expect($line->match_status)->toBe(StatementLineMatchStatus::Unmatched)
+        ->and($line->match_reason)->toContain('Another statement');
+})->with(['unmatched', 'ignored']);
+
+it('asks about no more lines than the other statement has, the likeliest one', function () {
+    statementMatchingCommit(statementMatchingCategorize(statementMatchingImport([JANUARY_CSV[0]])));
+
+    $import = statementMatchingImport([['2026-01-05', 'TIM HORTONS', '-4.50'], ['2026-01-05', 'POS COFFEE SHOP', '-4.50']]);
+    expect(statementMatchingStatuses($import))->toBe(['unmatched', 'suggested']);
+
+    // The other one can be added at once: nothing it could repeat is left.
+    app(RecordStatementLine::class)->handle($import->lines()->orderBy('id')->firstOrFail(), $this->expense->id);
+    expect(statementMatchingBooked())->toBe([-450, -450]);
+});
+
+it('counts one transaction that an older version matched on two statements as one', function () {
+    $coffee = statementMatchingEntry(-450, '2026-01-05');
+
+    foreach ([[JANUARY_CSV[0]], [JANUARY_OFX[0]]] as $rows) {
+        $import = statementMatchingImport($rows);
+        $import->lines()->update(['match_status' => StatementLineMatchStatus::Matched->value, 'matched_journal_line_id' => $coffee->id]);
+        $import->forceFill(['status' => BankStatementImportStatus::Committed->value])->save();
+    }
+
+    expect(statementMatchingStatuses(statementMatchingImport([JANUARY_CSV[0], ['2026-01-05', 'TIM HORTONS', '-4.50']])))->toBe(['duplicate', 'unmatched']);
+});
+
+it('prefers an entry nobody has over asking about one another statement has', function () {
+    statementMatchingCommit(statementMatchingCategorize(statementMatchingImport([JANUARY_CSV[0]])));
+    $second = statementMatchingEntry(-450, '2026-01-05');
+
+    $line = statementMatchingImport([['2026-01-05', 'TIM HORTONS', '-4.50']])->lines()->firstOrFail();
+
+    expect($line->match_status)->toBe(StatementLineMatchStatus::Matched)
+        ->and($line->matched_journal_line_id)->toBe($second->id);
+});
+
 // ---- One entry in the books, one statement line ----
 
 it('does not match an entry that an earlier statement already took', function () {
@@ -408,16 +614,29 @@ it('brings a skipped line back as it was, or as new when its entry was taken mea
         ->and($import->lines()->orderBy('id')->pluck('matched_journal_line_id')->all())->toBe([$sure->id, $unsure->id, null]);
 });
 
-it('asks again about a match whose entry another statement took before the import', function () {
-    statementMatchingEntry(-5000, '2026-01-30');
-    $csv = statementMatchingImport([['2026-01-30', 'NETFLIX', '-50.00']]);
-    $ofx = statementMatchingImport([['2026-01-30', 'NETFLIX.COM', '-50.00', 'FIT-9']]);
+it('asks again about a match whose entry another transaction took before the import', function () {
+    $booked = statementMatchingEntry(-5000, '2026-01-30');
+    $import = statementMatchingImport([['2026-01-30', 'NETFLIX', '-50.00']]);
 
-    statementMatchingCommit($csv);
+    $other = BankStatementImport::factory()->committed()->create(['account_id' => $this->bank->id]);
+    BankStatementLine::factory()->create([
+        'bank_statement_import_id' => $other->id, 'account_id' => $this->bank->id, 'amount_cents' => -5000, 'txn_date' => '2026-02-01',
+        'match_status' => StatementLineMatchStatus::Matched->value, 'matched_journal_line_id' => $booked->id,
+    ]);
 
-    expect(fn () => statementMatchingCommit($ofx))->toThrow(PostingValidationException::class)
-        ->and($ofx->fresh()->isCommitted())->toBeFalse()
-        ->and($ofx->lines()->first()->match_status)->toBe(StatementLineMatchStatus::Unmatched);
+    expect(fn () => statementMatchingCommit($import))->toThrow(PostingValidationException::class)
+        ->and($import->fresh()->isCommitted())->toBeFalse()
+        ->and(statementMatchingStatuses($import))->toBe(['unmatched']);
+});
+
+it('matches another entry of the same date and amount when the one it had was voided', function () {
+    $first = statementMatchingEntry(-5000, '2026-01-30');
+    $import = statementMatchingImport([['2026-01-30', 'NETFLIX', '-50.00']]);
+    app(JournalPoster::class)->void($first->journalEntry);
+    $second = statementMatchingEntry(-5000, '2026-01-30');
+
+    expect(statementMatchingCommit($import)->markedLineIds())->toBe([$second->id])
+        ->and(statementMatchingStatuses($import))->toBe(['matched']);
 });
 
 it('asks again about a match whose entry was voided before the import', function () {
@@ -494,6 +713,43 @@ it('keeps the match of a document that is edited in place', function () {
     expect($line->matchedJournalLine?->journal_entry_id)->toBe($cheque->fresh()->journal_entry_id)
         ->and(statementMatchingCommit($import)->markedLineIds())->toBe([$line->matched_journal_line_id]);
 });
+
+it('lets go of an entry edited to another amount, and takes another one that fits', function () {
+    $booked = statementMatchingEntry(-5000, '2026-01-10');
+    $import = statementMatchingImport([['2026-01-10', 'RENT', '-50.00']]);
+    statementMatchingResave($booked, -5500);
+
+    expect($import->lines()->first()->matched_journal_line_id)->toBeNull();
+    $other = statementMatchingEntry(-5000, '2026-01-10');
+
+    expect(statementMatchingCommit($import)->markedLineIds())->toBe([$other->id]);
+});
+
+it('asks about a match whose entry was edited to another amount when nothing else fits', function () {
+    $booked = statementMatchingEntry(-5000, '2026-01-10');
+    $import = statementMatchingImport([['2026-01-10', 'RENT', '-50.00']]);
+    statementMatchingResave($booked, -5500);
+
+    expect(fn () => statementMatchingCommit($import))->toThrow(PostingValidationException::class)
+        ->and(statementMatchingStatuses($import))->toBe(['unmatched']);
+});
+
+it('finds the entry again for a line that lost it to an edit in an older version', function (string $how) {
+    if ($how === 'matched') {
+        statementMatchingEntry(-5000, '2026-01-30');
+    }
+
+    $import = statementMatchingCategorize(statementMatchingImport([['2026-01-30', 'NETFLIX', '-50.00']]));
+    statementMatchingCommit($import);
+    $line = $import->lines()->first();
+    $entry = $line->matched_journal_line_id;
+    $line->forceFill(['matched_journal_line_id' => null])->save();
+
+    $spotify = statementMatchingImport([['2026-02-02', 'SPOTIFY', '-50.00']])->lines()->first();
+
+    expect($spotify->match_status)->toBe(StatementLineMatchStatus::Unmatched)
+        ->and($line->fresh()->matched_journal_line_id)->toBe($entry);
+})->with(['matched', 'added']);
 
 it('rewrites the lines of a posted entry only through the journal poster', function () {
     $direct = collect(File::allFiles(app_path()))

@@ -15,6 +15,7 @@ use App\Models\JournalLine;
 use App\Services\Banking\AccountCurrencyAmounts;
 use App\Services\Reconciliation\BankReconciliationService;
 use App\Support\Database\LockedRecord;
+use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -39,6 +40,9 @@ use RuntimeException;
  * checked again here, while nobody else can add to the account: a transaction
  * another statement brought in since is skipped, and a match whose entry was
  * changed or taken goes back to the person to decide ({@see self::recheck()}).
+ * Nothing may wrap it in {@see OrganizationTurn::aside()}: it locks the bank
+ * account before it posts, the other way round from an ordinary post
+ * ({@see KnownTransactions::lock()}).
  */
 class StatementImportCommitter
 {
@@ -88,6 +92,7 @@ class StatementImportCommitter
                 throw new PostingValidationException(__('This statement has already been imported.'));
             }
 
+            $this->claims->relink($account);
             $lines = $import->lines()->orderBy('txn_date')->orderBy('id')->get();
             $undecided = $this->recheck($import, $account, $lines);
 
@@ -132,7 +137,7 @@ class StatementImportCommitter
 
         if ($rec === null) {
             throw new PostingValidationException(trans_choice(
-                '{1} :count line changed since this statement was matched, so nothing was imported. Check the lines marked Unmatched, then import again.|[2,*] :count lines changed since this statement was matched, so nothing was imported. Check the lines marked Unmatched, then import again.',
+                '{1} :count line changed since this statement was matched, so nothing was imported. Check the lines marked Unmatched or Possible match, then import again.|[2,*] :count lines changed since this statement was matched, so nothing was imported. Check the lines marked Unmatched or Possible match, then import again.',
                 $undecided,
                 ['count' => $undecided],
             ));
@@ -145,11 +150,13 @@ class StatementImportCommitter
      * Bring the lines up to date with what happened since the statement was
      * matched, and say how many a person has to look at before it is imported.
      *
-     * A transaction another statement brought in meanwhile becomes a duplicate.
-     * One marked so for a statement that was since undone, or by a version that
-     * took the second of two identical transactions for a repeat, is new after
-     * all. So is a line whose entry was voided, deleted or given another
-     * amount, or belongs to another statement line by now.
+     * A transaction another statement brought in meanwhile becomes a duplicate,
+     * or a possible match when only a person can tell that it is the same one.
+     * A line marked a duplicate of a statement that was since undone, or by a
+     * version that took the second of two identical transactions for a repeat,
+     * is new after all. A line whose entry was voided, deleted or given another
+     * amount, or belongs to another statement line by now, takes another entry
+     * of its date and amount, or goes back to the person when there is none.
      *
      * An entry reconciled meanwhile is still this line's: it stays matched, and
      * is not ticked again ({@see BankReconciliationService::markLines()}).
@@ -159,69 +166,105 @@ class StatementImportCommitter
     private function recheck(BankStatementImport $import, Account $account, Collection $lines): int
     {
         $undecided = 0;
-        $known = $this->known->onOtherStatements($import);
-        $matchedIds = $lines->where('match_status', StatementLineMatchStatus::Matched)
-            ->pluck('matched_journal_line_id')->filter()->map(fn ($id): int => (int) $id)->values()->all();
-        $taken = $this->claims->takenByOtherImports($import, $matchedIds);
+        $repeats = $this->known->elsewhere($import, $lines);
+        $duplicates = $repeats->certain($lines);
 
-        foreach ($lines->groupBy('fingerprint') as $fingerprint => $same) {
-            $new = KnownTransactions::newAmong($same, $known[$fingerprint] ?? 0);
-            [$duplicates, $live] = $same->partition(fn (BankStatementLine $l): bool => $l->match_status === StatementLineMatchStatus::Duplicate);
-
-            // They look the same, so drop first the ones nobody needs: those whose
-            // entry the other statement has, skipped, undecided, to add, matched.
-            $surplus = $live->filter(fn (BankStatementLine $l): bool => $l->created_journal_entry_id === null)
-                ->sortBy(fn (BankStatementLine $l): int => match (true) {
-                    isset($taken[(int) $l->matched_journal_line_id]) => 0,
-                    $l->match_status === StatementLineMatchStatus::Ignored => 1,
-                    $l->match_status === StatementLineMatchStatus::Matched => 4,
-                    $l->match_status === StatementLineMatchStatus::Created => 3,
-                    default => 2,
-                })
-                ->take(max(0, $live->count() - $new));
-
-            foreach ($surplus as $line) {
-                $line->forceFill([
-                    ...BankStatementLine::UNMATCHED,
-                    'match_status' => StatementLineMatchStatus::Duplicate->value,
-                    'match_reason' => __('Already imported in a previous statement.'),
-                ])->save();
+        foreach ($lines as $line) {
+            if (array_key_exists($line->id, $duplicates) && $line->match_status !== StatementLineMatchStatus::Duplicate) {
+                $this->update($line, StatementLineMatchStatus::Duplicate, null, __('Already imported in a previous statement.'));
             }
+        }
 
-            foreach ($duplicates->take(max(0, $new - $live->count())) as $line) {
-                $line->forceFill([...BankStatementLine::UNMATCHED, 'match_reason' => __('This one is not a repeat after all. Add it, or skip it.')])->save();
+        $open = $lines->filter(fn (BankStatementLine $line): bool => $line->created_journal_entry_id === null
+            && $line->match_status !== StatementLineMatchStatus::Ignored
+            && ! array_key_exists($line->id, $duplicates));
+
+        $lost = $this->letGoOfLostEntries($import, $account, $open);
+        $possible = $repeats->possible($open);
+
+        foreach ($open as $line) {
+            $status = $line->match_status;
+            $known = $possible[$line->id] ?? null;
+
+            if ($status === StatementLineMatchStatus::Duplicate) {
+                // Someone confirmed it is the one the other statement has.
+                if ($known === null) {
+                    $this->update($line, StatementLineMatchStatus::Unmatched, null, __('This one is not a repeat after all. Add it, or skip it.'));
+                    $undecided++;
+                }
+            } elseif ($known?->journalLineId !== null) {
+                // Only what was about to be imported has to wait for an answer.
+                $undecided += in_array($status, [StatementLineMatchStatus::Matched, StatementLineMatchStatus::Created], true) ? 1 : 0;
+                $this->update($line, StatementLineMatchStatus::Suggested, $known->journalLineId, KnownTransactions::question());
+            } elseif (isset($lost[$line->id])) {
+                $this->update($line, StatementLineMatchStatus::Unmatched, null, __('The entry it matched was changed, or belongs to another transaction. Add it, or skip it.'));
                 $undecided++;
             }
         }
 
+        return $undecided;
+    }
+
+    /**
+     * Check every matched line still has its entry: posted, for the same
+     * amount, and no other line's. One that hasn't is given another entry of
+     * its date and amount, if there is a free one, and is let go of otherwise.
+     *
+     * @param  Collection<int, BankStatementLine>  $lines
+     * @return array<int, true> by line id, those left without one
+     */
+    private function letGoOfLostEntries(BankStatementImport $import, Account $account, Collection $lines): array
+    {
+        $matched = $lines->where('match_status', StatementLineMatchStatus::Matched);
+        $ids = $matched->pluck('matched_journal_line_id')->filter()->map(fn ($id): int => (int) $id)->values()->all();
+        $taken = $this->claims->takenByOtherImports($import, $ids);
+
         $amounts = AccountCurrencyAmounts::for($account);
         $entries = $amounts->withAmounts(JournalLine::query()
-            ->whereIn('id', $matchedIds)
+            ->whereIn('id', $ids)
             ->where('account_id', $account->id)
             ->where('is_posted', true)
             ->whereHas('journalEntry', fn ($q) => $q->where('is_posted', true)->whereNull('voided_at')))
             ->get()
             ->keyBy('id');
 
-        foreach ($lines as $line) {
-            if ($line->match_status !== StatementLineMatchStatus::Matched || $line->created_journal_entry_id !== null) {
-                continue;
-            }
+        $without = [];
 
+        foreach ($matched as $line) {
             $id = (int) $line->matched_journal_line_id;
             $entry = $entries->get($id);
 
-            if ($entry !== null && ! isset($taken[$id]) && $amounts->signedCents($entry) === (int) $line->amount_cents) {
-                $taken[$id] = true; // and to no other line of this statement
-
-                continue;
+            if ($entry === null || isset($taken[$id]) || $amounts->signedCents($entry) !== (int) $line->amount_cents) {
+                $without[] = $line;
+            } else {
+                $taken[$id] = true; // and no other line of this statement's
             }
-
-            $line->forceFill([...BankStatementLine::UNMATCHED, 'match_reason' => __('The entry it matched was changed, or belongs to another transaction. Add it, or skip it.')])->save();
-            $undecided++;
         }
 
-        return $undecided;
+        $lost = [];
+
+        foreach ($without as $line) {
+            $line->forceFill(['matched_journal_line_id' => null])->save();
+            $free = $this->claims->freeEntryFor($line, $account);
+
+            if ($free !== null) {
+                $this->update($line, StatementLineMatchStatus::Matched, $free, __('Exact amount and date.'), 100);
+            } else {
+                $lost[$line->id] = true;
+            }
+        }
+
+        return $lost;
+    }
+
+    private function update(BankStatementLine $line, StatementLineMatchStatus $status, ?int $journalLineId, string $reason, ?int $confidence = null): void
+    {
+        $line->forceFill([
+            'match_status' => $status->value,
+            'matched_journal_line_id' => $journalLineId,
+            'match_confidence' => $confidence ?? ($status === StatementLineMatchStatus::Suggested ? 60 : null),
+            'match_reason' => $reason,
+        ])->save();
     }
 
     /**
