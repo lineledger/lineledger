@@ -678,8 +678,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all go through under numbers of their own. A form still shows the next number when it
   opens. If someone else has used it by the time you save, your document gets the next free
   one instead of "already been taken". A number you type yourself is never changed, and is
-  still refused when it is taken. Imports, backups and calculating a pay run stay out of the
-  turns, and a save in the web app waits about three seconds at most for its turn. Nothing
+  still refused when it is taken. The nightly recurring and
+  depreciation runs take turns too. Imports, backups, file uploads and calculating a pay
+  run stay out of them, and a save in the web app waits about three seconds at most for
+  its turn. Nothing
   was saved wrongly in an error like that, so a document that went missing only has to be
   entered again. An account's balance could in rare cases be left out of step with its
   ledger by two such saves: `php artisan integrity:check` lists any, and `--fix` corrects

@@ -14,13 +14,16 @@ use App\Actions\Sales\SaveEstimate;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SaveReceipt;
 use App\Actions\Sales\SaveSalesOrder;
+use App\Actions\Tax\SaveTaxReturnPayment;
 use App\Enums\AccountSubtype;
 use App\Enums\EstimateStatus;
 use App\Enums\SalesOrderStatus;
+use App\Enums\TaxReturnStatus;
 use App\Enums\TimeEntryStatus;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Models\Account;
 use App\Models\AccountingAuditLog;
+use App\Models\Asset;
 use App\Models\BankStatementImport;
 use App\Models\BankStatementLine;
 use App\Models\Bill;
@@ -33,8 +36,13 @@ use App\Models\Invoice;
 use App\Models\ItemCategory;
 use App\Models\JournalEntry;
 use App\Models\PurchaseOrder;
+use App\Models\RecurringDocument;
+use App\Models\RecurringJournalEntry;
 use App\Models\SalesOrder;
 use App\Models\SalesReceipt;
+use App\Models\TaxCode;
+use App\Models\TaxReturn;
+use App\Models\TaxReturnPayment;
 use App\Models\TimeEntry;
 use App\Models\Transfer;
 use App\Models\VendorCredit;
@@ -46,11 +54,13 @@ use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Posting\TransferPoster;
 use App\Support\Database\OrganizationTurn;
+use App\Support\Storage\StorageDisks;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\Support\ShowsLocks;
 
@@ -164,6 +174,29 @@ it('leaves nothing open when what it checks on getting its turn refuses the save
     expect(Contact::query()->where('display_name', 'Somebody')->exists())->toBeTrue();
 });
 
+it('takes a turn for each draft the nightly jobs make, which no request has bound an organization for', function (string $command) {
+    $schedule = ['frequency' => 'monthly', 'start_date' => '2026-05-20', 'day_of_month' => 20, 'end_type' => 'never', 'next_run_date' => '2026-05-20', 'is_active' => true, 'occurrences_generated' => 0];
+    $journal = RecurringJournalEntry::create(['name' => 'Rent accrual'] + $schedule);
+    foreach ([[$this->expense, 5000, 0], [$this->bank, 0, 5000]] as [$account, $debit, $credit]) {
+        $journal->lines()->create(['company_id' => $this->company->id, 'account_id' => $account, 'debit_cents' => $debit, 'credit_cents' => $credit]);
+    }
+    RecurringDocument::create(['contact_id' => $this->customer, 'document_type' => 'invoice'] + $schedule)
+        ->lines()->create(['company_id' => $this->company->id, 'account_id' => $this->income, 'description' => 'Plan', 'quantity' => '1', 'unit_price_cents' => 5000, 'line_order' => 0]);
+    Asset::factory()->create(['in_service_date' => '2026-04-10', 'cost_cents' => 360000, 'salvage_value_cents' => 0, 'useful_life_months' => 36, 'auto_depreciate' => true, 'accumulated_depreciation_account_id' => $this->savings, 'depreciation_expense_account_id' => $this->expense]);
+
+    $this->travelTo('2026-05-20 12:00:00');
+    app()->forgetInstance('current_company');
+    $turns = watchTurns();
+    $before = JournalEntry::withoutGlobalScopes()->count() + Invoice::withoutGlobalScopes()->count();
+
+    $this->artisan($command)->assertSuccessful();
+
+    $made = JournalEntry::withoutGlobalScopes()->count() + Invoice::withoutGlobalScopes()->count() - $before;
+    expect($made)->toBeGreaterThan(0)
+        ->and($turns->getArrayCopy())->toBe(array_fill(0, $made, $this->company->id))
+        ->and(app()->bound('current_company'))->toBeFalse();
+})->with(['recurring:generate --sync', 'recurring:generate', 'depreciation:generate --sync', 'depreciation:generate']);
+
 // ---- What stands aside -----------------------------------------------------
 
 it('takes no turn for work that stands aside, and takes one again after it', function () {
@@ -182,6 +215,18 @@ it('takes no turn for work that stands aside, and takes one again after it', fun
     expect($turns->getArrayCopy())->toBe([$this->company->id]);
 });
 
+it('takes no turn while files are uploaded, which can take as long as the network does', function () {
+    Storage::fake(StorageDisks::attachments());
+    $invoice = ($this->draftInvoice)();
+    $page = Livewire::test('pages::invoices.show', ['company' => $this->company, 'invoice' => $invoice])
+        ->set('newAttachments', [UploadedFile::fake()->create('receipt.pdf', 20, 'application/pdf')]);
+    $turns = watchTurns();
+
+    $page->call('uploadAttachments')->assertHasNoErrors();
+
+    expect($invoice->attachments()->count())->toBe(1)->and($turns->getArrayCopy())->toBe([]);
+});
+
 it('marks every long piece of work that opens a transaction as standing aside', function (string $file) {
     expect((string) file_get_contents(base_path($file)))->toContain('OrganizationTurn::aside(');
 })->with([
@@ -189,6 +234,7 @@ it('marks every long piece of work that opens a transaction as standing aside', 
     'chart of accounts' => 'resources/views/pages/accounts/⚡index.blade.php',
     'QuickBooks wizard' => 'resources/views/pages/migration/⚡import.blade.php',
     'full history' => 'app/Jobs/ReplayGeneralLedgerImport.php',
+    'uploads' => 'app/Services/AttachmentService.php',
     'undoing it' => 'app/Services/Migration/QuickBooksMigrationService.php',
     'bank statement' => 'resources/views/pages/banking/⚡import.blade.php',
     'backup' => 'app/Services/Backup/CompanyExporter.php',
@@ -349,6 +395,22 @@ it('lets a page whose save was refused save again, under the next number if need
     $page->set('receipt_date', '2026-06-02')->call($method)->assertHasNoErrors();
 
     expect(CustomerReceipt::query()->orderBy('id')->pluck('receipt_no')->all())->toBe(['REC-000001', 'REC-000002']);
+});
+
+it('lets a tax payment that could not be posted be saved again, and leaves nothing of the first try', function () {
+    $agency = TaxCode::query()->where('code', 'GST')->firstOrFail()->agency_id;
+    $return = TaxReturn::create(['tax_agency_id' => $agency, 'tax_return_no' => 'TR-Q1', 'period_start' => '2026-01-01', 'period_end' => '2026-03-31', 'status' => TaxReturnStatus::Filed, 'net_cents' => 5000]);
+    $payment = fn (string $no): array => ['tax_return_id' => $return->id, 'payment_no' => $no, 'payment_date' => '2026-06-02', 'direction' => 'outgoing', 'bank_account_id' => $this->bank, 'net_amount_cents' => 1000];
+    $page = Livewire::test('pages::tax-returns.payment-form', ['company' => $this->company, 'tax_return' => $return])->assertSet('payment_no', 'TRP-000001');
+    app(SaveTaxReturnPayment::class)->handle($payment('TRP-000001'));
+
+    $this->company->forceFill(['lock_date' => '2026-05-31'])->save();
+    $page->set('payment_date', '2026-05-20')->call('save');
+    expect(TaxReturnPayment::withTrashed()->count())->toBe(1);
+
+    $page->set('payment_date', '2026-06-02')->call('save')->assertHasNoErrors();
+    expect(TaxReturnPayment::query()->orderBy('id')->pluck('payment_no')->all())->toBe(['TRP-000001', 'TRP-000002'])
+        ->and(TaxReturnPayment::query()->orderByDesc('id')->firstOrFail()->journal_entry_id)->not->toBeNull();
 });
 
 it('shows the number a draft was saved under when the page stays open', function () {

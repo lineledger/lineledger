@@ -15,6 +15,7 @@ use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxReturnPaymentPoster;
 use App\Support\Money;
 use Flux\Flux;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -199,7 +200,7 @@ new #[Title('Record tax payment')] class extends NumberedDocumentForm {
             return;
         }
 
-        $payment = app(\App\Actions\Tax\SaveTaxReturnPayment::class)->handle([
+        $data = [
             'tax_return_id' => $this->taxReturn->id,
             'payment_no' => $this->numberToSave(),
             'payment_date' => $this->payment_date,
@@ -215,13 +216,16 @@ new #[Title('Record tax payment')] class extends NumberedDocumentForm {
             'commission_cents' => $commissionCents,
             'commission_account_id' => $this->commission_account_id,
             'notes' => $this->notes ?: null,
-        ]);
+        ];
 
         try {
-            $poster->post($payment);
+            // Saved and posted together, or not at all: a payment that can't be
+            // posted leaves nothing behind, and its number stays free.
+            $payment = DB::transaction(fn (): TaxReturnPayment => tap(
+                app(\App\Actions\Tax\SaveTaxReturnPayment::class)->handle($data),
+                fn (TaxReturnPayment $payment) => $poster->post($payment),
+            ));
         } catch (\RuntimeException $e) {
-            // Roll back the draft so the unique payment_no isn't burned.
-            $payment->forceDelete();
             Flux::toast(variant: 'danger', text: $e->getMessage());
 
             return;

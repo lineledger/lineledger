@@ -64,7 +64,9 @@ class RecurringDocumentGenerator
     {
         $created = collect();
 
-        DB::transaction(function () use ($document, $today, $created): void {
+        // Bound as the transaction begins, not only while a draft is built: that
+        // is when it takes its turn with the saves people make (OrganizationTurn).
+        $this->withCompany(Company::query()->findOrFail($document->company_id), fn () => DB::transaction(function () use ($document, $today, $created): void {
             $doc = $this->lockFresh($document);
             $company = Company::query()->findOrFail($doc->company_id);
 
@@ -102,7 +104,7 @@ class RecurringDocumentGenerator
             // Post all caught-up occurrences but email only the most recent, so a
             // backdated schedule doesn't blast the customer with a stack of invoices.
             $this->queueAutoEmail($doc, $company, $created->last());
-        });
+        }));
 
         return $created;
     }

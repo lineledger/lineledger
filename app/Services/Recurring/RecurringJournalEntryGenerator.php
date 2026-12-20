@@ -50,7 +50,9 @@ class RecurringJournalEntryGenerator
     {
         $created = collect();
 
-        DB::transaction(function () use ($schedule, $today, $created): void {
+        // Bound as the transaction begins, not only while a draft is built: that
+        // is when it takes its turn with the saves people make (OrganizationTurn).
+        $this->withCompany(Company::query()->findOrFail($schedule->company_id), fn () => DB::transaction(function () use ($schedule, $today, $created): void {
             $row = $this->lockFresh($schedule);
             $company = Company::query()->findOrFail($row->company_id);
 
@@ -93,7 +95,7 @@ class RecurringJournalEntryGenerator
                     break;
                 }
             }
-        });
+        }));
 
         return $created;
     }
