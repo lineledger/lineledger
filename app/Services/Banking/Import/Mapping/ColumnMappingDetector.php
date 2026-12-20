@@ -386,7 +386,7 @@ final class ColumnMappingDetector
         $amounts = new RowAmounts($mapping, $rows);
 
         foreach ($rows as $row) {
-            $balance = AmountParser::toCents($row[$mapping->balanceColumn] ?? null, $mapping->decimalSeparator);
+            $balance = AmountParser::toCents($row[$mapping->balanceColumn ?? ''] ?? null, $mapping->decimalSeparator);
 
             if ($balance !== null) {
                 $amount = AmountParser::isMarked($row[$mapping->amountColumn ?? ''] ?? null) ? 0 : $amounts->read($row);

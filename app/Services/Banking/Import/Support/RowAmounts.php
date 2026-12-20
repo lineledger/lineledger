@@ -43,7 +43,7 @@ final readonly class RowAmounts
             return $out === null || $in === null ? StatementRowProblem::Amount : abs($in) - abs($out);
         }
 
-        $value = $row[$this->mapping->amountColumn] ?? null;
+        $value = $row[$this->mapping->amountColumn ?? ''] ?? null;
         $amount = AmountParser::toCents($value, $this->mapping->decimalSeparator);
 
         if ($amount === null) {
@@ -59,7 +59,7 @@ final readonly class RowAmounts
             return $this->mapping->flipSign ? -$amount : $amount;
         }
 
-        $direction = MoneyDirection::of($row[$this->mapping->directionColumn] ?? null);
+        $direction = MoneyDirection::of($row[$this->mapping->directionColumn ?? ''] ?? null);
 
         if ($direction === null) {
             return StatementRowProblem::Direction;
@@ -81,9 +81,9 @@ final readonly class RowAmounts
         $signs = [MoneyDirection::IN => [1 => 0, -1 => 0], MoneyDirection::OUT => [1 => 0, -1 => 0]];
 
         foreach ($rows as $row) {
-            $value = $row[$this->mapping->amountColumn] ?? null;
+            $value = $row[$this->mapping->amountColumn ?? ''] ?? null;
             $amount = AmountParser::isMarked($value) ? 0 : (int) AmountParser::toCents($value, $this->mapping->decimalSeparator);
-            $direction = MoneyDirection::of($row[$this->mapping->directionColumn] ?? null);
+            $direction = MoneyDirection::of($row[$this->mapping->directionColumn ?? ''] ?? null);
 
             if ($amount !== 0 && $direction !== null) {
                 $signs[$direction][$amount <=> 0]++;

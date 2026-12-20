@@ -206,7 +206,7 @@ final class TabularStatementParser implements StatementParser
      */
     private function readRow(array $row, ColumnMapping $mapping, RowAmounts $amounts, ?CarbonImmutable $closing): ParsedTransaction|StatementRowProblem|null
     {
-        $dateText = trim((string) ($row[$mapping->dateColumn] ?? ''));
+        $dateText = trim((string) ($row[$mapping->dateColumn ?? ''] ?? ''));
         $date = StatementDateParser::parse($dateText, $mapping->dateFormat, $closing);
         $hasAmount = $this->amountText($row, $mapping) !== '';
         $looksDated = $date !== null || StatementDateParser::looksLikeDate($dateText);
@@ -303,7 +303,7 @@ final class TabularStatementParser implements StatementParser
         return new UnreadRow(
             problem: $problem,
             row: $number,
-            date: trim((string) ($row[$mapping->dateColumn] ?? '')),
+            date: trim((string) ($row[$mapping->dateColumn ?? ''] ?? '')),
             description: $this->rowDescription($row, $mapping),
             amount: $this->amountText($row, $mapping),
         );
