@@ -10,7 +10,9 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\JournalEntry;
+use App\Models\TaxCode;
 use App\Models\VendorCredit;
+use App\Models\VendorCreditLine;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Currency\ExchangeRateService;
@@ -372,7 +374,10 @@ class VendorCreditPoster
                 'cents' => 0,
                 'descriptions' => [],
             ];
-            $grouped[$key]['cents'] += (int) $line->line_subtotal_cents;
+            // Tax that can't be claimed back, on a code with no agency, was part
+            // of this line's cost on the bill, so it comes off the same account.
+            $grouped[$key]['cents'] += (int) $line->line_subtotal_cents
+                + $this->nonRecoverableTax($this->taxesOn($line, withAgency: false));
             $grouped[$key]['descriptions'][] = $line->description;
         }
 
@@ -387,12 +392,27 @@ class VendorCreditPoster
         $grouped = [];
 
         foreach ($credit->lines as $line) {
-            $this->addTaxesByPayable($grouped, [
-                [$line->taxCode, (int) $line->line_tax_cents],
-                [$line->secondaryTaxCode, (int) $line->secondary_tax_cents],
-            ]);
+            $this->addTaxesByPayable($grouped, $this->taxesOn($line, withAgency: true));
+
+            // Adds nothing: recoverable tax with no agency to claim it from is
+            // refused, and the rest is in expenseByAccount().
+            $this->addTaxesByPayable($grouped, $this->taxesOn($line, withAgency: false), recoverableOnly: true);
         }
 
         return $grouped;
+    }
+
+    /**
+     * A line's taxes as [code, cents] pairs: those on a code with a tax agency,
+     * or the others.
+     *
+     * @return list<array{0: ?TaxCode, 1: int}>
+     */
+    private function taxesOn(VendorCreditLine $line, bool $withAgency): array
+    {
+        return array_values(array_filter([
+            [$line->taxCode, (int) $line->line_tax_cents],
+            [$line->secondaryTaxCode, (int) $line->secondary_tax_cents],
+        ], fn (array $tax): bool => ($tax[0]?->agency_id !== null) === $withAgency));
     }
 }

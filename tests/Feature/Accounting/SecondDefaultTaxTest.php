@@ -30,7 +30,7 @@ beforeEach(function () {
 
     $this->gst = TaxCode::query()->where('code', 'GST')->firstOrFail();
     $this->hst = TaxCode::query()->where('code', 'HST-ON')->firstOrFail();
-    $this->qst = TaxCode::create(['code' => 'QST-QC', 'name' => 'QST (9.975%)', 'rate_basis_points' => 997.5, 'applies_to' => TaxAppliesTo::Both, 'is_recoverable' => true, 'is_active' => true]);
+    $this->qst = TaxCode::create(['code' => 'QST-QC', 'name' => 'QST (9.975%)', 'rate_basis_points' => 997.5, 'agency_id' => $this->gst->agency_id, 'applies_to' => TaxAppliesTo::Both, 'is_recoverable' => true, 'is_active' => true]);
 
     $this->pair = ['default_tax_code_id' => $this->gst->id, 'default_secondary_tax_code_id' => $this->qst->id];
 });

@@ -10,6 +10,7 @@ use App\Models\VendorCredit;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -141,6 +142,12 @@ final class SaveVendorCredit
 
             $credit->refresh();
             $credit->recalculateTotals();
+
+            // Rejected inside this transaction: a posted credit whose recoverable
+            // tax has no agency could not be reposted, so nothing is written.
+            if ($credit->journal_entry_id !== null) {
+                TaxAgencyGuard::ensurePurchaseTaxCanPost($credit->lines);
+            }
 
             return $credit;
         });

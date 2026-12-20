@@ -38,19 +38,19 @@ server.
 
 ## Status
 
-LineLedger is at **1.5.7**, released December 16, 2026. It includes **Symfony security
-fixes**, so upgrade soon. A bank deposit can be applied to a customer's open invoices from
-the statement import or For Review, and For Review finds payments recorded after the import
-instead of counting them twice. Estimates can be emailed, and customers accept or reject
-them online. Each customer can have their own default email messages, and the Journal
-Entries list has filters, columns and downloads.
+LineLedger is at **1.5.8**, released December 19, 2026. Customers, vendors and membership
+levels can have two default taxes, such as GST and QST. Invoices can be emailed as a PDF
+with no links, and customer emails show your logo. Four fixes affect the books, so
+**upgrade soon**: refunds of foreign-currency credit memos, deposits of foreign-currency
+payments, tax codes with no tax agency, and the second tax on a line in a filed period. API
+keys and bank reconciliations also keep payroll details to people who can open pay runs.
 
 [`CHANGELOG.md`](CHANGELOG.md) has every release. Running an existing install? Read
 [`UPGRADING.md`](UPGRADING.md) before you pull: it covers the backup-first,
 `php artisan app:upgrade` path for both Docker and Forge, and the same material is in
 the in-app docs under **Self-hosting & upgrades** (`/docs/self-hosting`, once signed in).
 
-**Payroll for 2027 is not in this release.** LineLedger 1.5.7 calculates payroll for pay
+**Payroll for 2027 is not in this release.** LineLedger 1.5.8 calculates payroll for pay
 dates through December 31, 2026 and refuses later ones rather than use superseded
 rates. The 2027 tables are on the `next` branch, planned for 1.6.0.
 
@@ -121,7 +121,7 @@ Pick the route that fits; each links to its full guide further down.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.5.7/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.5.8/docker/digitalocean/droplet/install.sh | bash
    ```
 
 2. A few minutes after it boots, open `http://<droplet-ip>` and register. The first
@@ -617,7 +617,7 @@ long-running `schedule:work` process (the Docker `scheduler` container):
 | `payroll:accrue-time-off` | daily 01:00 | Accrue time-off balances per each organization's policies |
 | `recurring:generate` | daily 02:00 | Generate due recurring invoices/bills/journal entries as **drafts** |
 | `depreciation:generate` | daily 02:30 | Draft the period's depreciation entries for due fixed assets |
-| `integrity:check` | daily 04:00 | Six checks per organization — audit hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, and foreign-currency units a void left behind; email ops on failure |
+| `integrity:check` | daily 04:00 | Checks per organization — audit hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units a void left behind, and credit memo refunds booked in the wrong currency; email ops on failure |
 | `insights:generate` | daily 05:00 | Compute each organization's daily "Did you know?" dashboard insight (one queued job per organization; idempotent per day) |
 | `rates:fetch` | daily 06:00 | Pull the day's FX rates (multi-currency) |
 | `reports:send-scheduled` | daily 07:00 | Email memorized reports on their schedules |
@@ -653,7 +653,7 @@ Not scheduled — run these by hand when you need them:
 | --- | --- |
 | `app:upgrade [--dry-run] [--verify] [--company=]` | **The upgrade command.** Runs pending migrations, then the post-upgrade data steps a release needs (`banking:backfill-line-memos`, `banking:backfill-reconciliation-stamps`, `backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`), and with `--verify` finishes with `integrity:check` (without alert emails). `--dry-run` reports what would run; `--company=` scopes the post-migration steps to one organization. The Docker entrypoint runs it on every boot unless `MIGRATE_ON_BOOT=false`, and the Forge deploy script calls it in place of `migrate --force`. See [`UPGRADING.md`](UPGRADING.md). |
 | `audit:verify {company?} [--full] [--no-alert]` | Verify the accounting audit-log **hash chain**; checks one organization, or all when omitted. A normal run resumes from the last saved checkpoint — pass `--full` to re-verify from genesis when you suspect tampering; `--no-alert` reports without logging or emailing. (Also runs nightly as part of `integrity:check`.) |
-| `integrity:check {company?} [--fix] [--no-alert]` | The nightly reconciliation check, on demand: hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, and voids that leave foreign-currency units behind. `--fix` recomputes drifted account-balance **and** document paid caches in place (the cheque-tax check is report-only: open the cheque and save it; so is the void check: run `currency:backfill-reversal-memos`); `--no-alert` reports without emailing. |
+| `integrity:check {company?} [--fix] [--no-alert]` | The nightly reconciliation check, on demand: hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, voids that leave foreign-currency units behind, and credit memo refunds booked in the wrong currency. `--fix` recomputes drifted account-balance **and** document paid caches in place (the cheque-tax check is report-only: open the cheque and save it; so is the void check: run `currency:backfill-reversal-memos`; and the refund check: void the refund and record it again); `--no-alert` reports without emailing. |
 | `ops:monitor-failed-jobs [--window=] [--no-alert]` | Run the hourly failed-jobs digest by hand over a custom look-back window (minutes). |
 | `backup:export [<id or slug>…] [--all] [--output=<dir> [--keep=<n>]] [--verify] [--sync]` | Back up organizations to ZIP bundles. Without `--output`: an in-app backup on the configured backup disk (listed under Settings → Backup & Export for 7 days), queued unless `--sync`. With `--output`: straight into `<dir>/<slug>/<slug>-<UTC time>Z.zip` plus a `.sha256`, for a nightly cron; `--keep` prunes each organization's oldest. `--verify` runs `backup:verify` on each new backup. `--company=<id>` still works. See [Organization backups](#organization-backups). |
 | `backup:import <file> --owner=<id or email> [--sync] [--verify] [--dry-run]` | Restore a backup ZIP into a **new** organization owned by the given user (also `backup:restore`; `--user` still works). `--verify` restores synchronously, then compares every restored row with the backup. `--dry-run` inspects the bundle without writing. |
@@ -811,7 +811,7 @@ No clone needed — fetch the compose bundle for the release, configure, and sta
 
 ```bash
 mkdir lineledger && cd lineledger
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.5.7/docker
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.5.8/docker
 curl -fsSLO "$base/docker-compose.yml"
 curl -fsSL  "$base/.env.example" -o .env
 curl -fsSLO "$base/backup.sh"
@@ -828,7 +828,7 @@ docker compose run --rm --no-deps app php artisan key:generate --show
 docker compose up -d
 ```
 
-Fetch from the tag you are deploying (`v1.5.7` above), not `main` — the compose
+Fetch from the tag you are deploying (`v1.5.8` above), not `main` — the compose
 file, entrypoint and scripts on `main` may already describe the next release.
 
 **Set up mail before anyone else registers.** Invitations, password resets and alerts
@@ -943,7 +943,7 @@ Release notes and anything a specific version needs are in
 
 ```bash
 ./backup.sh                                # 1. DB dump + storage volume + .env into ./backups
-# 2. in .env, pin the release:  LINELEDGER_VERSION=1.5.7
+# 2. in .env, pin the release:  LINELEDGER_VERSION=1.5.8
 docker compose pull && docker compose up -d   # 3. new image; app:upgrade runs on boot
 docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and prove the books
 ```
@@ -951,14 +951,14 @@ docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and pro
 The app container's entrypoint runs `php artisan app:upgrade` on every boot —
 pending migrations, then the post-upgrade data steps the releases ship (since 1.1.0,
 the two `banking:backfill-*` commands; 1.2.0 through 1.3.1 add none; 1.4.0 adds
-`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 adds none; 1.5.2 adds none; 1.5.3 adds none; 1.5.4 adds none; 1.5.5 adds none; 1.5.6 adds none; 1.5.7 adds none) — and the workers wait for it to become
+`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 adds none; 1.5.2 adds none; 1.5.3 adds none; 1.5.4 adds none; 1.5.5 adds none; 1.5.6 adds none; 1.5.7 adds none; 1.5.8 adds none) — and the workers wait for it to become
 healthy. Set `MIGRATE_ON_BOOT=false` in `.env` if you would rather the container
 boot on the old schema and run `docker compose exec app php artisan app:upgrade`
 yourself once the backup is confirmed. Step 4 is idempotent: with nothing left to
 migrate it just runs `integrity:check` and exits non-zero if the ledger doesn't
 reconcile, which is the moment to reach for `restore.sh`.
 
-Image tags: `1.5.7` (exact release), `1.5` (moves with patch releases on the 1.5
+Image tags: `1.5.8` (exact release), `1.5` (moves with patch releases on the 1.5
 line — the pin most self-hosters want), `latest` (newest final release, never
 `main`), `next` (newest release of any kind, release candidates included; see
 [Release channels](#release-channels)), and `edge` (`main`, amd64-only, if you want
@@ -969,7 +969,7 @@ that runs `app:upgrade`.
 
 ### Release channels
 
-LineLedger ships on two channels. **Stable** gets final releases (`1.5.7`), and
+LineLedger ships on two channels. **Stable** gets final releases (`1.5.8`), and
 is what every install follows unless you choose otherwise. **Next** gets release
 candidates as well (`1.6.0-rc.1`, then `-rc.2` …): the next minor release, tested
 on both databases but not yet run by many installs. Each final release reaches
@@ -1287,7 +1287,7 @@ There is nothing to configure before the first visit.
 
    ```bash
    #!/bin/bash
-   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.5.7/docker/digitalocean/droplet/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/lineledger/lineledger/v1.5.8/docker/digitalocean/droplet/install.sh | bash
    ```
 
    Pick a size with at least 2 GB of memory, and turn on **Backups** while
@@ -1344,7 +1344,7 @@ The only questions are your mail settings. You need [`doctl`](https://docs.digit
 brew install doctl jq        # or your platform's package manager
 doctl auth init              # paste a DigitalOcean API token with write access
 
-base=https://raw.githubusercontent.com/lineledger/lineledger/v1.5.7/docker/digitalocean
+base=https://raw.githubusercontent.com/lineledger/lineledger/v1.5.8/docker/digitalocean
 curl -fsSLO "$base/deploy.sh"
 curl -fsSLO "$base/app.yaml"
 chmod +x deploy.sh
@@ -1625,7 +1625,7 @@ things around it — take a backup before you click, and read
 [`UPGRADING.md`](UPGRADING.md) for anything the release needs beyond what
 `app:upgrade` does on its own. To upgrade by tag rather than by whatever is on
 `main`, swap the `git pull` line for
-`git fetch --tags origin && git checkout v1.5.7` (or point the Forge site at a
+`git fetch --tags origin && git checkout v1.5.8` (or point the Forge site at a
 release branch), so a deploy always lands on a version you chose. After the deploy,
 `php artisan app:upgrade --verify` proves the ledger still reconciles, and
 `proof:generate` refreshes `/verification` if you publish it.

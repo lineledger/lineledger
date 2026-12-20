@@ -20,7 +20,7 @@ newest first.
   section says what to do coming from the stable release before it, and whether you
   can go back without a restore. `README.md` → Release channels says how to join or
   leave each.
-- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.7` is one exact
+- **Docker tags.** The image is `ghcr.io/lineledger/lineledger`. `1.5.8` is one exact
   release; `1.5` follows the newest 1.5.x patch; `latest` follows the newest final
   release; `next` follows the newest release of any kind, release candidates
   included; `edge` follows `main` between releases. Release tags are built for
@@ -32,7 +32,7 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.7 add none). Each
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none). Each
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
@@ -51,6 +51,133 @@ newest first.
   or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
+
+## 1.5.7 → 1.5.8
+
+Released 2026-12-19. Customers, vendors and membership levels can have a second default
+tax, such as QST beside GST. Invoices can be emailed as a PDF with no links, and customer
+emails show your logo. **Four fixes affect the books, so upgrade soon,** and check the
+sections below that apply to you: refunds of foreign-currency credit memos, foreign-currency
+payments in Undeposited Funds, tax codes with no tax agency, and filed QST or PST returns.
+API keys and bank reconciliations also keep payroll details to people who can open pay runs
+now. The full list is in `CHANGELOG.md`.
+
+PHP `^8.5` and Laravel 13.46 are the same as in 1.5.7. Guzzle moves from 8.7.0 to 8.8.1 and
+`guzzlehttp/psr7` from 3.6.1 to 3.7.0, and no other dependency changes.
+`docker-compose.yml`, `backup.sh` and `restore.sh` are unchanged. **Two migrations, no new
+backfills, and no new settings.**
+
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.5.8` in the filenames.
+
+### What happens
+
+- **The migrations** add three columns: `email_include_link` on `invoice_settings`, which
+  starts switched on, so invoice emails keep their link to view and pay online, and
+  `default_secondary_tax_code_id` on `contacts` and `membership_levels`, which stays empty
+  until someone picks a second tax. Nothing is backfilled, and nothing already posted
+  changes.
+- **Customer emails look different.** Invoice, reminder, estimate and statement emails show
+  the organization's logo in place of its name, when it has one that isn't an SVG.
+- **"CC my business email" goes to another address than before** if the sender signs in with
+  a different email than the organization's. The dialog shows the address under the box.
+- **Purchase forms fill in more.** Picking a vendor fills in its default expense account and
+  that account's taxes on lines that have no account yet.
+
+### If you have refunded a credit memo in a foreign currency
+
+Until now such a refund was booked in your own currency: 1,000.00 USD left the bank as
+1,000.00 CAD, and the USD credit stayed on the books. `php artisan integrity:check` now names
+each of these refunds. **Void or delete the refund, then refund the credit memo again** with
+**Refund to client**, entering the rate from your bank statement.
+
+Until they are corrected, the nightly check emails you about them, and
+`app:upgrade --verify`, `lineledger upgrade` and `restore.sh` end with a failed check. The
+upgrade or restore itself is complete at that point, and the app is running, even though
+`restore.sh` says then that it is still stopped.
+
+### If you put foreign-currency payments in Undeposited Funds
+
+Until now a deposit took such a payment at face value: 1,000.00 USD went into a CAD bank
+account as 1,000.00 CAD, and the rest of its value stayed in Undeposited Funds. Look through
+the Undeposited Funds account for payments and sales receipts in another currency. For each
+one, **take it off its deposit first**, if it is on one (or void the deposit if it holds
+nothing else), then edit it and set **Deposit to** to the bank account the money went into.
+One that isn't on a deposit yet needs the same edit, because a deposit now refuses it.
+
+### If a tax code has no tax agency
+
+Open Settings → Lists → Tax codes. If no code is marked **Needs an agency**, there is nothing
+to do. Tax on a marked code went to income on a sale instead of to a payable account, and no
+return showed it. Choose the code's agency, then open each posted invoice, sales receipt and
+credit memo that used it and save it again without changing anything: that moves its tax. The
+1.5.8 section of `CHANGELOG.md` covers purchases, and documents in a closed or filed period.
+
+Until the agency is chosen, a document with tax on that code can't be posted, and a recurring
+invoice that posts automatically stays a draft. **An integration that creates tax codes** now
+has to send `agency_id` for a code that charges tax.
+
+### If you file QST or PST
+
+Until now a filed return only protected the first tax code on each line. With GST first
+and QST or PST second, a document dated in the filed period could still change that tax.
+**Compare each filed QST or PST return with the balance of its payable account.** A
+difference means something was entered or changed in the period after filing. From 1.5.8
+such a document is refused, as it already was for the first tax.
+
+### If you run payroll and use the API
+
+An API key made by someone who can't open pay runs no longer gets payroll details from
+`/api/v1/journal-entries`. It gets those entries as "Payroll", with their number, date,
+status and totals, and a `403` when it opens or changes one. An integration that needs
+payroll lines needs a key made by the Owner, or by someone who can open pay runs.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.5.8 (or stay on 1.5, which moves to 1.5.8 by itself).
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.5.7 `docker-compose.yml` is the 1.5.8 one; there is nothing to fetch.
+
+### DigitalOcean Droplet
+
+Run `lineledger upgrade`. It backs up, moves to 1.5.8 and runs `app:upgrade --verify`.
+
+### DigitalOcean App Platform
+
+Run `./deploy.sh` again. The app follows the `latest` image tag, so the redeploy picks up
+1.5.8 and the pre-deploy job runs `app:upgrade`.
+
+### Forge / bare metal
+
+Deploy with the unchanged deploy script, then run `php artisan app:upgrade --verify`.
+
+### Check it worked
+
+The footer of every page shows `v1.5.8`. Settings → Invoices has **What invoice emails
+contain**, and a customer's form takes up to two **Default tax codes**. `integrity:check`
+reports no issues, or names refunds to correct as described above.
+
+### Rolling back
+
+The schema changes are added columns, which 1.5.7 ignores, so you can deploy 1.5.7 again
+(`LINELEDGER_VERSION=1.5.7`, or `v1.5.7`) without a restore. What 1.5.7 does with the rest:
+
+- **Invoice emails carry their link again,** also for an organization that chose the PDF
+  only.
+- **Second default taxes are kept but not filled in.** Check the tax on new documents for
+  customers and vendors that have one.
+- **A filed QST or PST return, and payroll details, are no longer protected** as described
+  above.
+- **Refunds of foreign-currency credit memos, deposits of foreign-currency payments, and tax
+  on a code with no agency post wrongly again.** Don't record any until you are back on
+  1.5.8. Ones already recorded on 1.5.8 stay right, as long as nobody edits them.
 
 ## 1.5.6 → 1.5.7
 

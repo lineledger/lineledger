@@ -11,6 +11,7 @@ use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\TaxCalculator;
+use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -149,6 +150,12 @@ final class SaveSalesReceipt
 
             $receipt->refresh();
             $receipt->recalculateTotals();
+
+            // Rejected inside this transaction: a posted receipt whose tax has no
+            // agency could not be reposted, so nothing is written.
+            if ($receipt->journal_entry_id !== null) {
+                TaxAgencyGuard::ensureSaleTaxCanPost($receipt->lines);
+            }
 
             return $receipt;
         });

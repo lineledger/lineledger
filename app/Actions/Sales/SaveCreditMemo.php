@@ -11,6 +11,7 @@ use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -146,9 +147,11 @@ final class SaveCreditMemo
             $memo->recalculateTotals();
 
             // Rejected inside this transaction, so an edit that would take a
-            // refunded credit memo below its refunds writes nothing at all.
+            // refunded credit memo below its refunds writes nothing at all. Nor
+            // does one whose tax has no agency, which could not be reposted.
             if ($memo->journal_entry_id !== null) {
                 $this->poster->ensureTotalCoversRefunds($memo);
+                TaxAgencyGuard::ensureSaleTaxCanPost($memo->lines);
             }
 
             return $memo;

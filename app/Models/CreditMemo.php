@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
 /**
  * @property CreditMemoStatus|null $status
  * @property string|null $currency_code
+ * @property string|null $fx_rate
  * @property Carbon|null $credit_memo_date
  */
 #[Fillable([

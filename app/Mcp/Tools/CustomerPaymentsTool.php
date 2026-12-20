@@ -77,11 +77,11 @@ class CustomerPaymentsTool extends Tool
                 ->where('payee_contact_id', $customer->id)
                 ->where(fn (Builder $q) => $q->whereNotNull('credit_memo_id')->orWhereNotNull('refunded_receipt_id'))
                 ->where('status', ChequeStatus::Posted->value)
-                ->with(['creditMemo', 'refundedReceipt'])
+                ->with(['creditMemo', 'refundedReceipt', 'bankAccount'])
                 ->get()
                 ->map(fn (Cheque $c): array => [
                     'date' => $c->cheque_date?->toDateString() ?? '',
-                    'text' => "{$c->cheque_date?->toDateString()} cheque ".($c->cheque_no ?: '(no number)')." (API id {$c->id}) — refund of ".$this->chequeRefundSource($c).': '.$this->moneyIn((int) $c->amount_cents, $c->currency_code),
+                    'text' => "{$c->cheque_date?->toDateString()} cheque ".($c->cheque_no ?: '(no number)')." (API id {$c->id}) — refund of ".$this->chequeRefundSource($c).': '.$this->moneyIn((int) $c->amount_cents, $c->bankAccount?->currency_code),
                 ]);
             $refunds = $refunds->concat($cheques);
         }
