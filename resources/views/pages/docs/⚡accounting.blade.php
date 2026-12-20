@@ -310,6 +310,7 @@ new #[Title('Documentation — Accounting')] class extends Component {}; ?>
 
         <x-docs.callout type="note">
             {{ __('The reversal is created as a Draft so you can review it before it hits your books. The draft shows a Reverses badge linking to the original straight away; the original gains its Reversed by badge, linking back to the reversal, only once you post the reversal. Reverse is only offered on manual entries — back out a source-linked entry from its document.') }}
+            {{ __('An entry is reversed once: while its reversal is posted, Reverse is no longer offered, a second draft can’t be posted, and the entry can be voided only after its reversal is. A draft whose original has since been voided can’t be posted either; delete the draft.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Journal entry templates ───────────────────────── --}}

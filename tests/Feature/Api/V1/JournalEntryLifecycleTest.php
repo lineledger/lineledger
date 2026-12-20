@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\ReverseJournalEntry;
 use App\Enums\AccountSubtype;
 use App\Models\Account;
 use App\Models\BankReconciliation;
@@ -8,6 +9,8 @@ use App\Models\CompanyApiKey;
 use App\Models\Deposit;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
+use App\Support\Api\ProblemType;
+use Carbon\CarbonImmutable;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -192,6 +195,26 @@ it('voids a posted entry and writes a reversing entry', function () {
         ->assertJsonPath('data.status', 'void');
 
     expect(JournalEntry::withoutGlobalScopes()->find($id)->voided_at)->not->toBeNull();
+});
+
+it('refuses a second way out of the books for an entry that is reversed or voided', function () {
+    app()->instance('current_company', $this->company);
+    $id = $this->postJson('/api/v1/journal-entries', journalPayload(), $this->h)->json('data.id');
+    $original = JournalEntry::withoutGlobalScopes()->findOrFail($id);
+    $reversals = collect(['2026-06-01', '2026-06-02'])->map(fn (string $date): JournalEntry => app(ReverseJournalEntry::class)->handle($original, CarbonImmutable::parse($date)));
+
+    $this->postJson("/api/v1/journal-entries/{$reversals[0]->id}/post", [], $this->h)->assertStatus(200);
+    assertApiProblem($this->postJson("/api/v1/journal-entries/{$reversals[1]->id}/post", [], $this->h), ProblemType::PostingRejected, 422,
+        "Entry {$original->entry_no} has already been reversed by entry {$reversals[0]->entry_no}.");
+    assertApiProblem($this->postJson("/api/v1/journal-entries/{$id}/void", [], $this->h), ProblemType::PostingRejected, 422,
+        "Entry {$reversals[0]->entry_no} already reverses entry {$original->entry_no}. Void entry {$reversals[0]->entry_no} first.");
+
+    $this->postJson("/api/v1/journal-entries/{$reversals[0]->id}/void", [], $this->h)->assertStatus(200);
+    $this->postJson("/api/v1/journal-entries/{$id}/void", [], $this->h)->assertStatus(200);
+    assertApiProblem($this->postJson("/api/v1/journal-entries/{$reversals[1]->id}/post", [], $this->h), ProblemType::PostingRejected, 422,
+        "Entry {$original->entry_no} has been voided, so there is nothing left to reverse.");
+
+    expect($this->debitAccount->fresh()->balance_cents)->toBe(0);
 });
 
 it('deletes a draft entry', function () {

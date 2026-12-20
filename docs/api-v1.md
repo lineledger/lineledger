@@ -70,6 +70,9 @@ in these cases only:
   in 1.5.8.
 - **It put tax on a tax code that has no tax agency, or saved such a code.** Both are a
   `422` now (see "Tax codes need an agency"). Already so in 1.5.8.
+- **It took a journal entry out of the books a second time.** A second reversal, or a
+  void of an entry whose reversal is posted, is a `422` (see "A journal entry is
+  reversed once").
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
 
@@ -296,6 +299,10 @@ The spec also got stricter and more complete. Everything that changed:
   Before, those requests succeeded and left the bank holding money for a sale that
   was gone or another size. `row_version` and `updated_at` now move when a deposit
   takes or releases a receipt, so `If-Match`, `updated_since` and webhooks see it.
+- **A journal entry is reversed once.** Posting a draft made with **Reverse** is a
+  `422` when the entry it reverses has been voided or another reversal of it is posted,
+  and so is voiding an entry while its reversal is posted: void the reversal first.
+  Before, each went through and took the entry out of the books twice.
 - **Foreign-currency receipts don't go through Undeposited Funds (since 1.5.8).** Putting
   a foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
   could only clear the foreign figure, not the home value Undeposited Funds holds, and

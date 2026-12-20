@@ -162,6 +162,23 @@ class JournalEntry extends Model
     }
 
     /**
+     * The posted entry that already takes this one back out of the books: its
+     * accrual reversal (Reverse), or the reversal a void wrote, unless that one
+     * has been voided itself. While it stands, another reversal or a void would
+     * take this entry out twice.
+     */
+    public function standingReversal(): ?self
+    {
+        return self::query()->withoutGlobalScopes()
+            ->where('company_id', $this->company_id)
+            ->where('reverses_entry_id', $this->id)
+            ->where('is_posted', true)
+            ->whereNull('voided_at')
+            ->orderBy('id')
+            ->first();
+    }
+
+    /**
      * A manual entry the general journal fully manages (edit, void, reverse,
      * delete): no source document, and not the reversal a void wrote. The one
      * gate the journal page, the journal form and the API all ask.

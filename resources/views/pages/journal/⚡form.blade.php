@@ -8,6 +8,7 @@ use App\Enums\AuditAction;
 use App\Enums\PermissionAction;
 use App\Exceptions\Posting\LinkedJournalEntryException;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\ReconciliationLockedException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Livewire\Attributes\Requires;
@@ -930,7 +931,7 @@ new #[Title('Journal entry')] class extends NumberedDocumentForm
             }
 
             return;
-        } catch (UnbalancedJournalException|ReconciliationLockedException $e) {
+        } catch (UnbalancedJournalException|ReconciliationLockedException|PostingValidationException $e) {
             $this->addError('lines', $e->getMessage());
 
             return;
