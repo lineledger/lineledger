@@ -26,7 +26,7 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
             <li>{{ __('Under Features, switch on Donations & grants. If the switch is missing, the person running your LineLedger site has turned the section off site-wide — see') }} <a class="underline" href="{{ route('docs.site-administration') }}" wire:navigate>{{ __('Site administration') }}</a>{{ __('.') }}</li>
             <li>{{ __('On the Non-profit & charity card, set your Legal structure. Choosing Registered charity reveals the CRA charity registration number field — your Business Number with its RR program account, such as 123456789RR0001.') }}</li>
             <li>{{ __('Choose a Contribution accounting method: Deferral method or Restricted fund method. Picking Restricted fund method reveals the Fund accounting switch; turning it on seeds a default General Fund.') }}</li>
-            <li>{{ __('Select Save. A Fundraising group appears in the sidebar with Donations and Grants. Donation receipts joins the group once the organization is a registered charity — the Charity organization type, a Canadian jurisdiction, and a CRA registration number on file. Demo Community Society is set up this way.') }}</li>
+            <li>{{ __('Select Save. A Fundraising group appears in the sidebar with Donations and Grants. Donation receipts joins the group once the organization is a registered charity: in Canada, with Registered charity as its Legal structure and a CRA charity registration number on file. Its organization type can be Charity, Non-profit or Club / Association, so a non-profit that registers later only has to change those two fields. Demo Community Society is set up this way.') }}</li>
         </ol>
 
         <x-docs.figure
@@ -157,7 +157,7 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('What recognizing does to your books') }}">
-            {{ __('Each recognition debits the deferred / restricted-liability account and credits grant revenue, adds a row to the grant’s Revenue recognized table, and advances its Recognized and Deferred balance figures. The app refuses to recognize more than the award total. When the full award has been recognized the grant’s status flips from Active to Completed.') }}
+            {{ __('Each recognition debits the deferred / restricted-liability account and credits grant revenue, adds a row to the grant’s Revenue recognized table, and advances its Recognized and Deferred balance figures. The app refuses to recognize more than the award total, anything dated before the award, or more than the deferred account still holds on that date and every later one. Money released on the Statement of Operations page counts too, and that page leaves what is held for grants to the grants’ own pages. When the full award has been recognized the grant’s status flips from Active to Completed.') }}
         </x-docs.callout>
 
         <x-docs.callout type="warning">
@@ -167,7 +167,7 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
         {{-- ───────────────────── Issue an official donation receipt ───────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Issue an official donation receipt') }}</flux:heading>
         <flux:text>
-            {{ __('An official donation receipt is the tax receipt a donor uses to claim their gift. Issuing one is reserved for registered charities — the Donation receipts page and its New receipt button only appear once the organization is set up as a registered charity. Each receipt gets its own serial number the moment the draft is saved, and freezes when issued, so the numbered audit trail the CRA expects stays intact.') }}
+            {{ __('An official donation receipt is the tax receipt a donor uses to claim their gift. Issuing one is reserved for registered charities — the Donation receipts page and its New receipt button only appear once the organization is set up as a registered charity. If it stops being one, the receipts already on file can still be read, printed and voided. Each receipt gets its own serial number the moment the draft is saved, and freezes when issued, so the numbered audit trail the CRA expects stays intact.') }}
         </flux:text>
 
         <p><strong>{{ __('To issue an official donation receipt:') }}</strong></p>
@@ -191,7 +191,7 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('What issuing does to your books') }}">
-            {{ __('Issuing a cash receipt posts no general-ledger entry — the money was already booked when you recorded the donation or the deposit, so posting again would double-count the revenue. An in-kind receipt you create here with an Asset / expense account to debit is different: issuing it debits that account and credits donation revenue for the fair market value, putting the donated property on your books. A receipt created from a donation never posts, in kind or not: the donation already booked the gift, so its form has no debit account to pick. Issuing also runs the CRA checks first — the eligible amount must be greater than zero, an advantage needs a description, and an in-kind gift needs its property description (plus an appraisal at $1,000 or more).') }}
+            {{ __('Issuing a cash receipt posts no general-ledger entry — the money was already booked when you recorded the donation or the deposit, so posting again would double-count the revenue. An in-kind receipt you create here with an Asset / expense account to debit is different: issuing it debits that account and credits donation revenue for the fair market value, putting the donated property on your books. A receipt created from a donation never posts, in kind or not: the donation already booked the gift, so its form has no debit account to pick. Issuing also runs the CRA checks first — the eligible amount must be greater than zero, an advantage needs both a value and a description, and an in-kind gift needs its property description (plus an appraisal at $1,000 or more).') }}
         </x-docs.callout>
 
         <x-docs.figure
@@ -229,13 +229,13 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
 
         <p><strong>{{ __('To correct an issued receipt:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open the receipt and select Reissue. The app voids the original with the reason “Reissued as a corrected receipt.” and opens a fresh draft on the next serial number, carrying over the donor snapshot, amounts, advantage, in-kind details, and accounts, and linked back to the cancelled receipt.') }}</li>
+            <li>{{ __('Open the receipt and select Reissue. The app voids the original with the reason “Reissued as a corrected receipt.” and opens a fresh draft on the next serial number, carrying over the donor snapshot, amounts, advantage, in-kind details, and accounts, and linked back to the cancelled receipt. The new receipt prints the number of the one it replaces, as the CRA asks.') }}</li>
             <li>{{ __('Select Edit, fix what was wrong, and select Save draft.') }}</li>
             <li>{{ __('Select Issue receipt, then Print the corrected receipt for the donor.') }}</li>
         </ol>
 
         <flux:text>
-            {{ __('The Donation receipts list shows each receipt’s Receipt #, Donor, Gift date, Eligible amount, and Status — Draft, Issued, or Void. Search by receipt number or donor name, and use the Status filter to find drafts still waiting to be issued.') }}
+            {{ __('The Donation receipts list shows each receipt’s Receipt #, Donor, Gift date, Eligible amount, and Status — Draft, Issued, or Void. Search by receipt number or donor name, and use the Status filter to find drafts still waiting to be issued. Its last choice, Advantage has no value, lists receipts that describe an advantage but take nothing off the gift for it. Earlier versions could set the value to zero when a draft was edited, so check these against your records.') }}
         </flux:text>
 
         {{-- ──────────────────────── Related reports ──────────────────────── --}}
