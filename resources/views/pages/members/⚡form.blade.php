@@ -8,6 +8,7 @@ use App\Models\Contact;
 use App\Models\Member;
 use App\Models\MembershipLevel;
 use App\Models\RecurringDocument;
+use App\Rules\MoneyString;
 use App\Services\EditLocks\EditLockManager;
 use App\Support\Money;
 use Flux\Flux;
@@ -87,7 +88,7 @@ new #[Title('Member')] class extends Component {
             $this->joined_on = $member->joined_on?->toDateString() ?? '';
             $this->started_on = $member->started_on?->toDateString() ?? '';
             $this->expires_on = $member->expires_on?->toDateString() ?? '';
-            $this->dues = $member->dues_cents !== null ? (string) Money::fromCents($member->dues_cents) : '';
+            $this->dues = $member->dues_cents !== null ? Money::fromCents($member->dues_cents)->toDecimalString() : '';
             $this->auto_renew = $member->auto_renew;
             $this->notes = (string) $member->notes;
             $this->is_active = $member->is_active;
@@ -124,7 +125,7 @@ new #[Title('Member')] class extends Component {
             'joined_on' => ['nullable', 'date'],
             'started_on' => ['nullable', 'date'],
             'expires_on' => ['nullable', 'date'],
-            'dues' => ['nullable', 'string'],
+            'dues' => ['nullable', 'string', MoneyString::notNegative()],
             'auto_renew' => ['boolean'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'is_active' => ['boolean'],
@@ -190,7 +191,7 @@ new #[Title('Member')] class extends Component {
             'joined_on' => $validated['joined_on'] ?: null,
             'started_on' => $validated['started_on'] ?: null,
             'expires_on' => $validated['expires_on'] ?: null,
-            'dues_cents' => $this->dues !== '' ? (Money::tryFromString($this->dues)?->cents ?? null) : null,
+            'dues_cents' => trim($this->dues) !== '' ? Money::fromString($this->dues)->cents : null,
             'auto_renew' => $this->auto_renew,
             'notes' => $this->notes ?: null,
             'is_active' => $this->is_active,

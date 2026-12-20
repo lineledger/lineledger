@@ -17,10 +17,12 @@ use App\Enums\ReportStatement;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\ReportSection;
+use App\Rules\MoneyString;
 use App\Services\Reporting\CsvExporter;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\ReportCalculator;
 use App\Services\Reporting\XlsxExporter;
+use App\Support\Money;
 use App\Support\Reporting\ComparisonPeriod;
 use App\Support\Reporting\IncomeStatementBucket;
 use App\Support\Reporting\SectionPartitioner;
@@ -108,7 +110,7 @@ new #[Title('Statement of Operations')] class extends Component
     public function recognizeDeferred(RecognizeDeferredContribution $action): void
     {
         $this->validate([
-            'recAmount' => ['required', 'numeric', 'gt:0'],
+            'recAmount' => ['required', 'string', new MoneyString, 'numeric', 'gt:0'],
             'recLiabilityAccountId' => ['required', 'integer'],
             'recRevenueAccountId' => ['required', 'integer'],
             'recDate' => ['required', 'date'],
@@ -120,7 +122,7 @@ new #[Title('Statement of Operations')] class extends Component
                 company: $this->company,
                 liabilityAccountId: (int) $this->recLiabilityAccountId,
                 revenueAccountId: (int) $this->recRevenueAccountId,
-                amountCents: (int) round(((float) $this->recAmount) * 100),
+                amountCents: Money::fromString($this->recAmount)->cents,
                 date: $this->recDate,
                 memo: $this->recMemo ?: null,
             );

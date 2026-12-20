@@ -7,6 +7,7 @@ use App\Livewire\Concerns\DeletesTransaction;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\Company;
 use App\Models\Grant;
+use App\Rules\MoneyString;
 use App\Services\Fundraising\GrantPoster;
 use App\Services\Fundraising\RecognizeDeferredContribution;
 use App\Support\Money;
@@ -71,7 +72,7 @@ new #[Title('Grant')] class extends Component {
 
     public function openRecognize(): void
     {
-        $this->recognizeAmount = (string) Money::fromCents(app(RecognizeDeferredContribution::class)->straightLineAmountCents($this->grant));
+        $this->recognizeAmount = Money::fromCents(app(RecognizeDeferredContribution::class)->straightLineAmountCents($this->grant))->toDecimalString();
         Flux::modal('recognize-grant')->show();
     }
 
@@ -79,7 +80,12 @@ new #[Title('Grant')] class extends Component {
     #[GuardsEditLock]
     public function recognize(): void
     {
-        $cents = Money::tryFromString($this->recognizeAmount)?->cents ?? 0;
+        $this->validate([
+            'recognizeAmount' => ['required', 'string', new MoneyString],
+            'recognizeDate' => ['nullable', 'date'],
+        ]);
+
+        $cents = Money::fromString($this->recognizeAmount)->cents;
 
         if ($cents <= 0) {
             $this->addError('recognizeAmount', __('Enter an amount greater than zero.'));
