@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Company;
 use App\Services\Backup\BackupScopes;
 use App\Services\Backup\BackupTableRegistry;
 use App\Services\Backup\JsonlTableWriter;
@@ -105,6 +106,22 @@ it('treats as personal only tables unique per organization and user', function (
 
         expect($unique)->not->toBeEmpty($table);
     }
+});
+
+it('has decided, for every column on an organization, whether a restore brings it back', function () {
+    $restored = RowTransformer::COMPANY_COLUMNS;
+    $leftOut = array_keys(RowTransformer::COMPANY_COLUMNS_LEFT_OUT);
+    $columns = Schema::getColumnListing('companies');
+
+    expect(array_values(array_diff($columns, $restored, $leftOut)))
+        ->toBe([], 'New companies columns: list each in RowTransformer::COMPANY_COLUMNS if the organization\'s own people set it, or in COMPANY_COLUMNS_LEFT_OUT if only the site administrator or the app does. Until then a restore leaves it out.')
+        ->and(array_values(array_diff([...$restored, ...$leftOut], $columns)))->toBe([])
+        ->and(array_values(array_intersect($restored, $leftOut)))->toBe([]);
+});
+
+it('brings back no organization column its own people cannot set', function () {
+    // What only the administrator or the app sets is written with forceFill(), never fillable.
+    expect(array_values(array_diff(RowTransformer::COMPANY_COLUMNS, (new Company)->getFillable())))->toBe(['created_at']);
 });
 
 it('lists only real columns in the restore expectations', function () {
