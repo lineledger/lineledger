@@ -181,6 +181,28 @@ it('GetInvoice: reads a "GST (5%)" line posted to GST payable as tax, not a disb
         ->and($json['tax_lines'][0]['amount'])->toBe('9.75');
 });
 
+it('GetInvoice: gives a rate with fractions of a hundredth in full', function () {
+    $company = Company::factory()->create(['address_region' => 'QC']);
+    app()->instance('current_company', $company);
+    $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
+
+    app(SaveInvoice::class)->handle([
+        'contact_id' => Contact::create(['display_name' => 'Laval Customer', 'is_customer' => true])->id,
+        'invoice_date' => '2026-10-01',
+        'invoice_no' => 'QC-1',
+        'lines' => [[
+            'account_id' => $income->id, 'quantity' => '1', 'unit_price_cents' => 10000,
+            'tax_code_id' => TaxCode::query()->where('code', 'GST')->firstOrFail()->id,
+            'secondary_tax_code_id' => TaxCode::query()->where('code', 'QST-QC')->firstOrFail()->id,
+        ]],
+    ]);
+    bindMcpTenant($company);
+
+    expect(getInvoice(['invoice' => 'QC-1']))
+        ->toContain('GST 5%: on')
+        ->toContain('QST-QC 9.975%: on');
+});
+
 it('GetInvoice: says when prices include tax and when a line\'s tax is as charged', function () {
     $user = User::factory()->create();
     $company = Company::factory()->create();

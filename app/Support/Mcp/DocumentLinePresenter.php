@@ -213,14 +213,11 @@ final class DocumentLinePresenter
     }
 
     /**
-     * Rate of a tax code as a percentage string: 500 basis points → "5".
+     * Rate of a tax code as a percentage string: 500 basis points → "5",
+     * 997.5 → "9.975".
      */
     public static function ratePercent(TaxCode $code): string
     {
-        $bp = (int) $code->rate_basis_points;
-        $whole = intdiv($bp, 100);
-        $fraction = rtrim(str_pad((string) ($bp % 100), 2, '0', STR_PAD_LEFT), '0');
-
-        return $fraction === '' ? (string) $whole : "{$whole}.{$fraction}";
+        return rtrim(rtrim(number_format($code->ratePercent(), 5, '.', ''), '0'), '.');
     }
 }
