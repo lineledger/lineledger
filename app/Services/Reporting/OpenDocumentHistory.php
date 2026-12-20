@@ -9,7 +9,6 @@ use App\Enums\BillStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\ReceiptStatus;
 use App\Models\Account;
-use App\Models\AccountingAuditLog;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
@@ -22,6 +21,7 @@ use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -40,13 +40,17 @@ use Illuminate\Support\Facades\DB;
  *   the ledger had settled it by then, so a customer's open invoices never add
  *   up to less than the ledger says they owed.
  *
+ * The balances are worked out from plain rows, one at a time, because most of
+ * the documents read for a past day turn out to be settled; only those that were
+ * open are loaded as models.
+ *
  * For today it gives the documents' own balances. Amounts are in each
  * document's currency; `home` has them in home currency, at the document's
  * locked rate and to the cent the ledger holds for it that day. Every query
  * names the company, because statements are also built in queued mail, where no
  * company is bound.
  *
- * @phpstan-type Standing array{document: Invoice|Bill, paid: int, closed: int, balance: int}
+ * @phpstan-type Standing array{contact: int, date: string, paid: int, closed: int, balance: int}
  * @phpstan-type OpenDocument array{document: Invoice|Bill, paid: int, closed: int, balance: int, home: array{total: int, paid: int, balance: int}}
  */
 class OpenDocumentHistory
@@ -55,59 +59,128 @@ class OpenDocumentHistory
      * Documents with a balance owing at the end of $asOf.
      *
      * @param  'ar'|'ap'  $kind
-     * @param  (Closure(EloquentBuilder<Invoice>|EloquentBuilder<Bill>): mixed)|null  $constrain  narrows, orders or eager-loads
+     * @param  array<array-key, mixed>  $with  relations to load
+     * @param  (Closure(EloquentBuilder<Invoice>|EloquentBuilder<Bill>): mixed)|null  $narrow  filters or orders the documents; by id otherwise
      * @return list<OpenDocument>
      */
-    public function open(Company $company, string $kind, CarbonInterface $asOf, ?Closure $constrain = null): array
+    public function open(Company $company, string $kind, CarbonInterface $asOf, array $with = [], ?Closure $narrow = null): array
     {
         $open = array_filter(
-            $this->standing($company, $kind, $asOf, $constrain),
+            $this->standing($company, $kind, $asOf, $narrow),
             fn (array $row): bool => $row['balance'] > 0,
         );
 
-        $partPaid = array_filter($open, fn (array $row): bool => $row['paid'] > 0 && HomeCurrency::converts($company, $row['document']));
-        $payments = $this->paymentsInForce($company, $kind, DateBounds::through($asOf), array_map(fn (array $row): int => (int) $row['document']->id, $partPaid));
+        $documents = $this->documents($company, $kind, array_keys($open), $with);
+        $partPaid = array_filter(array_keys($open), fn (int $id): bool => $open[$id]['paid'] > 0 && HomeCurrency::converts($company, $documents[$id]));
+        $payments = $this->paymentsInForce($company, $kind, DateBounds::through($asOf), $partPaid);
 
-        return array_values(array_map(function (array $row) use ($company, $payments): array {
-            $document = $row['document'];
+        $rows = [];
+
+        foreach ($open as $id => ['paid' => $paid, 'closed' => $closed, 'balance' => $owing]) {
+            $document = $documents[$id];
             $total = HomeCurrency::of($company, $document, (int) $document->total_cents);
-            $balance = HomeCurrency::balanceAfter($company, $document, $row['paid'], $row['closed'], $payments[(int) $document->id] ?? []);
+            $balance = HomeCurrency::balanceAfter($company, $document, $paid, $closed, $payments[$id] ?? []);
 
-            return [...$row, 'home' => [
+            $rows[] = ['document' => $document, 'paid' => $paid, 'closed' => $closed, 'balance' => $owing, 'home' => [
                 'total' => $total,
                 // The rest of the total, less what was closed without a
                 // payment, so that the three agree.
-                'paid' => $total - $balance - HomeCurrency::of($company, $document, $row['closed']),
+                'paid' => $total - $balance - HomeCurrency::of($company, $document, $closed),
                 'balance' => $balance,
             ]];
-        }, $open));
+        }
+
+        return $rows;
     }
 
     /**
-     * What "Close ledger-settled" had closed on each live document by the end of
-     * $asOf, as document id => cents.
+     * What had been settled on each document before the period and by its end, in
+     * cents of the document's currency, for those where the two differ.
+     *
+     * A payment counts from its date until the date of its void, and a close
+     * until the document it is on was voided, so a later void is taken back in
+     * its own period and leaves the earlier one as it was reported.
+     *
+     * @param  'ar'|'ap'  $kind
+     * @return array<int, array{0: int, 1: int}>
+     */
+    public function settledDuring(Company $company, string $kind, CarbonInterface $start, CarbonInterface $end): array
+    {
+        $map = $this->map($kind);
+        $dayBefore = CarbonImmutable::parse($start->toDateString())->subDay();
+        $hasCloses = $this->hasCloses($company, $map, $dayBefore);
+
+        $paid = $this->applications($company, $map)
+            ->leftJoin('journal_entries as original', fn (JoinClause $join) => $join
+                ->on('original.id', '=', 'p.journal_entry_id')
+                ->where('p.status', $map['payment_void']))
+            ->leftJoin('journal_entries as reversal', 'reversal.id', '=', 'original.reversed_by_entry_id')
+            ->where("p.{$map['payment_date']}", '<=', DateBounds::through($end))
+            ->where(fn (Builder $q) => $q->where('p.status', $map['payment_posted'])->orWhereNotNull('reversal.id'))
+            ->groupBy("a.{$map['fk']}")
+            ->selectRaw(
+                "a.{$map['fk']} AS document_id, "
+                ."SUM(CASE WHEN p.{$map['payment_date']} < ? AND (reversal.id IS NULL OR reversal.entry_date >= ?) THEN a.amount_cents ELSE 0 END) AS before_cents, "
+                .'SUM(CASE WHEN reversal.id IS NULL OR reversal.entry_date > ? THEN a.amount_cents ELSE 0 END) AS through_cents',
+                [DateBounds::from($start), DateBounds::from($start), DateBounds::through($end)],
+            );
+
+        $settled = [];
+
+        foreach ($paid->cursor() as $row) {
+            // Only a close can still move a document whose payments didn't.
+            if ($hasCloses || (int) $row->before_cents !== (int) $row->through_cents) {
+                $settled[(int) $row->document_id] = [(int) $row->before_cents, (int) $row->through_cents];
+            }
+        }
+
+        if ($hasCloses) {
+            foreach ([$dayBefore, $end] as $index => $day) {
+                foreach ($this->closedByDocument($company, $kind, $day) as $documentId => $cents) {
+                    $settled[$documentId] ??= [0, 0];
+                    $settled[$documentId][$index] += $cents;
+                }
+            }
+        }
+
+        return array_filter($settled, fn (array $cents): bool => $cents[0] !== $cents[1]);
+    }
+
+    /**
+     * What "Close ledger-settled" had closed by the end of $asOf on each document
+     * that was live then, as document id => cents.
      *
      * @param  'ar'|'ap'  $kind
      * @return array<int, int>
      */
-    public function closedByDocument(Company $company, string $kind, CarbonInterface $asOf): array
+    private function closedByDocument(Company $company, string $kind, CarbonInterface $asOf): array
     {
-        $closed = [];
-
-        foreach ($this->standing($company, $kind, $asOf, withClosed: true) as $row) {
-            if ($row['closed'] > 0 && ! in_array($row['document']->status, [InvoiceStatus::Void, BillStatus::Void], true)) {
-                $closed[(int) $row['document']->id] = $row['closed'];
-            }
-        }
-
-        return $closed;
+        return array_filter(array_map(
+            fn (array $row): int => $row['closed'],
+            $this->standing($company, $kind, $asOf, withClosed: true),
+        ));
     }
 
     /**
-     * @param  'ar'|'ap'  $kind
-     * @return list<Standing>
+     * Whether any document carries a close now, or carried one at some time since
+     * the end of $day: one re-opened later is on the audit trail only.
+     *
+     * @param  array<string, mixed>  $map
      */
-    private function standing(Company $company, string $kind, CarbonInterface $asOf, ?Closure $constrain = null, bool $withClosed = false): array
+    private function hasCloses(Company $company, array $map, CarbonInterface $day): bool
+    {
+        return DB::table($map['table'])->where('company_id', $company->id)->where('reconciled_cents', '>', 0)->exists()
+            || $this->closeRecords($company, $map, $day)->exists();
+    }
+
+    /**
+     * How each document stood at the end of $asOf, by id: the open ones, those
+     * closed later that may have been open, and with $withClosed every closed one.
+     *
+     * @param  'ar'|'ap'  $kind
+     * @return array<int, Standing>
+     */
+    private function standing(Company $company, string $kind, CarbonInterface $asOf, ?Closure $narrow = null, bool $withClosed = false): array
     {
         $map = $this->map($kind);
         $through = DateBounds::through($asOf);
@@ -155,16 +228,19 @@ class OpenDocumentHistory
                     ->where("{$table}.status", $map['void'])
                     ->whereIn("{$table}.id", $this->reversedAfter(DB::table("{$table} as d")->where('d.company_id', $company->id), 'd', $through)->select('d.id')))));
 
-        if ($constrain !== null) {
-            $constrain($query);
+        if ($narrow !== null) {
+            $narrow($query);
         }
 
-        $query->orderBy("{$table}.id");
+        $documents = $query->orderBy("{$table}.id")->toBase()->select([
+            "{$table}.id", "{$table}.contact_id", "{$table}.{$map['date']} as document_date",
+            "{$table}.total_cents", "{$table}.amount_paid_cents", "{$table}.reconciled_cents",
+        ]);
 
         $rows = [];
         $unsettled = [];
 
-        foreach ($query->get() as $document) {
+        foreach ($documents->cursor() as $document) {
             $id = (int) $document->id;
             $total = (int) $document->total_cents;
 
@@ -175,21 +251,30 @@ class OpenDocumentHistory
             $now = (int) $document->reconciled_cents;
             $then = max(0, $now - ($closedLater[$id] ?? 0));
             $closed = max(0, min($total - $paid, max($now, $then)));
-
-            $rows[$id] = ['document' => $document, 'paid' => $paid, 'closed' => $closed, 'balance' => $total - $paid - $closed];
-
             $least = min($closed, $now, $then);
+            $balance = $total - $paid - $closed;
 
             if ($least < $closed) {
                 $unsettled[(int) $document->contact_id][$id] = $closed - $least;
             }
+
+            if ($balance > 0 || $least < $closed || ($withClosed && $closed > 0)) {
+                $rows[$id] = [
+                    'contact' => (int) $document->contact_id,
+                    'date' => substr((string) $document->document_date, 0, 10),
+                    'paid' => $paid,
+                    'closed' => $closed,
+                    'balance' => $balance,
+                ];
+            }
         }
 
         foreach ($this->reopened($company, $kind, $through, $rows, $unsettled) as $id => $cents) {
-            $rows[$id] = [...$rows[$id], 'closed' => $rows[$id]['closed'] - $cents, 'balance' => $rows[$id]['balance'] + $cents];
+            $rows[$id]['closed'] -= $cents;
+            $rows[$id]['balance'] += $cents;
         }
 
-        return array_values($rows);
+        return $rows;
     }
 
     /**
@@ -210,12 +295,10 @@ class OpenDocumentHistory
         }
 
         $ledger = $this->ledgerBalances($company, $kind, $through, array_keys($unsettled));
-        $date = $this->map($kind)['date'];
 
         $open = [];
         foreach ($rows as $row) {
-            $contactId = (int) $row['document']->contact_id;
-            $open[$contactId] = ($open[$contactId] ?? 0) + $row['balance'];
+            $open[$row['contact']] = ($open[$row['contact']] ?? 0) + $row['balance'];
         }
 
         $reopened = [];
@@ -223,19 +306,44 @@ class OpenDocumentHistory
         foreach ($unsettled as $contactId => $documents) {
             $short = ($ledger[$contactId] ?? 0) - ($open[$contactId] ?? 0);
 
-            uksort($documents, fn (int $a, int $b): int => [$rows[$b]['document']->{$date}, $b] <=> [$rows[$a]['document']->{$date}, $a]);
+            if ($short <= 0) {
+                continue;
+            }
+
+            uksort($documents, fn (int $a, int $b): int => [$rows[$b]['date'], $b] <=> [$rows[$a]['date'], $a]);
 
             foreach ($documents as $id => $cents) {
-                if ($short <= 0) {
-                    break;
-                }
-
                 $reopened[$id] = min($cents, $short);
                 $short -= $reopened[$id];
+
+                if ($short === 0) {
+                    break;
+                }
             }
         }
 
         return $reopened;
+    }
+
+    /**
+     * @param  'ar'|'ap'  $kind
+     * @param  list<int>  $ids
+     * @param  array<array-key, mixed>  $with
+     * @return array<int, Invoice|Bill>
+     */
+    private function documents(Company $company, string $kind, array $ids, array $with): array
+    {
+        $documents = [];
+
+        foreach (array_chunk($ids, 1000) as $chunk) {
+            $models = $this->map($kind)['model']::query()->where('company_id', $company->id)->whereIn('id', $chunk)->with($with)->get();
+
+            foreach ($models as $model) {
+                $documents[(int) $model->id] = $model;
+            }
+        }
+
+        return $documents;
     }
 
     /**
@@ -346,12 +454,17 @@ class OpenDocumentHistory
      */
     private function sumByDocument(Builder $applications, array $map): array
     {
-        return $applications
+        $applications
             ->groupBy("a.{$map['fk']}")
-            ->selectRaw("a.{$map['fk']} AS document_id, SUM(a.amount_cents) AS cents")
-            ->pluck('cents', 'document_id')
-            ->map(fn ($cents): int => (int) $cents)
-            ->all();
+            ->selectRaw("a.{$map['fk']} AS document_id, SUM(a.amount_cents) AS cents");
+
+        $cents = [];
+
+        foreach ($applications->cursor() as $row) {
+            $cents[(int) $row->document_id] = (int) $row->cents;
+        }
+
+        return $cents;
     }
 
     /**
@@ -365,24 +478,25 @@ class OpenDocumentHistory
     {
         $closed = [];
 
-        foreach ($this->closeRecords($company, $map, $asOf)->get(['auditable_id', 'payload']) as $record) {
+        foreach ($this->closeRecords($company, $map, $asOf)->select(['auditable_id', 'payload'])->cursor() as $record) {
             $id = (int) $record->auditable_id;
-            $closed[$id] = ($closed[$id] ?? 0) + (int) data_get($record->payload, 'reconciled_cents', 0);
+            $closed[$id] = ($closed[$id] ?? 0) + (int) data_get(json_decode((string) $record->payload, true), 'reconciled_cents', 0);
         }
 
         return $closed;
     }
 
     /**
+     * The closes and re-openings recorded after the end of $asOf.
+     *
      * @param  array<string, mixed>  $map
-     * @return EloquentBuilder<AccountingAuditLog>
      */
-    private function closeRecords(Company $company, array $map, CarbonInterface $asOf): EloquentBuilder
+    private function closeRecords(Company $company, array $map, CarbonInterface $asOf): Builder
     {
         // Recorded in UTC; the day ends at midnight where the organization is.
         $dayAfter = CarbonImmutable::parse($asOf->toDateString(), $company->timezone ?: 'UTC')->addDay()->utc();
 
-        return AccountingAuditLog::withoutGlobalScopes()
+        return DB::table('accounting_audit_logs')
             ->where('company_id', $company->id)
             ->where('recorded_at', '>=', $dayAfter->toDateTimeString())
             ->where('action', $map['closed_action'])

@@ -90,7 +90,7 @@ new #[Title('Open Bills')] class extends Component
     {
         $asOf = CarbonImmutable::parse($this->asOf);
 
-        $open = app(OpenDocumentHistory::class)->open($this->company, 'ap', $asOf, fn ($query) => $query->with('contact'));
+        $open = app(OpenDocumentHistory::class)->open($this->company, 'ap', $asOf, ['contact']);
 
         $rows = [];
         $totals = ['total' => 0, 'paid' => 0, 'balance' => 0, 'count' => 0, 'gross_balance' => 0, 'credits' => 0];

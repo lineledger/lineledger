@@ -4,6 +4,7 @@ use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Enums\AccountSubtype;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\Invoice;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\BillReconciler;
@@ -11,9 +12,11 @@ use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\InvoiceReconciler;
 use App\Services\Posting\ReceiptPoster;
+use App\Services\Reporting\CashBasisCalculator;
 use App\Services\Reporting\CustomerStatementBuilder;
 use App\Services\Reporting\OpenDocumentAgingBuilder;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Event;
 use Livewire\Livewire;
 use Tests\Support\Reporting\ReportBooks;
 
@@ -268,4 +271,25 @@ it('lists the invoices and bills that were open on a past date', function () {
         ->and($invoices['totals'])->toMatchArray(['count' => 1, 'balance' => 75000, 'credits' => 0])
         ->and($bills['rows'])->toHaveCount(1)
         ->and($bills['rows'][0])->toMatchArray(['bill_no' => $bill->bill_no, 'paid' => 0, 'balance' => 60000, 'days_overdue' => 30]);
+});
+
+it('loads only the documents that were open, not every one closed since', function () {
+    foreach (range(1, 5) as $i) {
+        ReportBooks::invoice($this->customer, '2026-08-01', '2026-08-31', 1000 * $i);
+    }
+    ReportBooks::creditMemo($this->customer, '2026-08-15', 1000 + 2000 + 3000 + 4000);
+    expect(app(InvoiceReconciler::class)->reconcileCompany($this->company)['invoices'])->toBe(4);
+
+    $loaded = [];
+    Event::listen('eloquent.retrieved: '.Invoice::class, function (Invoice $invoice) use (&$loaded): void {
+        $loaded[] = (int) $invoice->total_cents;
+    });
+
+    // Closed in December; the credit was on the ledger by September.
+    expect(($this->aging)('2026-09-30')['total'])->toBe(5000)
+        ->and($loaded)->toBe([5000]);
+
+    $loaded = [];
+    app(CashBasisCalculator::class)->periodChangesByAccount($this->company, CarbonImmutable::parse('2026-01-01'), CarbonImmutable::parse('2026-12-31'));
+    expect($loaded)->toBe([]);
 });
