@@ -305,7 +305,7 @@ class VatDocumentValues
 
             $discount = $discounted && $taxed === null ? (int) $document->getAttribute('document_discount_cents') : 0;
 
-            if ($discount > 0 && $all > 0) {
+            if ($discount !== 0 && $all > 0) {
                 $coded -= intdiv($discount * $coded, $all);
             }
 

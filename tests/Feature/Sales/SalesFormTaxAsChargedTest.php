@@ -769,7 +769,7 @@ it('still gives a new credit memo\'s blank line the customer\'s default tax code
         ->assertSet('lines.0.tax_code_id', $this->gst->id);
 });
 
-it('works out the tax on a credit for a marked-up invoice line, which a credit memo cannot reproduce', function () {
+it('credits a marked-up invoice line at what it came to, as a credit memo has no markup', function () {
     $invoice = shopDocument('invoice', [
         // 100.00 plus a 10% markup: 110.00, with 5.51 of tax stated on it.
         ['description' => 'Parts', 'quantity' => '1', 'unit_price_cents' => 10000, 'line_markup_pct' => '10', 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 551],
@@ -782,11 +782,11 @@ it('works out the tax on a credit for a marked-up invoice line, which a credit m
         ->call('postCreditMemo')
         ->assertHasNoErrors();
 
-    // A credit memo line has no markup, so it is 100.00, and its tax is 5% of that.
     $memo = CreditMemo::query()->firstOrFail();
 
-    expect(shopLines($memo))->toBe([[10000, 500, 0, 10500]])
-        ->and($memo->lines[0]->tax_override_cents)->toBeNull();
+    expect(shopLines($memo))->toBe(shopLines($invoice))
+        ->and($memo->lines[0]->unit_price_cents)->toBe(11000)
+        ->and($memo->lines[0]->tax_override_cents)->toBe(551);
 });
 
 // ---- what shows a document -------------------------------------------------------

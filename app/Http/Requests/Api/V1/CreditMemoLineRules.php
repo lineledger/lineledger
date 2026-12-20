@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Support\Sales\InvoiceCreditLines;
 use Closure;
 use Illuminate\Contracts\Validation\Validator;
 
@@ -49,8 +50,9 @@ final class CreditMemoLineRules
      * by CreditMemoPoster when it posts.
      *
      * @param  array<int, mixed>  $lines
+     * @param  bool  $withStatedTax  count the tax the lines state: a saved credit memo can give back the tax of a line that came to nothing ({@see InvoiceCreditLines::chargedTaxes()})
      */
-    public static function validatePositiveTotal(Validator $validator, array $lines): void
+    public static function validatePositiveTotal(Validator $validator, array $lines, bool $withStatedTax = false): void
     {
         // A malformed line already has a precise field error; don't stack a
         // misleading total error on top of it.
@@ -58,7 +60,11 @@ final class CreditMemoLineRules
             return;
         }
 
-        if (InvoiceLineRules::subtotalCents($lines) <= 0) {
+        $statedTax = $withStatedTax
+            ? array_sum(array_map(fn (mixed $line): int => is_array($line) ? (int) ($line['tax_override_cents'] ?? 0) + (int) ($line['secondary_tax_override_cents'] ?? 0) : 0, $lines))
+            : 0;
+
+        if (InvoiceLineRules::subtotalCents($lines) + $statedTax <= 0) {
             $validator->errors()->add('lines', 'The credit memo total must be greater than zero.');
         }
     }

@@ -354,18 +354,20 @@ class InvoicePoster
         ]);
 
         // A document-level discount posts as its own debit to a "Sales Discounts"
-        // contra-revenue account, so gross income stays visible on the P&L.
+        // contra-revenue account, so gross income stays visible on the P&L. With
+        // prices that include tax, what it takes off before tax can be negative
+        // (see DocumentDiscount): then it is a credit.
         $discountForeign = (int) $invoice->document_discount_cents;
-        $discountHome = $discountForeign > 0 ? Currency::toHomeCents($discountForeign, $rate) : 0;
+        $discountHome = Currency::toHomeCents($discountForeign, $rate);
 
-        if ($discountForeign > 0) {
+        if ($discountForeign !== 0) {
             $entry->lines()->create([
                 'account_id' => $this->salesDiscountsAccount($invoice->company)->id,
-                'debit_cents' => $discountHome,
-                'credit_cents' => 0,
+                'debit_cents' => max(0, $discountHome),
+                'credit_cents' => max(0, -$discountHome),
                 'memo' => 'Sales discount',
                 'line_order' => $order++,
-                ...Currency::lineMemo($currency, $rate, $discountForeign, 0),
+                ...Currency::lineMemo($currency, $rate, max(0, $discountForeign), max(0, -$discountForeign)),
             ]);
         }
 
@@ -385,7 +387,7 @@ class InvoicePoster
             $legs[] = ['account_id' => $payableAccountId, 'class_id' => null, 'location_id' => null, 'foreign' => $foreignCents, 'home' => Currency::toHomeCents($foreignCents, $rate), 'memo' => 'Sales tax'];
         }
 
-        // Credits must balance the AR debit plus the discount debit.
+        // Credits must balance the AR debit plus the discount.
         $this->applyRoundingPlug($legs, $arHome + $discountHome);
 
         foreach ($legs as $leg) {

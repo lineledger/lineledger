@@ -1596,7 +1596,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                         <td class="px-2 py-2 text-right font-mono" data-test="invoice-subtotal">{{ number_format($this->totals['subtotal'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
-                    @if ($fieldVisibility['document_discount'] || $this->totals['discount'] > 0)
+                    @if ($fieldVisibility['document_discount'] || $this->totals['discount'] !== 0)
                         <tr>
                             <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-medium">
                                 <span class="inline-flex items-center justify-end gap-2">
@@ -1605,7 +1605,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                                     <span>%</span>
                                 </span>
                             </td>
-                            <td class="px-2 py-2 text-right font-mono" data-test="invoice-document-discount">@if ($this->totals['discount'] > 0)({{ number_format($this->totals['discount'] / 100, 2) }})@else{{ number_format(0, 2) }}@endif</td>
+                            <td class="px-2 py-2 text-right font-mono" data-test="invoice-document-discount">{{ DocumentDiscount::shown($this->totals['discount']) }}</td>
                             <td></td>
                         </tr>
                     @endif
@@ -1649,8 +1649,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                     <span class="font-medium">{{ __('Document discount %') }}</span>
                     <flux:input wire:model.live="document_discount_pct" class="w-24 text-right" placeholder="0" />
                 </div>
-                @if ($this->totals['discount'] > 0)
-                    <div class="flex justify-between"><span class="font-medium">{{ __('Discount') }}</span><span class="font-mono">({{ number_format($this->totals['discount'] / 100, 2) }})</span></div>
+                @if ($this->totals['discount'] !== 0)
+                    <div class="flex justify-between"><span class="font-medium">{{ __('Discount') }}</span><span class="font-mono">{{ DocumentDiscount::shown($this->totals['discount']) }}</span></div>
                 @endif
                 @forelse ($this->taxBreakdown as $taxRow)
                     <div class="flex justify-between"><span class="font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</span><span class="font-mono">{{ number_format($taxRow['tax_cents'] / 100, 2) }}</span></div>

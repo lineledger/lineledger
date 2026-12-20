@@ -16,6 +16,7 @@ use App\Services\Posting\SalesReceiptRefunds;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
 use App\Support\Accounting\KeptLineAmounts;
+use App\Support\Sales\InvoiceCreditLines;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
@@ -68,7 +69,7 @@ final class SaveCreditMemo
 
     /**
      * @param  array<string, mixed>  $data
-     * @param  ?Model  $madeFrom  the document a new one is made from, whose line amounts it keeps ({@see KeptLineAmounts})
+     * @param  ?Model  $madeFrom  the document a new one is made from, whose line amounts and charged taxes it keeps ({@see KeptLineAmounts}, {@see InvoiceCreditLines})
      *
      * @throws PostingValidationException
      * @throws ValidationException an edit its refunds don't allow
@@ -125,6 +126,7 @@ final class SaveCreditMemo
             // Read before the header and the lines they depend on are rewritten.
             $kept = KeptLineAmounts::of($existing ?? $madeFrom);
             $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
+            $chargedTaxes = InvoiceCreditLines::chargedTaxes($existing ?? $madeFrom, $pricesIncludeTax);
             $header['prices_include_tax'] = $pricesIncludeTax;
 
             if ($existing) {
@@ -147,7 +149,7 @@ final class SaveCreditMemo
                 $memo->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax, kept: $kept) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax, kept: $kept, chargedTaxes: $chargedTaxes) as $row) {
                 $memo->lines()->create($row);
             }
 

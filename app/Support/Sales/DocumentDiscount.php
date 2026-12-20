@@ -25,7 +25,10 @@ use App\Services\Posting\TaxCalculator;
  *    Sales Discounts, and what is left is what the tax was charged on.
  * Where prices include tax the percentage comes off the prices shown, and the amount
  * stored is the part of that which isn't tax (a 113.00 line with 13% HST and 10% off:
- * subtotal 100.00, discount 10.00, tax 11.70, total 101.70).
+ * subtotal 100.00, discount 10.00, tax 11.70, total 101.70). That part is negative
+ * where the tax falls by more than the whole discount: a large line without tax takes
+ * its share the other way (1,000.00 with 20% VAT in it and -900.00 without any, 10% off:
+ * the customer pays 10.00 less, the VAT is 16.67 less, so the discount stored is -6.67).
  *
  * Invoices saved before 1.6.0 charged tax on the price before the discount. They may
  * have been sent, paid and filed, so they keep that ($reducesTax false, the invoice's
@@ -66,7 +69,7 @@ final readonly class DocumentDiscount
     /** A discounted invoice whose tax was worked out before its discount. */
     public static function isOldWay(Invoice $invoice): bool
     {
-        return (int) $invoice->document_discount_cents > 0 && ! $invoice->document_discount_reduces_tax;
+        return (int) $invoice->document_discount_cents !== 0 && ! $invoice->document_discount_reduces_tax;
     }
 
     private static function sameDiscount(Invoice $existing, ?string $percent, int $amountCents): bool
@@ -135,7 +138,7 @@ final readonly class DocumentDiscount
 
     /**
      * The invoice's document_discount_cents, from its lines' totals once taxAfter()
-     * has run.
+     * has run. Below zero where the tax falls by more than the discount (see above).
      *
      * @param  int  $subtotalCents  the lines' amounts before tax
      * @param  int  $taxCents  their taxes
@@ -151,7 +154,18 @@ final readonly class DocumentDiscount
 
         // The prices less the discount are what the customer pays, tax included.
         // What the discount took off the net is the rest.
-        return $this->reducesTax ? max(0, $subtotalCents + $taxCents - ($totalCents - $off)) : $off;
+        return $this->reducesTax ? $subtotalCents + $taxCents - ($totalCents - $off) : $off;
+    }
+
+    /**
+     * A stored discount as the screens show it: in brackets, because it comes off the
+     * subtotal, and plain where it adds to it.
+     */
+    public static function shown(int $cents): string
+    {
+        $amount = number_format(abs($cents) / 100, 2);
+
+        return $cents > 0 ? "({$amount})" : $amount;
     }
 
     /**

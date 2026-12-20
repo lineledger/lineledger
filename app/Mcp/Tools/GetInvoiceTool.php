@@ -250,8 +250,9 @@ class GetInvoiceTool extends Tool
 
         $out[] = '';
         $out[] = 'Subtotal: '.$money((int) $invoice->subtotal_cents);
-        if ((int) $invoice->document_discount_cents !== 0) {
-            $out[] = 'Discount: -'.$money((int) $invoice->document_discount_cents);
+        $discount = (int) $invoice->document_discount_cents;
+        if ($discount !== 0) {
+            $out[] = 'Discount: '.($discount > 0 ? '-' : '').$money(abs($discount));
         }
         $out[] = 'Tax: '.$money((int) $invoice->tax_cents);
         $out[] = 'Total: '.$money((int) $invoice->total_cents);

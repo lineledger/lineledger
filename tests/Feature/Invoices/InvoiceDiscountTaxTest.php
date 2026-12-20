@@ -1,20 +1,25 @@
 <?php
 
 use App\Actions\Accounting\EnableCompanyCurrency;
+use App\Actions\Sales\SaveFormStyle;
 use App\Actions\Sales\SaveInvoice;
+use App\Actions\Sales\SaveReceipt;
 use App\Enums\AccountSubtype;
 use App\Enums\Country;
+use App\Enums\InvoiceLayout;
 use App\Enums\InvoiceStatus;
 use App\Mcp\Tools\GetInvoiceTool;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
+use App\Models\CreditMemo;
 use App\Models\Invoice;
 use App\Models\TaxCode;
 use App\Services\Currency\ExchangeRateProvider;
 use App\Services\Currency\Providers\NullExchangeRateProvider;
 use App\Services\Posting\InvoicePoster;
+use App\Services\Posting\ReceiptPoster;
 use App\Services\Reporting\InvoicePdfRenderer;
 use App\Services\Tax\TaxReturnCalculator;
 use App\Services\Tax\VatReturnCalculator;
@@ -233,6 +238,72 @@ it('reports the same sale in VAT boxes 1 and 6', function () {
     expect([$boxes->box1, $boxes->box6])->toBe([36000, 180000]);
 });
 
+it('takes off the whole percentage where a line without VAT outweighs the net of the others', function (array $prices, array $totals, array $discountLeg, int $box6) {
+    discountTaxCompany(Country::UnitedKingdom, 'ENG');
+    $vat = discountTaxRate('VAT');
+    $invoice = discountTaxInvoice([
+        ['unit_price_cents' => $prices[0], 'tax_code_id' => $vat->id],
+        ['unit_price_cents' => $prices[1]],
+    ], ['prices_include_tax' => true]);
+    app(InvoicePoster::class)->post($invoice);
+
+    $legs = $invoice->fresh()->journalEntry->lines()->where('memo', 'Sales discount')->get()->map(fn ($leg): array => [(int) $leg->debit_cents, (int) $leg->credit_cents])->all();
+
+    expect(discountTaxTotals($invoice))->toBe($totals)
+        ->and($invoice->journalEntry->isBalanced())->toBeTrue()
+        ->and($legs)->toBe($discountLeg)
+        ->and(array_sum($invoice->fresh(['lines'])->taxedAmounts()))->toBe($totals[3] - $totals[2]);
+
+    $boxes = app(VatReturnCalculator::class)->forPeriod($vat->agency, CarbonImmutable::parse('2026-04-01'), CarbonImmutable::parse('2026-06-30'));
+    expect([$boxes->box1, $boxes->box6])->toBe([$totals[2], $box6]);
+
+    // Read and sent back over the API, or opened and saved again, it stays what it was.
+    $key = discountTaxApiKey();
+    app()->forgetInstance('current_company');
+    $read = $this->getJson("/api/v1/invoices/{$invoice->id}", $key)->assertOk()->assertJsonPath('data.document_discount_cents', $totals[1])->json('data');
+    $this->patchJson("/api/v1/invoices/{$invoice->id}", $read, $key)->assertOk();
+    app()->instance('current_company', $this->company);
+    expect(discountTaxTotals($invoice))->toBe($totals);
+
+    Livewire::test('pages::invoices.form', ['company' => $this->company, 'invoice' => $invoice->fresh()])
+        ->set('memo', 'Thank you')->call('postInvoice')->assertHasNoErrors();
+    expect(discountTaxTotals($invoice))->toBe($totals);
+})->with([
+    // 100.00 less 10% is 90.00. The VAT falls by 16.67, so what is not VAT goes up by 6.67.
+    'the part that is not VAT is negative' => [[100000, -90000], [-6667, -667, 15000, 9000], [[0, 667]], 75000],
+    // 166.70 less 10% is 150.03, all of it VAT.
+    'the part that is not VAT is nothing' => [[100000, -83330], [3, 0, 15000, 15003], [], 75000],
+]);
+
+it('shows a discount that raises the amount before VAT without a minus sign', function () {
+    discountTaxCompany(Country::UnitedKingdom, 'ENG');
+    $invoice = discountTaxInvoice([
+        ['unit_price_cents' => 100000, 'tax_code_id' => discountTaxRate('VAT')->id],
+        ['unit_price_cents' => -90000],
+    ], ['prices_include_tax' => true]);
+    app(InvoicePoster::class)->post($invoice);
+    $invoice = $invoice->fresh(['lines']);
+    bindMcpTenant($this->company);
+
+    $form = Livewire::test('pages::invoices.form', ['company' => $this->company, 'invoice' => $invoice]);
+    expect($form->get('totals'))->toMatchArray(['subtotal' => -6667, 'discount' => -667, 'tax' => 15000, 'total' => 9000]);
+
+    $rows = [
+        'form' => $form->html(),
+        'page' => $this->get(route('invoices.show', ['company' => $this->company, 'invoice' => $invoice]))->assertOk()->getContent(),
+        'portal' => Livewire::actingAs($this->customer, 'customer')->test('pages::portal.invoice', ['company' => $this->company, 'invoice' => $invoice])->html(),
+        'print' => app(InvoicePdfRenderer::class)->html($this->company, $invoice),
+        'assistant' => (string) (new GetInvoiceTool)->handle(new Request(['invoice' => (string) $invoice->id]))->content(),
+    ];
+    app(SaveFormStyle::class)->handle(['name' => 'Airy', 'layout' => InvoiceLayout::Airy, 'is_default' => true, 'is_active' => true]);
+    $rows['airy print'] = app(InvoicePdfRenderer::class)->html($this->company, $invoice->fresh(['lines']));
+
+    foreach ($rows as $where => $html) {
+        $text = (string) preg_replace('/\s+/', ' ', strip_tags($html));
+        expect(preg_match('/Discount:? ?(?:%|\$|£)* ?6\.67/i', $text))->toBe(1, "{$where}: ".(preg_match('/.{30}6\.67.{10}/', $text, $found) ? $found[0] : 'no 6.67'));
+    }
+});
+
 // ---- the form ------------------------------------------------------------------
 
 it('shows on the form, while it is typed, exactly what is saved, printed and returned by the API', function (bool $inclusive) {
@@ -382,6 +453,46 @@ it('moves an older invoice to the new tax when the form asks for it', function (
 
     Livewire::test('pages::invoices.form', ['company' => $this->company, 'invoice' => $invoice->fresh()])
         ->assertDontSee(__('Work out tax after the discount'));
+});
+
+it('gives the tax on the discount back with a credit memo where a paid invoice can\'t move', function () {
+    $hst = discountTaxRate('HST-ON');
+    $invoice = discountTaxOldInvoice([['unit_price_cents' => 100000, 'tax_code_id' => $hst->id]]);
+    $receipt = app(SaveReceipt::class)->handle([
+        'contact_id' => $this->customer->id,
+        'receipt_date' => '2026-05-20',
+        'deposit_to_account_id' => Account::query()->where('subtype', AccountSubtype::Bank->value)->firstOrFail()->id,
+        'amount_cents' => 103000,
+        'applications' => [['invoice_id' => $invoice->id, 'amount_cents' => 103000]],
+    ]);
+    app(ReceiptPoster::class)->post($receipt);
+
+    Livewire::test('pages::invoices.form', ['company' => $this->company, 'invoice' => $invoice->fresh()])
+        ->set('document_discount_reduces_tax', true)
+        ->call('postInvoice')
+        ->assertHasErrors();
+    expect(discountTaxTotals($invoice))->toBe([100000, 10000, 13000, 103000]);
+
+    // As the customers page of the docs says: the discount with the tax, less the discount without it.
+    Livewire::test('pages::credit-memos.form', ['company' => $this->company])
+        ->set('contact_id', $this->customer->id)
+        ->set('lines.0.account_id', $this->income->id)
+        ->set('lines.0.quantity', '1')
+        ->set('lines.0.unit_price', '100.00')
+        ->set('lines.0.tax_code_ids', [$hst->id])
+        ->call('addLine')
+        ->set('lines.1.account_id', $this->income->id)
+        ->set('lines.1.quantity', '-1')
+        ->set('lines.1.unit_price', '100.00')
+        ->set('lines.1.tax_code_ids', [])
+        ->call('postCreditMemo')
+        ->assertHasNoErrors();
+
+    $memo = CreditMemo::query()->sole();
+    $hstOwed = (int) DB::table('journal_lines')->where('account_id', $hst->agency->payable_account_id)->sum(DB::raw('credit_cents - debit_cents'));
+
+    expect([$memo->subtotal_cents, $memo->tax_cents, $memo->total_cents])->toBe([0, 1300, 1300])
+        ->and($hstOwed)->toBe(11700);
 });
 
 it('moves an older invoice by itself when its discount changes', function (string $pct, array $totals) {

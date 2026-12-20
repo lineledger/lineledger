@@ -252,13 +252,14 @@ class Invoice extends Model
         $this->loadMissing('lines');
         $inclusive = (bool) $this->prices_include_tax;
 
-        // What was taken off the prices: where they include tax, their sum less the total.
+        // What was taken off the prices: where they include tax, their sum less the total
+        // (the discount stored is the part of that which isn't tax, and can be zero or less).
         $off = $inclusive
             ? (int) $this->lines->sum('line_total_cents') - (int) $this->total_cents
             : (int) $this->document_discount_cents;
 
         return DocumentDiscount::share(
-            (int) $this->document_discount_cents > 0 ? $off : 0,
+            $off,
             $this->lines->map(fn (InvoiceLine $line): int => (int) ($inclusive ? $line->line_total_cents : $line->line_subtotal_cents))->values()->all(),
         );
     }

@@ -2371,7 +2371,8 @@ three fields. Sales orders, and everything on the purchase side, are unchanged.
   the gross amounts, and so does an invoice's `document_discount_pct`: the tax is taken
   out of what is left, and `document_discount_cents` is the part of the discount that
   isn't tax (10% off 113.00 with 13% tax in it: subtotal 100.00, discount 10.00, tax
-  11.70, total 101.70). What is stored
+  11.70, total 101.70). It is negative when the tax falls by more than the whole discount,
+  as it can where a large line without tax has a negative price. What is stored
   and posted is what it always was: `line_subtotal_cents` is the net, and
   `line_tax_cents` and `secondary_tax_cents` the tax. Reports and tax returns read
   those, so they need nothing new. `amount_cents` is the gross amount, and the printed

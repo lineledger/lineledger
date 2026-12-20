@@ -2,6 +2,7 @@
 
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Support\Sales\DocumentDiscount;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -80,7 +81,7 @@ new #[Layout('layouts.portal')] #[Title('Invoice')] class extends Component
                 @if ((int) $invoice->document_discount_cents !== 0)
                     <tr data-test="portal-invoice-discount">
                         <td colspan="3" class="px-4 py-2 text-right text-muted-foreground">{{ __('Discount') }}</td>
-                        <td class="px-4 py-2 text-right font-mono">({{ number_format($invoice->document_discount_cents / 100, 2) }})</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ DocumentDiscount::shown((int) $invoice->document_discount_cents) }}</td>
                     </tr>
                 @endif
                 <tr>

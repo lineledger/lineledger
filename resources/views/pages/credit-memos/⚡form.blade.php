@@ -219,10 +219,10 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
         // The credit is in the invoice's own terms: prices that include tax
         // stay that way, and each line keeps the tax codes (or none), the
         // amount discount and the tax the invoice stated for it, so a line
-        // credited unchanged comes to exactly what was invoiced, its share of
-        // a discount on the whole invoice taken off (InvoiceCreditLines). A
-        // line this form can't reproduce (one with a markup) no longer matches
-        // its tax_basis and is worked out.
+        // credited unchanged comes to exactly what was invoiced: its share of
+        // a discount on the whole invoice is taken off, and a line with a
+        // markup, which this form has no column for, comes as a quantity of 1
+        // at what it came to (InvoiceCreditLines).
         $this->prices_include_tax = (bool) $invoice->prices_include_tax;
         $this->source_invoice_id = $invoice->id;
 

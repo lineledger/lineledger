@@ -55,7 +55,7 @@ class UpdateInvoiceRequest extends FormRequest
             // A discount on the whole invoice, off the lines' subtotal. A
             // percentage, like a line's (see SalesLineRules::validatePercentages()).
             'document_discount_pct' => ['nullable', 'numeric', 'between:0,100', 'decimal:0,4'],
-            'document_discount_cents' => ['nullable', 'integer', 'min:0', 'max:'.SalesLineRules::MAX_ADJUSTMENT_CENTS],
+            'document_discount_cents' => SalesLineRules::documentDiscountCents((bool) ($this->input('prices_include_tax') ?? $this->route('invoice')?->prices_include_tax)),
             // True works the tax out after that discount on an invoice from
             // before 1.6.0, which charged it before (see DocumentDiscount).
             'document_discount_reduces_tax' => ['nullable', 'boolean'],
