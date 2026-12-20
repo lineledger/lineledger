@@ -3,8 +3,11 @@
 namespace App\Services\Posting;
 
 use App\Enums\AccountSubtype;
+use App\Enums\AuditAction;
+use App\Enums\BillPaymentStatus;
 use App\Enums\BillStatus;
 use App\Enums\InvoiceStatus;
+use App\Enums\ReceiptStatus;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
@@ -18,6 +21,7 @@ use App\Services\Currency\ExchangeRateService;
 use App\Support\Currency;
 use Carbon\CarbonImmutable;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use stdClass;
@@ -258,8 +262,11 @@ class CurrencyRevaluationService
         $unknown = $zero->reject(fn (stdClass $part): bool => $this->foreignAmountsKnown($account, $part));
         $settled = $clearsSettled ? $zero->diffKeys($unknown) : $zero->take(0);
 
-        $withOpenDocuments = $this->contactsWithOpenDocuments($account, $settled->pluck('contact_id')->filter()->all(), $asOf);
-        $settled = $settled->reject(fn (stdClass $part): bool => $part->contact_id !== null && in_array((int) $part->contact_id, $withOpenDocuments, true));
+        // Nor is a customer or vendor settled who only came to be later.
+        if ($settled->isNotEmpty() && $this->isControlAccount($account)) {
+            $open = [...$this->contactsOwingAsOf($account, $settled->pluck('contact_id')->filter()->all(), $asOf), ...$this->contactsWithLaterReversals($account, $asOf)];
+            $settled = $settled->reject(fn (stdClass $part): bool => in_array((int) $part->contact_id, $open, true));
+        }
 
         $home = (int) $parts->sum('home_cents') - (int) $settled->sum('home_cents');
 
@@ -284,12 +291,16 @@ class CurrencyRevaluationService
      * on a receivable or payable and in one row on a bank or card account:
      * foreign cents, home cents, and how much of the home cents sits on lines
      * with no foreign amount (a revaluation's own lines have none by design, so
-     * they don't count).
+     * they don't count), in all and on documents and imported entries alone. A
+     * void's reversal counts as what it reverses.
      *
      * @return Collection<int, stdClass>
      */
     private function partsAsOf(Account $account, CarbonImmutable $asOf): Collection
     {
+        $source = "COALESCE(je.source_type, reversed.source_type, '')";
+        $homeOnly = "jl.foreign_debit_cents = 0 AND jl.foreign_credit_cents = 0 AND {$source} <> ?";
+
         $query = DB::table('journal_lines as jl')
             ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
             ->leftJoin('journal_entries as reversed', 'reversed.id', '=', 'je.reverses_entry_id')
@@ -298,8 +309,8 @@ class CurrencyRevaluationService
             ->where('jl.entry_date', '<=', $asOf->toDateString())
             ->selectRaw('COALESCE(SUM(jl.foreign_debit_cents - jl.foreign_credit_cents), 0) as foreign_cents')
             ->selectRaw('COALESCE(SUM(jl.debit_cents - jl.credit_cents), 0) as home_cents')
-            ->selectRaw("COALESCE(SUM(CASE WHEN jl.foreign_debit_cents = 0 AND jl.foreign_credit_cents = 0 AND COALESCE(je.source_type, '') <> ? AND COALESCE(reversed.source_type, '') <> ?"
-                .' THEN jl.debit_cents - jl.credit_cents ELSE 0 END), 0) as home_only_cents', [CurrencyRevaluation::class, CurrencyRevaluation::class]);
+            ->selectRaw("COALESCE(SUM(CASE WHEN {$homeOnly} THEN jl.debit_cents - jl.credit_cents ELSE 0 END), 0) as home_only_cents", [CurrencyRevaluation::class])
+            ->selectRaw("COALESCE(SUM(CASE WHEN {$homeOnly} AND {$source} <> '' THEN jl.debit_cents - jl.credit_cents ELSE 0 END), 0) as documents_home_only_cents", [CurrencyRevaluation::class]);
 
         return $this->isControlAccount($account)
             ? $query->addSelect('jl.contact_id')->groupBy('jl.contact_id')->orderBy('jl.contact_id')->get()
@@ -308,9 +319,10 @@ class CurrencyRevaluationService
 
     /**
      * Whether a balance at zero in its currency really is zero, rather than
-     * missing a foreign amount. Entries made before foreign amounts were kept
-     * hold a home amount only, which could be a real balance in the foreign
-     * currency that nobody recorded. On a receivable or payable it may also have
+     * missing a foreign amount. A line with a home amount only, such as a
+     * home-currency cheque coded to the payable or an entry made before foreign
+     * amounts were kept, could be a real balance in the foreign currency that
+     * nobody recorded. A manual entry on a receivable or payable may also have
      * been a correction, the old way to clear what settled lines left: one that
      * took away part of it, and no more, doesn't stand in the way.
      */
@@ -320,35 +332,94 @@ class CurrencyRevaluationService
         $settled = (int) $part->home_cents - $homeOnly;
 
         return $homeOnly === 0 || ($this->isControlAccount($account)
+            && (int) $part->documents_home_only_cents === 0
             && ($homeOnly < 0) !== ($settled < 0)
             && abs($homeOnly) < abs($settled));
     }
 
     /**
-     * Which of these customers or vendors still have an open invoice or bill
-     * dated by then. At zero, they have credit waiting to be applied to it, and
-     * applying it books the exchange difference: until then it is an estimate.
+     * Which of these customers or vendors had an invoice or bill still to settle
+     * at the end of the day, though their balance was zero: they had credit
+     * waiting to be applied to it, and applying one to the other, or to
+     * something else, books the exchange difference. Until then it is an
+     * estimate.
+     *
+     * A document's status is today's, so one that is settled now counts too if
+     * that came later: a payment dated after the day, or a balance closed
+     * against the ledger after it ("Close settled balance"), which has no date
+     * of its own but the audit trail's. One voided later is found in the ledger
+     * ({@see contactsWithLaterReversals()}).
      *
      * @param  array<int, int|string>  $contactIds
      * @return list<int>
      */
-    private function contactsWithOpenDocuments(Account $account, array $contactIds, CarbonImmutable $asOf): array
+    private function contactsOwingAsOf(Account $account, array $contactIds, CarbonImmutable $asOf): array
     {
-        if ($contactIds === []) {
-            return [];
-        }
+        $through = $asOf->toDateString();
+        $receivable = $this->subtype($account) === AccountSubtype::AccountsReceivable;
 
-        $documents = $this->subtype($account) === AccountSubtype::AccountsReceivable
-            ? Invoice::query()->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])->where('invoice_date', '<=', $asOf->toDateString())
-            : Bill::query()->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])->where('bill_date', '<=', $asOf->toDateString());
+        [$documents, $date, $open, $paid] = $receivable
+            ? [Invoice::query(), 'invoice_date', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value], InvoiceStatus::Paid->value]
+            : [Bill::query(), 'bill_date', [BillStatus::Posted->value, BillStatus::Partial->value], BillStatus::Paid->value];
+
+        $paidLater = $receivable
+            ? DB::table('receipt_applications as a')
+                ->join('customer_receipts as p', 'p.id', '=', 'a.customer_receipt_id')
+                ->where('p.status', ReceiptStatus::Posted->value)
+                ->where('p.receipt_date', '>', $through)
+                ->select('a.invoice_id')
+            : DB::table('bill_payment_applications as a')
+                ->join('bill_payments as p', 'p.id', '=', 'a.bill_payment_id')
+                ->where('p.status', BillPaymentStatus::Posted->value)
+                ->where('p.payment_date', '>', $through)
+                ->select('a.bill_id');
+
+        // Recorded in UTC; the day ends at midnight where the organization is.
+        $dayAfter = CarbonImmutable::parse($through, $account->company->timezone ?: 'UTC')->addDay()->utc();
+        $closedLater = DB::table('accounting_audit_logs')
+            ->where('company_id', $account->company_id)
+            ->where('recorded_at', '>=', $dayAfter->toDateTimeString())
+            ->where('action', $receivable ? AuditAction::InvoiceReconciled->value : AuditAction::BillReconciled->value)
+            ->where('auditable_type', $documents->getModel()->getMorphClass())
+            ->select('auditable_id');
 
         return $documents->withoutGlobalScope(CompanyScope::class)
             ->where('company_id', $account->company_id)
             ->whereIntegerInRaw('contact_id', $contactIds)
+            ->where($date, '<=', $through)
+            ->where(fn (Builder $query) => $query
+                ->whereIn('status', $open)
+                ->orWhere(fn (Builder $query) => $query->where('status', $paid)->where(fn (Builder $query) => $query
+                    ->whereIn('id', $paidLater->where('p.company_id', $account->company_id)->whereNull('p.deleted_at'))
+                    ->orWhereIn('id', $closedLater))))
             ->distinct()
             ->pluck('contact_id')
             ->map(fn ($id): int => (int) $id)
             ->all();
+    }
+
+    /**
+     * Which customers or vendors had an entry on the account by the day that was
+     * voided or reversed after it, whatever posted it. The reversal brings the
+     * entry back at its own rate, so a zero balance was not the end of it. Lines
+     * with no contact count as contact 0.
+     *
+     * @return list<int>
+     */
+    private function contactsWithLaterReversals(Account $account, CarbonImmutable $asOf): array
+    {
+        return array_values(DB::table('journal_lines as jl')
+            ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
+            ->join('journal_entries as reversal', 'reversal.id', '=', 'je.reversed_by_entry_id')
+            ->where('jl.account_id', $account->id)
+            ->where('jl.is_posted', true)
+            ->where('jl.entry_date', '<=', $asOf->toDateString())
+            ->where('reversal.is_posted', true)
+            ->where('reversal.entry_date', '>', $asOf->toDateString())
+            ->distinct()
+            ->pluck('jl.contact_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all());
     }
 
     private function isControlAccount(Account $account): bool

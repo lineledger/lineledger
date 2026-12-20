@@ -4,15 +4,24 @@ use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Actions\Accounting\RunHomeCurrencyAdjustment;
 use App\Actions\Accounting\SaveAccount;
 use App\Actions\Accounting\SaveJournalEntry;
+use App\Actions\Banking\SaveCheque;
+use App\Actions\Purchasing\SaveBillPayment;
 use App\Actions\Sales\SaveReceipt;
 use App\Enums\AccountSubtype;
 use App\Models\Account;
+use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CurrencyRevaluation;
+use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\BillPoster;
+use App\Services\Posting\BillReconciler;
+use App\Services\Posting\ChequePoster;
 use App\Services\Posting\InvoicePoster;
+use App\Services\Posting\InvoiceReconciler;
 use App\Services\Posting\JournalPoster;
 use App\Services\Posting\ReceiptPoster;
 use Carbon\CarbonImmutable;
@@ -62,6 +71,40 @@ beforeEach(function () {
         $entry->lines()->create(['account_id' => $this->accounts[$account]->id, 'contact_id' => $contact?->id, 'debit_cents' => max($home, 0), 'credit_cents' => max(-$home, 0), 'line_order' => 0]);
         $entry->lines()->create(['account_id' => $this->equity->id, 'debit_cents' => max(-$home, 0), 'credit_cents' => max($home, 0), 'line_order' => 1]);
         app(JournalPoster::class)->post($entry);
+    };
+
+    // An invoice to Alice or a bill from her, USD 1,000 at 1.35.
+    $this->document = function (string $kind, string $date = '2026-03-05'): Invoice|Bill {
+        $common = ['contact_id' => $this->alice->id, 'due_date' => '2026-03-31', 'currency_code' => 'USD', 'fx_rate' => '1.35'];
+        $document = $kind === 'AR'
+            ? Invoice::create([...$common, 'invoice_no' => 'INV-1', 'invoice_date' => $date])
+            : Bill::create([...$common, 'bill_type' => 'vendor', 'bill_no' => 'BILL-1', 'bill_date' => $date]);
+        $document->lines()->create([
+            'account_id' => Account::query()->where('subtype', $kind === 'AR' ? AccountSubtype::Income->value : AccountSubtype::Expense->value)->orderBy('code')->value('id'),
+            'description' => 'Goods', 'quantity' => '1', 'unit_price_cents' => 100_000,
+            'line_subtotal_cents' => 100_000, 'line_tax_cents' => 0, 'line_total_cents' => 100_000, 'line_order' => 0,
+        ]);
+        app($kind === 'AR' ? InvoicePoster::class : BillPoster::class)->post($document);
+
+        return $document->fresh();
+    };
+
+    // USD 1,000 from Alice, left on account or applied to an invoice.
+    $this->receive = function (string $date, string $rate, ?Invoice $invoice = null, ?CustomerReceipt $receipt = null): CustomerReceipt {
+        $saved = app(SaveReceipt::class)->handle([
+            'contact_id' => $this->alice->id, 'receipt_date' => $date, 'amount_cents' => 100_000, 'fx_rate' => $rate, 'deposit_to_account_id' => $this->accounts['USD bank']->id,
+            'applications' => $invoice === null ? [] : [['invoice_id' => $invoice->id, 'amount_cents' => 100_000]],
+        ], $receipt?->fresh());
+        $receipt === null ? app(ReceiptPoster::class)->post($saved) : app(ReceiptPoster::class)->repost($saved);
+
+        return $saved->fresh();
+    };
+
+    $this->pay = function (string $date, string $rate, Bill $bill): void {
+        app(BillPaymentPoster::class)->post(app(SaveBillPayment::class)->handle([
+            'contact_id' => $this->alice->id, 'payment_type' => 'vendor', 'payment_date' => $date, 'amount_cents' => 100_000, 'fx_rate' => $rate,
+            'paid_from_account_id' => $this->accounts['USD bank']->id, 'applications' => [['bill_id' => $bill->id, 'amount_cents' => 100_000]],
+        ]));
     };
 
     $this->revalue = fn (string $date, array $rates = []): ?CurrencyRevaluation => app(RunHomeCurrencyAdjustment::class)->handle($this->company, CarbonImmutable::parse($date), $rates);
@@ -163,23 +206,8 @@ it('clears what a home-only correction left of a settled customer, but not on a 
 });
 
 it('treats a customer whose credit is still to be applied to an invoice as open', function () {
-    $income = Account::query()->where('subtype', AccountSubtype::Income->value)->firstOrFail();
-    $invoice = Invoice::create([
-        'contact_id' => $this->alice->id, 'invoice_no' => 'INV-1', 'invoice_date' => '2026-03-05', 'due_date' => '2026-03-31',
-        'currency_code' => 'USD', 'fx_rate' => '1.35',
-    ]);
-    $invoice->lines()->create([
-        'account_id' => $income->id, 'description' => 'Sale', 'quantity' => '1', 'unit_price_cents' => 100_000,
-        'line_subtotal_cents' => 100_000, 'line_tax_cents' => 0, 'line_total_cents' => 100_000, 'line_order' => 0,
-    ]);
-    app(InvoicePoster::class)->post($invoice);
-
-    $payment = fn (array $applications): array => [
-        'contact_id' => $this->alice->id, 'receipt_date' => '2026-03-10', 'amount_cents' => 100_000, 'fx_rate' => '1.30',
-        'deposit_to_account_id' => $this->accounts['USD bank']->id, 'applications' => $applications,
-    ];
-    $receipt = app(SaveReceipt::class)->handle($payment([]));
-    app(ReceiptPoster::class)->post($receipt);
+    $invoice = ($this->document)('AR');
+    $receipt = ($this->receive)('2026-03-10', '1.30');
 
     ($this->revalue)('2026-03-31', ['USD' => '1.30']);
 
@@ -188,12 +216,102 @@ it('treats a customer whose credit is still to be applied to an invoice as open'
         ->and(($this->home)($this->exchange, '2026-12-31'))->toBe(0);
 
     // Applied in April, the payment realizes the difference once.
-    $saved = app(SaveReceipt::class)->handle($payment([['invoice_id' => $invoice->id, 'amount_cents' => 100_000]]), $receipt->fresh());
-    app(ReceiptPoster::class)->repost($saved);
+    ($this->receive)('2026-03-10', '1.30', $invoice, $receipt);
 
     expect(($this->home)($this->accounts['USD AR'], '2026-12-31'))->toBe(0)
         ->and(($this->home)($this->exchange, '2026-12-31'))->toBe(5_000)
         ->and(($this->home)($this->unrealized, '2026-12-31'))->toBe(0);
+});
+
+describe('an invoice or bill settled only after the date', function () {
+    // USD 1,000 owing at 1.35 and an unapplied payment of USD 1,000 at 1.30, both in March.
+    beforeEach(function () {
+        $this->sign = fn (string $kind): int => $kind === 'AR' ? 1 : -1;
+        $this->owingWithCredit = function (string $kind): Invoice|Bill {
+            ($this->move)("USD {$kind}", -100_000 * ($this->sign)($kind), '1.30', $this->alice, '2026-03-10');
+
+            return ($this->document)($kind);
+        };
+    });
+
+    it('is an estimate on that date, and leaves the credit at its own rate', function (string $kind, string $how) {
+        $document = ($this->owingWithCredit)($kind);
+
+        match (true) {
+            $how === 'void' => app($kind === 'AR' ? InvoicePoster::class : BillPoster::class)->void($document, CarbonImmutable::parse('2026-04-05')),
+            $kind === 'AR' => ($this->receive)('2026-04-05', '1.35', $document),
+            default => ($this->pay)('2026-04-05', '1.35', $document),
+        };
+
+        ($this->revalue)('2026-03-31', ['USD' => '1.30']);
+
+        expect(($this->home)($this->accounts["USD {$kind}"], '2026-03-31'))->toBe(0)
+            ->and(($this->home)($this->unrealized, '2026-03-31'))->toBe(5_000 * ($this->sign)($kind))
+            ->and(($this->home)($this->exchange, '2026-12-31'))->toBe(0)
+            // Only the payment is left, at the rate it was made at.
+            ->and(($this->home)($this->accounts["USD {$kind}"], '2026-12-31'))->toBe(-130_000 * ($this->sign)($kind));
+    })->with(['AR', 'AP'])->with(['void', 'another payment']);
+
+    it('is cleared for good from the day its balance was closed against the ledger', function (string $kind) {
+        $document = ($this->owingWithCredit)($kind);
+        $this->travelTo('2026-04-05 12:00:00');
+        $closed = $kind === 'AR' ? app(InvoiceReconciler::class)->reconcileInvoice($document) : app(BillReconciler::class)->reconcileBill($document);
+        expect($closed)->toBe(100_000);
+
+        ($this->revalue)('2026-03-31', ['USD' => '1.30']);
+        expect(($this->home)($this->exchange, '2026-12-31'))->toBe(0)
+            ->and(($this->home)($this->accounts["USD {$kind}"], '2026-12-31'))->toBe(5_000 * ($this->sign)($kind));
+
+        ($this->revalue)('2026-04-30');
+        expect(($this->home)($this->exchange, '2026-12-31'))->toBe(5_000 * ($this->sign)($kind))
+            ->and(($this->home)($this->accounts["USD {$kind}"], '2026-12-31'))->toBe(0);
+    })->with(['AR', 'AP']);
+
+    it('goes by the day the balance was closed where the organization is', function () {
+        $this->company->update(['timezone' => 'America/Vancouver']);
+        $invoice = ($this->owingWithCredit)('AR');
+
+        // Still 31 March in Vancouver.
+        $this->travelTo(CarbonImmutable::parse('2026-04-01 05:00:00', 'UTC'));
+        app(InvoiceReconciler::class)->reconcileInvoice($invoice);
+        $this->company->refresh();
+        ($this->revalue)('2026-03-31');
+
+        expect(($this->home)($this->accounts['USD AR'], '2026-12-31'))->toBe(0)
+            ->and(($this->home)($this->exchange, '2026-12-31'))->toBe(5_000);
+    });
+
+    it('treats a credit voided after the date the same way', function () {
+        ($this->move)('USD AR', 100_000, '1.35', $this->alice);
+        ($this->move)('USD AR', -100_000, '1.30', $this->alice, '2026-03-10');
+        app(JournalPoster::class)->void(JournalEntry::query()->whereDate('entry_date', '2026-03-10')->sole(), CarbonImmutable::parse('2026-04-05'));
+
+        ($this->revalue)('2026-03-31', ['USD' => '1.30']);
+
+        expect(($this->home)($this->exchange, '2026-12-31'))->toBe(0)
+            ->and(($this->home)($this->accounts['USD AR'], '2026-12-31'))->toBe(135_000);
+    });
+});
+
+it('leaves an advance paid by a home-currency cheque alone, until the cheque is voided', function () {
+    ($this->move)('USD AP', -100_000, '1.35', $this->alice);
+    ($this->move)('USD AP', 100_000, '1.30', $this->alice, '2026-03-10');
+
+    $cheque = app(SaveCheque::class)->handle([
+        'bank_account_id' => Account::query()->where('subtype', AccountSubtype::Bank->value)->whereNull('currency_code')->orderBy('code')->value('id'),
+        'payee_contact_id' => $this->alice->id, 'cheque_date' => '2026-03-15', 'cheque_no' => '101',
+        'lines' => [['account_id' => $this->accounts['USD AP']->id, 'contact_id' => $this->alice->id, 'description' => 'Advance', 'amount_cents' => 3_000]],
+    ]);
+    app(ChequePoster::class)->post($cheque);
+
+    expect(($this->revalue)('2026-03-31'))->toBeNull()
+        ->and(($this->home)($this->accounts['USD AP'], '2026-03-31'))->toBe(-2_000);
+
+    app(ChequePoster::class)->void($cheque->fresh(), CarbonImmutable::parse('2026-04-05'));
+    ($this->revalue)('2026-04-30');
+
+    expect(($this->home)($this->accounts['USD AP'], '2026-12-31'))->toBe(0)
+        ->and(($this->home)($this->exchange, '2026-12-31'))->toBe(-5_000);
 });
 
 it('does not clear the same balance twice when an earlier date is run after a later one', function () {
