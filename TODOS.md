@@ -310,20 +310,6 @@ when the due date is 30 days out. Seed the UK payment terms on its invoices.
 
 ## Known issues found during the 1.1.0 docs audit
 
-### Template-based import steps can't read a Windows-1252 CSV
-
-**What:** The Items, Open invoices (template layout), Open bills, Inventory on hand, Fixed
-assets and Trial balance steps read the file byte for byte through `CsvParser`, which does no
-encoding conversion and does not strip a UTF-8 byte-order mark. Excel's plain "CSV" on
-Windows is Windows-1252, so accented names (Café, Montréal) arrive as invalid UTF-8; Excel's
-"CSV UTF-8" adds a BOM that hides the first column.
-
-**Why:** The QuickBooks-export readers (chart of accounts, contacts, open invoices in the QB
-layout) already convert Windows-1252; the template steps should behave the same. The docs
-currently tell users to export from Google Sheets or LibreOffice instead.
-
-**Effort:** S · **Priority:** P2 · **Depends on:** None
-
 ### A copied 2210 account gets the new organization's provincial agency
 
 **What:** When the setup wizard copies another organization's chart, `seedProvincialSalesTax()`

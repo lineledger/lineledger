@@ -82,8 +82,8 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
             <li>{{ __('Select Post adjustment.') }}</li>
         </ol>
 
-        <x-docs.callout type="warning" heading="{{ __('Import CSV on the Opening balances workspace') }}">
-            {{ __('The Opening balances workspace (Accounting → Opening balances, available to the organization’s owner) has an Inventory on hand card under Other opening data, with an Import CSV button and a three-column template — sku, qty_on_hand, and unit_cost. In this version that import cannot be completed: selecting Preview on a file with valid rows stops with an error instead of listing them, so the Import button never becomes available. Record opening stock with a stock adjustment as above instead.') }}
+        <x-docs.callout type="note" heading="{{ __('Import CSV on the Opening balances workspace') }}">
+            {{ __('The Opening balances workspace (Accounting → Opening balances, available to the organization’s owner) can do the same from a file: the Inventory on hand card under Other opening data has an Import CSV button and a three-column template — sku, qty_on_hand, and unit_cost. It posts one stock adjustment dated the As of date, so use the import or an adjustment of your own, not both.') }}
         </x-docs.callout>
 
         <flux:text>

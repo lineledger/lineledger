@@ -4,9 +4,12 @@ use App\Enums\CompanyRole;
 use App\Enums\DataMigrationMode;
 use App\Enums\DataMigrationStatus;
 use App\Models\Company;
+use App\Models\Contact;
 use App\Models\DataMigrationRun;
+use App\Models\Invoice;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -95,4 +98,70 @@ it('warns on the GL step when reconstruction is on but the chart was skipped', f
         ->assertSee('Import your chart of accounts first');
 
     app()->forgetInstance('current_company');
+});
+
+it('saves nothing when one row of the file has a problem', function () {
+    $company = ($this->ownedCompany)();
+    Contact::factory()->customer()->create(['company_id' => $company->id, 'display_name' => 'Acme Co']);
+
+    $csv = "customer_display_name,invoice_no,invoice_date,balance_remaining\n"
+        ."Acme Co,INV-1,2026-06-15,100.00\n"
+        ."Acme Co,INV-2,2026-06-15,1OO.00\n";
+
+    Livewire::test('pages::migration.import', ['company' => $company])
+        ->call('jumpTo', 7)
+        ->assertSet('stepKey', 'open_invoices')
+        ->set('upload', UploadedFile::fake()->createWithContent('invoices.csv', $csv))
+        ->call('commitUpload')
+        ->assertSet('previewErrors', [['row' => 3, 'message' => "Could not read balance_remaining '1OO.00' as a number."]])
+        ->assertSet('stepKey', 'open_invoices');
+
+    expect(Invoice::query()->count())->toBe(0);
+});
+
+it('shows how ambiguous dates were read before it commits them', function () {
+    $company = ($this->ownedCompany)();
+    Contact::factory()->customer()->create(['company_id' => $company->id, 'display_name' => 'Acme Co']);
+
+    $csv = fn (string $date): UploadedFile => UploadedFile::fake()->createWithContent('invoices.csv', "customer_display_name,invoice_no,invoice_date,balance_remaining\nAcme Co,INV-1,{$date},100.00\n");
+
+    $page = Livewire::test('pages::migration.import', ['company' => $company])
+        ->call('jumpTo', 7)
+        ->set('upload', $csv('05/06/2026'))
+        ->call('commitUpload')
+        ->assertSet('stepKey', 'open_invoices')
+        ->assertSee('Dates such as 05/06/2026 can be read two ways')
+        ->assertSee('May 6, 2026');
+
+    expect(Invoice::query()->count())->toBe(0);
+
+    // Another file starts over; the same one, now seen, goes in.
+    $page->set('upload', $csv('07/06/2026'))
+        ->assertSet('previewRows', null)
+        ->assertDontSee('can be read two ways')
+        ->call('commitUpload')
+        ->assertSee('Jul 6, 2026')
+        ->call('commitUpload')
+        ->assertSet('stepKey', 'open_bills');
+
+    expect(Invoice::query()->sole()->invoice_date->toDateString())->toBe('2026-07-06');
+});
+
+it('lists what the history import left out on the review step', function () {
+    $company = ($this->ownedCompany)();
+
+    $run = DataMigrationRun::withoutGlobalScopes()->create([
+        'company_id' => $company->id,
+        'status' => DataMigrationStatus::InProgress,
+        'mode' => DataMigrationMode::FullHistory,
+        'conversion_date' => CarbonImmutable::now(),
+        'current_step' => 1,
+        'step_results' => ['general_ledger' => ['status' => 'done', 'warnings' => [['row' => 12, 'message' => "Could not read '1OO.00' as an amount."]]]],
+        'started_at' => now(),
+    ]);
+
+    Livewire::test('pages::migration.import', ['company' => $company])
+        ->call('jumpTo', $run->lastStep())
+        ->assertSee('Check the imported history')
+        ->assertSee("Row 12: Could not read '1OO.00' as an amount.");
 });

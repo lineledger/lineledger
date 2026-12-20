@@ -66,3 +66,28 @@ it('imports a QuickBooks Open Invoices report, netting credits per customer', fu
     $ar->recomputeBalance();
     expect((int) $ar->balance_cents)->toBe(22500); // 150 + 75
 });
+
+it('reports an Open Balance it cannot read, and nets the oldest invoice first whatever order its dates are in', function () {
+    $csv = "\u{FEFF}\"\",\"Type\",\"Date\",\"Num\",\"Due Date\",\"Open Balance\"\n"
+        ."3000,,,,,\n"
+        .",Invoice,05/03/2024,INV-MAR,05/04/2024,\"1.000,00\"\n"
+        .",Invoice,04/05/2024,INV-MAY,04/06/2024,\"1.000,00\"\n"
+        .",Payment,25/05/2024,,,\"-1.000,00\"\n"
+        ."Total 3000,,,,,\n";
+
+    $path = tempnam(sys_get_temp_dir(), 'qboi').'.csv';
+    file_put_contents($path, $csv);
+
+    // Day first, as the payment on the 25th shows: March is paid, May is open.
+    $result = app(OpenInvoicesImporter::class)->preview($path, $this->ctx);
+
+    expect($result->errors)->toBe([])
+        ->and($result->warnings)->toBe([])
+        ->and($result->previewRows)->toHaveCount(1)
+        ->and($result->previewRows[0])->toMatchArray(['row' => 4, 'invoice_no' => 'INV-MAY', 'invoice_date' => 'May 4, 2024', 'balance' => '1,000.00']);
+
+    file_put_contents($path, str_replace('"-1.000,00"', '"-1.000,00 ??"', $csv));
+
+    expect(app(OpenInvoicesImporter::class)->preview($path, $this->ctx)->errors)
+        ->toBe([['row' => 5, 'message' => "Could not read balance_remaining '-1.000,00 ??' as a number."]]);
+});

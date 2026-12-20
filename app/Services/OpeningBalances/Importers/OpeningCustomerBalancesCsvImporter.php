@@ -80,13 +80,15 @@ class OpeningCustomerBalancesCsvImporter implements CompanyCsvImporter, HasOptio
             ->get()
             ->keyBy('display_name');
 
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['balance']));
+
         foreach ($rows as $i => $row) {
             $rowNum = $i + 2;
             $name = $row['customer_display_name'];
-            $balance = CsvParser::parseCents($row['balance']);
+            $balance = CsvParser::parseCents($row['balance'], $mark);
 
             if (! $name || $balance === null) {
-                $errors[] = ['row' => $rowNum, 'message' => 'customer_display_name and balance are required.'];
+                $errors[] = ['row' => $rowNum, 'message' => CsvParser::unreadable($row, ['balance' => $balance]) ?? 'customer_display_name and balance are required.'];
 
                 continue;
             }

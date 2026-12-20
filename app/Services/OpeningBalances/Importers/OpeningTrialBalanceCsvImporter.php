@@ -83,18 +83,28 @@ class OpeningTrialBalanceCsvImporter implements CompanyCsvImporter
             ->keyBy('code');
 
         $existing = $state->rows()->get()->keyBy('account_id');
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['debit', 'credit']));
 
         foreach ($rows as $i => $row) {
             $rowNum = $i + 2;
             $code = $row['account_code'];
-            $debit = CsvParser::parseCents($row['debit']) ?? 0;
-            $credit = CsvParser::parseCents($row['credit']) ?? 0;
+            $debit = CsvParser::parseCents($row['debit'], $mark);
+            $credit = CsvParser::parseCents($row['credit'], $mark);
 
             if (! $code) {
                 $errors[] = ['row' => $rowNum, 'message' => 'account_code is required.'];
 
                 continue;
             }
+
+            if (($unreadable = CsvParser::unreadable($row, ['debit' => $debit, 'credit' => $credit])) !== null) {
+                $errors[] = ['row' => $rowNum, 'message' => $unreadable];
+
+                continue;
+            }
+
+            $debit ??= 0;
+            $credit ??= 0;
 
             if ($debit === 0 && $credit === 0) {
                 // QuickBooks exports list every account; zero rows carry nothing.
@@ -146,8 +156,10 @@ class OpeningTrialBalanceCsvImporter implements CompanyCsvImporter
         }
 
         // Targets present in the workspace but absent from the file are removed —
-        // the import is a full replacement of the draft.
-        $removed = $existing->keys()->diff(array_keys($accepted));
+        // the import is a full replacement of the draft. An account whose row has an
+        // error is in the file; nothing is imported until that is fixed.
+        $refused = array_map(fn (array $error) => $accounts->get($rows[$error['row'] - 2]['account_code'])?->id, $errors);
+        $removed = $existing->keys()->diff(array_keys($accepted))->diff($refused);
 
         foreach ($removed as $accountId) {
             $account = $accounts->firstWhere('id', $accountId);

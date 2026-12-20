@@ -59,6 +59,12 @@
             </div>
         @endif
 
+        @foreach ($summary['warnings'] ?? [] as $warning)
+            <flux:callout variant="warning" icon="exclamation-triangle" data-test="import-warning">
+                <flux:callout.text>{{ $warning }}</flux:callout.text>
+            </flux:callout>
+        @endforeach
+
         @if ($previewRows !== null)
             <div data-test="import-preview">
                 <p class="mb-2 text-sm text-muted-foreground">

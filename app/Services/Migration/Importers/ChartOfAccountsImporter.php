@@ -358,11 +358,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
      */
     protected function normalizedRows(string $csvPath): array
     {
-        $handle = @fopen($csvPath, 'r');
-
-        if ($handle === false) {
-            throw new \RuntimeException("Cannot open CSV file at: {$csvPath}");
-        }
+        $handle = CsvParser::open($csvPath);
 
         try {
             $cols = null;
@@ -523,7 +519,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
         $map = [];
 
         foreach ($row as $i => $cell) {
-            $header = strtolower(trim($this->toUtf8((string) ($cell ?? ''))));
+            $header = strtolower(trim(CsvParser::toUtf8((string) ($cell ?? ''))));
 
             if ($header !== '' && ! isset($map[$header])) {
                 $map[$header] = $i;
@@ -544,20 +540,8 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
         }
 
         $value = $cells[$cols[$key]] ?? null;
-        $value = $value === null ? '' : trim($this->toUtf8((string) $value));
+        $value = $value === null ? '' : trim(CsvParser::toUtf8((string) $value));
 
         return $value === '' ? null : $value;
-    }
-
-    /**
-     * QuickBooks exports are usually Windows-1252; convert to UTF-8 and drop any BOM.
-     */
-    protected function toUtf8(string $value): string
-    {
-        if (! mb_check_encoding($value, 'UTF-8')) {
-            $value = mb_convert_encoding($value, 'UTF-8', 'Windows-1252');
-        }
-
-        return ltrim($value, "\u{FEFF}");
     }
 }

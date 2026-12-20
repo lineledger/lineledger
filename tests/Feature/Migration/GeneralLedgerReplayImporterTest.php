@@ -412,3 +412,74 @@ it('returns a bounded preview for a large file with file-wide aggregates', funct
         ->and(count($result->previewRows))->toBe(200)
         ->and($result->summary['date_min'])->toBe('2024-01-15');
 });
+
+it('reports a transaction with an amount it cannot read instead of posting it as zero', function () {
+    $csv = "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Invoice,2024-01-15,INV-1,,,{$this->ar->name},1OO.00,\n"
+        .",,,,,,{$this->income->name},,1OO.00\n"
+        ."2,Invoice,2024-01-16,INV-2,,,{$this->ar->name},200.00,\n"
+        .",,,,,,{$this->income->name},,200.00\n";
+
+    $result = app(GeneralLedgerReplayImporter::class)->commit(writeFile($csv), glContext($this));
+
+    expect($result->errors)->toBe([['row' => 1, 'message' => "Could not read '1OO.00' as an amount."]])
+        ->and($result->summary['committed'])->toBe(1)
+        ->and($result->summary['skipped_zero'])->toBe(0);
+});
+
+it('reads a history exported with day-first dates and decimal commas', function (string $format) {
+    $accounts = [$this->ar->name, $this->income->name];
+
+    $file = $format === 'csv'
+        ? writeFile("\u{FEFF}\"trans_no\",\"type\",\"date\",\"num\",\"name\",\"memo\",\"account\",\"debit\",\"credit\"\n"
+            ."1,Invoice,05/03/2024,INV-1,,,{$accounts[0]},\"1.250,00\",\n,,,,,,{$accounts[1]},,\"1.250,00\"\n"
+            ."2,Invoice,25/03/2024,INV-2,,,{$accounts[0]},\"99,50\",\n,,,,,,{$accounts[1]},,\"99,50\"\n")
+        : writeFile(implode("\n", array_map(fn (array $cells): string => implode("\t", $cells), [
+            ['!TRNS', 'TRNSID', 'TRNSTYPE', 'DATE', 'ACCNT', 'AMOUNT', 'DOCNUM'],
+            ['!SPL', 'SPLID', 'TRNSTYPE', 'DATE', 'ACCNT', 'AMOUNT', 'DOCNUM'],
+            ['!ENDTRNS'],
+            ['TRNS', '1', 'INVOICE', '05/03/2024', $accounts[0], '"1.250,00"', 'INV-1'],
+            ['SPL', '2', 'INVOICE', '05/03/2024', $accounts[1], '"-1.250,00"', 'INV-1'],
+            ['ENDTRNS'],
+            ['TRNS', '3', 'INVOICE', '25/03/2024', $accounts[0], '"99,50"', 'INV-2'],
+            ['SPL', '4', 'INVOICE', '25/03/2024', $accounts[1], '"-99,50"', 'INV-2'],
+            ['ENDTRNS'],
+        ]))."\n", 'iif');
+
+    $result = app(GeneralLedgerReplayImporter::class)->commit($file, glContext($this, ['sourceFormat' => $format]));
+
+    expect($result->errors)->toBe([])
+        ->and($result->warnings)->toBe([]);
+
+    $entries = JournalEntry::withoutGlobalScopes()->where('company_id', $this->company->id)->orderBy('id')->get();
+
+    expect($entries->map(fn (JournalEntry $entry): array => [$entry->entry_date->toDateString(), $entry->totalDebitsCents()])->all())
+        ->toBe([['2024-03-05', 125000], ['2024-03-25', 9950]]);
+})->with(['csv', 'iif']);
+
+it('settles day or month first by the other files, and says so when none does', function () {
+    $row = fn (string $no, string $date): string => "trans_no,type,date,num,name,memo,account,debit,credit\n{$no},Invoice,{$date},INV-{$no},,,{$this->ar->name},100.00,\n,,,,,,{$this->income->name},,100.00\n";
+    $january = writeFile($row('1', '05/01/2024'));
+    $february = writeFile($row('2', '25/02/2024'));
+
+    $alone = app(GeneralLedgerReplayImporter::class)->preview($january, glContext($this));
+
+    expect($alone->previewRows[0]['date'])->toBe('May 1, 2024')
+        ->and($alone->warnings)->toHaveCount(1)
+        ->and($alone->warnings[0])->toContain('05/01/2024');
+
+    $together = app(GeneralLedgerReplayImporter::class)->commit([$january, $february], glContext($this));
+
+    expect($together->warnings)->toBe([])
+        ->and($together->summary['date_min'])->toBe('2024-01-05')
+        ->and($together->summary['date_max'])->toBe('2024-02-25');
+});
+
+it('refuses a date that does not exist instead of rolling it into the next month', function () {
+    $csv = "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Invoice,2024-02-30,INV-1,,,{$this->ar->name},100.00,\n"
+        .",,,,,,{$this->income->name},,100.00\n";
+
+    expect(app(GeneralLedgerReplayImporter::class)->preview(writeFile($csv), glContext($this))->errors)
+        ->toBe([['row' => 1, 'message' => "Could not parse transaction date '2024-02-30'."]]);
+});

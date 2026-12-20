@@ -91,7 +91,7 @@ new #[Title('Documentation — Fixed assets')] class extends Component {}; ?>
             <li>{{ __('Open Accounting → Opening balances (the sidebar entry shows for Owners only) and check the As of date — the conversion date your balances carry over on, usually your last year-end in the old system.') }}</li>
             <li>{{ __('In the Other opening data card, find the Fixed assets tile and select Import CSV.') }}</li>
             <li>{{ __('Select Download template and fill it in. asset_no, name, asset_account_code, and acquired_date are required, and cost must be greater than zero. The rest are optional: category_name, accum_depreciation_account_code, depreciation_expense_account_code, in_service_date, salvage_value, useful_life_months, accumulated_depreciation_to_date, serial_number, location, and description. A row that carries accumulated depreciation must also name its accum_depreciation_account_code.') }}</li>
-            <li>{{ __('Choose the CSV file and select Preview. The dialog lists the rows it will create and flags any problems by row number; fix them in the file and preview again.') }}</li>
+            <li>{{ __('Choose the CSV file and select Preview. The dialog lists the rows it will create, with each acquired date written out, and flags any problems by row number; fix them in the file and preview again.') }}</li>
             <li>{{ __('Select Import.') }}</li>
         </ol>
 

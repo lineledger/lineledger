@@ -25,8 +25,12 @@ use RuntimeException;
  *   array{
  *     key: string, type: ?string, num: ?string, date: ?string,
  *     name: ?string, memo: ?string,
- *     lines: list<array{account: string, debit_cents: int, credit_cents: int, name: ?string, memo: ?string}>
+ *     lines: list<array{account: string, debit_cents: int, credit_cents: int, name: ?string, memo: ?string}>,
+ *     unreadable: list<string>
  *   }
+ *
+ * `unreadable` holds amounts that aren't numbers. They count as zero in the
+ * lines, so a block with any must not be posted.
  */
 class StreamingGeneralLedgerReader
 {
@@ -46,6 +50,49 @@ class StreamingGeneralLedgerReader
             self::FORMAT_IIF => $this->readIif($path),
             default => throw new RuntimeException("Unsupported source format '{$format}'."),
         };
+    }
+
+    /**
+     * The written values of some columns ('date', 'debit', …), top to bottom, for a
+     * caller that only wants to see how the file writes them and can stop early.
+     *
+     * @param  list<string>  $columns
+     * @return Generator<int, ?string>
+     */
+    public function values(string $path, string $format, array $columns): Generator
+    {
+        $handle = $this->open($path);
+
+        try {
+            if ($format === self::FORMAT_CSV) {
+                $cols = $this->findCsvColumns($handle);
+
+                while (($cells = fgetcsv($handle, escape: '')) !== false) {
+                    foreach ($columns as $column) {
+                        yield $this->csvValue($cells, $cols, $column);
+                    }
+                }
+
+                return;
+            }
+
+            $positions = [];
+
+            while (($line = fgets($handle)) !== false) {
+                $cells = $this->iifCells($line);
+
+                match ($cells[0] ?? null) {
+                    '!TRNS', '!SPL' => $positions[substr($cells[0], 1)] = $this->columnPositions($cells),
+                    default => null,
+                };
+
+                foreach (isset($positions[$cells[0] ?? '']) ? $columns : [] as $column) {
+                    yield $this->cell($cells, $positions[$cells[0]], strtoupper($column));
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
     }
 
     /**
@@ -104,26 +151,8 @@ class StreamingGeneralLedgerReader
         $handle = $this->open($path);
 
         try {
-            // QuickBooks prefixes exports with title rows (report name, basis, date range)
-            // before the real column header. Scan past them to the first row that looks
-            // like a header — i.e. names an Account column and a Debit/Credit or Amount column.
-            $cols = [];
-            while (($row = fgetcsv($handle, escape: '')) !== false) {
-                if ($row === [null] || $row === false) {
-                    continue;
-                }
-
-                $candidate = $this->csvColumnMap(array_map(fn ($h) => mb_strtolower(trim((string) $h)), $row));
-
-                if (isset($candidate['account']) && (isset($candidate['debit']) || isset($candidate['credit']) || isset($candidate['amount']))) {
-                    $cols = $candidate;
-                    break;
-                }
-            }
-
-            if ($cols === []) {
-                throw new RuntimeException('Could not find a column header row. Export the QuickBooks "Journal" report to CSV — it has Account and Debit/Credit columns. (The General Ledger report is organised by account and cannot be imported directly.)');
-            }
+            $cols = $this->findCsvColumns($handle);
+            $mark = $this->decimalMark($path, self::FORMAT_CSV, ['debit', 'credit', 'amount']);
 
             $hasDebitCredit = isset($cols['debit']) && isset($cols['credit']);
             $hasTrans = isset($cols['trans']);
@@ -162,6 +191,7 @@ class StreamingGeneralLedgerReader
                         'name' => $get('name'),
                         'memo' => $get('memo'),
                         'lines' => [],
+                        'unreadable' => [],
                     ];
                 }
 
@@ -175,8 +205,8 @@ class StreamingGeneralLedgerReader
                 }
 
                 [$debit, $credit] = $hasDebitCredit
-                    ? [CsvParser::parseCents($get('debit')) ?? 0, CsvParser::parseCents($get('credit')) ?? 0]
-                    : $this->splitSignedAmount(CsvParser::parseCents($get('amount')) ?? 0);
+                    ? [$this->cents($get('debit'), $mark, $current), $this->cents($get('credit'), $mark, $current)]
+                    : $this->splitSignedAmount($this->cents($get('amount'), $mark, $current));
 
                 $current['lines'][] = [
                     'account' => $account,
@@ -201,6 +231,7 @@ class StreamingGeneralLedgerReader
     protected function readIif(string $path): Generator
     {
         $handle = $this->open($path);
+        $mark = $this->decimalMark($path, self::FORMAT_IIF, ['amount']);
         $trnsCols = null;
         $splCols = null;
         $current = null;
@@ -232,12 +263,13 @@ class StreamingGeneralLedgerReader
                             'name' => $this->cell($cells, $trnsCols, 'NAME'),
                             'memo' => $this->cell($cells, $trnsCols, 'MEMO'),
                             'lines' => [],
+                            'unreadable' => [],
                         ];
-                        $this->appendIifLine($current, $cells, $trnsCols);
+                        $this->appendIifLine($current, $cells, $trnsCols, $mark);
                         break;
                     case 'SPL':
                         if ($current !== null && $splCols !== null) {
-                            $this->appendIifLine($current, $cells, $splCols);
+                            $this->appendIifLine($current, $cells, $splCols, $mark);
                         }
                         break;
                     case 'ENDTRNS':
@@ -258,7 +290,7 @@ class StreamingGeneralLedgerReader
      * @param  list<string>  $cells
      * @param  array<string, int>  $cols
      */
-    protected function appendIifLine(array &$block, array $cells, array $cols): void
+    protected function appendIifLine(array &$block, array $cells, array $cols, string $mark): void
     {
         $account = $this->cell($cells, $cols, 'ACCNT');
 
@@ -266,7 +298,7 @@ class StreamingGeneralLedgerReader
             return;
         }
 
-        [$debit, $credit] = $this->splitSignedAmount(CsvParser::parseCents($this->cell($cells, $cols, 'AMOUNT')) ?? 0);
+        [$debit, $credit] = $this->splitSignedAmount($this->cents($this->cell($cells, $cols, 'AMOUNT'), $mark, $block));
 
         $block['lines'][] = [
             'account' => $account,
@@ -293,6 +325,42 @@ class StreamingGeneralLedgerReader
     }
 
     /**
+     * An amount in cents, zero when blank. One that can't be read is noted on the
+     * block, so nobody takes it for zero.
+     *
+     * @param  array<string, mixed>  $block
+     */
+    protected function cents(?string $value, string $mark, array &$block): int
+    {
+        $cents = CsvParser::parseCents($value, $mark);
+
+        if ($cents === null && $value !== null) {
+            $block['unreadable'][] = $value;
+        }
+
+        return $cents ?? 0;
+    }
+
+    /**
+     * The mark the file writes its decimals with. QuickBooks always prints the
+     * cents, so the first amount settles it.
+     *
+     * @param  list<string>  $columns
+     */
+    protected function decimalMark(string $path, string $format, array $columns): string
+    {
+        foreach ($this->values($path, $format, $columns) as $value) {
+            $mark = CsvParser::shownDecimalMark($value);
+
+            if ($mark !== null) {
+                return $mark;
+            }
+        }
+
+        return '.';
+    }
+
+    /**
      * Positive cents become a debit, negative a credit (QBD/IIF signed-amount convention).
      *
      * @return array{0:int, 1:int}
@@ -300,6 +368,27 @@ class StreamingGeneralLedgerReader
     protected function splitSignedAmount(int $cents): array
     {
         return $cents >= 0 ? [$cents, 0] : [0, abs($cents)];
+    }
+
+    /**
+     * Read up to and including the column header, and map its columns. QuickBooks
+     * prefixes exports with title rows (report name, basis, date range), so this is
+     * the first row that names an Account column and a Debit/Credit or Amount column.
+     *
+     * @param  resource  $handle
+     * @return array<string, int>
+     */
+    protected function findCsvColumns($handle): array
+    {
+        while (($row = fgetcsv($handle, escape: '')) !== false) {
+            $cols = $this->csvColumnMap(array_map(fn ($h) => mb_strtolower($this->normalize($h) ?? ''), $row));
+
+            if (isset($cols['account']) && (isset($cols['debit']) || isset($cols['credit']) || isset($cols['amount']))) {
+                return $cols;
+            }
+        }
+
+        throw new RuntimeException('Could not find a column header row. Export the QuickBooks "Journal" report to CSV — it has Account and Debit/Credit columns. (The General Ledger report is organised by account and cannot be imported directly.)');
     }
 
     /**
@@ -381,9 +470,8 @@ class StreamingGeneralLedgerReader
     }
 
     /**
-     * Trim a cell and guarantee valid UTF-8. QuickBooks Desktop exports are
-     * usually Windows-1252 (smart quotes, em-dashes, "·", accented names), which
-     * would otherwise break JSON encoding of the preview. Returns null when empty.
+     * Trim a cell and make it valid UTF-8 ({@see CsvParser::toUtf8()}). Returns
+     * null when empty.
      */
     protected function normalize(?string $value): ?string
     {
@@ -391,18 +479,7 @@ class StreamingGeneralLedgerReader
             return null;
         }
 
-        if (! mb_check_encoding($value, 'UTF-8')) {
-            $value = mb_convert_encoding($value, 'UTF-8', 'Windows-1252');
-        }
-
-        // Strip a leading UTF-8 BOM (the exact 3-byte sequence — not via ltrim, which
-        // would shave individual 0xEF/0xBB/0xBF bytes off a legitimate multibyte char).
-        if (str_starts_with($value, "\u{FEFF}")) {
-            $value = substr($value, 3);
-        }
-
-        // Guarantee valid UTF-8 so nothing downstream (JSON, the response) can choke.
-        $trimmed = trim(mb_scrub($value, 'UTF-8'));
+        $trimmed = trim(CsvParser::toUtf8($value));
 
         return $trimmed === '' ? null : $trimmed;
     }
@@ -431,13 +508,7 @@ class StreamingGeneralLedgerReader
      */
     protected function open(string $path)
     {
-        $handle = @fopen($path, 'r');
-
-        if ($handle === false) {
-            throw new RuntimeException("Cannot open file at: {$path}");
-        }
-
-        return $handle;
+        return CsvParser::open($path);
     }
 
     /**
