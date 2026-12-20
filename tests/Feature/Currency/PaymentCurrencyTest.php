@@ -440,3 +440,102 @@ it('proposes no invoice or bill whose amounts are in another currency than its c
     $confirmed = app(ConfirmProposalTool::class)->handle(new Request(['token' => McpWriteProposal::query()->latest('id')->firstOrFail()->idempotency_key]));
     expect($confirmed->isError())->toBeTrue()->and([Invoice::count(), Bill::count()])->toBe([0, 0]);
 })->with([[ProposeInvoiceTool::class, 'customer'], [ProposeBillTool::class, 'vendor']]);
+
+/*
+ * What an earlier version applied, or closed, across currencies stays where the
+ * documents count it: no other document looks settled by it, nor short of credit.
+ */
+
+/** A payment in $currency for $contact that an earlier version applied to $document. */
+function paymentCurrencyAppliedAcross(Invoice|Bill $document, Contact $contact, string $currency): void
+{
+    $sale = $document instanceof Invoice;
+    $payer = $currency === 'CAD' ? $contact : ($sale ? test()->usCustomer : test()->usVendor);
+    $payment = $sale ? app(SaveReceipt::class)->handle(paymentCurrencyData($payer)) : app(SaveBillPayment::class)->handle(paymentCurrencyData($payer));
+    $sale ? app(ReceiptPoster::class)->post($payment) : app(BillPaymentPoster::class)->post($payment);
+    $payment = $payment->fresh();
+
+    if ($payer->isNot($contact)) {
+        $payment->forceFill(['contact_id' => $contact->id])->saveQuietly();
+        JournalLine::query()->where('journal_entry_id', $payment->journal_entry_id)->whereNotNull('contact_id')->update(['contact_id' => $contact->id]);
+    }
+
+    $sale
+        ? ReceiptApplication::create(['customer_receipt_id' => $payment->id, 'invoice_id' => $document->id, 'amount_cents' => 100_00])
+        : BillPaymentApplication::create(['bill_payment_id' => $payment->id, 'bill_id' => $document->id, 'amount_cents' => 100_00]);
+    $document->forceFill(['amount_paid_cents' => 100_00, 'status' => $sale ? InvoiceStatus::Paid : BillStatus::Paid])->saveQuietly();
+}
+
+it('does not close an unpaid document because of a payment an earlier version applied across currencies', function (string $kind) {
+    $sale = $kind === 'invoice';
+    $contact = $sale ? $this->customer : $this->vendor;
+    $reconciler = app($sale ? InvoiceReconciler::class : BillReconciler::class);
+
+    paymentCurrencyAppliedAcross($sale ? paymentCurrencyMixedInvoice() : paymentCurrencyMixedBill(), $contact, 'CAD');
+    $unpaid = $sale ? paymentCurrencyInvoice($contact) : paymentCurrencyBill($contact);
+
+    expect($reconciler->closableCents($unpaid->fresh()))->toBe(0)
+        ->and(Livewire::test("pages::{$kind}s.show", ['company' => $this->company, $kind => $unpaid->fresh()])->instance()->reconcilableCents())->toBe(0)
+        ->and($reconciler->reconcileCompany($this->company)['cents'])->toBe(0)
+        ->and($unpaid->fresh()->balanceCents())->toBe(100_00);
+})->with(['invoice', 'bill']);
+
+it('does not flag a document closed correctly beside one paid across currencies', function (string $kind) {
+    $sale = $kind === 'invoice';
+    $contact = $sale ? $this->customer : $this->vendor;
+    $reconciler = app($sale ? InvoiceReconciler::class : BillReconciler::class);
+
+    paymentCurrencyAppliedAcross($sale ? paymentCurrencyInvoice($contact) : paymentCurrencyBill($contact), $contact, 'USD');
+    $closed = $sale ? paymentCurrencyInvoice($contact, ['memo' => 'Second']) : paymentCurrencyBill($contact, ['memo' => 'Second']);
+    paymentCurrencyCredit($contact, 'CAD');
+
+    // Closed by an earlier version against the credit, as it would be today.
+    expect($sale ? $reconciler->reconcileInvoice($closed->fresh()) : $reconciler->reconcileBill($closed->fresh()))->toBe(100_00)
+        ->and($reconciler->excessReconciliation($this->company))->toBe([])
+        ->and($reconciler->releaseExcessReconciliation($this->company, $contact->id))->toBe(0)
+        ->and($closed->fresh()->balanceCents())->toBe(0);
+
+    $third = $sale ? paymentCurrencyInvoice($contact, ['memo' => 'Third']) : paymentCurrencyBill($contact, ['memo' => 'Third']);
+
+    expect($reconciler->closableCents($third->fresh()))->toBe(0);
+})->with(['invoice', 'bill']);
+
+it('does not count a payment from another currency on a voided document', function (string $kind) {
+    $sale = $kind === 'invoice';
+    $contact = $sale ? $this->customer : $this->vendor;
+    $reconciler = app($sale ? InvoiceReconciler::class : BillReconciler::class);
+
+    $voided = $sale ? paymentCurrencyInvoice($contact) : paymentCurrencyBill($contact);
+    $sale ? app(InvoicePoster::class)->void($voided->fresh()) : app(BillPoster::class)->void($voided->fresh());
+    paymentCurrencyAppliedAcross($voided->fresh(), $contact, 'USD');
+    $voided->forceFill(['status' => $sale ? InvoiceStatus::Void : BillStatus::Void])->saveQuietly();
+    $unpaid = $sale ? paymentCurrencyInvoice($contact, ['memo' => 'Second']) : paymentCurrencyBill($contact, ['memo' => 'Second']);
+
+    expect($reconciler->closableCents($unpaid->fresh()))->toBe(0)
+        ->and($reconciler->reconcileCompany($this->company)['cents'])->toBe(0);
+})->with(['invoice', 'bill']);
+
+it('leaves a payment applied to another contact\'s document out of both', function (string $kind) {
+    $sale = $kind === 'invoice';
+    $contact = $sale ? $this->customer : $this->vendor;
+    $other = Contact::create(['display_name' => 'Other Contact', $sale ? 'is_customer' : 'is_vendor' => true]);
+    $reconciler = app($sale ? InvoiceReconciler::class : BillReconciler::class);
+
+    paymentCurrencyAppliedAcross($sale ? paymentCurrencyInvoice($other) : paymentCurrencyBill($other), $contact, 'USD');
+    $unpaid = $sale ? paymentCurrencyInvoice($contact) : paymentCurrencyBill($contact);
+
+    expect($reconciler->closableCents($unpaid->fresh()))->toBe(0)
+        ->and($reconciler->reconcileCompany($this->company)['cents'])->toBe(0);
+})->with(['invoice', 'bill']);
+
+it('counts what an earlier version closed across currencies as credit used', function () {
+    $mixed = paymentCurrencyMixedBill();
+    $mixed->forceFill(['reconciled_cents' => 100_00, 'status' => BillStatus::Paid])->saveQuietly();
+    $credit = app(SaveVendorCredit::class)->handle(paymentCurrencyData($this->vendor, ['lines' => [['account_id' => $this->expense->id, 'description' => 'Credit', 'quantity' => '1', 'unit_price_cents' => 140_00]]]));
+    app(VendorCreditPoster::class)->post($credit->fresh());
+
+    $unpaid = paymentCurrencyBill($this->vendor);
+
+    expect(app(BillReconciler::class)->closableCents($unpaid))->toBe(0)
+        ->and(app(BillReconciler::class)->excessReconciliation($this->company))->toBe([]);
+});
