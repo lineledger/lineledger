@@ -5,10 +5,10 @@ namespace App\Support\Translation;
 use Illuminate\Support\Facades\App;
 
 /**
- * Words that are both a button (the verb) and a status. English uses one word
- * for the two; French needs "Annuler" for the Void button and "Annulé" for the
- * status, which also agrees with its document: une facture annulée, un chèque
- * annulé. The status has keys of its own here, and English prints the plain word.
+ * Words English uses for two things that French tells apart. "Void" is a button
+ * (the verb, "Annuler") and a status ("Annulé"), which also agrees with its
+ * document: une facture annulée, un chèque annulé. The second meaning has keys
+ * of its own, and English prints the plain word.
  */
 final class StatusCopy
 {
@@ -42,8 +42,11 @@ final class StatusCopy
         ];
     }
 
-    /** The key names its context, so English prints the plain word. */
-    private static function inContext(string $english, string $translated): string
+    /**
+     * The key names its context, as in __('Void (status)'), so English prints
+     * the plain word instead.
+     */
+    public static function inContext(string $english, string $translated): string
     {
         return str_starts_with(App::getLocale(), 'fr') ? $translated : $english;
     }

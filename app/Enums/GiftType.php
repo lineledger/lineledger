@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 /**
  * Whether a donation is cash or a gift-in-kind. Cash receipts are record-only
  * (the money is booked elsewhere); a stand-alone in-kind receipt posts the gift
@@ -16,7 +18,7 @@ enum GiftType: string
     public function label(): string
     {
         return match ($this) {
-            self::Cash => __('Cash'),
+            self::Cash => StatusCopy::inContext('Cash', __('Cash (gift type)')), // plain "Cash" is the account
             self::InKind => __('Gift in kind'),
         };
     }

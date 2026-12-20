@@ -8,9 +8,11 @@ use App\Enums\BillStatus;
 use App\Enums\ChequeStatus;
 use App\Enums\CompanyRole;
 use App\Enums\Country;
+use App\Enums\GiftType;
 use App\Enums\InboxItemSource;
 use App\Enums\InboxItemStatus;
 use App\Enums\InvoiceStatus;
+use App\Enums\MembershipStatus;
 use App\Enums\PayBasis;
 use App\Enums\StatementLineMatchStatus;
 use App\Enums\TaxReturnStatus;
@@ -311,4 +313,22 @@ it('writes the new sign-in email in French', function () {
     expect($mail->subject)->toBe('Nouvelle connexion à votre compte LineLedger')
         ->and(implode(' ', $mail->introLines))->toContain('Appareil : Appareil inconnu')->toContain('mars 2026')
         ->and($mail->actionText)->toBe('Vérifier les paramètres de sécurité');
+});
+
+it('tells the membership statuses apart and agrees them with "adhésion"', function () {
+    $labels = fn (): array => array_map(fn (MembershipStatus $status): string => $status->label(), MembershipStatus::cases());
+
+    expect($labels())->toBe(['Active', 'Échue', 'Expirée', 'Annulée'])
+        ->and(Locales::using('en', $labels))->toBe(['Active', 'Lapsed', 'Expired', 'Cancelled']);
+
+    // The help page names the badges as they read.
+    $this->get(route('docs.members'))->assertOk()
+        ->assertSee('Active — ')->assertSee('Échue — ')->assertSee('Expirée — ');
+});
+
+it('calls a gift of money a gift, not the cash account', function () {
+    expect(GiftType::Cash->label())->toBe('Don en argent')
+        ->and(GiftType::InKind->label())->toBe('Don en nature')
+        ->and(Locales::using('en', fn (): string => GiftType::Cash->label()))->toBe('Cash')
+        ->and(__('Cash'))->toBe('Caisse');
 });
