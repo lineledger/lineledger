@@ -32,6 +32,7 @@ use Closure;
 use Database\Factories\CompanyFactory;
 use DomainException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -1353,6 +1354,23 @@ class Company extends Model
         }
 
         return Storage::disk(StorageDisks::logos())->url($path);
+    }
+
+    /**
+     * Delete a logo file this organization is done with. Copies restored before
+     * 1.5.0 share their original's file, so one another organization still
+     * names, deleted or not, is left for it.
+     */
+    public function deleteLogoFile(string $path): void
+    {
+        $shared = self::withTrashed()
+            ->whereKeyNot($this->getKey())
+            ->where(fn (Builder $query) => $query->where('logo_path', $path)->orWhere('document_logo_path', $path))
+            ->exists();
+
+        if (! $shared) {
+            Storage::disk(StorageDisks::logos())->delete($path);
+        }
     }
 
     /**

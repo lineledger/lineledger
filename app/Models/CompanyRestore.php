@@ -57,6 +57,8 @@ class CompanyRestore extends Model
     /**
      * Delete the staged bundle. Only ever a file staged for a restore: a row
      * made by hand can point at a backup, which isn't the restore's to delete.
+     * The row forgets the file only once it is gone, so a delete the disk
+     * refused is tried again by the next `backups:prune-expired`.
      */
     public function discardUpload(): void
     {
@@ -64,7 +66,11 @@ class CompanyRestore extends Model
             return;
         }
 
-        Storage::disk($this->storageDisk())->delete($this->file_path);
+        $disk = Storage::disk($this->storageDisk());
+
+        if (! $disk->delete($this->file_path) && $disk->exists($this->file_path)) {
+            return;
+        }
 
         $this->forceFill(['file_path' => null])->save();
     }

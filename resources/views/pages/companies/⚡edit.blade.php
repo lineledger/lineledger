@@ -414,23 +414,23 @@ new class extends Component
 
             if ($this->logo instanceof TemporaryUploadedFile) {
                 if ($company->logo_path) {
-                    Storage::disk($logoDisk)->delete($company->logo_path);
+                    $company->deleteLogoFile($company->logo_path);
                 }
 
                 $attributes['logo_path'] = $this->logo->store('company-logos', $logoDisk);
             } elseif ($this->removeLogo && $company->logo_path) {
-                Storage::disk($logoDisk)->delete($company->logo_path);
+                $company->deleteLogoFile($company->logo_path);
                 $attributes['logo_path'] = null;
             }
 
             if ($this->documentLogo instanceof TemporaryUploadedFile) {
                 if ($company->document_logo_path) {
-                    Storage::disk($logoDisk)->delete($company->document_logo_path);
+                    $company->deleteLogoFile($company->document_logo_path);
                 }
 
                 $attributes['document_logo_path'] = $this->documentLogo->store('company-logos', $logoDisk);
             } elseif ($this->removeDocumentLogo && $company->document_logo_path) {
-                Storage::disk($logoDisk)->delete($company->document_logo_path);
+                $company->deleteLogoFile($company->document_logo_path);
                 $attributes['document_logo_path'] = null;
             }
 

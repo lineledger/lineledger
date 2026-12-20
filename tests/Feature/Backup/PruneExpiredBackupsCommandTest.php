@@ -1,8 +1,11 @@
 <?php
 
 use App\Enums\CompanyBackupStatus;
+use App\Enums\CompanyRestoreStatus;
 use App\Models\Company;
 use App\Models\CompanyBackup;
+use App\Models\CompanyRestore;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 
@@ -90,4 +93,47 @@ it('reports a summary line including the number pruned and bytes freed', functio
 
     expect($output)->toContain('Pruned 1 backup')
         ->and($output)->toContain('100');
+});
+
+it('deletes the uploads restores left behind once they are old enough', function (CompanyRestoreStatus $status) {
+    config(['backup.restore_upload_retention_days' => 7]);
+    $disk = Storage::disk('local');
+    $rows = [];
+
+    foreach (['old' => 8, 'recent' => 6] as $name => $daysAgo) {
+        $disk->put("restores/{$name}.zip", 'the whole books');
+        $rows[$name] = $this->travelTo(now()->subDays($daysAgo), fn () => CompanyRestore::factory()->create([
+            'status' => $status,
+            'file_path' => "restores/{$name}.zip",
+        ]));
+    }
+
+    $this->artisan('backups:prune-expired')
+        ->expectsOutputToContain('Pruned 1 restore upload(s).')
+        ->assertSuccessful();
+
+    expect($disk->exists('restores/old.zip'))->toBeFalse()
+        ->and($disk->exists('restores/recent.zip'))->toBeTrue()
+        ->and($rows['old']->fresh()->file_path)->toBeNull()
+        ->and($rows['recent']->fresh()->file_path)->toBe('restores/recent.zip');
+})->with([
+    'completed by an older version' => [CompanyRestoreStatus::Completed],
+    'failed' => [CompanyRestoreStatus::Failed],
+    'never confirmed' => [CompanyRestoreStatus::Ready],
+]);
+
+it('keeps track of an upload it could not delete, to try again', function () {
+    $restore = CompanyRestore::factory()->create([
+        'status' => CompanyRestoreStatus::Failed,
+        'file_path' => 'restores/stuck.zip',
+    ]);
+
+    $stuck = Mockery::mock(Filesystem::class);
+    $stuck->shouldReceive('delete')->once()->andReturnFalse();
+    $stuck->shouldReceive('exists')->andReturnTrue();
+    Storage::set('local', $stuck);
+
+    $restore->discardUpload();
+
+    expect($restore->fresh()->file_path)->toBe('restores/stuck.zip');
 });

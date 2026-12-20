@@ -146,3 +146,33 @@ it('marks a synchronous restore failed, not stuck running, when its bundle is go
 
     expect($restore->fresh()->status)->toBe(CompanyRestoreStatus::Failed);
 });
+
+it('does not call a finished restore failed because its upload could not be deleted', function () {
+    $relative = 'restores/unlucky.zip';
+    Storage::disk('local')->put($relative, (string) file_get_contents(BackupRoundTrip::bundle($this->company)));
+
+    $restore = new class extends CompanyRestore
+    {
+        protected $table = 'company_restores';
+
+        public function discardUpload(): void
+        {
+            throw new RuntimeException('The storage service is down.');
+        }
+    };
+    $restore->forceFill([
+        'requested_by_user_id' => $this->owner->id,
+        'status' => CompanyRestoreStatus::Pending,
+        'file_path' => $relative,
+        'disk' => 'local',
+    ])->save();
+
+    app(CompanyImporter::class)->import($restore);
+
+    $restore = CompanyRestore::query()->findOrFail($restore->id);
+
+    // The upload is still on record, for the daily prune to delete.
+    expect($restore->status)->toBe(CompanyRestoreStatus::Completed)
+        ->and($restore->company)->not->toBeNull()
+        ->and($restore->file_path)->toBe($relative);
+});

@@ -190,6 +190,7 @@ final class CompanyImporter
             // A bundle from before the GIFI codes were checked against CRA's
             // guide still carries the old, mislabelled codes on its accounts.
             $correctGifiCodes = GifiCodeCorrections::bundleNeedsCorrection($manifest);
+            $fixups = new OlderBundleFixups($manifest);
 
             // Every table file the manifest lists, and only those, each
             // matching its sha256, before we touch the DB.
@@ -220,6 +221,8 @@ final class CompanyImporter
                 );
             }
 
+            $rawCompanyRow = $fixups->apply('companies', $rawCompanyRow);
+
             // Create the shell with a temporary transformer (no IdMapper entries yet
             // — account FKs in the row will be null-or-unchanged for now; we'll
             // overwrite them after the table loop populates IdMapper).
@@ -233,7 +236,7 @@ final class CompanyImporter
 
             $shellResult = $shellTransformer->transform('companies', $rawCompanyRow);
             $oldCompanyId = $shellResult['old_id'];
-            $shellRow = $shellResult['row'];
+            $shellRow = $this->restorableCompanyRow($shellResult['row']);
 
             // Generate a fresh, globally-unique slug for the new tenant. The
             // exporter strips `slug` in the transformer; without it the model's
@@ -242,15 +245,6 @@ final class CompanyImporter
             $shellRow['slug'] = $this->uniqueCompanySlug(
                 (string) ($shellRow['name'] ?? 'Restored Company')
             );
-
-            // logo_path comes back attached after the AttachmentImporter logo pass.
-            $shellRow['logo_path'] = null;
-
-            // A copy never inherits its source's scheduled purge
-            // (companies:purge-deleted) or its deletion: a backup of an
-            // organization pending purge restores as a live organization.
-            $shellRow['purge_at'] = null;
-            $shellRow['deleted_at'] = null;
 
             // Strip account-FK columns from the shell insert — they reference
             // accounts we haven't restored yet. Re-applied after the table loop.
@@ -268,8 +262,6 @@ final class CompanyImporter
             $shellRow['created_at'] = $shellRow['created_at'] ?? $now;
             $shellRow['updated_at'] = $now;
 
-            $this->guard->assertColumns('companies', $shellRow);
-
             $shellPayload = $this->prepareRowForInsert(Company::class, $this->encryptColumns(Company::class, $shellRow));
 
             $stepResults = [];
@@ -280,6 +272,7 @@ final class CompanyImporter
             $newCompany = DB::transaction(function () use (
                 $extractedDir,
                 $correctGifiCodes,
+                $fixups,
                 $shellPayload,
                 $oldCompanyId,
                 $userIdMap,
@@ -323,6 +316,7 @@ final class CompanyImporter
                 AuditMute::silence(function () use (
                     $extractedDir,
                     $correctGifiCodes,
+                    $fixups,
                     $rowTransformer,
                     $idMapper,
                     $newCompany,
@@ -368,7 +362,7 @@ final class CompanyImporter
                         $auditPrevHash = AccountingAuditRecorder::GENESIS_HASH;
 
                         foreach ($this->reader->read($jsonlPath) as $row) {
-                            $result = $rowTransformer->transform($tableName, $row);
+                            $result = $rowTransformer->transform($tableName, $fixups->apply($tableName, $row));
                             $this->guard->assertColumns($tableName, $result['row']);
 
                             if (! $result['skip']) {
@@ -475,25 +469,15 @@ final class CompanyImporter
                     // that the row transformer can NOW resolve via the populated
                     // IdMapper (default_inventory_asset_account_id, etc.).
                     $companyUpdate = $rowTransformer->transform('companies', $rawCompanyRow);
-                    $companyUpdateRow = array_replace(
+                    $companyUpdateRow = $this->restorableCompanyRow(array_replace(
                         $companyUpdate['row'],
                         $rowTransformer->remapJsonIds('companies', $companyUpdate['row']),
-                    );
-                    $this->guard->assertColumns('companies', $companyUpdateRow);
+                    ));
                     $updateRow = $this->prepareRowForInsert(Company::class, $this->encryptColumns(Company::class, $companyUpdateRow));
 
-                    // Don't overwrite the freshly-generated slug or the (about to
-                    // be set) logo_path — both are handled separately — nor the
-                    // purge date the shell cleared. Also drop the bundle's
-                    // id/created_at; updated_at refreshes to now.
-                    unset(
-                        $updateRow['slug'],
-                        $updateRow['logo_path'],
-                        $updateRow['purge_at'],
-                        $updateRow['deleted_at'],
-                        $updateRow['id'],
-                        $updateRow['created_at'],
-                    );
+                    // The copy keeps the created_at the shell was given;
+                    // updated_at refreshes to now.
+                    unset($updateRow['created_at']);
                     $updateRow['updated_at'] = now();
 
                     DB::table('companies')
@@ -627,7 +611,9 @@ final class CompanyImporter
                 'error_message' => null,
             ])->save();
 
-            $restore->discardUpload();
+            // The organization is in by now: a storage error here must not call
+            // its restore failed. The daily prune deletes an upload left behind.
+            rescue(fn () => $restore->discardUpload());
 
             return $restore->fresh() ?? $restore;
         } catch (Throwable $e) {
@@ -793,6 +779,21 @@ final class CompanyImporter
         }
 
         return null;
+    }
+
+    /**
+     * The transformed `companies` row with only the columns a bundle may set
+     * ({@see RowTransformer::COMPANY_COLUMNS}). Left out of both the insert and
+     * the update, the rest keep their defaults or what the importer gives them.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function restorableCompanyRow(array $row): array
+    {
+        $this->guard->assertColumns('companies', $row);
+
+        return array_intersect_key($row, array_fill_keys(RowTransformer::COMPANY_COLUMNS, true));
     }
 
     /**

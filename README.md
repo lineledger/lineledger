@@ -760,7 +760,7 @@ long-running `schedule:work` process (the Docker `scheduler` container):
 | `deadlines:notify` | hourly | Roll each organization's deadline due dates forward and email due-soon and overdue reminders and digests; each organization runs once a day, from 07:00 in its own timezone |
 | `security:monitor` | hourly | Scan the security log for anomalies (failed-login spikes, lockouts, mass API-key revocation, privilege escalation); email ops on any finding |
 | `ops:monitor-failed-jobs` | hourly | Digest of queued jobs that landed in `failed_jobs` during the window; logs, emails `OPS_ALERT_EMAIL`, and exits non-zero. The only thing that surfaces a silently failed backup, restore, or mail send |
-| `backups:prune-expired` | daily | Delete expired organization backup files |
+| `backups:prune-expired` | daily | Delete expired organization backup files, and the uploads that failed or abandoned restores left behind (`RESTORE_UPLOAD_RETENTION_DAYS`) |
 | `edit-locks:prune` | daily | Delete released edit-lock rows nobody has held or changed for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (default 7) |
 | `idempotency:prune` | daily | Delete expired REST API `Idempotency-Key` claims and the responses stored for retries (kept 24 hours) |
 | `webhooks:dispatch` | every minute | Queue the webhook deliveries whose next attempt is due: retries of failed deliveries (after 1, 5 and 15 minutes, 1, 2 and 4 hours, then 8 hours twice), any delivery whose first job never ran, and those waiting for room (at most `WEBHOOKS_MAX_QUEUED` per organization are queued at once). Retries wait in the database for this command instead of being re-queued with a delay, so they work on every queue driver |

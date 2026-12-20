@@ -174,6 +174,7 @@ it('catches a restore that leaves :dataset at the id it had in the original', fu
     'a journal entry\'s source document' => ['journal_entries', 'source_id'],
     'a voided entry\'s reversal' => ['journal_entries', 'reversed_by_entry_id'],
     'the FIFO layers an issue consumed' => ['stock_movements', 'consumed_layers'],
+    'the document line stock moved for' => ['stock_movements', 'source_line_id'],
     'an inbox document\'s item' => ['attachments', 'attachable_id'],
 ]);
 

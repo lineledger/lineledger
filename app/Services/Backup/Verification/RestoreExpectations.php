@@ -42,6 +42,8 @@ final class RestoreExpectations
             'document_logo_path' => self::IGNORE,
             'inbound_email_token' => self::NULL,  // the original's forwarding address
             'inbound_email_enabled' => self::FALSE,
+            'payroll_admin_enabled_at' => self::NULL, // only the site administrator grants it
+            'payroll_admin_enabled_by' => self::NULL,
             'updated_at' => self::IGNORE,
             'purge_at' => self::NULL,             // a copy starts out live
             'deleted_at' => self::NULL,
