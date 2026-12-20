@@ -40,9 +40,10 @@ server.
 
 LineLedger is at **1.5.8**, released December 19, 2026. Customers, vendors and membership
 levels can have two default taxes, such as GST and QST. Invoices can be emailed as a PDF
-with no links, and customer emails show your logo. A filed sales tax return now protects
-the second tax on a line too, and API keys and bank reconciliations keep payroll details
-to people who can open pay runs, so **upgrade soon if you run payroll or file QST or PST**.
+with no links, and customer emails show your logo. Four fixes affect the books, so
+**upgrade soon**: refunds of foreign-currency credit memos, deposits of foreign-currency
+payments, tax codes with no tax agency, and the second tax on a line in a filed period. API
+keys and bank reconciliations also keep payroll details to people who can open pay runs.
 
 [`CHANGELOG.md`](CHANGELOG.md) has every release. Running an existing install? Read
 [`UPGRADING.md`](UPGRADING.md) before you pull: it covers the backup-first,

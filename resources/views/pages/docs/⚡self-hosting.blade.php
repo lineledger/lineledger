@@ -143,7 +143,7 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.5.8') }}">
-            {{ __('Take the backup first — it is the only way back. 1.5.8 adds two migrations, three columns that change nothing until an organization uses the new features (a second default tax, and invoice emails with only the PDF), and no new backfills: app:upgrade runs them and the same six data steps as 1.5.1. The Docker compose file is unchanged and there are no new settings. If you file QST or PST, compare each filed return with the balance of its payable account. Going back to 1.5.7 needs no restore. UPGRADING.md has the details.') }}
+            {{ __('Take the backup first — it is the only way back. 1.5.8 adds two migrations, three columns that change nothing until an organization uses the new features (a second default tax, and invoice emails with only the PDF), and no new backfills: app:upgrade runs them and the same six data steps as 1.5.1. The Docker compose file is unchanged and there are no new settings. Four fixes affect the books: refunds of foreign-currency credit memos, deposits of foreign-currency payments, tax codes with no tax agency, and filed QST or PST returns. UPGRADING.md says how to check for each and how to correct what was posted before. Going back to 1.5.7 needs no restore.') }}
         </x-docs.callout>
 
         <flux:text>

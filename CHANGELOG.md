@@ -11,9 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Highlights.** Customers, vendors and membership levels can have a second default tax, such
 as QST beside GST. Invoices can be emailed as a PDF with no links, and customer emails show
-your logo. A filed sales tax return now protects the second tax on a line as well as the
-first, and a document that two people void at once is reversed once. API keys and bank
-reconciliations keep payroll details to people who can open pay runs. Two migrations, no
+your logo. **Four fixes affect the books, so upgrade soon:** refunding a foreign-currency
+credit memo posts the right amounts, a deposit no longer takes a foreign-currency payment at
+face value, tax on a tax code with no tax agency is refused instead of posting to income, and
+a filed sales tax return protects the second tax on a line as well as the first. API keys and
+bank reconciliations keep payroll details to people who can open pay runs. Two migrations, no
 backfills and no new settings. See `UPGRADING.md`.
 
 ### Added
