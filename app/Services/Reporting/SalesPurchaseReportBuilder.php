@@ -471,7 +471,9 @@ class SalesPurchaseReportBuilder
             ->whereNotIn('status', self::LIVE_STATUSES_EXCLUDED)
             ->whereBetween('invoice_date', DateBounds::between($start, $end))
             ->when($contactId !== null, fn ($q) => $q->where('contact_id', $contactId))
-            ->where('document_discount_cents', '>', 0)
+            // Below zero on an invoice whose prices include tax and whose untaxed
+            // part is negative: the ledger credits Sales Discounts for it.
+            ->where('document_discount_cents', '!=', 0)
             ->get(['id as doc_id', 'invoice_no as doc_no', 'invoice_date as doc_date', 'contact_id', 'sales_rep_id', 'journal_entry_id', 'document_discount_cents', 'currency_code', 'fx_rate']);
 
         $posted = collect();

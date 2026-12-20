@@ -8,6 +8,7 @@ use App\Enums\NormalBalance;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Services\Inventory\DocumentStock;
 use App\Support\Reporting\DateBounds;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -116,8 +117,11 @@ class CashBasisCalculator
                         ->join('accounts as ara', 'ara.id', '=', 'ar.account_id')
                         ->whereColumn('ar.journal_entry_id', 'je.id')
                         ->where('ara.subtype', AccountSubtype::AccountsReceivable->value))))
-            ->whereRaw("NOT (a.type = ? AND COALESCE(je.source_type, rev.source_type, '') = ?)", [
-                AccountType::Expense->value, Bill::class,
+            // What a bill's edit or void changes the cost of units already sold by
+            // belongs with the cost of those sales, which counts when they are made:
+            // no payment of the bill stands for it.
+            ->whereRaw("NOT (a.type = ? AND COALESCE(je.source_type, rev.source_type, '') = ? AND COALESCE(jl.memo, '') <> ?)", [
+                AccountType::Expense->value, Bill::class, DocumentStock::SOLD_COST_MEMO,
             ])
             ->when($classId !== null, fn ($q) => $q->where('jl.class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('jl.location_id', $locationId))
@@ -168,6 +172,8 @@ class CashBasisCalculator
                 ->where('je.source_type', $kind === 'ar' ? Invoice::class : Bill::class)
                 ->whereIn('je.source_id', array_keys($chunk))
                 ->where('a.type', $kind === 'ar' ? AccountType::Income->value : AccountType::Expense->value)
+                // Counted on its own date already (cashNaturalGlActivity).
+                ->when($kind === 'ap', fn ($q) => $q->whereRaw("COALESCE(jl.memo, '') <> ?", [DocumentStock::SOLD_COST_MEMO]))
                 ->when($classId !== null, fn ($q) => $q->where('jl.class_id', $classId))
                 ->when($locationId !== null, fn ($q) => $q->where('jl.location_id', $locationId))
                 ->when($fundId !== null, fn ($q) => $q->where('jl.fund_id', $fundId))

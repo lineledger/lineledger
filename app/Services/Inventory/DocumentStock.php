@@ -28,6 +28,13 @@ use RuntimeException;
  */
 class DocumentStock
 {
+    /**
+     * The memo of the lines that {@see correctionLines()} adds to a bill's entry or
+     * its void: a change in what units sold since have cost. Cash-basis reports tell
+     * them from the bill's own expenses by it.
+     */
+    public const string SOLD_COST_MEMO = 'Cost of units already sold';
+
     public function __construct(protected InventoryCostingFactory $costingFactory) {}
 
     /**
@@ -161,7 +168,7 @@ class DocumentStock
                     'account_id' => (int) $accountId,
                     'debit_cents' => max(0, $cents),
                     'credit_cents' => max(0, -$cents),
-                    'memo' => 'Cost of units already sold',
+                    'memo' => self::SOLD_COST_MEMO,
                 ];
             }
         }
