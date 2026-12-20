@@ -165,8 +165,8 @@ new #[Title('Member')] class extends Component {
                         </td>
                         <td class="px-4 py-2">{{ $invoice->invoice_date?->format('M j, Y') }}</td>
                         <td class="px-4 py-2">{{ ucfirst($invoice->status->value) }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ Money::fromCents($invoice->total_cents, $company->currency_code) }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ Money::fromCents($invoice->balanceCents(), $company->currency_code) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ Money::fromCents($invoice->total_cents, $invoice->currency_code ?? $company->currency_code) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ Money::fromCents($invoice->balanceCents(), $invoice->currency_code ?? $company->currency_code) }}</td>
                     </tr>
                 @empty
                     <tr>

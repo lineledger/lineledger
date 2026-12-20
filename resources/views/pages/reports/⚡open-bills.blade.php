@@ -15,6 +15,7 @@ use App\Models\Company;
 use App\Services\Posting\BillReconciler;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\XlsxExporter;
+use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Support\Facades\DB;
@@ -79,7 +80,10 @@ new #[Title('Open Bills')] class extends Component
      * reports), surfacing vendor credits AND unapplied bill payments as a single negative
      * row so the report's net ties to AP Aging.
      *
-     * @return array{rows: array<int, array{id: int, type: string, bill_no: string, contact_id: ?int, name: string, bill_date: string, due_date: ?string, days_overdue: int, total: int, paid: int, balance: int}>, totals: array{total: int, paid: int, balance: int, count: int, gross_balance: int, credits: int}}
+     * Amounts are home-currency cents, as the ledger and AP Aging are. `foreign_balance`
+     * is what a foreign-currency bill still owes in its own currency, for display.
+     *
+     * @return array{rows: array<int, array{id: int, type: string, bill_no: string, contact_id: ?int, name: string, bill_date: string, due_date: ?string, days_overdue: int, total: int, paid: int, balance: int, foreign_balance: ?string}>, totals: array{total: int, paid: int, balance: int, count: int, gross_balance: int, credits: int}}
      */
     #[Computed]
     public function report(): array
@@ -97,8 +101,14 @@ new #[Title('Open Bills')] class extends Component
         $rows = [];
         $totals = ['total' => 0, 'paid' => 0, 'balance' => 0, 'count' => 0, 'gross_balance' => 0, 'credits' => 0];
 
+        $balances = HomeCurrency::openBalances($this->company, $bills);
+
         foreach ($bills as $bill) {
-            $balance = $bill->balanceCents();
+            $total = HomeCurrency::of($this->company, $bill, (int) $bill->total_cents);
+            $balance = $balances[$bill->id];
+            // What is paid is the rest of the total, less any balance settled
+            // without a payment (reconciled_cents), so the three columns agree.
+            $paid = $total - $balance - HomeCurrency::of($this->company, $bill, (int) $bill->reconciled_cents);
 
             $dueDate = $bill->due_date ? CarbonImmutable::parse($bill->due_date) : null;
             $daysOverdue = $dueDate ? (int) $dueDate->diffInDays($asOf, false) : 0;
@@ -112,13 +122,16 @@ new #[Title('Open Bills')] class extends Component
                 'bill_date' => CarbonImmutable::parse($bill->bill_date)->toDateString(),
                 'due_date' => $dueDate?->toDateString(),
                 'days_overdue' => max(0, $daysOverdue),
-                'total' => (int) $bill->total_cents,
-                'paid' => (int) $bill->amount_paid_cents,
+                'total' => $total,
+                'paid' => $paid,
                 'balance' => $balance,
+                'foreign_balance' => $this->company->isHomeCurrency($bill->currency_code)
+                    ? null
+                    : number_format($bill->balanceCents() / 100, 2).' '.mb_strtoupper((string) $bill->currency_code),
             ];
 
-            $totals['total'] += (int) $bill->total_cents;
-            $totals['paid'] += (int) $bill->amount_paid_cents;
+            $totals['total'] += $total;
+            $totals['paid'] += $paid;
             $totals['balance'] += $balance;
             $totals['gross_balance'] += $balance;
             $totals['count']++;
@@ -173,6 +186,7 @@ new #[Title('Open Bills')] class extends Component
                     'total' => -$credit,
                     'paid' => 0,
                     'balance' => -$credit,
+                    'foreign_balance' => null,
                 ];
 
                 $totals['total'] -= $credit;
@@ -245,6 +259,7 @@ new #[Title('Open Bills')] class extends Component
                 'report' => $this->report,
                 'asOf' => $this->asOf,
                 'title' => $this->effectiveTitle(__('Open Bills')),
+                'metaLines' => array_filter([HomeCurrency::note($this->company)]),
             ], "open-bills-{$this->asOf}.pdf");
         });
     }
@@ -254,6 +269,7 @@ new #[Title('Open Bills')] class extends Component
     <x-reports.control-bar
         :title="$this->effectiveTitle(__('Open Bills'))"
         :subtitle="__('Posted bills with a balance still owing.')"
+        :note="\App\Support\Accounting\HomeCurrency::note($company)"
         mode="single"
         :exports="['xlsx', 'pdf']"
         :exports-disabled="empty($this->report['rows'])"
@@ -353,7 +369,12 @@ new #[Title('Open Bills')] class extends Component
                             @if ($this->columnVisible('paid'))
                                 <td class="px-4 py-2 text-right font-mono">{{ number_format($row['paid'] / 100, 2) }}</td>
                             @endif
-                            <td class="px-4 py-2 text-right font-mono font-semibold">{{ number_format($row['balance'] / 100, 2) }}</td>
+                            <td class="px-4 py-2 text-right font-mono font-semibold">
+                                {{ number_format($row['balance'] / 100, 2) }}
+                                @if ($row['foreign_balance'] !== null)
+                                    <div class="text-xs font-normal text-muted-foreground" data-test="open-bill-foreign">{{ $row['foreign_balance'] }}</div>
+                                @endif
+                            </td>
                         </tr>
                     @endif
                 @empty

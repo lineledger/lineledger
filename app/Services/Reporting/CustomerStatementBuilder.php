@@ -7,7 +7,7 @@ use App\Enums\InvoiceStatus;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
-use App\Support\Currency;
+use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
 
 /**
@@ -67,14 +67,11 @@ class CustomerStatementBuilder
             ->orderBy('invoice_no')
             ->get();
 
-        foreach ($invoices as $invoice) {
-            $total = (int) $invoice->total_cents;
-            $balance = $invoice->balanceCents();
+        $balances = HomeCurrency::openBalances($company, $invoices);
 
-            if ($invoice->currency_code !== null && ! $company->isHomeCurrency($invoice->currency_code) && $invoice->fx_rate !== null) {
-                $total = Currency::toHomeCents($total, (string) $invoice->fx_rate);
-                $balance = Currency::toHomeCents($balance, (string) $invoice->fx_rate);
-            }
+        foreach ($invoices as $invoice) {
+            $total = HomeCurrency::of($company, $invoice, (int) $invoice->total_cents);
+            $balance = $balances[$invoice->id];
 
             $invoiceDate = $invoice->invoice_date?->toDateString();
 

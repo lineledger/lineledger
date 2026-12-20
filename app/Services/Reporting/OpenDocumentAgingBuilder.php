@@ -10,7 +10,7 @@ use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
-use App\Support\Currency;
+use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -300,9 +300,7 @@ class OpenDocumentAgingBuilder
                 continue;
             }
 
-            if ($doc['currency_code'] !== null && ! $company->isHomeCurrency($doc['currency_code']) && $doc['fx_rate'] !== null) {
-                $balance = Currency::toHomeCents($balance, (string) $doc['fx_rate']);
-            }
+            $balance = HomeCurrency::cents($company, $balance, $doc['currency_code'], $doc['fx_rate']);
 
             $dueDate = CarbonImmutable::parse($doc['due_date']);
             // Signed and possibly fractional (dates can carry a time part);

@@ -81,7 +81,9 @@ class Form1099Calculator
             ->where('status', ChequeStatus::Posted->value)
             ->whereBetween('cheque_date', [$start->toDateString(), $end->toDateString()])
             ->groupBy('payee_contact_id')
-            ->selectRaw('payee_contact_id, SUM(COALESCE(home_amount_cents, amount_cents)) AS total')
+            // No rate: a home-currency cheque, whatever home amount it kept from
+            // a foreign bank account it was moved from.
+            ->selectRaw('payee_contact_id, SUM(CASE WHEN fx_rate IS NULL THEN amount_cents ELSE COALESCE(home_amount_cents, amount_cents) END) AS total')
             ->pluck('total', 'payee_contact_id');
 
         // Pay-now expenses (EFT / debit / card, incl. lines recorded from a bank

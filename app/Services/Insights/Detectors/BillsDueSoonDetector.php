@@ -9,7 +9,7 @@ use App\Models\Company;
 use App\Services\Insights\Contracts\InsightDetector;
 use App\Services\Insights\Detectors\Concerns\FormatsInsightFacts;
 use App\Services\Insights\InsightCandidate;
-use App\Support\Currency;
+use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
 
 /**
@@ -58,21 +58,14 @@ final class BillsDueSoonDetector implements InsightDetector
         $soonestDue = null;
         $latestDue = null;
 
+        // In home-currency cents, as the AP aging report counts them.
+        $balances = HomeCurrency::openBalances($company, $bills);
+
         foreach ($bills as $bill) {
-            $balance = $bill->balanceCents();
+            $balance = $balances[$bill->id];
 
             if ($balance <= 0) {
                 continue; // settled outside the payment system (reconciled_cents)
-            }
-
-            // Foreign bills convert at their locked rate, exactly as the AP
-            // aging report does, so the sum stays home-currency cents.
-            // (getAttribute: currency_code/fx_rate carry no cast for Larastan.)
-            $currency = $bill->getAttribute('currency_code');
-            $rate = $bill->getAttribute('fx_rate');
-
-            if ($currency !== null && ! $company->isHomeCurrency($currency) && $rate !== null) {
-                $balance = Currency::toHomeCents($balance, (string) $rate);
             }
 
             $billCount++;
