@@ -794,6 +794,7 @@ class ReportCalculator
             ->whereBetween('entry_date', [$start, $end])
             ->when($classId !== null, fn ($q) => $q->where('class_id', $classId))
             ->when($locationId !== null, fn ($q) => $q->where('location_id', $locationId))
+            ->tap(fn (Builder $lines) => $this->onOwnEntries($lines))
             ->selectRaw('COALESCE(SUM(debit_cents), 0) as d, COALESCE(SUM(credit_cents), 0) as c, COUNT(*) as n')
             ->first();
 
@@ -805,6 +806,21 @@ class ReportCalculator
             'entry_count' => $paginator->total(),
             'line_count' => (int) $totals->n,
         ];
+    }
+
+    /**
+     * Limits a query on journal lines to the current organization's own entries,
+     * the ones a JournalEntry query lists. A line carries no company_id: the entry
+     * it belongs to says whose it is. Naming the organization's accounts as well
+     * lets the database go through journal_lines_balance_idx instead of reading
+     * every line there is (SQLite has no index on journal_entry_id).
+     *
+     * @param  Builder<JournalLine>  $lines
+     */
+    private function onOwnEntries(Builder $lines): void
+    {
+        $lines->whereHas('journalEntry')
+            ->whereIn('journal_lines.account_id', Account::withTrashed()->select('id'));
     }
 
     /**
