@@ -15,12 +15,14 @@ use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\OpeningBalanceState;
 use App\Models\SalesReceipt;
+use App\Models\TaxAgency;
 use App\Models\TaxCode;
 use App\Models\TaxReturn;
 use App\Models\TaxReturnPayment;
 use App\Models\VendorCredit;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as SupportCollection;
+use Illuminate\Support\Str;
 use stdClass;
 
 /**
@@ -29,24 +31,26 @@ use stdClass;
  * filed return's own adjustment, or an opening balance. The one place that
  * decides, for the Sales Tax report, the returns and the filed-period guard.
  *
- * A line is judged by the document that made it. Its tax codes made it, or
- * somebody coded it straight to the payable account:
+ * A line is judged by the document that made it. The hard case is one typed
+ * straight onto the account, on a cheque, an expense, a deposit, a bank line or
+ * a journal entry: it is either tax or money paid to the agency, and nothing
+ * on the line says which. It is read as tax unless it clearly can't be, because
+ * tax read as a payment drops off the return without anybody seeing it. It is a
+ * payment, or a refund, when the entry
  *
- *  - Cheques and expenses have tax codes, so a line coded straight to the
- *    account is money sent to the agency, whatever else is on the document
- *    (interest, a penalty, the courier), and only the leg their tax codes
- *    made is an input tax credit.
- *  - Deposits and journal entries have no tax codes to work out tax with, so
- *    a line typed straight onto the account can be either. It is a payment
- *    when the entry does nothing but move money to or from the account, or
- *    when it is more than the agency's tax on everything beside it could be:
- *    a 300.00 refund with 5.67 of interest. 5.00 beside 100.00 of sales stays
- *    tax collected.
- *  - A transaction imported from QuickBooks carries its tax as an ordinary
- *    line on the account, so only an entry that does nothing but move money
- *    is a payment.
+ *  1. does nothing but move money to or from the account; or
+ *  2. does that beside payroll and tax accounts, or a rounding difference; or
+ *  3. has something else on it, the amount is more than tax on it could be,
+ *     and, for money going out, it says it is with the agency: what is beside
+ *     it is interest or a penalty, the agency is the payee, or a second agency
+ *     is paid with it. GST on imports is also larger than what is beside it
+ *     (the broker's fee, the duty), so the amount alone settles nothing there.
  *
- * A reversal is whatever the line it reverses was.
+ * Only the first applies to a transaction imported from QuickBooks, which
+ * carries all its tax as ordinary lines on the account.
+ *
+ * A reversal is whatever the line it reverses was, and a line a filed return
+ * counted stays what that return said it was.
  */
 class SalesTaxLineClassifier
 {
@@ -57,6 +61,26 @@ class SalesTaxLineClassifier
     protected const PAYMENT_SOURCES = [null, 'qbd_import', BankStatementImport::class, Cheque::class, Expense::class, Deposit::class];
 
     protected const MONEY = [AccountSubtype::Bank->value, AccountSubtype::CreditCard->value, AccountSubtype::UndepositedFunds->value];
+
+    /**
+     * The most tax could be of what it is charged on, in basis points: well
+     * above any sales tax in the countries supported. Not the agency's own
+     * rates, which may be unset or have been edited since the entry was posted.
+     */
+    protected const HIGHEST_TAX = 2500;
+
+    /** A line smaller than this, in cents, is a rounding difference. */
+    protected const ROUNDING = 100;
+
+    protected const INTEREST = '/\b(interest|interets?|penalty|penalties|penalites?)\b/';
+
+    /** An account named for these holds more than interest: a wire fee, say. */
+    protected const CHARGES = '/\b(bank|charges?|fees?|frais|bancaires?|loans?)\b/';
+
+    protected const IMPORTS = '/\b(customs?|dut(y|ies)|imports?|importations?|brokers?|brokerage|freight|cbsa|asfc|douan\w*|droits|courtage|courtier)\b/';
+
+    /** Accounts that hold payroll or another tax, which no sales tax is charged on. */
+    protected const PAYROLL_OR_TAX = '/\b(payroll|paye|withholdings?|source deductions?|cpp|ei|qpp|qpip|qhsf|cnesst|wcb|wsib|income tax(es)?|corporat\w+ tax(es)?|workers.? compensation|national insurance|fica|futa|suta|medicare|paie|retenues|impots?|rpc|rrq|rqap)\b/';
 
     /**
      * Each line's bucket and its amount signed for that bucket: positive on a
@@ -95,7 +119,7 @@ class SalesTaxLineClassifier
     }
 
     /**
-     * @param  array<int, array{debit: ?string, credit: ?string, coded: bool}>  $payments
+     * @param  array<int, array{debit: ?string, credit: ?string}>  $payments
      * @return array{0: SalesTaxBucket, 1: int}|null
      */
     private function bucketOf(JournalLine $line, array $payments): ?array
@@ -149,42 +173,27 @@ class SalesTaxLineClassifier
     }
 
     /**
-     * @param  array{debit: ?string, credit: ?string, coded: bool}|null  $payment  what {@see payments()} found on the entry
+     * @param  array{debit: ?string, credit: ?string}|null  $payment  what {@see payments()} found on the entry
      */
     private function isPayment(JournalLine $line, ?array $payment, bool $isReversal): bool
     {
-        if ($payment === null) {
-            return false;
-        }
-
-        // The leg a cheque's or expense's own tax codes made is never a payment.
-        if ($line->memo === self::TAX_LEG_MEMO && $this->isTaxedDocument(self::origin($line))) {
-            return false;
-        }
-
-        if ($payment['coded']) {
-            return true;
-        }
-
         // A reversal's line is on the other side from the one it reverses.
         $side = ((int) $line->debit_cents > 0) !== $isReversal ? 'debit' : 'credit';
 
-        return match ($payment[$side]) {
+        return match ($payment[$side] ?? null) {
             'all' => true,
-            // Tagged with a tax code, a journal line says itself that it is tax.
-            'untagged' => $line->tax_code_id === null,
+            'typed' => $this->isTyped($line->tax_code_id, $line->memo, self::origin($line)),
             default => false,
         };
     }
 
     /**
-     * Which of these entries pay the agency, or are refunds from it, by id:
-     * `coded` for a cheque or expense (every leg but the one its tax codes made
-     * was coded straight to the account, so it is a payment), else the lines on
-     * each side of the entry that are: all, the untagged or none.
+     * Which of these entries pay the agency, or are refunds from it, by id: on
+     * each side of the entry, whether all its lines on the payable account are,
+     * those typed straight onto it, or none.
      *
      * @param  SupportCollection<int, JournalEntry>  $origins
-     * @return array<int, array{debit: ?string, credit: ?string, coded: bool}>
+     * @return array<int, array{debit: ?string, credit: ?string}>
      */
     private function payments(SupportCollection $origins, int $payableAccountId): array
     {
@@ -197,78 +206,46 @@ class SalesTaxLineClassifier
             return [];
         }
 
-        $payments = $this->codedByHand($origins);
-        $rest = $origins->diffKeys($payments);
-
-        if ($rest->isEmpty()) {
-            return $payments;
-        }
-
         $legs = JournalLine::query()
             ->join('accounts', 'accounts.id', '=', 'journal_lines.account_id')
-            ->whereIntegerInRaw('journal_lines.journal_entry_id', $rest->keys()->all())
+            ->leftJoin('contacts', 'contacts.id', '=', 'journal_lines.contact_id')
+            ->whereIntegerInRaw('journal_lines.journal_entry_id', $origins->keys()->all())
             ->toBase()
-            ->get(['journal_lines.journal_entry_id', 'journal_lines.account_id', 'journal_lines.debit_cents', 'journal_lines.credit_cents', 'journal_lines.tax_code_id', 'accounts.subtype'])
+            ->get([
+                'journal_lines.journal_entry_id', 'journal_lines.account_id', 'journal_lines.debit_cents', 'journal_lines.credit_cents',
+                'journal_lines.tax_code_id', 'journal_lines.memo', 'accounts.subtype', 'accounts.name as account_name', 'contacts.display_name as contact_name',
+            ])
             ->groupBy('journal_entry_id');
 
-        $rate = null;
+        $payments = [];
+        $limit = null;
+        $agencies = null;
 
         foreach ($legs as $entryId => $entryLegs) {
+            $origin = $origins->get((int) $entryId);
             [$onAccount, $beside] = $entryLegs->partition(fn (stdClass $leg): bool => (int) $leg->account_id === $payableAccountId);
 
             if ($this->onlyMovesMoney($beside)) {
-                $payments[(int) $entryId] = ['debit' => 'all', 'credit' => 'all', 'coded' => false];
+                $payments[(int) $entryId] = ['debit' => 'all', 'credit' => 'all'];
 
                 continue;
             }
 
-            if (! $this->isTypedByHand($rest->get((int) $entryId))) {
+            if ($origin === null || $this->isImported($origin)) {
                 continue;
             }
 
-            $rate ??= $this->highestRate($payableAccountId);
+            $limit ??= $this->highestTax($payableAccountId);
+            $agencies ??= $this->agencyNames($payableAccountId);
+            $typed = $onAccount->filter(fn (stdClass $leg): bool => $this->isTyped($leg->tax_code_id, $leg->memo, $origin));
 
             $payments[(int) $entryId] = [
-                'debit' => $this->tooMuchToBeTax('debit_cents', 'credit_cents', $onAccount, $beside, $rate) ? 'untagged' : null,
-                'credit' => $this->tooMuchToBeTax('credit_cents', 'debit_cents', $onAccount, $beside, $rate) ? 'untagged' : null,
-                'coded' => false,
+                'debit' => $this->paysTheAgency($typed, $beside, $origin, $limit, $agencies) ? 'typed' : null,
+                'credit' => $this->refundsFromTheAgency($typed, $beside, $limit) ? 'typed' : null,
             ];
         }
 
         return $payments;
-    }
-
-    /**
-     * The cheques and expenses entered here. Goes by the entry, not by the
-     * document's lines: while one is edited its lines are already the new ones.
-     *
-     * @param  SupportCollection<int, JournalEntry>  $origins
-     * @return array<int, array{debit: ?string, credit: ?string, coded: bool}>
-     */
-    private function codedByHand(SupportCollection $origins): array
-    {
-        $coded = [];
-
-        foreach ([Cheque::class, Expense::class] as $type) {
-            $entries = $origins->filter(fn (JournalEntry $origin) => $origin->source_type === $type && $this->isTaxedDocument($origin));
-
-            if ($entries->isEmpty()) {
-                continue;
-            }
-
-            $documents = $type::withoutGlobalScopes()
-                ->whereIntegerInRaw('id', $entries->pluck('source_id')->filter()->map(fn ($id): int => (int) $id)->unique()->values()->all())
-                ->pluck('id')
-                ->flip();
-
-            foreach ($entries as $id => $entry) {
-                if ($documents->has((int) $entry->source_id)) {
-                    $coded[(int) $id] = ['debit' => null, 'credit' => null, 'coded' => true];
-                }
-            }
-        }
-
-        return $coded;
     }
 
     /**
@@ -287,61 +264,173 @@ class SalesTaxLineClassifier
     }
 
     /**
-     * Whether the lines on one side of the entry are more than tax on the rest
-     * of that side could be, with money alone on the other side. A tax return
-     * payment entered as one journal entry with its interest looks like this;
-     * a purchase or a sale with its tax typed in doesn't.
+     * Whether the lines debited to the payable account are a payment to the
+     * agency rather than input tax credits.
      *
-     * @param  SupportCollection<int, stdClass>  $onAccount
+     * @param  SupportCollection<int, stdClass>  $typed
      * @param  SupportCollection<int, stdClass>  $beside
+     * @param  list<string>  $agencies
      */
-    private function tooMuchToBeTax(string $side, string $otherSide, SupportCollection $onAccount, SupportCollection $beside, ?float $rate): bool
+    private function paysTheAgency(SupportCollection $typed, SupportCollection $beside, JournalEntry $origin, float $limit, array $agencies): bool
     {
-        $typed = $onAccount->filter(fn (stdClass $leg): bool => (int) $leg->{$side} > 0 && $leg->tax_code_id === null);
-        $money = $beside->filter(fn (stdClass $leg): bool => (int) $leg->{$otherSide} > 0);
+        // Money moved, another tax or payroll can't have this tax on it.
+        $taxable = $beside->reject(fn (stdClass $leg): bool => in_array($leg->subtype, [...self::MONEY, AccountSubtype::TaxPayable->value], true)
+            || (in_array($leg->subtype, [AccountSubtype::CurrentLiability->value, AccountSubtype::OtherLiability->value], true) && $this->says(self::PAYROLL_OR_TAX, $leg->account_name)));
 
-        if ($rate === null || $typed->isEmpty() || $money->isEmpty() || $money->pluck('subtype')->diff(self::MONEY)->isNotEmpty()) {
+        if (! $this->isMoreThanTax($typed, $taxable, $beside, 'debit_cents', 'credit_cents', $limit)) {
             return false;
         }
 
-        $taxable = (int) $beside->reject(fn (stdClass $leg): bool => in_array($leg->subtype, self::MONEY, true))->sum($side);
+        $extras = $taxable->filter(fn (stdClass $leg): bool => (int) $leg->debit_cents >= self::ROUNDING);
+
+        return $extras->isEmpty() || $this->isWithTheAgency($typed, $beside, $extras, (int) $taxable->sum('debit_cents'), $origin, $limit, $agencies);
+    }
+
+    /**
+     * Whether the lines credited to the payable account are a refund from the
+     * agency rather than tax collected. Anything credited beside them could be
+     * the sale, whatever account it is on.
+     *
+     * @param  SupportCollection<int, stdClass>  $typed
+     * @param  SupportCollection<int, stdClass>  $beside
+     */
+    private function refundsFromTheAgency(SupportCollection $typed, SupportCollection $beside, float $limit): bool
+    {
+        return $this->isMoreThanTax($typed, $beside, $beside, 'credit_cents', 'debit_cents', $limit);
+    }
+
+    /**
+     * Whether the typed lines on one side of the entry are more than tax on the
+     * taxable ones beside them could be, with money alone on the other side.
+     *
+     * @param  SupportCollection<int, stdClass>  $typed
+     * @param  SupportCollection<int, stdClass>  $taxable
+     * @param  SupportCollection<int, stdClass>  $beside
+     */
+    private function isMoreThanTax(SupportCollection $typed, SupportCollection $taxable, SupportCollection $beside, string $side, string $otherSide, float $limit): bool
+    {
+        $typed = $typed->filter(fn (stdClass $leg): bool => (int) $leg->{$side} > 0);
+        [$money, $else] = $beside
+            ->filter(fn (stdClass $leg): bool => (int) $leg->{$otherSide} > 0)
+            ->partition(fn (stdClass $leg): bool => in_array($leg->subtype, self::MONEY, true));
+
+        if ($typed->isEmpty() || $money->isEmpty() || $else->contains(fn (stdClass $leg): bool => (int) $leg->{$otherSide} >= self::ROUNDING)) {
+            return false;
+        }
 
         // A cent a line for rounding.
-        return (int) $typed->sum($side) > (int) ceil($taxable * $rate / 10000) + $typed->count();
+        return (int) $typed->sum($side) > (int) ceil((int) $taxable->sum($side) * $limit / 10000) + $typed->count();
     }
 
     /**
-     * The most this agency can charge on a line, in basis points: its two
-     * highest rates together, since a line can carry two codes. Null when it
-     * has no codes to tell by.
+     * Whether an entry that pays more than tax on $extras could be says the
+     * money went to the agency. Anything about imports says it didn't, or not
+     * only.
+     *
+     * @param  SupportCollection<int, stdClass>  $typed
+     * @param  SupportCollection<int, stdClass>  $beside
+     * @param  SupportCollection<int, stdClass>  $extras
+     * @param  list<string>  $agencies
      */
-    private function highestRate(int $payableAccountId): ?float
+    private function isWithTheAgency(SupportCollection $typed, SupportCollection $beside, SupportCollection $extras, int $taxableCents, JournalEntry $origin, float $limit, array $agencies): bool
     {
-        $rates = TaxCode::withoutGlobalScopes()
-            ->whereHas('agency', fn ($agencies) => $agencies->withoutGlobalScopes()->where('payable_account_id', $payableAccountId))
-            ->orderByDesc('rate_basis_points')
-            ->limit(2)
-            ->pluck('rate_basis_points');
+        $payees = $beside->pluck('contact_name')
+            ->push($this->isTaxedDocument($origin) ? $origin->source?->getAttribute('payee_name') : null)
+            ->filter()
+            ->unique();
+        $toAgency = $payees->filter(fn (string $payee): bool => $this->isOneOf($payee, $agencies));
 
-        return $rates->isEmpty() ? null : (float) $rates->sum();
+        $words = $extras->pluck('account_name')
+            ->merge($extras->pluck('memo'))
+            ->merge($typed->pluck('memo'))
+            ->merge($payees->diff($toAgency));
+
+        if ($words->contains(fn (?string $text): bool => $this->says(self::IMPORTS, $text))) {
+            return false;
+        }
+
+        $isInterest = fn (stdClass $leg): bool => $this->says(self::INTEREST, $leg->memo)
+            || ($this->says(self::INTEREST, $leg->account_name) && ! $this->says(self::CHARGES, $leg->account_name));
+
+        if ($extras->every($isInterest)) {
+            return true;
+        }
+
+        $otherAgencies = (int) $beside->where('subtype', AccountSubtype::TaxPayable->value)->sum('debit_cents');
+
+        if ($otherAgencies > (int) ceil($taxableCents * $limit / 10000)) {
+            return true;
+        }
+
+        // An agency that also runs customs is paid the tax on imports too.
+        return $toAgency->isNotEmpty() && ! collect($agencies)->contains(fn (string $name): bool => str_contains($name, 'customs'));
     }
 
     /**
-     * Whether the entry is a cheque's or expense's, entered here, so its tax
-     * codes made the tax on it.
+     * The most the tax on an amount could be, in basis points: more than usual
+     * only when the agency has a code for it.
      */
+    private function highestTax(int $payableAccountId): float
+    {
+        return max(self::HIGHEST_TAX, (float) TaxCode::withoutGlobalScopes()
+            ->whereHas('agency', fn ($agencies) => $agencies->withoutGlobalScopes()->where('payable_account_id', $payableAccountId))
+            ->max('rate_basis_points'));
+    }
+
+    /**
+     * What a payee that is the agency may be called, as {@see plain()} gives it.
+     *
+     * @return list<string>
+     */
+    private function agencyNames(int $payableAccountId): array
+    {
+        $names = TaxAgency::withoutGlobalScopes()->where('payable_account_id', $payableAccountId)->pluck('name')
+            ->map(fn (string $name): string => $this->plain($name))
+            ->filter();
+
+        // Payments to the CRA are made out to the Receiver General.
+        return $names->contains('canada revenue agency')
+            ? [...$names->values()->all(), 'cra', 'agence du revenu du canada', 'receiver general', 'receveur general']
+            : $names->values()->all();
+    }
+
+    /**
+     * Whether the payee is called one of these, alone or with more after it
+     * ("Receiver General for Canada").
+     *
+     * @param  list<string>  $names
+     */
+    private function isOneOf(string $payee, array $names): bool
+    {
+        $payee = $this->plain($payee);
+
+        return collect($names)->contains(fn (string $name): bool => preg_match('/^'.preg_quote($name, '/').'(?!\w)/', $payee) === 1);
+    }
+
+    private function says(string $pattern, ?string $text): bool
+    {
+        // "HM Revenue & Customs" in a description says nothing about imports.
+        return $text !== null && preg_match($pattern, str_replace(['revenue & customs', 'revenue and customs'], '', $this->plain($text))) === 1;
+    }
+
+    private function plain(string $text): string
+    {
+        return Str::squish(Str::lower(Str::ascii($text)));
+    }
+
+    /**
+     * Whether a line was typed straight onto the payable account. A journal
+     * line tagged with a tax code says itself that it is tax, and the leg a
+     * cheque's or expense's own tax codes made is.
+     */
+    private function isTyped(mixed $taxCodeId, ?string $memo, JournalEntry $origin): bool
+    {
+        return $taxCodeId === null && ! ($memo === self::TAX_LEG_MEMO && $this->isTaxedDocument($origin));
+    }
+
     private function isTaxedDocument(JournalEntry $origin): bool
     {
-        return ! $this->isImported($origin) && in_array($origin->source_type, [Cheque::class, Expense::class], true);
-    }
-
-    /**
-     * Whether a person typed the entry's lines, as a journal entry's or a
-     * deposit's, with nowhere to pick the tax.
-     */
-    private function isTypedByHand(?JournalEntry $origin): bool
-    {
-        return $origin !== null && ! $this->isImported($origin) && in_array($origin->source_type, [null, Deposit::class], true);
+        return in_array($origin->source_type, [Cheque::class, Expense::class], true);
     }
 
     /**

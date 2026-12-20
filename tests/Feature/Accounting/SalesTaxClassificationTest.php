@@ -258,7 +258,8 @@ function stcPaid(string $kind, array $lines): JournalEntry
         ]));
 }
 
-it('counts a payment to the agency as a payment when interest or a penalty is paid with it', function (string $kind, int $tax, int $extra) {
+it('counts a payment to the agency as a payment when interest is paid with it', function (string $kind) {
+    [$tax, $extra] = [100000, 1234];
     $entry = stcPaid($kind, [
         ['account_id' => $this->payable->id, 'description' => 'GST owing', 'amount_cents' => $tax],
         ['account_id' => $this->expense->id, 'description' => 'Interest and penalty', 'amount_cents' => $extra],
@@ -273,10 +274,7 @@ it('counts a payment to the agency as a payment when interest or a penalty is pa
     // Its void is the same payment taken back.
     app(JournalPoster::class)->void($entry->fresh(), CarbonImmutable::parse('2026-08-25'));
     expect(stcBuckets())->toBe(['payment' => 0]);
-})->with(['cheque', 'expense'])->with([
-    'a little interest' => [100000, 1234],
-    'a penalty larger than the tax' => [3000, 25000],
-]);
+})->with(['cheque', 'expense']);
 
 it('tells the tax on a taxed line from a payment coded straight to the account on the same document', function (string $kind) {
     stcPaid($kind, [
@@ -306,14 +304,11 @@ it('counts a refund deposited with its interest as a refund, and tax typed on a 
     expect(stcBuckets())->toBe(['payment' => -30000, 'collected' => 500]);
 });
 
-it('counts a journal entry that pays the agency with interest as a payment, and typed tax as tax', function () {
-    stcEntry(null, [[$this->payable, 100000, 0], [$this->expense, 1234, 0], [$this->bank, 0, 101234]]);
-    expect(stcBuckets())->toBe(['payment' => 100000]);
-
+it('counts tax typed into a journal entry as tax', function () {
     // A purchase with its tax, and an adjustment with no money in it.
     stcEntry(null, [[$this->expense, 10000, 0], [$this->payable, 500, 0], [$this->bank, 0, 10500]]);
     stcEntry(null, [[$this->expense, 7000, 0], [$this->payable, 0, 7000]]);
-    expect(stcBuckets())->toBe(['payment' => 100000, 'paid' => 500, 'collected' => 7000]);
+    expect(stcBuckets())->toBe(['paid' => 500, 'collected' => 7000]);
 });
 
 it('counts a journal line tagged with a tax code as tax however large it is', function () {
