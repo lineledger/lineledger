@@ -513,6 +513,15 @@ class ReceiptPoster
                 ['amount' => Money::fromCents($applied)->toDecimalString()],
             ));
         }
+
+        // Nor to nothing at all while a credit memo or a write-off has closed
+        // part of it: the invoice would be left owing the customer that much.
+        if ((int) $invoice->total_cents === 0 && (int) $invoice->reconciled_cents > 0) {
+            throw new PostingValidationException(__(
+                'A credit or a journal entry has already settled :amount of this invoice, so its total can\'t go down to 0.00.',
+                ['amount' => Money::fromCents((int) $invoice->reconciled_cents)->toDecimalString()],
+            ));
+        }
     }
 
     /**
@@ -745,7 +754,8 @@ class ReceiptPoster
 
     protected function refreshInvoiceStatus(Invoice $invoice): void
     {
-        if ($invoice->balanceCents() <= 0 && $invoice->settledCents() > 0) {
+        // With nothing settled only a total of 0.00 leaves no balance: paid too.
+        if ($invoice->balanceCents() <= 0) {
             $invoice->status = InvoiceStatus::Paid;
         } elseif ($invoice->settledCents() > 0) {
             $invoice->status = InvoiceStatus::Partial;

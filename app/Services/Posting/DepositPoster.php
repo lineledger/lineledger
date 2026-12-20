@@ -313,6 +313,11 @@ class DepositPoster
                 throw new PostingValidationException(__('Receipt :no was not received into Undeposited Funds, so it can\'t be deposited from there.', $no));
             }
 
+            // A sale that came to 0.00 put nothing in Undeposited Funds.
+            if (! $isPayment && (int) $receipt->total_cents === 0) {
+                throw new PostingValidationException(__('Receipt :no is for 0.00, so there is nothing to deposit.', $no));
+            }
+
             // Undeposited Funds holds the receipt at its home value, and a deposit
             // line can only clear the receipt's own figure. For a foreign receipt
             // that is the foreign amount, so the difference would be stranded in

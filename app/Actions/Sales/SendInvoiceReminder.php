@@ -59,6 +59,11 @@ final class SendInvoiceReminder
             return false;
         }
 
+        // Edited to 0.00 since it was listed: there is nothing to ask for.
+        if ((int) $invoice->total_cents === 0) {
+            return false;
+        }
+
         if (! $bypassOptIn && ! $contact->reminder_emails_enabled) {
             return false;
         }

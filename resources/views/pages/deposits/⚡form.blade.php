@@ -287,6 +287,8 @@ new #[Title('Make deposit')] class extends NumberedDocumentForm
             ->with(['contact', 'paymentMethod'])
             ->where('deposit_to_account_id', $undep->id)
             ->where('status', SalesReceiptStatus::Posted->value)
+            // A sale that came to 0.00 brought in nothing to deposit.
+            ->where('total_cents', '!=', 0)
             ->whereNotIn('id', $depositedIds('sales_receipt_id'))
             ->tap(fn ($query) => $depositable($query, $currentSalesIds))
             ->orderBy('receipt_date')

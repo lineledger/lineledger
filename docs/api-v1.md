@@ -282,6 +282,18 @@ The spec also got stricter and more complete. Everything that changed:
   All three are returned on every read. **If you already send any of these fields** on
   an invoice or a credit memo, they were ignored before: they take effect now. See
   [Recording tax as it was charged](#recording-tax-as-it-was-charged).
+- **A sale can come to 0.00.** An invoice or a sales receipt whose total is exactly 0.00
+  posts, where it was refused: an order a coupon covered in full (a discount on its lines), a
+  free sample, an order paid with a gift card. Stock leaves the shelf and its cost is
+  recorded, the invoice is `paid` at once, and the sales receipt brings no money to deposit or
+  refund. A total below zero is still a `422`, and its message on `lines` now says so ("The
+  invoice total can't be below zero. Use a credit memo for a net credit."). The check now
+  counts tax, so a gift card that covers the tax too is accepted, and a taxed coupon that takes
+  an exempt sale below zero is refused before anything is saved. So that nothing is given away
+  by mistake, a sale that comes to 0.00 because a line left out the price of an item with no
+  default one is still a `422`, now on that line's `unit_price_cents`: send `0` to give the
+  item away. Bills, credit memos and other documents still need a total above zero. See
+  [An order that comes to 0.00](#an-order-that-comes-to-000).
 - **Tax codes need an agency (since 1.5.8).** Tax posts to the payable account of its code's tax
   agency. On a code with no agency it used to post to income on a sale, and to one of
   the expense accounts on a purchase, and no tax return showed it. Now posting an invoice,
@@ -334,9 +346,9 @@ The spec also got stricter and more complete. Everything that changed:
   `500` when the rate service was down.
 - **Three refusals got clearer.** An account's type change refused because it's a
   system account or has transactions is now a validation error on `subtype`
-  (still `422`, same message, now with `errors`). A zero-total invoice, sales
-  receipt, credit memo or cheque reaching the poster is a client-safe `zero-total`
-  problem rather than the generic "This document could not be posted." text.
+  (still `422`, same message, now with `errors`). A zero-total credit memo or cheque, or
+  an invoice or sales receipt with nothing on it, reaching the poster is a client-safe
+  `zero-total` problem rather than the generic "This document could not be posted." text.
 - **Spec corrections.** The list `meta` now documents everything it always
   returned (`from`, `to`, `path` and the pager `links`); a `409` refusing a delete
   documents its `blockers`; and an item's `income_account_id` is documented as
@@ -502,8 +514,8 @@ coded to Accounts Receivable or Payable now needs `lines.*.contact_id` to post (
   take no edit lock; and a wrong-role contact (`/vendors/{id}` on a customer) still
   answers `404`, not `423`. See [Being edited (423)](#being-edited-423).
 - **Negative invoice lines.** `unit_price_cents` may be negative on an invoice line
-  (a discount or credit). The invoice must still net **above zero**, or the request
-  fails with `422` — a net credit is a credit memo. Credit memos and sales orders
+  (a discount or credit). The invoice must still net **above zero** (since 1.6.0, exactly
+  zero is fine too), or the request fails with `422` — a net credit is a credit memo. Credit memos and sales orders
   keep `unit_price_cents >= 0`. See [§2](#2-conventions).
 - **`balance_cents` on invoices, `unapplied_cents` on receipts.** The server's own
   figures for what is still owed and what a receipt has not yet applied — stop
@@ -1001,7 +1013,7 @@ and ask them to revoke the old one.
 | Content type | `application/json` for both request and response |
 | Money | All money fields are **integer cents** (e.g. `total_cents: 10500` = $105.00). Never floats. |
 | Quantities | Strings, up to 4 decimal places (e.g. `"quantity": "1.5"`). |
-| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price, except when you edit the credit memo of a [refunded sales receipt](#refunding-a-sales-receipt), which has that sale's lines. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
+| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total can be 0.00 but not below it**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price, except when you edit the credit memo of a [refunded sales receipt](#refunding-a-sales-receipt), which has that sale's lines. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
 | Prices that include tax | On an invoice, sales receipt or credit memo, `prices_include_tax: true` makes every `unit_price_cents` a price **including** tax. A line's total is then exactly quantity × price (plus its markup, less its discount), the tax is taken out of that amount instead of added to it, and `amount_cents` is the gross amount. `line_subtotal_cents`, `subtotal_cents`, `tax_cents` and `total_cents` mean what they always do. Default `false`; an update that leaves it out keeps the document's setting. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
 | Tax as charged | On a line of those three documents, `tax_override_cents` and `secondary_tax_override_cents` are the tax for `tax_code_id` and `secondary_tax_code_id` exactly as another system charged it, used in place of the computed amount. A non-zero amount needs its tax code on the same line, and that tax code needs a tax agency to post to; it takes the line's sign. Zero is always allowed: on a line with no tax code it means nothing was stated, and reads back `null`. Left out, the tax is worked out from the rate, as it always was. |
@@ -2046,7 +2058,8 @@ curl -X POST https://your-host/api/v1/sales-receipts \
   [Card payouts](#card-payouts)). It takes the accounts the web form offers, and a
   receipt being updated may keep the one it has; anything else is a `422`.
 - **Lines are invoice lines.** `unit_price_cents` may be negative for a coupon or fee
-  taken off as its own line, the total must stay above zero, and Subtotal and
+  taken off as its own line, the total can come to 0.00 but not below it
+  ([An order that comes to 0.00](#an-order-that-comes-to-000)), and Subtotal and
   Discount item lines work as they do on an invoice (a Payment item is refused). A
   line also takes everything in
   [What a sales line carries](#what-a-sales-line-carries), plus `fund_id`, which is
@@ -2278,9 +2291,10 @@ The sales receipt then shows what has gone back and which documents did it:
   shelf. When the goods come back too, record a stock adjustment
   (`POST /stock-adjustments`) for the quantity at what it cost: that puts it back on
   hand and takes its cost out of cost of goods sold.
-- **What can't be refunded this way.** A draft or voided sales receipt (`409`), and
-  one in a foreign currency (`422`): the card refund pays back in the home currency
-  only.
+- **What can't be refunded this way.** A draft or voided sales receipt (`409`), one in a
+  foreign currency (`422`), because the card refund pays back in the home currency only,
+  and one that came to 0.00 (`422`), because there is no money to give back. If its goods
+  came back, void it: that returns them to stock.
 
 ### What a sales line carries
 
@@ -2522,7 +2536,7 @@ Three consequences worth designing around:
   return `423` with a `Retry-After` header. Reads and creates are never affected.
 
 Posting is atomic with creation: if the post fails (locked period, unbalanced
-entry, zero total), the document the request just created is rolled back too.
+entry, nothing on the document), the document the request just created is rolled back too.
 Nothing partial persists.
 
 ### Payroll entries
@@ -3136,6 +3150,12 @@ curl -s "https://your-host/api/v1/payment-methods?is_active=true&per_page=100" \
   If the shop charges three rates on one line, map two that are owed to the same agency
   to one tax code and send their sum.
 
+- **Gift cards**, if the shop takes them, need an account for what is still owed on the cards:
+  a liability, not income. List them with `?type=liability`. If there is none, ask for one to
+  be added (Accounting → Chart of accounts). Account 99 is Gift cards below.
+- **An order with nothing left to pay** has no gateway: its `payment_method` is empty. Choose
+  an account for that too. No money goes into it, so Undeposited Funds is fine.
+
 #### Customers
 
 A guest order (`customer_id` is `0`) needs no customer. Leave `contact_id` out of the
@@ -3322,6 +3342,8 @@ differ, something was mapped wrong.
     LineLedger counts the stock; a sale then takes it off the shelf, and is refused with
     `insufficient-stock` when there isn't enough.
 - `coupon_lines[]` → nothing. The lines' `total` already has the coupons taken off.
+- `gift_cards[]`, if the shop uses the Gift Cards extension → a negative line
+  ([below](#an-order-that-comes-to-000)).
 - `total` → nothing. Compare it with the `total_cents` you get back.
 
 **The amounts.** On a line they never include tax: not a product's `subtotal` and `total`,
@@ -3389,6 +3411,13 @@ function lineledgerSalesReceipt(array $order, array $map): array
         }
     }
 
+    // A gift card pays after tax, so it comes off as a line of its own, with no tax code.
+    foreach ($order['gift_cards'] ?? [] as $card) {
+        $used = lineledgerCents((string) $card['amount']);
+        $lines[] = ['description' => 'Gift card', 'quantity' => '1', 'unit_price_cents' => -$used, 'account_id' => $map['accounts']['gift_cards']];
+        $total -= $used;
+    }
+
     // The shop may round the order as a whole: settle a stray cent or two on a
     // line of its own. More than that is a mistake, not rounding.
     $difference = lineledgerCents($order['total']) - $total;
@@ -3418,16 +3447,16 @@ function lineledgerSalesReceipt(array $order, array $map): array
 
 $map = [
     'timezone' => 'America/New_York',                      // GET /me
-    'accounts' => ['line_items' => 34, 'shipping_lines' => 36, 'fee_lines' => 34],
-    'gateways' => ['stripe' => ['deposit_to_account_id' => 4, 'payment_method_id' => 6]],
+    'accounts' => ['line_items' => 34, 'shipping_lines' => 36, 'fee_lines' => 34, 'gift_cards' => 99],
+    'gateways' => [
+        'stripe' => ['deposit_to_account_id' => 4, 'payment_method_id' => 6],
+        '' => ['deposit_to_account_id' => 4, 'payment_method_id' => null],  // nothing left to pay
+    ],
     'tax_codes' => [3 => 1, 4 => 11, 5 => 2],              // the shop's rate id => tax_code_id
     'contacts' => [25 => 18],                              // the shop's customer id => contact_id
     'guests' => 19,                                        // for refunds, see "A refund"
 ];
 ```
-
-An order that comes to 0.00, paid entirely by a coupon, has nothing to record. LineLedger
-refuses it, so skip it.
 
 ##### When the shop's prices include tax
 
@@ -3461,6 +3490,130 @@ curl -s -X POST https://your-host/api/v1/sales-receipts \
 ```text
 {"id":2,"sales_receipt_no":"WC-1044","subtotal_cents":1325,"tax_cents":172,"total_cents":1497}
 ```
+
+##### An order that comes to 0.00
+
+Send it like any other. Nobody paid anything, but goods left the shop, and the books should
+show it. WooCommerce sets `date_paid_gmt` on these orders too and leaves `payment_method`
+empty. The function above handles all three kinds.
+
+**Paid entirely by a coupon.** The line keeps its price, and the discount is all of it.
+Order 1045 is two mugs with a 100% coupon:
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1045-1" \
+  -d '{
+    "sales_receipt_no": "WC-1045",
+    "contact_id": 18,
+    "receipt_date": "2026-12-14",
+    "deposit_to_account_id": 4,
+    "payment_method_id": null,
+    "reference": "",
+    "currency_code": "CAD",
+    "memo": "WooCommerce order 1045",
+    "metadata": {"woo_order_id": "1045"},
+    "prices_include_tax": false,
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":2400,"line_discount_cents":4800,"account_id":34,"tax_code_id":1,"tax_override_cents":0,"secondary_tax_code_id":11,"secondary_tax_override_cents":0}
+    ]
+  }' | jq -c '.data | {sales_receipt_no, status, subtotal_cents, tax_cents, total_cents}'
+```
+
+```text
+{"sales_receipt_no":"WC-1045","status":"posted","subtotal_cents":0,"tax_cents":0,"total_cents":0}
+```
+
+**A free sample** is the same with a price of 0: `"unit_price_cents": 0`, and no discount.
+
+For either one, put the product's `item_id` on the line if LineLedger counts its stock.
+Posting then takes the goods off the shelf and records what they cost in the item's cost of
+goods sold account, as for any other sale. Without it the sale is on file, and nothing
+moves.
+
+**Paid with a gift card.** This order isn't free. The shop made a sale and owes the tax on
+it; the card only paid for it. With WooCommerce's Gift Cards extension the order's `total` is
+what was still to pay after the card, and the card is in `gift_cards`:
+
+```json
+{
+  "id": 1046,
+  "number": "1046",
+  "currency": "CAD",
+  "prices_include_tax": false,
+  "customer_id": 25,
+  "payment_method": "",
+  "transaction_id": "",
+  "date_paid_gmt": "2026-12-14T18:20:41",
+  "total": "0.00",
+  "line_items": [
+    {
+      "name": "Ceramic mug",
+      "quantity": 2,
+      "subtotal": "48.00",
+      "subtotal_tax": "5.76",
+      "total": "48.00",
+      "total_tax": "5.76",
+      "taxes": [{ "id": 3, "total": "2.40" }, { "id": 4, "total": "3.36" }]
+    }
+  ],
+  "shipping_lines": [],
+  "fee_lines": [],
+  "gift_cards": [{ "id": 20, "code": "7LCJ-JXXC-8ZWZ-SVET", "amount": 53.76 }]
+}
+```
+
+Send the sale in full, and the card as a negative line on the gift card account, with no
+tax code. That account goes down by what the customer used up:
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1046-1" \
+  -d '{
+    "sales_receipt_no": "WC-1046",
+    "contact_id": 18,
+    "receipt_date": "2026-12-14",
+    "deposit_to_account_id": 4,
+    "payment_method_id": null,
+    "reference": "",
+    "currency_code": "CAD",
+    "memo": "WooCommerce order 1046",
+    "metadata": {"woo_order_id": "1046"},
+    "prices_include_tax": false,
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":2400,"line_discount_cents":0,"account_id":34,"tax_code_id":1,"tax_override_cents":240,"secondary_tax_code_id":11,"secondary_tax_override_cents":336},
+      {"description":"Gift card","quantity":"1","unit_price_cents":-5376,"account_id":99}
+    ]
+  }' | jq -c '.data | {sales_receipt_no, status, subtotal_cents, tax_cents, total_cents}'
+```
+
+```text
+{"sales_receipt_no":"WC-1046","status":"posted","subtotal_cents":-576,"tax_cents":576,"total_cents":0}
+```
+
+- **A card that pays for part of an order** works the same way. The total is then what the
+  customer paid by other means, and matches the payout.
+- **When the shop sells a gift card**, put that product's line on the gift card account
+  instead of the sales account. It isn't income until somebody spends the card. Without this
+  step the account goes below zero as cards are used.
+- **Don't send the card's code.** Anyone who has it can spend it.
+- **Other gift card extensions** keep the card somewhere else on the order, or count it as a
+  coupon before tax. Make a test order and look before you map one.
+
+**Or treat the card as money the customer already paid you.** This fits when the customer who
+bought the card is the one who uses it. Record the sale of the card as a payment with no
+`applications` (`POST /receipts`): it stays on the customer's account as credit. Send the
+order as an invoice for the full 53.76, with no gift card line, and then apply the credit to
+it: send the payment again with the invoice in `applications`
+([§5.3](#53-invoice--payment-end-to-end)). The invoice is then `paid`.
+
+**Taking one back.** There is no money to refund, so LineLedger refuses a refund of a 0.00
+sale. If the order is cancelled, void the sale (`POST /sales-receipts/{id}/void`): the goods
+go back to stock, and the gift card account owes the amount again.
 
 ##### Sending it again
 
@@ -3620,8 +3773,8 @@ received into, here Undeposited Funds. Your `metadata` is on both. Store both `i
 the receipt's for [the card payout](#the-card-payout).
 
 **The whole order at once:** leave `lines` out, and LineLedger gives back exactly what it
-recorded. Do that when the refund's `amount` is the order's `total`. Don't send an empty
-list, which is refused.
+recorded. Do that when the refund's `amount` is the order's `total` and no gift card paid for
+part of it. Don't send an empty list, which is refused.
 
 **A guest's order** needs one thing more. A credit memo is always somebody's, so make one
 customer for all guests, once, and keep its `id` with your other choices:
@@ -3676,7 +3829,8 @@ function lineledgerRefund(array $order, array $refund, array $map): array
     }
 
     // The whole order at once: no lines, so LineLedger gives back what it recorded.
-    if (lineledgerCents($refund['amount']) === lineledgerCents($order['total'])) {
+    // Not when a gift card paid part of it: that would give back the card's part too.
+    if (empty($order['gift_cards']) && lineledgerCents($refund['amount']) === lineledgerCents($order['total'])) {
         return $body;
     }
 
@@ -3696,7 +3850,7 @@ function lineledgerRefund(array $order, array $refund, array $map): array
         }
     });
 
-    $body['lines'] = lineledgerSalesReceipt([...$order, ...$kinds, ...$lines, 'total' => $refund['amount']], $map)['lines'];
+    $body['lines'] = lineledgerSalesReceipt([...$order, 'gift_cards' => [], ...$kinds, ...$lines, 'total' => $refund['amount']], $map)['lines'];
 
     return $body;
 }
@@ -3704,11 +3858,17 @@ function lineledgerRefund(array $order, array $refund, array $map): array
 
 - **An amount with no lines.** In WooCommerce someone can type in an amount and pick no
   products. Then nobody can tell how much of it was tax, or what it was for. Ask a person,
-  unless it is the whole order.
+  unless it is the whole order and no gift card paid for part of it.
 - **Where the money came from.** Left alone, it leaves the account the sale was received
   into. If the shop paid it back some other way, such as cash for a card sale, name the
   account in `deposit_to_account_id`. `refunded_payment: false` is the hint: the gateway
   didn't send it.
+- **A gift card gets its money back separately.** WooCommerce refunds the card and the
+  payment in two steps, and only the second is a refund here. Left without `lines`, a refund
+  takes back the whole sale and puts what the card paid back on the gift card account, so the
+  function never sends it that way for an order with a gift card: it sends the lines, or stops
+  when they don't come to the amount. When the shop gave back both in full, leave `lines` out
+  yourself.
 - **Never more than was paid.** LineLedger adds up what each sale has given back
   (`refunded_cents`) and refuses more than is left with a `422` on `lines`.
 - **Sending it again** works [as for an order](#sending-it-again) for 24 hours. After that no
@@ -4030,7 +4190,7 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `422` | `period-locked` | The date is on or before the organization's closing date. |
 | `422` | `tax-period-filed` | A filed tax return covers the date. |
 | `422` | `unbalanced-entry` | Debits and credits differ. |
-| `422` | `zero-total` | No lines, or a total of zero. |
+| `422` | `zero-total` | Nothing on the document, or a total it can't be posted with: below zero, or zero on anything but an invoice or a sales receipt. |
 | `422` | `posting-rejected` | Another posting rule, named in `detail`. |
 | `422` | `posting-failed` | Posting failed for an internal reason; `detail` is generic. |
 | `422` | `insufficient-stock` | Not enough of a tracked item on hand. |
@@ -4093,8 +4253,12 @@ Common causes:
 - `applications.*.invoice_id` doesn't belong to the same `contact_id`, or is in
   `draft` / `void` / `paid`.
 - Sum of `applications[].amount_cents` exceeds `amount_cents`.
-- Invoice lines that net to zero or to a credit (`lines`: `"The invoice total must
-  be greater than zero. Use a credit memo for a net credit."`).
+- Invoice or sales receipt lines that come to less than zero, tax included (`lines`:
+  `"The invoice total can't be below zero. Use a credit memo for a net credit."` or
+  `"The sales receipt total can't be below zero."`). Exactly 0.00 is fine.
+- An invoice or sales receipt that comes to 0.00 with a line that has an `item_id` and no
+  `unit_price_cents`, when the item's default price is 0 (`lines.N.unit_price_cents`). Send
+  `0` to give it away.
 - Credit memo lines that net to zero or less (`lines`: `"The credit memo total must
   be greater than zero."`), or a credit memo line with a quantity of zero
   (`lines.N.quantity`).

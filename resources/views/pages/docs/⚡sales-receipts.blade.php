@@ -82,6 +82,10 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
             {{ __('Posting a sales receipt debits your Deposit to account (a bank or Undeposited Funds) for the total, credits your revenue accounts for the subtotal, and credits each tax agency’s payable account for the tax collected — all in one balanced journal entry, with no Accounts Receivable leg. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold. The journal entry is titled “Sales receipt SR-000012 — Northwind Traders”, and the line on the Deposit to account reads “Deposit: your memo”, which is what a bank register row shows when the money went straight to a bank account. A receipt takes its currency from the customer when it is first saved (a cash sale is always in your home currency) and keeps it from then on; because the sale and the cash settle at the same instant, a foreign-currency receipt converts every line at one rate locked at posting, so it never produces an exchange gain or loss.') }}
         </x-docs.callout>
 
+        <x-docs.callout type="note" heading="{{ __('A sale that comes to 0.00') }}">
+            {{ __('You can post a sales receipt or an invoice for 0.00: a free sample, or a sale covered in full by the discounts on its lines. Goods you keep in stock still leave it, and their cost is recorded. The sales receipt puts nothing in the Deposit to account and has no money to refund; if the goods come back, void it. The invoice is Paid at once. When the customer pays with a gift card, enter the sale in full and add a line for the gift card with a negative price, no tax, and the liability account where you record what you owe on gift cards.') }}
+        </x-docs.callout>
+
         {{-- ─────────────── When posting is refused ─────────────── --}}
         <flux:heading size="md" class="mt-6">{{ __('When posting is refused') }}</flux:heading>
         <flux:text>
@@ -90,7 +94,7 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('The receipt is dated on or before the organization’s lock date. Closed periods stay closed — move the date forward, or ask someone whose role can set the closing date (Full Access, or the Owner) to change it.') }}</li>
             <li>{{ __('A sales tax return has already been filed for the period the receipt date falls in, and a line uses one of that agency’s tax codes. Void the return first if the receipt genuinely belongs in that period.') }}</li>
-            <li>{{ __('The receipt has no lines, or its total is zero or less.') }}</li>
+            <li>{{ __('The receipt has nothing on it, or its total is below zero. A total of 0.00 is fine.') }}</li>
             <li>{{ __('A line sells more of an inventory-tracked item than you have on hand. The message names the item, the quantity requested, and the quantity available; receive the stock first, or reduce the quantity.') }}</li>
         </ul>
         <flux:text>

@@ -38,6 +38,8 @@ function makeLocaleInvoice(object $test, Contact $customer): Invoice
         'invoice_no' => 'INV-I18N-1',
         'invoice_date' => CarbonImmutable::create(2026, 3, 4),
         'due_date' => CarbonImmutable::create(2026, 4, 4),
+        'subtotal_cents' => 10000,
+        'total_cents' => 10000,
     ]);
 
     $invoice->lines()->create([

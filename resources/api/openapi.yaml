@@ -818,7 +818,7 @@ paths:
       operationId: refundSalesReceipt
       tags: [Sales]
       summary: Refund a posted sales receipt, whole or in part
-      description: "Gives money back for a posted sales receipt in one call. One transaction writes and posts two documents: a credit memo for what is refunded, tied to the receipt by its sales_receipt_id, and a card refund that pays that credit memo back in full (a customer receipt with a negative amount, out of deposit_to_account_id). Between them the refunded income and tax come back out, the money leaves the account, and the customer's receivable ends where it began. Leave lines out to refund the whole receipt (null or an empty list is a 422): the credit memo takes the receipt's own lines, so it comes to the receipt's total to the cent. That is allowed only while nothing has been refunded yet. Send lines to refund part of it: they are credited exactly as sent, priced the way the receipt's lines are, and may not come to more than total_cents less refunded_cents, nor give back more tax than the receipt charged (a 422 on lines). A receipt with no customer needs contact_id, because a credit memo is recorded against a customer. Only a posted receipt can be refunded (409 for a draft or a voided one), and a foreign-currency receipt can't be refunded this way yet (422). A deposit that holds the receipt doesn't stop a refund. Only refunds made here count in refunded_cents: a credit memo created with POST /credit-memos is never tied to the receipt, so don't refund a sale both ways. Stock is not moved, as for any credit memo: record a stock adjustment for goods that come back. The key needs sales-receipts:write and no other scope, so any key with it can refund: post a credit memo and pay money out of a bank account. The person who created the key needs Modify on sales receipts, Create on credit memos and Create on receipts (403 otherwise). If-Match and the edit lock (423) are checked against the sales receipt, whose row_version moves with every refund. Returns the credit memo and the refund receipt."
+      description: "Gives money back for a posted sales receipt in one call. One transaction writes and posts two documents: a credit memo for what is refunded, tied to the receipt by its sales_receipt_id, and a card refund that pays that credit memo back in full (a customer receipt with a negative amount, out of deposit_to_account_id). Between them the refunded income and tax come back out, the money leaves the account, and the customer's receivable ends where it began. Leave lines out to refund the whole receipt (null or an empty list is a 422): the credit memo takes the receipt's own lines, so it comes to the receipt's total to the cent. That is allowed only while nothing has been refunded yet. Send lines to refund part of it: they are credited exactly as sent, priced the way the receipt's lines are, and may not come to more than total_cents less refunded_cents, nor give back more tax than the receipt charged (a 422 on lines). A receipt with no customer needs contact_id, because a credit memo is recorded against a customer. Only a posted receipt can be refunded (409 for a draft or a voided one), and a foreign-currency receipt can't be refunded this way yet (422), nor can one that came to 0.00, which has no money to give back (422). A deposit that holds the receipt doesn't stop a refund. Only refunds made here count in refunded_cents: a credit memo created with POST /credit-memos is never tied to the receipt, so don't refund a sale both ways. Stock is not moved, as for any credit memo: record a stock adjustment for goods that come back. The key needs sales-receipts:write and no other scope, so any key with it can refund: post a credit memo and pay money out of a bank account. The person who created the key needs Modify on sales receipts, Create on credit memos and Create on receipts (403 otherwise). If-Match and the edit lock (423) are checked against the sales receipt, whose row_version moves with every refund. Returns the credit memo and the refund receipt."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -3847,10 +3847,11 @@ components:
         A priced line on an invoice. Between 1 and 1000 lines per invoice. Unlike
         the other documents, unit_price_cents MAY BE NEGATIVE — a discount or
         credit recorded as its own line — while quantity stays positive (the sign
-        lives on the price). The lines as a whole must still net to a total
-        greater than zero; a payload whose lines net to zero or to a credit is
-        refused with 422 ("Use a credit memo for a net credit"). A leg that nets
-        negative is posted as a debit to its account.
+        lives on the price). The lines as a whole may come to a total of 0.00 (a
+        free sample, a coupon for the whole price, a gift card) but not less: a
+        payload whose total, tax included, is below zero is refused with 422 ("Use
+        a credit memo for a net credit"). An invoice for 0.00 is paid at once. A leg
+        that nets negative is posted as a debit to its account.
         A line with a Subtotal, Discount or Payment item (see Item.type) needs no
         quantity, unit price or account: a Subtotal adds up the lines above it, a
         Discount takes rate_pct percent of the line above it (or unit_price_cents
@@ -3862,7 +3863,7 @@ components:
         description: { type: [string, "null"], maxLength: 1000 }
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
-        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be greater than zero. Required unless item_id is sent." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line) or zero; the invoice total can't be below zero. Required unless item_id is sent. An invoice that would come to 0.00 needs it for an item with a default price of 0 too (a 422 without it): send 0 to give the item away." }
         line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price plus the line's markup, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
         line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         line_markup_pct: { type: [string, number, "null"], description: "A markup on this line: a percentage (0-999.9999, at most 4 decimal places) of quantity × unit price, added before the line's discount and tax. Standard lines only." }
@@ -3882,9 +3883,11 @@ components:
         A priced line on a sales receipt, shaped like an invoice line. Between 1
         and 1000 lines per receipt. unit_price_cents MAY BE NEGATIVE (a coupon or
         a fee taken off the sale as its own line) while quantity stays positive.
-        The lines as a whole must still net to a total greater than zero; a
-        payload whose lines net to zero or less is refused with 422. A leg that
-        nets negative is posted as a debit to its account.
+        The lines as a whole may come to a total of 0.00 (a free sample, a coupon
+        for the whole price, a gift card) but not less: a payload whose total, tax
+        included, is below zero is refused with 422. A receipt for 0.00 brings no
+        money to deposit or refund. A leg that nets negative is posted as a debit to
+        its account.
         A line with a Subtotal or Discount item (see Item.type) needs no
         quantity, unit price or account: a Subtotal adds up the lines above it, a
         Discount takes rate_pct percent of the line above it (or unit_price_cents
@@ -3894,7 +3897,7 @@ components:
         description: { type: [string, "null"], maxLength: 1000 }
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
-        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (a coupon or fee line); the receipt total must still be greater than zero. Required unless item_id is sent." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (a coupon, fee or gift card line) or zero; the receipt total can't be below zero. Required unless item_id is sent. A sale that would come to 0.00 needs it for an item with a default price of 0 too (a 422 without it): send 0 to give the item away." }
         line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
         line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         account_id: { type: [integer, "null"], description: "The income account the line is credited to. Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }

@@ -120,7 +120,7 @@ new #[Title('Invoice')] class extends Component {
         $settings = $company->invoiceSettingsOrNew();
         $this->sendToEmail = (string) ($this->invoice->contact->email ?? '');
         $this->sendCcSelf = (bool) $settings->email_cc_self;
-        $this->sendMessage = $company->invoiceEmailMessageFor($this->invoice->contact);
+        $this->sendMessage = $company->invoiceEmailMessageFor($this->invoice->contact, nothingToPay: (int) $this->invoice->total_cents === 0);
 
         $this->loadMilestones();
     }
@@ -882,8 +882,8 @@ new #[Title('Invoice')] class extends Component {
         :stripe-source="$this->selectedRefundSource?->stripe_payment_intent_id !== null"
     />
 
-    {{-- Milestone / deposit payment schedule --}}
-    @if ($invoice->status !== InvoiceStatus::Void)
+    {{-- Milestone / deposit payment schedule. An invoice for 0.00 asks for nothing. --}}
+    @if ($invoice->status !== InvoiceStatus::Void && (int) $invoice->total_cents !== 0)
         <div class="mt-6 rounded-lg border border-border" data-test="payment-schedule">
             <div class="flex items-center justify-between border-b border-border bg-muted px-4 py-2">
                 <span class="font-medium">{{ __('Payment schedule') }}</span>

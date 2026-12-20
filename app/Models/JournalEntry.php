@@ -226,10 +226,29 @@ class JournalEntry extends Model
         return (int) $this->lines->sum('credit_cents');
     }
 
+    /**
+     * Whether debits equal credits, and the entry comes to something. One that
+     * comes to nothing is refused, unless it is a sale's of 0.00.
+     */
     public function isBalanced(): bool
     {
         return $this->totalDebitsCents() === $this->totalCreditsCents()
-            && $this->totalDebitsCents() > 0;
+            && ($this->totalDebitsCents() > 0 || $this->recordsSaleForNothing());
+    }
+
+    /**
+     * Whether this is the entry of an invoice or a sales receipt that comes to
+     * 0.00 (a service given away), or the void of one: every line is zero, and
+     * the sale still has its entry. The document's own total has to be zero, so
+     * one that an exchange rate rounds away to nothing is still refused.
+     */
+    private function recordsSaleForNothing(): bool
+    {
+        $sale = ($this->source_type === null ? $this->reverses : $this)?->source;
+
+        return $this->lines->isNotEmpty()
+            && ($sale instanceof Invoice || $sale instanceof SalesReceipt)
+            && (int) $sale->total_cents === 0;
     }
 
     /**

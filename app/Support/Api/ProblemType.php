@@ -135,7 +135,7 @@ enum ProblemType: string
             self::PeriodLocked => __('The document\'s date is on or before the organization\'s closing date, so posting, editing or voiding it there is refused. Use a date after the closing date, or ask someone who manages the books to move it.'),
             self::TaxPeriodFiled => __('A filed tax return covers this date, so it can\'t gain or lose taxed entries. Use a later date, or void the return first.'),
             self::UnbalancedEntry => __('The journal entry\'s debits and credits differ. Make them equal and send it again.'),
-            self::ZeroTotal => __('The document has no lines, or its total is zero, so there is nothing to post. Add lines with an amount.'),
+            self::ZeroTotal => __('The document has nothing on it, or a total it can\'t be posted with: below zero, or zero on anything but an invoice or a sales receipt, which may come to 0.00. Fix its lines and send it again.'),
             self::PostingRejected => __('The document breaks one of the rules for posting it; the detail says which. Fix it and send it again.'),
             self::PostingFailed => __('The document couldn\'t be posted for a reason inside the organization\'s setup (a missing control account, for example). The detail is deliberately generic; someone with access to the organization can see the reason in LineLedger, and nothing was saved.'),
             self::InsufficientStock => __('There isn\'t enough of a tracked item on hand for this document. Adjust the quantity or record the stock first.'),

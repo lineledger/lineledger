@@ -109,6 +109,8 @@ use Illuminate\Support\Facades\Storage;
  *  - a sales receipt refunded in part: the refund's credit memo names the
  *    receipt it gives back (credit_memos.sales_receipt_id), keeps a fund on its
  *    line, and is paid back by a negative customer receipt that names it;
+ *  - an invoice and a voided sales receipt that come to 0.00, whose journal
+ *    entries hold nothing but zero lines;
  *  - an API key an app collected through the connect link, which records the
  *    host it was sent to (the key itself comes back revoked, as every key does);
  *  - an integration's `metadata` on a record of every kind the API serves,
@@ -143,6 +145,7 @@ final class AdversarialBackupFixture
             self::emailedEstimate($company, $owner);
             self::taxAsCharged($ctx);
             self::refundedSalesReceipt($ctx);
+            self::salesForNothing($ctx);
             self::connectedApiKey($company, $owner);
             self::metadata($ctx);
         } finally {
@@ -392,6 +395,32 @@ final class AdversarialBackupFixture
             'reference' => 're_backup_refunded',
             'lines' => [[...$line, 'description' => 'Tea towel', 'unit_price_cents' => 1250]],
         ]);
+    }
+
+    /**
+     * Two services given away: an invoice and a voided sales receipt, each
+     * posted with a total of 0.00, so every line of its journal entry (and of
+     * the reversal) is zero.
+     *
+     * @param  array<string, mixed>  $ctx
+     */
+    private static function salesForNothing(array $ctx): void
+    {
+        $lines = [['account_id' => $ctx['revenue']->id, 'description' => 'First visit, free', 'quantity' => 1, 'unit_price_cents' => 0]];
+
+        app(InvoicePoster::class)->post(app(SaveInvoice::class)->handle([
+            'contact_id' => $ctx['customer']->id,
+            'invoice_date' => now()->subDays(3)->toDateString(),
+            'lines' => $lines,
+        ]));
+
+        $receipt = app(SaveSalesReceipt::class)->handle([
+            'receipt_date' => now()->subDays(3)->toDateString(),
+            'deposit_to_account_id' => Account::query()->where('subtype', AccountSubtype::UndepositedFunds)->orderBy('id')->firstOrFail()->id,
+            'lines' => $lines,
+        ]);
+        app(SalesReceiptPoster::class)->post($receipt);
+        app(SalesReceiptPoster::class)->void($receipt->fresh());
     }
 
     /**

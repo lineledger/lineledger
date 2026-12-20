@@ -2,6 +2,7 @@
 
 namespace App\Services\Reporting;
 
+use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\BillPaymentStatus;
 use App\Enums\NormalBalance;
@@ -24,8 +25,9 @@ use Illuminate\Support\Facades\DB;
  *    EXCEPT income-type lines on Invoice-sourced entries and expense-type
  *    lines on Bill-sourced entries (and their void reversals). What remains —
  *    cheques, deposits, receipts' FX gain/loss, payroll, manual journal
- *    entries, credit memos, vendor credits, and invoice-sourced COGS — is
- *    already cash-timed. COGS deliberately stays at sale date: inventory is
+ *    entries, credit memos, vendor credits, invoices for 0.00 (nothing to
+ *    pay, so settled when issued) and invoice-sourced COGS — is already
+ *    cash-timed. COGS deliberately stays at sale date: inventory is
  *    the standard exception to cash accounting (QBO does the same).
  *
  * 2. The settled share of the lines step 1 leaves out, read back from the same
@@ -100,9 +102,22 @@ class CashBasisCalculator
             ->whereIn('a.type', [AccountType::Income->value, AccountType::Expense->value])
             // The trailing '' keeps the comparison two-valued: a manual entry
             // has no source at all, and NOT (… AND NULL) would drop the row.
-            ->whereRaw("NOT (a.type = ? AND COALESCE(je.source_type, rev.source_type, '') = ?)", [
-                AccountType::Income->value, Invoice::class,
-            ])
+            ->where(fn ($q) => $q
+                ->whereRaw("NOT (a.type = ? AND COALESCE(je.source_type, rev.source_type, '') = ?)", [
+                    AccountType::Income->value, Invoice::class,
+                ])
+                // An invoice for 0.00 is settled as it is issued and never gets
+                // a payment to recognize it by, so its own date stands. Its entry
+                // has no receivable. One that does was posted for an amount, and
+                // an edit to 0.00 that never reposted is not cash.
+                ->orWhere(fn ($q) => $q
+                    ->whereExists(fn ($invoice) => $invoice->from('invoices as i')
+                        ->whereRaw('i.id = COALESCE(je.source_id, rev.source_id)')
+                        ->where('i.total_cents', 0))
+                    ->whereNotExists(fn ($owed) => $owed->from('journal_lines as ar')
+                        ->join('accounts as ara', 'ara.id', '=', 'ar.account_id')
+                        ->whereColumn('ar.journal_entry_id', 'je.id')
+                        ->where('ara.subtype', AccountSubtype::AccountsReceivable->value))))
             ->whereRaw("NOT (a.type = ? AND COALESCE(je.source_type, rev.source_type, '') = ?)", [
                 AccountType::Expense->value, Bill::class,
             ])
