@@ -651,6 +651,45 @@ it('re-opens an invoice when the write-off that closed it is reversed, and only 
         ->and($invoice->fresh()->status)->toBe(InvoiceStatus::Posted);
 });
 
+it('re-opens a document when its credit goes, whatever was reversed and reversed again beside it', function (string $side, int $reversals) {
+    [$control, $contact, $sign] = $side === 'invoice' ? [$this->ar, $this->customer, 1] : [$this->ap, $this->vendor, -1];
+    $document = $side === 'invoice' ? settledBalanceInvoice(10000) : settledBalanceBill(10000);
+    $credit = settledBalanceWriteOff($control, $contact, $sign * 10000);
+
+    // A charge, then one reversal after another: with an odd number of them
+    // nothing is left of it, with an even number it stands.
+    $entry = settledBalanceWriteOff($control, $contact, $sign * -10000);
+    for ($i = 0; $i < $reversals; $i++) {
+        $entry = settledBalanceReverse($entry);
+    }
+    expect(settledBalanceClose($document))->toBe($reversals % 2 === 1 ? 10000 : 0);
+    if ($reversals % 2 === 0) {
+        $document->forceFill(['reconciled_cents' => 10000, 'status' => 'paid'])->save();
+    }
+
+    settledBalanceReverse($credit);
+
+    expect($document->fresh()->balanceCents())->toBe(10000)
+        ->and($document->fresh()->status->value)->toBe('posted');
+})->with(['invoice', 'bill'])->with([1, 2, 3, 4]);
+
+it('counts a reversal of a void as a charge, and nothing once that is reversed too', function () {
+    $kept = settledBalanceInvoice(10000);
+    settledBalanceWriteOff($this->ar, $this->customer, 10000);
+    expect(settledBalanceClose($kept))->toBe(10000);
+
+    $other = settledBalanceInvoice(4000);
+    app(InvoicePoster::class)->void($other);
+    $void = JournalEntry::query()->where('reverses_entry_id', $other->journal_entry_id)->sole();
+    $charge = settledBalanceReverse($void);
+
+    // The customer owes 40.00 again and no document says so: not credit that went.
+    expect($kept->fresh()->balanceCents())->toBe(0);
+
+    settledBalanceReverse($charge);
+    expect($kept->fresh()->balanceCents())->toBe(0);
+});
+
 it('re-opens an invoice when the credit that closed it is refunded', function (string $method) {
     $invoice = settledBalanceInvoice(10000);
     $receipt = settledBalanceReceipt(10000);
