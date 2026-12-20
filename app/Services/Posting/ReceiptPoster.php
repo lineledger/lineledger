@@ -432,6 +432,12 @@ class ReceiptPoster
      */
     public function recomputeInvoicePaidFromAllReceipts(Invoice $invoice): void
     {
+        // A voided invoice stays void, and a draft a draft, whatever happens to
+        // the payments once applied to it.
+        if (in_array($invoice->status, [InvoiceStatus::Draft, InvoiceStatus::Void], true)) {
+            return;
+        }
+
         $invoice->forceFill([
             'amount_paid_cents' => $this->expectedPaidCents($invoice),
         ])->save();
@@ -458,6 +464,24 @@ class ReceiptPoster
         return (int) $this->liveApplications()
             ->where('ra.invoice_id', $invoice->id)
             ->sum('ra.amount_cents');
+    }
+
+    /**
+     * The numbers of the receipts those applications come from, without the
+     * ones the invoice's own Payment lines recorded.
+     *
+     * @return list<string>
+     */
+    public function separateReceiptNumbers(Invoice $invoice): array
+    {
+        return $this->liveApplications()
+            ->where('ra.invoice_id', $invoice->id)
+            ->where(fn (Builder $query) => $query->whereNull('r.paid_on_invoice_id')->orWhere('r.paid_on_invoice_id', '!=', $invoice->id))
+            ->orderBy('r.id')
+            ->pluck('r.receipt_no')
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

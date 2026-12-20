@@ -3,8 +3,10 @@
 namespace App\Console\Commands;
 
 use App\Enums\AccountSubtype;
+use App\Enums\BillStatus;
 use App\Enums\ChequeStatus;
 use App\Enums\DeletableDocumentType;
+use App\Enums\InvoiceStatus;
 use App\Enums\NormalBalance;
 use App\Enums\ReceiptStatus;
 use App\Models\Account;
@@ -38,7 +40,8 @@ use Illuminate\Support\Facades\Notification;
  *      reports ignore, but drift signals a posting bug, so we recompute each
  *      account from its posted lines and compare. --fix heals the cache.
  *   4. Document paid-cache drift — invoices/bills amount_paid_cents against the
- *      live applications of posted receipts and payments. --fix reposts.
+ *      live applications of posted receipts and payments, and a voided one
+ *      that shows as open or paid. --fix puts both right.
  *   5. Tax on a control-account cheque line — report-only; see
  *      {@see checkControlAccountTax()}.
  *   6. Foreign units left by a void — report-only; see
@@ -209,7 +212,7 @@ class CheckLedgerIntegrity extends Command
         //    bills.amount_paid_cents are denormalized from the live
         //    applications of posted receipts / payments. A stale value shows a
         //    document as paid (or owing) that the ledger says otherwise.
-        $issues = array_merge($issues, $this->checkPaidCaches($companyId));
+        $issues = array_merge($issues, $this->checkVoidedDocuments($companyId), $this->checkPaidCaches($companyId));
 
         // 5. Sales tax on a cheque line coded to an AR/AP control account.
         $issues = array_merge($issues, $this->checkControlAccountTax($companyId));
@@ -722,6 +725,45 @@ class CheckLedgerIntegrity extends Command
                 (int) $account->balance_cents,
                 $expected,
             );
+        }
+
+        return $issues;
+    }
+
+    /**
+     * Invoices and bills that were voided, their entry too, and yet show as open
+     * or paid. Before 1.6.0, deleting a voided payment did that to the voided
+     * document it had paid. --fix marks them void again.
+     *
+     * @return list<string>
+     */
+    protected function checkVoidedDocuments(int $companyId): array
+    {
+        $issues = [];
+
+        foreach (['invoice' => [Invoice::class, InvoiceStatus::Void], 'bill' => [Bill::class, BillStatus::Void]] as $noun => [$class, $void]) {
+            $documents = $class::withoutGlobalScopes()
+                ->where('company_id', $companyId)
+                ->whereNull('deleted_at')
+                ->whereNotNull('voided_at')
+                ->where('status', '!=', $void->value)
+                ->whereIn('journal_entry_id', DB::table('journal_entries')->select('id')->where('company_id', $companyId)->whereNotNull('voided_at'))
+                ->orderBy('id')
+                ->get();
+
+            foreach ($documents as $document) {
+                $no = (string) $document->getAttribute($noun.'_no');
+
+                if (! $this->option('fix')) {
+                    $issues[] = sprintf('%s %s (#%d) was voided but shows as %s.', ucfirst($noun), $no, $document->id, $document->getAttribute('status')->value);
+
+                    continue;
+                }
+
+                AuditMute::silence(fn () => $document->forceFill(['status' => $void])->save());
+                $this->line(sprintf('  Repaired %s %s (#%d): void again.', $noun, $no, $document->id));
+                Log::info("Repaired the status of a voided {$noun}.", ['company_id' => $companyId, $noun.'_id' => (int) $document->id]);
+            }
         }
 
         return $issues;

@@ -9,6 +9,7 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\PaymentTerm;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Posting\DocumentContactGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Tax\TaxAgencyGuard;
@@ -119,6 +120,7 @@ final class SaveInvoice
             // it is this invoice's own; one already saved stays unless replaced,
             // and can't be while payments clear the invoice at it.
             $existing = $invoice && $invoice->exists ? $invoice : null;
+            app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);

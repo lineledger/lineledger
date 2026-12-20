@@ -380,6 +380,12 @@ class BillPaymentPoster
      */
     public function recomputeBillPaidFromAllPayments(Bill $bill): void
     {
+        // A voided bill stays void, and a draft a draft, whatever happens to the
+        // payments once applied to it.
+        if (in_array($bill->getAttribute('status'), [BillStatus::Draft, BillStatus::Void], true)) {
+            return;
+        }
+
         $bill->forceFill([
             'amount_paid_cents' => $this->expectedPaidCents($bill),
         ])->save();
@@ -399,6 +405,22 @@ class BillPaymentPoster
             ->sum('a.amount_cents');
 
         return min($paid, (int) $bill->total_cents);
+    }
+
+    /**
+     * The numbers of the payments those applications come from.
+     *
+     * @return list<string>
+     */
+    public function paymentNumbers(Bill $bill): array
+    {
+        return $this->liveApplications()
+            ->where('a.bill_id', $bill->id)
+            ->orderBy('p.id')
+            ->pluck('p.payment_no')
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

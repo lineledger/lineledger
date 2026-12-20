@@ -144,8 +144,9 @@ final class ControlAccountBalances
      * entry, a cheque, expense or deposit line on the control account, a grant
      * award, an entry from an imported history. Nobody can tell from such a line
      * whether it charged the contact or paid credit back, so it counts as a
-     * charge. An entry and what reverses it are taken together: an accrual that
-     * was reversed charges nothing, a write-off that was reversed is credit gone.
+     * charge. An entry and what reverses it are taken together, however often: an
+     * accrual that was reversed charges nothing, a write-off that was reversed is
+     * credit gone, and one whose reversal was reversed too is credit again.
      *
      * @param  list<int>  $contactIds
      * @return array<int, array<string, array{home: int, foreign: int}>> as byContact()
@@ -182,38 +183,129 @@ final class ControlAccountBalances
                 continue;
             }
 
-            // What the line adds to the balance: a debit on a receivable, a credit on a payable.
-            [$home, $foreign] = $role === ControlAccountRoles::CUSTOMER
-                ? ['SUM(l.debit_cents - l.credit_cents)', 'SUM(l.foreign_debit_cents - l.foreign_credit_cents)']
-                : ['SUM(l.credit_cents - l.debit_cents)', 'SUM(l.foreign_credit_cents - l.foreign_debit_cents)'];
-
-            $rows = DB::table('journal_lines as l')
-                ->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')
-                // The entry this one reverses, or itself.
-                ->leftJoin('journal_entries as origin', 'origin.id', '=', DB::raw('COALESCE(e.reverses_entry_id, e.id)'))
-                ->whereIn('l.account_id', $accountIds)
-                ->where('l.is_posted', true)
-                ->whereIntegerInRaw('l.contact_id', $contactIds)
-                ->where(fn (Builder $query) => $query->whereNull('origin.source_type')->orWhereNotIn('origin.source_type', $documents))
-                ->whereNotExists(fn (Builder $query) => $query->selectRaw('1')
-                    ->from('cheques as c')
-                    ->whereColumn('c.id', 'origin.source_id')
-                    ->where('origin.source_type', Cheque::class)
-                    ->where(fn (Builder $refund) => $refund->whereNotNull('c.credit_memo_id')->orWhereNotNull('c.refunded_receipt_id')))
-                ->groupByRaw('l.contact_id, COALESCE(e.reverses_entry_id, e.id)')
-                ->havingRaw("{$home} > 0 OR {$foreign} > 0")
-                ->selectRaw("l.contact_id as contact_id, {$home} as home, {$foreign} as foreign_units")
-                ->get();
-
-            foreach ($rows as $row) {
-                $charge = $charges[(int) $row->contact_id][$role] ?? ['home' => 0, 'foreign' => 0];
-                $charges[(int) $row->contact_id][$role] = [
-                    'home' => $charge['home'] + max(0, (int) $row->home),
-                    'foreign' => $charge['foreign'] + max(0, (int) $row->foreign_units),
-                ];
+            foreach (self::undocumented($documents, $role, $accountIds, $contactIds) as $contactId => $nets) {
+                foreach ($nets as $net) {
+                    $charge = $charges[$contactId][$role] ?? ['home' => 0, 'foreign' => 0];
+                    $charges[$contactId][$role] = [
+                        'home' => $charge['home'] + max(0, $net['home']),
+                        'foreign' => $charge['foreign'] + max(0, $net['foreign']),
+                    ];
+                }
             }
         }
 
         return $charges;
+    }
+
+    /**
+     * What each entry no document tells about adds to the contacts' balances,
+     * together with the entry that reverses it, the one that reverses that, and
+     * so on: they count as one, under the first of them. Only the sums that may
+     * come to a charge are given.
+     *
+     * @param  list<class-string>  $documents  one role's DOCUMENTS
+     * @param  list<int>  $accountIds
+     * @param  list<int>  $contactIds
+     * @return array<int, array<int, array{home: int, foreign: int}>> contact id => first entry id => net
+     */
+    private static function undocumented(array $documents, string $role, array $accountIds, array $contactIds): array
+    {
+        // What the line adds to the balance: a debit on a receivable, a credit on a payable.
+        [$home, $foreign] = $role === ControlAccountRoles::CUSTOMER
+            ? ['SUM(l.debit_cents - l.credit_cents)', 'SUM(l.foreign_debit_cents - l.foreign_credit_cents)']
+            : ['SUM(l.credit_cents - l.debit_cents)', 'SUM(l.foreign_credit_cents - l.foreign_debit_cents)'];
+
+        // An entry is summed with the one it reverses.
+        $sums = fn (): Builder => DB::table('journal_lines as l')
+            ->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')
+            ->join('journal_entries as origin', 'origin.id', '=', DB::raw('COALESCE(e.reverses_entry_id, e.id)'))
+            ->whereIn('l.account_id', $accountIds)
+            ->where('l.is_posted', true)
+            ->whereIntegerInRaw('l.contact_id', $contactIds)
+            ->tap(fn (Builder $query) => self::withoutDocuments($query, $documents))
+            ->groupBy('l.contact_id', 'origin.id', 'origin.reverses_entry_id')
+            ->selectRaw("l.contact_id as contact_id, origin.id as entry_id, origin.reverses_entry_id as reverses_id, {$home} as home, {$foreign} as foreign_units");
+
+        $rows = $sums()->havingRaw("{$home} > 0 OR {$foreign} > 0 OR origin.reverses_entry_id IS NOT NULL")->get();
+
+        // A reversal that was itself reversed is rare. Its sum belongs to the
+        // first entry of its chain, whose own wasn't read if it takes away.
+        $first = self::firstEntries($rows->whereNotNull('reverses_id')->pluck('reverses_id', 'entry_id')->all(), $documents);
+
+        if ($first !== []) {
+            $rows = $rows->concat($sums()->whereIntegerInRaw('origin.id', array_values(array_unique($first)))->get())
+                ->unique(fn (object $row): string => $row->contact_id.':'.$row->entry_id);
+        }
+
+        $nets = [];
+
+        foreach ($rows as $row) {
+            $entryId = $first[(int) $row->entry_id] ?? (int) $row->entry_id;
+            $net = $nets[(int) $row->contact_id][$entryId] ?? ['home' => 0, 'foreign' => 0];
+            $nets[(int) $row->contact_id][$entryId] = [
+                'home' => $net['home'] + (int) $row->home,
+                'foreign' => $net['foreign'] + (int) $row->foreign_units,
+            ];
+        }
+
+        return $nets;
+    }
+
+    /**
+     * The first entry of the chain each reversal belongs to. A chain starts after
+     * a document's entry and its void, which the document tells about: whatever
+     * reverses that void is an entry of its own.
+     *
+     * @param  array<int, int>  $reverses  entry id => the entry it reverses
+     * @param  list<class-string>  $documents
+     * @return array<int, int> entry id => first entry id
+     */
+    private static function firstEntries(array $reverses, array $documents): array
+    {
+        $parents = [];
+
+        for ($step = $reverses; $step !== []; $step = $next) {
+            $found = self::withoutDocuments(DB::table('journal_entries as origin'), $documents)
+                ->whereIntegerInRaw('origin.id', array_values(array_unique($step)))
+                ->pluck('origin.reverses_entry_id', 'origin.id');
+            $next = [];
+
+            foreach ($step as $entryId => $reversedId) {
+                if (! $found->has($reversedId)) {
+                    continue;
+                }
+
+                $parents[$entryId] = (int) $reversedId;
+
+                if ($found[$reversedId] !== null && ! isset($parents[$reversedId]) && ! isset($step[$reversedId])) {
+                    $next[(int) $reversedId] = (int) $found[$reversedId];
+                }
+            }
+        }
+
+        return array_map(function (int $entryId) use ($parents): int {
+            while (isset($parents[$entryId])) {
+                $entryId = $parents[$entryId];
+            }
+
+            return $entryId;
+        }, $parents);
+    }
+
+    /**
+     * Leave out the entries (as `origin`) of these documents, and of the cheques
+     * that pay back a credit memo or a payment.
+     *
+     * @param  list<class-string>  $documents
+     */
+    private static function withoutDocuments(Builder $query, array $documents): Builder
+    {
+        return $query
+            ->where(fn (Builder $source) => $source->whereNull('origin.source_type')->orWhereNotIn('origin.source_type', $documents))
+            ->whereNotExists(fn (Builder $refund) => $refund->selectRaw('1')
+                ->from('cheques as c')
+                ->whereColumn('c.id', 'origin.source_id')
+                ->where('origin.source_type', Cheque::class)
+                ->where(fn (Builder $credit) => $credit->whereNotNull('c.credit_memo_id')->orWhereNotNull('c.refunded_receipt_id')));
     }
 }

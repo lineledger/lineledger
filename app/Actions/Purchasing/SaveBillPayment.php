@@ -9,6 +9,7 @@ use App\Models\BillPayment;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\DocumentContactGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Accounting\PaymentExchangeRate;
 use Carbon\CarbonImmutable;
@@ -85,6 +86,7 @@ final class SaveBillPayment
             $previousBillIds = [];
             $previousContactId = null;
             $existing = $payment && $payment->exists ? $payment : null;
+            app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
 
             // Before anything is written: each application must be to a posted
             // bill of this organization, this payee and this payment's kind,
