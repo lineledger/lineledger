@@ -4,11 +4,13 @@ namespace App\Actions\MasterData;
 
 use App\Enums\ItemType;
 use App\Enums\StockAdjustmentReason;
+use App\Models\Company;
 use App\Models\Item;
 use App\Models\StockAdjustment;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\References\ItemReferenceRegistry;
 use App\Services\References\RecordReferences;
+use App\Support\Quantity;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -37,8 +39,8 @@ use Illuminate\Validation\ValidationException;
  *   payment_method_id:          ?int   (Payment: how it was received)
  *   is_active:                  ?bool
  *   track_inventory:            ?bool
- *   inventory_asset_account_id: ?int   (required when tracking)
- *   cogs_account_id:            ?int   (required when tracking)
+ *   inventory_asset_account_id: ?int   (when tracking; absent → kept on update)
+ *   cogs_account_id:            ?int   (when tracking; absent → kept on update)
  *   reorder_point:              ?numeric-string|float|null
  *   opening_qty:                ?float (only honored on first enabling tracking)
  *   opening_cost_cents:         ?int
@@ -60,6 +62,8 @@ final class SaveItem
 
             $this->ensureTypeFields($type, $data);
             $this->ensureTypeChangeAllowed($type, $item);
+            $inventoryAssetAccountId = $this->inventoryAccountId('inventory_asset_account_id', $data, $item);
+            $this->ensureStockStaysAccountedFor($tracking, $inventoryAssetAccountId, $item, $company);
 
             $payload = [
                 'name' => $data['name'],
@@ -79,8 +83,8 @@ final class SaveItem
                 'deposit_account_id' => $type === ItemType::Payment ? $data['deposit_account_id'] : null,
                 'payment_method_id' => $type === ItemType::Payment ? ($data['payment_method_id'] ?? null) : null,
                 'track_inventory' => $tracking,
-                'inventory_asset_account_id' => $tracking ? ($data['inventory_asset_account_id'] ?? null) : null,
-                'cogs_account_id' => $tracking ? ($data['cogs_account_id'] ?? null) : null,
+                'inventory_asset_account_id' => $tracking ? $inventoryAssetAccountId : null,
+                'cogs_account_id' => $tracking ? $this->inventoryAccountId('cogs_account_id', $data, $item) : null,
                 'reorder_point' => isset($data['reorder_point']) && $data['reorder_point'] !== '' ? $data['reorder_point'] : null,
             ];
 
@@ -167,7 +171,8 @@ final class SaveItem
         $existing = $item && $item->exists ? $item->type : null;
 
         if (! array_key_exists('track_inventory', $data)) {
-            return $existing ?? ItemType::Service;
+            // An import can have tracked an item of another type; it stays tracked.
+            return $existing !== null && $item->track_inventory ? ItemType::Inventory : ($existing ?? ItemType::Service);
         }
 
         $tracking = (bool) $data['track_inventory'];
@@ -224,6 +229,53 @@ final class SaveItem
                     'where' => RecordReferences::describe($reference),
                     'type' => ($type->isSpecialLine() ? $type : $item->type)->label(),
                 ]),
+            ]);
+        }
+    }
+
+    /**
+     * The account given, or on an update that doesn't send it, the one the item
+     * has: leaving it out must not move the item to the organization's default.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function inventoryAccountId(string $field, array $data, ?Item $item): ?int
+    {
+        $id = array_key_exists($field, $data) ? $data[$field] : $item?->getAttribute($field);
+
+        return $id === null ? null : (int) $id;
+    }
+
+    /**
+     * While an item has stock, its value sits in its inventory account and only
+     * a sale or an adjustment of a tracked item takes it out. Stop tracking the
+     * item, or point it at another account, and that value is left behind.
+     */
+    private function ensureStockStaysAccountedFor(bool $tracking, ?int $accountId, ?Item $item, Company $company): void
+    {
+        if (! $item || ! $item->exists || ! $item->track_inventory) {
+            return;
+        }
+
+        $onHand = (float) $item->newQueryWithoutScopes()->whereKey($item->getKey())->value('qty_on_hand_cached');
+
+        if ($onHand === 0.0) {
+            return;
+        }
+
+        $quantity = Quantity::format(number_format($onHand, 4, '.', ''));
+
+        if (! $tracking) {
+            throw ValidationException::withMessages([
+                'type' => __('This item still has :quantity in stock, so it must stay an Inventory item. Bring its stock to zero first, with a sale or a stock adjustment.', ['quantity' => $quantity]),
+            ]);
+        }
+
+        $default = $company->default_inventory_asset_account_id;
+
+        if ((int) ($accountId ?? $default) !== (int) ($item->inventory_asset_account_id ?? $default)) {
+            throw ValidationException::withMessages([
+                'inventory_asset_account_id' => __('This item still has :quantity in stock, and its value is in the account it has now. Bring its stock to zero before choosing another inventory account.', ['quantity' => $quantity]),
             ]);
         }
     }

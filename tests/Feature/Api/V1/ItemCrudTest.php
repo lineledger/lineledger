@@ -86,6 +86,33 @@ it('creates a tracked item with an opening balance', function () {
     expect((float) Item::withoutGlobalScopes()->find($id)->qty_on_hand_cached)->toBe(10.0);
 });
 
+it('keeps an item with stock on hand tracked, and in the same account', function () {
+    app()->instance('current_company', $this->company);
+    $account = fn (AccountSubtype $subtype): Account => Account::query()->where('subtype', $subtype->value)->firstOrFail();
+    $asset = $account(AccountSubtype::Inventory);
+    $cogs = $account(AccountSubtype::CostOfGoodsSold);
+    $other = Account::create(['code' => '1499', 'name' => 'Other stock', 'subtype' => AccountSubtype::Inventory, 'type' => AccountType::Asset, 'normal_balance' => NormalBalance::Debit]);
+    app()->forgetInstance('current_company');
+
+    $tracked = ['track_inventory' => true, 'inventory_asset_account_id' => $asset->id, 'cogs_account_id' => $cogs->id];
+    $id = $this->postJson('/api/v1/items', itemPayload($tracked + ['opening_qty' => 10, 'opening_cost_cents' => 400]), $this->h)->json('data.id');
+
+    $this->putJson("/api/v1/items/{$id}", itemPayload(['track_inventory' => false]), $this->h)
+        ->assertStatus(422)->assertJsonValidationErrors(['type']);
+    $this->putJson("/api/v1/items/{$id}", itemPayload(['type' => 'service']), $this->h)
+        ->assertStatus(422)->assertJsonValidationErrors(['type']);
+    $this->putJson("/api/v1/items/{$id}", itemPayload(['inventory_asset_account_id' => $other->id] + $tracked), $this->h)
+        ->assertStatus(422)->assertJsonValidationErrors(['inventory_asset_account_id']);
+
+    // Anything else changes as before, and the accounts stay when left out.
+    $this->putJson("/api/v1/items/{$id}", itemPayload(['default_price_cents' => 2500]), $this->h)
+        ->assertOk()
+        ->assertJsonPath('data.default_price_cents', 2500)
+        ->assertJsonPath('data.track_inventory', true)
+        ->assertJsonPath('data.inventory_asset_account_id', $asset->id)
+        ->assertJsonPath('data.cogs_account_id', $cogs->id);
+});
+
 it('round-trips two default tax codes', function () {
     app()->instance('current_company', $this->company);
     [$first, $second] = TaxCode::query()->orderBy('id')->take(2)->pluck('id')->all();
