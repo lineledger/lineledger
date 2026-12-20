@@ -542,7 +542,8 @@ new #[Title('Employee payroll setup')] class extends Component {
             'td1_provincial_code' => $validated['td1_provincial_code'] ?: null,
             'cpp_exempt' => $this->cpp_exempt,
             'ei_exempt' => $this->ei_exempt,
-            'qpip_exempt' => $this->province_of_employment === 'QC' ? $this->qpip_exempt : false,
+            // Outside Quebec the saved value is kept: the year's Quebec slip still needs it.
+            'qpip_exempt' => $this->province_of_employment === 'QC' ? $this->qpip_exempt : (bool) $this->contact->payrollProfile?->qpip_exempt,
             'dental_benefits_code' => ($validated['dental_benefits_code'] ?? '') !== '' ? (int) $validated['dental_benefits_code'] : null,
             'additional_tax_per_period_cents' => $validated['additional_tax_per_period'] ? Money::fromString($validated['additional_tax_per_period'])->cents : 0,
             'vacation_policy' => $validated['vacation_policy'],
@@ -557,7 +558,8 @@ new #[Title('Employee payroll setup')] class extends Component {
             'indian_act_exempt' => $this->indian_act_exempt,
             'workers_comp_exempt' => $this->workers_comp_exempt,
             'workers_comp_rate_bp' => $this->workers_comp_rate !== '' ? (int) round((float) $this->workers_comp_rate * 100) : null,
-            'cpt30_election_date' => $this->province_of_employment === 'QC' ? null : ($validated['cpt30_election_date'] ?: null),
+            // Kept in Quebec, where it has no effect: it still says why pay before the move had no CPP.
+            'cpt30_election_date' => $validated['cpt30_election_date'] ?: null,
             'authorized_annual_deductions_cents' => $validated['authorized_annual_deductions'] ? Money::fromString($validated['authorized_annual_deductions'])->cents : 0,
         ];
 

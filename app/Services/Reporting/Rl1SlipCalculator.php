@@ -107,7 +107,39 @@ class Rl1SlipCalculator
 
         usort($slips, fn ($a, $b) => strcmp($a['name'], $b['name']));
 
-        return $slips;
+        return $this->withoutEmptySlips($company, $year, $slips);
+    }
+
+    /**
+     * Leave out a slip with nothing on it (a Quebec pay run line with no pay) for an
+     * employee paid in another province that year, as {@see T4SlipCalculator} does.
+     *
+     * @param  array<int, array<string, mixed>>  $slips
+     * @return array<int, array<string, mixed>>
+     */
+    private function withoutEmptySlips(Company $company, int $year, array $slips): array
+    {
+        $empty = array_column(array_filter(
+            $slips,
+            fn (array $slip): bool => array_filter($slip, fn ($value, string $key): bool => str_starts_with($key, 'box') && $value !== 0, ARRAY_FILTER_USE_BOTH) === [],
+        ), 'contact_id');
+
+        if ($empty === []) {
+            return $slips;
+        }
+
+        $elsewhere = DB::table('pay_run_lines as prl')
+            ->join('pay_runs as pr', 'pr.id', '=', 'prl.pay_run_id')
+            ->where('prl.company_id', $company->id)
+            ->where('prl.province_of_employment', '!=', 'QC')
+            ->whereIn('pr.status', self::POSTED)
+            ->whereYear('pr.pay_date', $year)
+            ->whereIn('prl.contact_id', $empty)
+            ->distinct()
+            ->pluck('prl.contact_id')
+            ->all();
+
+        return array_values(array_filter($slips, fn (array $slip): bool => ! in_array($slip['contact_id'], $elsewhere)));
     }
 
     /**
