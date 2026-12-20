@@ -528,7 +528,7 @@ it('refuses to file a T4 slip that would carry both CPP and QPP, or a negative a
 
     $errors = app(T4XmlGenerator::class)->readiness($this->company, 2026, $slips)->errors;
 
-    expect($errors)->toContain(__(':name has both CPP and QPP contributions for :year. The CRA needs a separate T4 slip for each province of employment, which this file can’t produce yet.', ['name' => 'Robin Highpay', 'year' => 2026]))
+    expect($errors)->toContain(__(':name has both CPP and QPP contributions on one T4 slip for :year. The CRA needs a separate T4 slip for each province of employment. Unlock the slips and finalize them again.', ['name' => 'Robin Highpay', 'year' => 2026]))
         ->and($errors)->toContain(__(':name: :box is negative (:amount). The CRA doesn’t accept negative amounts on a slip.', ['name' => 'Robin Highpay', 'box' => __('box :box', ['box' => '22']), 'amount' => '-5.00']));
 });
 
