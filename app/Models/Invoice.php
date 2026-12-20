@@ -238,6 +238,15 @@ class Invoice extends Model
     }
 
     /**
+     * Whether the customer may see it: it was posted at some point. Not a
+     * draft, whose figures the organization is still working on.
+     */
+    public function isIssued(): bool
+    {
+        return $this->status !== InvoiceStatus::Draft;
+    }
+
+    /**
      * Recalculate totals from line items and persist.
      */
     public function recalculateTotals(): void

@@ -347,6 +347,15 @@ class Company extends Model
     }
 
     /**
+     * The code to print beside a document's amounts: its own currency, or the
+     * home currency for a document that carries none.
+     */
+    public function currencyCodeFor(?string $code): string
+    {
+        return mb_strtoupper((string) ($code ?: $this->currency_code));
+    }
+
+    /**
      * The home currency's symbol ("$" for CAD/USD, "£" for GBP), or the
      * symbol of another currency the company transacts in.
      */

@@ -178,7 +178,7 @@ new #[Layout('layouts.portal')] #[Title('Estimate')] class extends Component
                     @endforeach
                     <tr>
                         <td colspan="3" class="px-4 py-2 text-right font-semibold">{{ __('Total') }}</td>
-                        <td class="px-4 py-2 text-right font-mono font-semibold" data-test="portal-estimate-total">{{ $number($estimate->total_cents) }} {{ $company->currency_code }}</td>
+                        <td class="px-4 py-2 text-right font-mono font-semibold" data-test="portal-estimate-total">{{ $number($estimate->total_cents) }} {{ $estimate->currencyCode() }}</td>
                     </tr>
                 </tfoot>
             </table>
