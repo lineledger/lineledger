@@ -302,7 +302,7 @@ The spec also got stricter and more complete. Everything that changed:
 - **A sales receipt line's `fund_id` reaches the ledger.** The income of the line posts to
   its fund, and so do the cost of a tracked item and the credit memo of a refund. Before,
   the fund was kept with the line only. A receipt posted before this keeps its entry as it
-  was until it is updated.
+  was until it is updated, and until then its refunds post outside the fund too.
 - **A journal entry is reversed once.** Posting a draft made with **Reverse** is a
   `422` when the entry it reverses has been voided or another reversal of it is posted,
   and so is voiding an entry while its reversal is posted: void the reversal first.
@@ -320,7 +320,8 @@ The spec also got stricter and more complete. Everything that changed:
 - **Impossible figures are a `422`, not a `500`.** On invoices, sales receipts, credit
   memos and sales orders: a quantity × unit price above 9,999,999,999.99; a line
   discount, markup or invoice discount that comes to more than 21,474,836.47; and an
-  `fx_rate` that gives the document no home value. Each names the field.
+  `fx_rate` that gives the document no home value. Each names the field. A bill line too
+  large to work out is a `422` on `lines`.
 - **Lines keep the order you send them.** On an invoice, bill, credit memo, sales
   order or deposit, a line that left out the first optional field (`description`,
   on the documents with priced lines) was saved after the lines that sent it. With a

@@ -176,7 +176,7 @@ new #[Title('Documentation — Fixed assets')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('When you correct an asset') }}">
-            {{ __('If you change an asset’s cost, salvage value, or useful life after some of its depreciation has been drafted or posted, those entries stay as they are. What is left to depreciate is spread evenly over the months still to come, so the total still comes to the cost minus the salvage value. A voided month counts as not depreciated. When no months are left to take the difference, the Depreciation card tells you how much to record or correct with a journal entry.') }}
+            {{ __('If you change an asset’s cost, salvage value, or useful life after some of its depreciation has been drafted or posted, those entries stay as they are. What is left to depreciate is spread evenly over the months still to come, so the total still comes to the cost minus the salvage value. A voided month counts as not depreciated, and a month in a closed period as recorded by hand. When no months are left to take the difference, the Depreciation card tells you how much to record or correct with a journal entry.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('When a month is skipped') }}">
