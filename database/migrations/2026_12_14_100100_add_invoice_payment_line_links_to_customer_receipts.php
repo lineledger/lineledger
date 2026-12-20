@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * A QuickBooks-style Payment line on an invoice (money taken at the time of
@@ -19,7 +19,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('customer_receipts', function (Blueprint $table) {
+        RestartableSchema::table('customer_receipts', function (Blueprint $table) {
             $table->unsignedBigInteger('paid_on_invoice_id')->nullable()->after('from_invoice_id');
             $table->unsignedBigInteger('payment_item_id')->nullable()->after('paid_on_invoice_id');
             $table->index(['company_id', 'paid_on_invoice_id']);
@@ -28,7 +28,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('customer_receipts', function (Blueprint $table) {
+        RestartableSchema::table('customer_receipts', function (Blueprint $table) {
             $table->dropIndex(['company_id', 'paid_on_invoice_id']);
             $table->dropColumn(['paid_on_invoice_id', 'payment_item_id']);
         });

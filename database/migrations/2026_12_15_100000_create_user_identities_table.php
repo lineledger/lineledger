@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -8,7 +9,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('user_identities', function (Blueprint $table) {
+        RestartableSchema::create('user_identities', function (Blueprint $table) {
             $table->id();
             // One provider per installation, so one identity per account.
             $table->foreignId('user_id')->unique()->constrained()->cascadeOnDelete();

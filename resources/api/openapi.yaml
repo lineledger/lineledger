@@ -3548,7 +3548,7 @@ components:
       name: Idempotency-Key
       in: header
       required: false
-      description: 'Makes the POST safe to retry. Send a unique value (a UUID) per logical request; a retry with the same key and the same request gets the stored response back, with `Idempotent-Replayed: true`, instead of running again. Keys are kept 24 hours per API key. The same key with a different request is a 422 `idempotency-key-reused`; while the first request is still running, a 409 `idempotency-request-in-progress` with `Retry-After`. Responses 412, 423, 429 and 5xx are not stored, so a retry runs again.'
+      description: 'Makes the POST safe to retry. Send a unique value (a UUID) per logical request; a retry with the same key and the same request gets the stored response back, with `Idempotent-Replayed: true`, instead of running again. Keys are kept 24 hours per API key, and upper and lower case count. The same key with a different request is a 422 `idempotency-key-reused`; while the first request is still running, a 409 `idempotency-request-in-progress` with `Retry-After`. Responses 412, 423, 429 and 5xx are not stored, so a retry runs again.'
       schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[\x21-\x7E]+$' }
       example: 5f0c2a8e-8a4b-4c39-9a57-1d3d2e7b9c10
     IfMatch:
