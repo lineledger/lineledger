@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Actions\Banking\SaveDeposit;
 use App\Actions\Sales\RecordCustomerRefund;
 use App\Actions\Sales\SaveReceipt;
@@ -17,10 +18,14 @@ use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\Invoice;
+use App\Models\JournalEntry;
 use App\Models\SalesReceipt;
 use App\Models\User;
+use App\Services\Currency\ExchangeRateProvider;
+use App\Services\Currency\Providers\NullExchangeRateProvider;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\InvoicePoster;
+use App\Services\Posting\JournalPoster;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Posting\SalesReceiptPoster;
 use Illuminate\Testing\TestResponse;
@@ -458,5 +463,162 @@ describe('A payment a deposit holds', function () {
             ->assertSee("This payment is on deposit {$this->deposit->deposit_no}, so its amount and the account it was received into can't change.");
 
         expect((int) $this->payment->fresh()->amount_cents)->toBe(10000);
+    });
+});
+
+/*
+ * Undeposited Funds is a home-currency account: 1,000.00 USD received at 1.40
+ * sits there as 1,400.00 CAD, while a deposit line carries the receipt's own
+ * 1,000.00. Depositing it would put 1,000.00 CAD in the bank and leave 400.00
+ * in Undeposited Funds for good.
+ */
+describe('Foreign-currency receipts', function () {
+    beforeEach(function () {
+        // No test here may reach the real rate provider.
+        app()->instance(ExchangeRateProvider::class, new NullExchangeRateProvider);
+
+        $this->company->forceFill(['currency_code' => 'CAD'])->save();
+        app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+        $this->company->refresh();
+
+        $customer = Contact::create(['display_name' => 'US Customer', 'is_customer' => true, 'currency_code' => 'USD']);
+
+        $this->usdPayment = CustomerReceipt::create([
+            'contact_id' => $customer->id,
+            'receipt_no' => 'REC-USD',
+            'receipt_date' => '2026-05-02',
+            'deposit_to_account_id' => $this->undeposited->id,
+            'amount_cents' => 100000,
+            'currency_code' => 'USD',
+            'fx_rate' => '1.40',
+        ]);
+        app(ReceiptPoster::class)->post($this->usdPayment);
+
+        $this->reason = 'is in USD, and a deposit from Undeposited Funds only takes receipts in CAD. Receive a foreign-currency sale or payment straight into the bank account instead.';
+
+        // A deposit written around SaveDeposit's check, as 1.5.7 left them.
+        $this->oldDeposit = function (bool $posted): Deposit {
+            $deposit = Deposit::create(['bank_account_id' => $this->bank->id, 'deposit_no' => 'DEP-157', 'deposit_date' => '2026-05-04']);
+            $deposit->lines()->create(['customer_receipt_id' => $this->usdPayment->id, 'description' => 'Receipt REC-USD', 'amount_cents' => 100000, 'line_order' => 0]);
+            $deposit->recalculateAmount();
+
+            if ($posted) {
+                $entry = JournalEntry::create(['entry_no' => 'JE-157', 'entry_date' => '2026-05-04', 'memo' => 'Deposit DEP-157', 'source_type' => Deposit::class, 'source_id' => $deposit->id]);
+                $entry->lines()->create(['account_id' => $this->bank->id, 'debit_cents' => 100000, 'credit_cents' => 0, 'line_order' => 0]);
+                $entry->lines()->create(['account_id' => $this->undeposited->id, 'debit_cents' => 0, 'credit_cents' => 100000, 'line_order' => 1]);
+                app(JournalPoster::class)->post($entry);
+                $deposit->forceFill(['status' => DepositStatus::Posted, 'journal_entry_id' => $entry->id, 'posted_at' => now()])->save();
+            }
+
+            return $deposit->fresh();
+        };
+    });
+
+    it('refuses a customer payment in another currency and writes nothing', function () {
+        expect((int) $this->undeposited->fresh()->balance_cents)->toBe(140000);
+
+        expect(fn () => app(SaveDeposit::class)->handle(depositGuardData([['customer_receipt_id' => $this->usdPayment->id]])))
+            ->toThrow(PostingValidationException::class, 'Receipt REC-USD '.$this->reason);
+
+        expect(Deposit::query()->count())->toBe(0)
+            ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(140000);
+    });
+
+    it('refuses a sales receipt in another currency', function () {
+        $sale = app(SaveSalesReceipt::class)->handle([
+            'receipt_date' => '2026-05-02',
+            'deposit_to_account_id' => $this->undeposited->id,
+            'currency_code' => 'USD',
+            'fx_rate' => '1.40',
+            'lines' => [['account_id' => $this->income->id, 'quantity' => '1', 'unit_price_cents' => 10000]],
+        ]);
+        app(SalesReceiptPoster::class)->post($sale);
+
+        expect(fn () => app(SaveDeposit::class)->handle(depositGuardData([['sales_receipt_id' => $sale->id]])))
+            ->toThrow(PostingValidationException::class, "Receipt {$sale->sales_receipt_no} ".$this->reason);
+
+        expect(Deposit::query()->count())->toBe(0);
+    });
+
+    it('refuses one over the API', function () {
+        depositGuardApi('POST', '/api/v1/deposits', depositGuardData([['customer_receipt_id' => $this->usdPayment->id]]))
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Receipt REC-USD '.$this->reason);
+
+        app()->instance('current_company', $this->company);
+
+        expect(Deposit::query()->count())->toBe(0);
+    });
+
+    it('refuses to post a draft an older version saved with one on it', function () {
+        $draft = ($this->oldDeposit)(posted: false);
+
+        expect(fn () => app(DepositPoster::class)->post($draft))
+            ->toThrow(PostingValidationException::class, 'Receipt REC-USD '.$this->reason);
+
+        expect($draft->fresh()->status)->toBe(DepositStatus::Draft)
+            ->and((int) $this->bank->fresh()->balance_cents)->toBe(0)
+            ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(140000);
+    });
+
+    it('still deposits a receipt marked with the home currency', function () {
+        $receipt = depositGuardReceipt('CAD', 10000);
+        $receipt->forceFill(['currency_code' => 'CAD'])->save();
+
+        app(DepositPoster::class)->post(app(SaveDeposit::class)->handle(depositGuardData([['customer_receipt_id' => $receipt->id]])));
+
+        expect((int) $this->bank->fresh()->balance_cents)->toBe(10000)
+            ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(140000);
+    });
+
+    it('lists only home-currency receipts on the form', function () {
+        $home = depositGuardReceipt('HOME', 10000);
+        $marked = depositGuardReceipt('MARKED', 20000);
+        $marked->forceFill(['currency_code' => 'CAD'])->save();
+
+        $rows = Livewire::test('pages::deposits.form', ['company' => $this->company])->get('availableReceipts');
+
+        expect(collect($rows)->pluck('receipt_id')->sort()->values()->all())->toBe([$home->id, $marked->id]);
+    });
+
+    it('shows one on a deposit that already holds it, so it can be taken off', function () {
+        $home = depositGuardReceipt('HOME', 10000);
+        $deposit = ($this->oldDeposit)(posted: true);
+
+        $form = Livewire::test('pages::deposits.form', ['company' => $this->company, 'deposit' => $deposit]);
+        $rows = collect($form->get('availableReceipts'));
+        $usd = $rows->search(fn (array $row): bool => $row['receipt_id'] === $this->usdPayment->id);
+        $cad = $rows->search(fn (array $row): bool => $row['receipt_id'] === $home->id);
+
+        expect($usd)->not->toBeFalse()->and($rows[$usd]['included'])->toBeTrue();
+
+        $form->call('save')->assertHasErrors('deposit');
+        expect((int) $this->bank->fresh()->balance_cents)->toBe(100000);
+
+        $form->set("availableReceipts.{$usd}.included", false)
+            ->set("availableReceipts.{$cad}.included", true)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        expect((int) $this->bank->fresh()->balance_cents)->toBe(10000)
+            ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(140000);
+    });
+
+    it('comes right when the old deposit is voided and the payment moved to the bank account', function () {
+        $deposit = ($this->oldDeposit)(posted: true);
+
+        // What 1.5.7 left: 1,000.00 in the bank, 400.00 stranded.
+        expect((int) $this->bank->fresh()->balance_cents)->toBe(100000)
+            ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(40000);
+
+        app(DepositPoster::class)->void($deposit);
+
+        Livewire::test('pages::receipts.form', ['company' => $this->company, 'receipt' => $this->usdPayment->fresh()])
+            ->set('deposit_to_account_id', $this->bank->id)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        expect((int) $this->bank->fresh()->balance_cents)->toBe(140000)
+            ->and((int) $this->undeposited->fresh()->balance_cents)->toBe(0);
     });
 });

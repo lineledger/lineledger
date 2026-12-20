@@ -189,7 +189,7 @@ class CheckLedgerIntegrity extends Command
      * Refunds that clear another currency's receivable than the one their
      * credit memo credited.
      *
-     * Before 1.6.0 a refund of a foreign-currency credit memo took its foreign
+     * Before 1.5.8 a refund of a foreign-currency credit memo took its foreign
      * amount for home currency: 1,000.00 USD left the bank, and came off the
      * home receivable, as 1,000.00 CAD, while the USD receivable kept the
      * credit for good and every revaluation restated it. The write path now
