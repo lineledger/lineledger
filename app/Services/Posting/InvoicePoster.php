@@ -504,8 +504,14 @@ class InvoicePoster
      * Consume oldest unapplied customer receipts to pay down this invoice.
      *
      * Creates ReceiptApplication rows and updates the invoice's amount_paid /
-     * status. The GL is already correct — receipts originally credited AR — so
-     * this only retroactively attaches the credit to a specific invoice.
+     * status. In the home currency the GL is already correct — receipts
+     * originally credited AR — so this only retroactively attaches the credit to
+     * a specific invoice. A foreign receipt credited AR at its own rate, so its
+     * entry is brought in step: AR comes off at the invoice's rate and the
+     * difference is a realized exchange gain or loss, as when somebody applies
+     * the payment by hand ({@see ReceiptPoster::applyPostedCredit()}). One in a
+     * closed period can't change, so its credit stays on account unless the two
+     * rates are the same. Only credit in the invoice's currency counts.
      *
      * A payment's credit is what it neither applied nor refunded: credit paid
      * back to the customer is gone and must not pay this invoice too. Refund
@@ -530,7 +536,8 @@ class InvoicePoster
             ->orderBy('receipt_date')
             ->orderBy('id')
             ->lockForUpdate()
-            ->get(['id', 'amount_cents']);
+            ->get()
+            ->filter(fn (CustomerReceipt $receipt): bool => $this->documentCurrency($receipt) === $this->documentCurrency($invoice));
 
         if ($receipts->isEmpty()) {
             return;
@@ -560,11 +567,9 @@ class InvoicePoster
 
             $apply = min($unapplied, $balance);
 
-            ReceiptApplication::create([
-                'customer_receipt_id' => $receipt->id,
-                'invoice_id' => $invoice->id,
-                'amount_cents' => $apply,
-            ]);
+            if (! $this->receipts->applyPostedCredit($receipt, $invoice, $apply)) {
+                continue;
+            }
 
             $balance -= $apply;
             $newlyApplied += $apply;
@@ -582,6 +587,11 @@ class InvoicePoster
         ])->save();
 
         $this->recomputeStatus($invoice);
+    }
+
+    private function documentCurrency(Invoice|CustomerReceipt $document): ?string
+    {
+        return $document->isForeignCurrency() ? mb_strtoupper((string) $document->currency_code) : null;
     }
 
     /**

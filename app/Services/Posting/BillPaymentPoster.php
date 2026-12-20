@@ -547,7 +547,8 @@ class BillPaymentPoster
 
     /**
      * Build the payment's journal lines: debit the AP control, credit the bank.
-     * For a foreign payment the AP is cleared at each bill's locked rate while the
+     * For a foreign payment the AP is cleared at each bill's locked rate, the last
+     * payment of a bill clearing what is left of it to the cent, while the
      * bank is credited the home value at the payment rate (with the foreign memo
      * when the bank is in the payment's currency); the home-cents residual is the
      * realized exchange gain/loss.
@@ -583,18 +584,21 @@ class BillPaymentPoster
         $order = 0;
         $apNetDebitHome = 0;
         $appliedForeign = 0;
+        $settled = $this->settledByOthers($payment);
 
         foreach ($payment->applications as $application) {
             $foreign = (int) $application->amount_cents;
             $billRate = (string) ($application->bill?->fx_rate ?? $ratePay);
-            $home = Currency::toHomeCents($foreign, $billRate);
+            $home = $settled->clear((int) $application->bill_id, $billRate, $foreign);
             $appliedForeign += $foreign;
             $apNetDebitHome += $home;
 
+            $application->forceFill(['home_amount_cents' => $home])->save();
+
             $entry->lines()->create([
                 'account_id' => $control->id,
-                'debit_cents' => $home,
-                'credit_cents' => 0,
+                'debit_cents' => max($home, 0),
+                'credit_cents' => max(-$home, 0),
                 'memo' => $payment->payment_type->label().' — '.$payment->contact->display_name,
                 'contact_id' => $payment->contact_id,
                 'line_order' => $order++,
@@ -649,6 +653,17 @@ class BillPaymentPoster
                 'line_order' => $order++,
             ]);
         }
+    }
+
+    /**
+     * What the other posted payments have cleared on the bills this one pays.
+     */
+    private function settledByOthers(BillPayment $payment): SettledHomeCents
+    {
+        return new SettledHomeCents($this->liveApplications()
+            ->whereIn('a.bill_id', $payment->applications->pluck('bill_id')->all())
+            ->where('a.bill_payment_id', '!=', $payment->id)
+            ->get(['a.bill_id as document_id', 'a.amount_cents', 'a.home_amount_cents']));
     }
 
     /**

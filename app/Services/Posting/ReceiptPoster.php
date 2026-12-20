@@ -16,6 +16,7 @@ use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Models\ReceiptApplication;
 use App\Scopes\CompanyScope;
 use App\Services\Audit\AccountingAuditRecorder;
@@ -843,7 +844,8 @@ class ReceiptPoster
      * Deposit debits the home value received at the receipt rate (with the
      * foreign memo when the deposit account is in the receipt's currency); AR is
      * credited per application at each invoice's locked rate (plus the unapplied
-     * remainder at the receipt rate). A refund of a credit memo debits AR at the
+     * remainder at the receipt rate), the last payment of an invoice clearing
+     * what is left of it to the cent. A refund of a credit memo debits AR at the
      * credit memo's locked rate instead, since that is what the credit was
      * booked at ({@see RefundedCredit}). The home-cents residual balances to
      * Exchange Gain/Loss.
@@ -875,6 +877,22 @@ class ReceiptPoster
             ...$depositMemo,
         ]);
 
+        $this->buildForeignReceivableLines($entry, $receipt, $arAccount, $ratePay, $depositHome);
+    }
+
+    /**
+     * The rest of a foreign receipt's entry, after the line for the money: the
+     * receivable each application clears, the remainder left on account, and
+     * the realized gain or loss that balances them against $depositHome, what
+     * the money was worth. Each application remembers the home cents it cleared
+     * ({@see SettledHomeCents}).
+     */
+    private function buildForeignReceivableLines(JournalEntry $entry, CustomerReceipt $receipt, Account $arAccount, string $ratePay, int $depositHome): void
+    {
+        $amount = (int) $receipt->amount_cents;
+        $currency = mb_strtoupper((string) $receipt->currency_code);
+        $settled = $this->settledByOthers($receipt);
+
         $order = 1;
         $arNetCreditHome = 0; // home cents credited to AR (negative = net debit)
         $appliedForeign = 0;
@@ -882,14 +900,16 @@ class ReceiptPoster
         foreach ($receipt->applications as $application) {
             $foreign = (int) $application->amount_cents;
             $invoiceRate = (string) ($application->invoice?->fx_rate ?? $ratePay);
-            $home = Currency::toHomeCents($foreign, $invoiceRate);
+            $home = $settled->clear((int) $application->invoice_id, $invoiceRate, $foreign);
             $appliedForeign += $foreign;
             $arNetCreditHome += $home;
 
+            $application->forceFill(['home_amount_cents' => $home])->save();
+
             $entry->lines()->create([
                 'account_id' => $arAccount->id,
-                'debit_cents' => 0,
-                'credit_cents' => $home,
+                'debit_cents' => max(-$home, 0),
+                'credit_cents' => max($home, 0),
                 'memo' => 'AR — '.$receipt->contact->display_name,
                 'contact_id' => $receipt->contact_id,
                 'line_order' => $order++,
@@ -934,6 +954,127 @@ class ReceiptPoster
                 'line_order' => $order++,
             ]);
         }
+    }
+
+    /**
+     * What the other posted receipts have cleared on the invoices this one pays.
+     */
+    private function settledByOthers(CustomerReceipt $receipt): SettledHomeCents
+    {
+        return new SettledHomeCents($this->liveApplications()
+            ->whereIn('ra.invoice_id', $receipt->applications->pluck('invoice_id')->all())
+            ->where('ra.customer_receipt_id', '!=', $receipt->id)
+            ->get(['ra.invoice_id as document_id', 'ra.amount_cents', 'ra.home_amount_cents']));
+    }
+
+    /**
+     * Apply some of the credit a posted receipt left on account to an invoice,
+     * without anybody editing the receipt. Runs inside the caller's
+     * transaction, with the receipt's row locked; the caller brings the
+     * invoice's paid amount up to date.
+     *
+     * A home-currency receipt's entry says the same either way. A foreign one
+     * credited the receivable at its own rate, so its entry changes with the
+     * application. One whose entry can't change (it is dated in a closed
+     * period, say) is applied only at the invoice's own rate, which leaves no
+     * exchange difference to book.
+     *
+     * @return bool false when the credit has to stay on account
+     */
+    public function applyPostedCredit(CustomerReceipt $receipt, Invoice $invoice, int $cents): bool
+    {
+        $foreign = $receipt->isForeignCurrency();
+        $resplit = $foreign && $this->canResplitReceivable($receipt);
+
+        if ($foreign && ! $resplit && Currency::normalizeRate($receipt->fx_rate) !== Currency::normalizeRate($invoice->fx_rate)) {
+            return false;
+        }
+
+        ReceiptApplication::create([
+            'customer_receipt_id' => $receipt->id,
+            'invoice_id' => $invoice->id,
+            'amount_cents' => $cents,
+        ]);
+
+        if ($resplit) {
+            $this->resplitReceivable($receipt);
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether a posted foreign receipt's entry is the one this poster writes
+     * and is in an open period.
+     */
+    private function canResplitReceivable(CustomerReceipt $receipt): bool
+    {
+        $entry = $receipt->journalEntry;
+
+        if ($entry === null || $receipt->company->isLockedFor(CarbonImmutable::parse($entry->entry_date))) {
+            return false;
+        }
+
+        $settlement = [
+            (int) $this->controlAccounts->resolve($receipt->company, AccountSubtype::AccountsReceivable, $receipt->currency_code)->id,
+            $this->exchangeGainLossAccountId($receipt),
+        ];
+        [$money, $rest] = $entry->lines->partition(fn (JournalLine $line): bool => (int) $line->account_id === (int) $receipt->deposit_to_account_id);
+
+        return $money->count() === 1
+            && $rest->every(fn (JournalLine $line): bool => in_array((int) $line->account_id, $settlement, true));
+    }
+
+    /**
+     * Bring a posted foreign receipt's entry in step with an application added
+     * to it: the receivable comes off at the invoice's rate and the difference
+     * is realized, as if the receipt had been saved with the application. The
+     * line for the money doesn't change, so a receipt whose bank line is
+     * reconciled can still be applied.
+     */
+    private function resplitReceivable(CustomerReceipt $receipt): void
+    {
+        $receipt->load('applications.invoice', 'journalEntry.lines');
+
+        $entry = $receipt->journalEntry;
+        $journalBefore = AccountingAuditRecorder::snapshotJournalEntry($entry);
+        $accountIds = $entry->lines->pluck('account_id')->all();
+        $money = $entry->lines->where('account_id', $receipt->deposit_to_account_id)->sole();
+
+        $entry->lines()->whereKeyNot($money->getKey())->delete();
+
+        $this->buildForeignReceivableLines(
+            $entry,
+            $receipt,
+            $this->controlAccounts->resolve($receipt->company, AccountSubtype::AccountsReceivable, $receipt->currency_code),
+            $this->lockReceiptRate($receipt),
+            (int) $money->debit_cents - (int) $money->credit_cents,
+        );
+
+        $entry->refresh();
+
+        if (! $entry->isBalanced()) {
+            throw UnbalancedJournalException::from($entry->totalDebitsCents(), $entry->totalCreditsCents());
+        }
+
+        $this->journalPoster->ensureLineAccountsInCompany($entry);
+        $this->journalPoster->recomputeAccounts([...$accountIds, ...$entry->lines->pluck('account_id')->all()]);
+
+        // What the receipt leaves on account has changed, for anyone holding it open.
+        $receipt->bumpRowVersion();
+
+        $this->auditRecorder->record(
+            (int) $receipt->company_id,
+            AuditAction::CustomerReceiptReposted,
+            $receipt,
+            [
+                'receipt_no' => $receipt->receipt_no,
+                'amount_cents' => (int) $receipt->amount_cents,
+                'journal_before' => $journalBefore,
+                'journal_after' => AccountingAuditRecorder::snapshotJournalEntry($entry),
+            ],
+            $entry,
+        );
     }
 
     /**
