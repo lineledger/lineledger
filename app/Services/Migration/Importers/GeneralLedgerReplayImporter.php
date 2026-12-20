@@ -171,6 +171,7 @@ class GeneralLedgerReplayImporter implements Importer
         try {
             foreach ($paths as $path) {
                 $dates = $this->datesOf($path, $datePaths, $format, $ctx->company->jurisdiction);
+                $identical = [];
 
                 foreach ($this->reader->read($path, $format) as $block) {
                     $stats['transactions']++;
@@ -199,8 +200,9 @@ class GeneralLedgerReplayImporter implements Importer
                     $stats['date_max'] = $stats['date_max'] === null ? $entryDate : max($stats['date_max'], $entryDate);
 
                     // Idempotency.
-                    $hash = $history->key($block, $entryDate);
-                    if ($history->holds($block, $entryDate, $path) || isset($seenHashes[$hash])) {
+                    $nth = $history->position($block, $entryDate, $identical);
+                    $hash = $history->key($block, $entryDate, $nth);
+                    if ($history->holds($block, $entryDate, $path, $nth) || isset($seenHashes[$hash])) {
                         $stats['skipped_duplicate']++;
                         $this->addPreviewRow($preview, $block, $entryDate, count($block['lines']), array_sum(array_column($block['lines'], 'debit_cents')), __('skipped (already imported)'));
 
@@ -277,7 +279,11 @@ class GeneralLedgerReplayImporter implements Importer
                         $unmatchedNames++;
                     }
 
-                    $this->addPreviewRow($preview, $block, $entryDate, count($resolved), $debitTotal, $diff !== 0 ? 'rounding adjusted' : 'ok');
+                    $this->addPreviewRow($preview, $block, $entryDate, count($resolved), $debitTotal, match (true) {
+                        $nth > 1 => __('ok (repeated in this file)'),
+                        $diff !== 0 => 'rounding adjusted',
+                        default => 'ok',
+                    });
 
                     if ($dryRun) {
                         continue;
@@ -315,6 +321,10 @@ class GeneralLedgerReplayImporter implements Importer
             // A malformed file (e.g. no recognisable header) surfaces as a single error
             // rather than an uncaught exception, so preview and commit behave consistently.
             $this->addError($errors, 0, $e->getMessage());
+        }
+
+        if ($dryRun && $history->missedRepeats() > 0) {
+            $warnings[] = __('This file has more of some identical transactions than your books do. An earlier version may have left them out. This import adds them: :count.', ['count' => $history->missedRepeats()]);
         }
 
         // One balance recomputation pass for every account we touched.
@@ -593,12 +603,13 @@ class GeneralLedgerReplayImporter implements Importer
         try {
             foreach ($paths as $path) {
                 $dates = $this->datesOf($path, $paths, $format, $country);
+                $identical = [];
 
                 foreach ($this->reader->read($path, $format) as $block) {
                     $date = $block['lines'] === [] || $block['unreadable'] !== [] ? null : $dates->read($block['date']);
 
                     if ($date !== null) {
-                        $history->holds($block, $date, $path);
+                        $history->holds($block, $date, $path, $history->position($block, $date, $identical));
                     }
                 }
             }

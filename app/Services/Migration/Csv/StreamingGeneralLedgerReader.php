@@ -325,6 +325,16 @@ class StreamingGeneralLedgerReader
     }
 
     /**
+     * Whether a block has a transaction number of its own.
+     *
+     * @param  array<string, mixed>  $block  From {@see read()}.
+     */
+    public static function isNumbered(array $block): bool
+    {
+        return $block['key'] !== self::unnumberedKey($block, $block['date']);
+    }
+
+    /**
      * What stands in for the transaction number when the file has none.
      *
      * @param  array<string, mixed>  $block

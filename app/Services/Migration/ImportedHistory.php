@@ -37,6 +37,9 @@ final class ImportedHistory
     /** Transactions not found, dated within the imported history. */
     private int $new = 0;
 
+    /** Transactions not found although the books hold an identical one. */
+    private int $missedRepeats = 0;
+
     private int $from = 0;
 
     private int $to = 0;
@@ -70,18 +73,40 @@ final class ImportedHistory
      * a name resolves to, so it is the same for the next export and the next run.
      *
      * @param  array<string, mixed>  $block  From {@see StreamingGeneralLedgerReader::read()}.
+     * @param  int  $nth  From {@see position()}.
      */
-    public function key(array $block, CarbonImmutable $date): string
+    public function key(array $block, CarbonImmutable $date, int $nth = 1): string
     {
-        return $this->keyFor($block, $date->toDateString(), $this->lines($block));
+        return $this->keyFor($block, $date->toDateString(), $this->lines($block), $nth);
     }
 
     /**
-     * Whether the books already hold a transaction. Keeps count for {@see conflict()}.
+     * Which of the identical transactions in its file this is. Without transaction
+     * numbers two coffees on one day look the same, and both are real. A number that
+     * comes twice is one transaction.
      *
      * @param  array<string, mixed>  $block  From {@see StreamingGeneralLedgerReader::read()}.
+     * @param  array<string, int>  $counts  Kept by the caller, from empty for each file it reads.
      */
-    public function holds(array $block, CarbonImmutable $date, string $file): bool
+    public function position(array $block, CarbonImmutable $date, array &$counts): int
+    {
+        if (StreamingGeneralLedgerReader::isNumbered($block)) {
+            return 1;
+        }
+
+        $key = $this->key($block, $date);
+
+        return $counts[$key] = ($counts[$key] ?? 0) + 1;
+    }
+
+    /**
+     * Whether the books already hold a transaction. Keeps count for {@see conflict()}
+     * and {@see missedRepeats()}.
+     *
+     * @param  array<string, mixed>  $block  From {@see StreamingGeneralLedgerReader::read()}.
+     * @param  int  $nth  From {@see position()}.
+     */
+    public function holds(array $block, CarbonImmutable $date, string $file, int $nth = 1): bool
     {
         if ($this->entries === []) {
             return false;
@@ -97,59 +122,53 @@ final class ImportedHistory
         $this->periods[$file] = [min($first, $day), max($last, $day)];
 
         $lines = $this->lines($block);
-        $swapped = $date->day <= 12 && $date->day !== $date->month
-            ? CarbonImmutable::create($date->year, $date->day, $date->month)->startOfDay()
-            : null;
+        $swapped = $this->swap($date);
+        $own = $this->keyFor($block, $date->toDateString(), $lines, $nth);
+        $asWritten = $this->keyFor($block, $block['date'], $lines);
+        $other = $swapped === null ? null : $this->keyFor($block, $swapped->toDateString(), $lines, $nth);
 
-        $key = $this->keyFor($block, $date->toDateString(), $lines);
+        // Unless someone has since corrected the date of the entry in the books.
+        $isSwapped = fn (string $key): bool => $swapped !== null
+            && abs($this->entries[$key]) !== $day
+            && ($key === $other || abs($this->entries[$key]) === self::day($swapped));
 
-        if (isset($this->entries[$key])) {
-            return $this->found($key);
-        }
+        // The first of identical transactions may be stored the way an earlier version
+        // did. That one left the others out, so they are only stored as they are now.
+        $first = isset($this->entries[$own]) ? null : $this->storedKey($block, $date, $lines);
+        $key = $nth === 1 ? $first : $this->firstStored([$other]);
 
-        // As an earlier version stored it, from a file that wrote the date the same
-        // way. That one may have read it in the other order.
-        $key = $this->keyFor($block, $block['date'], $lines);
-
-        if (isset($this->entries[$key])) {
-            if ($swapped === null || $this->entries[$key] !== self::day($swapped)) {
-                return $this->found($key);
-            }
-
-            $this->swapped[$key] = $day;
+        if (isset($this->entries[$own]) || ($key !== null && ! $isSwapped($key))) {
+            $key = isset($this->entries[$own]) ? $own : $key;
+            $this->entries[$key] = -abs($this->entries[$key]);
 
             return true;
         }
 
-        // As an earlier version stored it, from a file that wrote the date another way.
-        $otherWay = null;
+        if ($key !== null) {
+            $this->swapped[$key] = $day;
 
-        foreach (self::WRITTEN_DATES as $format) {
-            $key = $this->keyFor($block, $date->format($format), $lines);
-            $booked = abs($this->entries[$key] ?? 0);
-
-            if ($booked === $day) {
-                return $this->found($key);
-            }
-
-            if ($swapped !== null && $booked === self::day($swapped)) {
-                $otherWay = $key;
+            // Stored from the very same text, so certainly the same transaction.
+            if ($key === $asWritten) {
+                return true;
             }
         }
 
-        if ($swapped !== null && isset($this->entries[$key = $this->keyFor($block, $swapped->toDateString(), $lines)])) {
-            $otherWay = $key;
-        }
-
-        if ($otherWay !== null) {
-            $this->swapped[$otherWay] = $day;
-        }
-
-        if ($day >= $this->from && $day <= $this->to) {
+        if ($nth > 1 && $key === null && $first !== null && (! $isSwapped($first) || $first === $asWritten)) {
+            $this->missedRepeats++;
+        } elseif ($day >= $this->from && $day <= $this->to) {
             $this->new++;
         }
 
         return false;
+    }
+
+    /**
+     * How many transactions the books lack although they hold an identical one.
+     * Earlier versions imported only the first of those.
+     */
+    public function missedRepeats(): int
+    {
+        return $this->missedRepeats;
     }
 
     /**
@@ -199,11 +218,66 @@ final class ImportedHistory
         ]);
     }
 
-    private function found(string $key): bool
+    /**
+     * The key the books hold a transaction under, the first when there are identical
+     * ones: as it is stored now, or as an earlier version stored it. Also found when
+     * that one read day and month in the other order.
+     *
+     * @param  array<string, mixed>  $block
+     */
+    private function storedKey(array $block, CarbonImmutable $date, string $lines): ?string
     {
-        $this->entries[$key] = -abs($this->entries[$key]);
+        $key = $this->firstStored([
+            $this->keyFor($block, $date->toDateString(), $lines),
+            // From a file that wrote the date the same way.
+            $this->keyFor($block, $block['date'], $lines),
+        ]);
 
-        return true;
+        if ($key !== null) {
+            return $key;
+        }
+
+        // From a file that wrote the date another way, which counts only if the
+        // entry has this date, or else this one with day and month swapped.
+        $swapped = $this->swap($date);
+        $otherWay = null;
+
+        foreach (self::WRITTEN_DATES as $format) {
+            $key = $this->keyFor($block, $date->format($format), $lines);
+            $booked = abs($this->entries[$key] ?? 0);
+
+            if ($booked === self::day($date)) {
+                return $key;
+            }
+
+            if ($swapped !== null && $booked === self::day($swapped)) {
+                $otherWay = $key;
+            }
+        }
+
+        return ($swapped === null ? null : $this->firstStored([$this->keyFor($block, $swapped->toDateString(), $lines)])) ?? $otherWay;
+    }
+
+    /**
+     * @param  list<?string>  $keys
+     */
+    private function firstStored(array $keys): ?string
+    {
+        foreach ($keys as $key) {
+            if ($key !== null && isset($this->entries[$key])) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
+    /** The date with day and month swapped, when that is another date. */
+    private function swap(CarbonImmutable $date): ?CarbonImmutable
+    {
+        return $date->day <= 12 && $date->day !== $date->month
+            ? CarbonImmutable::create($date->year, $date->day, $date->month)->startOfDay()
+            : null;
     }
 
     private function inPeriods(int $day): bool
@@ -244,17 +318,17 @@ final class ImportedHistory
     /**
      * @param  array<string, mixed>  $block
      */
-    private function keyFor(array $block, ?string $date, string $lines): string
+    private function keyFor(array $block, ?string $date, string $lines, int $nth = 1): string
     {
         return hash('sha256', implode('|', [
             $this->companyId,
-            $block['key'] === StreamingGeneralLedgerReader::unnumberedKey($block, $block['date'])
-                ? StreamingGeneralLedgerReader::unnumberedKey($block, $date)
-                : $block['key'],
+            StreamingGeneralLedgerReader::isNumbered($block) ? $block['key'] : StreamingGeneralLedgerReader::unnumberedKey($block, $date),
             $block['type'] ?? '',
             $block['num'] ?? '',
             $date ?? '',
             $lines,
+            // The first keeps the key it had before the others were counted.
+            ...($nth > 1 ? [$nth] : []),
         ]));
     }
 }

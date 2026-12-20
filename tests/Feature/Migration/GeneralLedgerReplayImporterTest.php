@@ -495,7 +495,7 @@ describe('importing a history again', function () {
             $numbered = $transactions[0][0] !== '';
 
             return writeFile(($numbered ? 'trans_no,' : '')."type,date,num,name,memo,account,debit,credit\n".implode('', array_map(
-                fn (array $t): string => ($numbered ? "{$t[0]}," : '')."Invoice,{$t[1]},INV-{$t[2]},,,{$this->ar->name},\"{$t[3]}\",\n"
+                fn (array $t): string => ($numbered ? "{$t[0]}," : '')."Invoice,{$t[1]},".($t[2] === '' ? '' : "INV-{$t[2]}").",,,{$this->ar->name},\"{$t[3]}\",\n"
                     .($numbered ? ',' : '').",,,,,{$this->income->name},,\"{$t[3]}\"\n",
                 $transactions,
             )));
@@ -507,7 +507,8 @@ describe('importing a history again', function () {
         // An entry as LineLedger 1.5 left it: the key held the date as written and
         // the amounts it made of them.
         $this->importedBefore = function (string $no, string $written, string $num, string $bookedOn, int $cents): void {
-            $key = $no !== '' ? $no : "Invoice|INV-{$num}|{$written}";
+            $num = $num === '' ? '' : "INV-{$num}";
+            $key = $no !== '' ? $no : "Invoice|{$num}|{$written}";
             $lines = [mb_strtolower($this->ar->name).":{$cents}:0", mb_strtolower($this->income->name).":0:{$cents}"];
             sort($lines);
 
@@ -516,7 +517,7 @@ describe('importing a history again', function () {
                 'entry_no' => "OLD-{$no}{$num}",
                 'entry_date' => $bookedOn,
                 'source_type' => 'qbd_import',
-                'source_external_id' => hash('sha256', implode('|', [$this->company->id, $key, 'Invoice', "INV-{$num}", $written, implode(';', $lines)])),
+                'source_external_id' => hash('sha256', implode('|', [$this->company->id, $key, 'Invoice', $num, $written, implode(';', $lines)])),
             ]);
             $entry->lines()->create(['account_id' => $this->ar->id, 'debit_cents' => $cents, 'credit_cents' => 0, 'line_order' => 0]);
             $entry->lines()->create(['account_id' => $this->income->id, 'debit_cents' => 0, 'credit_cents' => $cents, 'line_order' => 1]);
@@ -597,6 +598,77 @@ describe('importing a history again', function () {
 
         expect([$again->conflict, $again->summary['committed']])->toBe([null, 3])
             ->and([$next->conflict, $next->summary['committed']])->toBe([null, 1]);
+    });
+
+    it('keeps identical transactions of one day apart when the file has no transaction numbers', function () {
+        $coffee = ['', '2024-03-15', '', '4.50'];
+        $fileA = ($this->history)([$coffee, $coffee, ['', '2024-03-16', 2, '20.00']]);
+        $fileB = ($this->history)([$coffee, $coffee, $coffee]);
+
+        // Files that overlap are matched one for one, in one run and in the next.
+        $first = $this->importer->commit([$fileA, ($this->history)([$coffee, $coffee])], glContext($this));
+        $again = $this->importer->commit($fileA, glContext($this));
+        $more = $this->importer->commit($fileB, glContext($this));
+
+        expect([$first->summary['committed'], $first->summary['skipped_duplicate']])->toBe([3, 2])
+            ->and([$again->conflict, $again->summary['committed'], $again->summary['skipped_duplicate']])->toBe([null, 0, 3])
+            ->and([$more->conflict, $more->summary['committed'], $more->summary['skipped_duplicate']])->toBe([null, 1, 2])
+            ->and(($this->entries)())->toBe([['2024-03-15', 450], ['2024-03-15', 450], ['2024-03-16', 2000], ['2024-03-15', 450]]);
+    });
+
+    it('does not take a like transaction on the swapped date for one the books hold', function (array $dates) {
+        $coffee = fn (string $date): array => ['', $date, '', '4.50'];
+        $this->importer->commit(($this->history)([$coffee('2024-05-03')]), glContext($this));
+
+        $result = $this->importer->commit(($this->history)(array_map($coffee, $dates)), glContext($this));
+
+        expect([$result->conflict, $result->summary['committed'], $result->summary['skipped_duplicate']])->toBe([null, 1, 1])
+            ->and(($this->entries)())->toBe([['2024-05-03', 450], ['2024-03-05', 450]]);
+    })->with([
+        'after it in the file' => [['2024-05-03', '2024-03-05']],
+        'before it in the file' => [['2024-03-05', '2024-05-03']],
+    ]);
+
+    it('finds an entry whose swapped date was corrected in the books', function () {
+        $this->importer->commit(($this->history)([['1', '05/03/2024', 1, '4.50']]), glContext($this));
+        JournalEntry::withoutGlobalScopes()->where('company_id', $this->company->id)->sole()->forceFill(['entry_date' => '2024-03-05'])->saveQuietly();
+
+        $result = $this->importer->commit(($this->history)([['1', '2024-03-05', 1, '4.50']]), glContext($this));
+
+        expect([$result->conflict, $result->summary['committed'], $result->summary['skipped_duplicate']])->toBe([null, 0, 1]);
+    });
+
+    it('still takes a transaction number that comes twice for the same transaction', function () {
+        $result = $this->importer->commit(($this->history)([['7', '2024-03-15', 1, '4.50'], ['7', '2024-03-15', 1, '4.50']]), glContext($this));
+
+        expect([$result->summary['committed'], $result->summary['skipped_duplicate']])->toBe([1, 1]);
+    });
+
+    it('adds the identical transactions an earlier version left out, and says so', function () {
+        // Entries of another file, and the first of three coffees.
+        foreach (range(1, 6) as $n) {
+            ($this->importedBefore)('', '03/15/2024', (string) (100 + $n), '2024-03-15', 1000 * $n);
+        }
+        ($this->importedBefore)('', '03/15/2024', '', '2024-03-15', 450);
+
+        $coffee = ['', '03/15/2024', '', '4.50'];
+        $file = ($this->history)([$coffee, $coffee, $coffee]);
+        $preview = $this->importer->preview($file, glContext($this));
+        $result = $this->importer->commit($file, glContext($this));
+
+        expect($preview->conflict)->toBeNull()
+            ->and($preview->warnings)->toBe(['This file has more of some identical transactions than your books do. An earlier version may have left them out. This import adds them: 2.'])
+            ->and(array_column($preview->previewRows, 'status'))->toBe(['skipped (already imported)', 'ok (repeated in this file)', 'ok (repeated in this file)'])
+            ->and([$result->conflict, $result->summary['committed'], $result->warnings])->toBe([null, 2, []])
+            ->and($this->importer->preview($file, glContext($this))->warnings)->toBe([]);
+    });
+
+    it('still stops for identical transactions on swapped dates', function () {
+        $this->importer->commit(($this->history)([['', '05/03/2024', '', '4.50'], ['', '05/03/2024', '', '4.50']]), glContext($this));
+
+        $result = $this->importer->commit(($this->history)([['', '2024-03-05', '', '4.50'], ['', '2024-03-05', '', '4.50']]), glContext($this));
+
+        expect($result->conflict)->toContain('the other way around: 2.');
     });
 
     it('compares every file before it posts any', function () {
