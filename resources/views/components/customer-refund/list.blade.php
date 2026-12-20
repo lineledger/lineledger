@@ -7,6 +7,9 @@
     'company',
     'cheques',
     'receipts',
+    // Show each refund's currency: its own, so one booked in another currency
+    // than the credit it pays back stands out.
+    'showCurrency' => false,
 ])
 
 @foreach ($cheques as $cheque)
@@ -20,7 +23,7 @@
             </flux:badge>
         </a>
         <div class="flex items-center gap-2">
-            <span class="font-mono">{{ number_format($cheque->amount_cents / 100, 2) }}</span>
+            <span class="font-mono">{{ number_format($cheque->amount_cents / 100, 2) }}{{ $showCurrency ? ' '.($cheque->bankAccount?->currency_code ?? $company->currency_code) : '' }}</span>
             <flux:button variant="ghost" size="sm" icon="x-mark"
                 wire:click="deleteRefundCheque({{ $cheque->id }})"
                 wire:confirm="{{ $cheque->journal_entry_id
@@ -39,7 +42,7 @@
             <span class="text-muted-foreground">{{ $receipt->receipt_date?->toDateString() }}</span>
         </a>
         <div class="flex items-center gap-2">
-            <span class="font-mono">{{ number_format(abs($receipt->amount_cents) / 100, 2) }}</span>
+            <span class="font-mono">{{ number_format(abs($receipt->amount_cents) / 100, 2) }}{{ $showCurrency ? ' '.($receipt->currency_code ?? $company->currency_code) : '' }}</span>
             <flux:button variant="ghost" size="sm" icon="x-mark"
                 wire:click="deleteRefundReceipt({{ $receipt->id }})"
                 wire:confirm="{{ __('Void this card refund? A reversing GL entry will be posted.') }}"

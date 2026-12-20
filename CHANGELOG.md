@@ -48,6 +48,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Voiding the same document twice at once reverses it once.** When two people voided the
   same invoice, payment or other posted document at the same moment, both could go through
   and reverse it twice. The second is now told it has already been voided.
+- **Refunding a credit memo in a foreign currency posts the right amounts.** In an
+  organization that keeps its books in CAD, refunding a 1,000.00 USD credit memo, by cheque
+  or by card, on the web or through the REST API, was recorded as 1,000.00 **CAD**: the bank
+  paid out too little, the CAD receivable was charged instead of the USD one, and the USD
+  credit stayed on the books, where every period-end revaluation restated it. A refund is now
+  in the credit memo's own currency. The credit comes off the receivable at the rate the
+  credit memo was booked at, the bank posts at the refund's rate, and the difference goes to
+  Exchange Gain or Loss, as it does when a customer pays a foreign invoice.
+  - **Where the money can come from.** A cheque has to be drawn on a bank account in the
+    credit memo's currency (those used to be refused). A card refund can come from a bank
+    account in that currency or in yours, with an Exchange rate box for the rate your bank
+    used. A cheque on any other account, a card refund out of Undeposited Funds, and a draft
+    refund cheque left from before are refused with a message that says what to do.
+  - **Find the ones booked wrongly.** Run `php artisan integrity:check`. It now names each
+    of these refunds and the credit memo it pays back. The same check runs every night and
+    at the end of `app:upgrade --verify`, so if you have any, expect its email and a failed
+    check there until they are corrected; the upgrade itself is done. On the credit memo's
+    page, the Refunds list shows such a refund in your own currency.
+  - **Correct them.** Void or delete the refund, then refund the credit memo again with
+    **Refund to client**, entering the rate from your bank statement. The customer's balance
+    and the foreign receivable then come to zero. A void is dated the day you do it, so
+    reports for earlier dates still count the wrong refund; a delete takes it out of its own
+    date, but needs that period open. A refund that is on a deposit has to come off it first.
+    If you put one right with a journal entry at the time, reverse that entry too. Earlier
+    revaluations reversed themselves the next day and need nothing.
+  - **API integrations.** `POST /credit-memos/{id}/refund` takes `amount_cents` in the credit
+    memo's currency and an optional `fx_rate`. For a foreign credit memo, Undeposited Funds is
+    now a `422`; so is an `fx_rate` on one in your own currency, where it used to be ignored.
+  - Refunds in your own currency post exactly as before. No migration.
 - **"CC my business email" copies the organization's address.** On invoices, estimates and
   customer statements the copy went to the email the sender signs in with. It now goes to the
   organization's Email address, or the reply-to address in Settings → Invoices when that is
