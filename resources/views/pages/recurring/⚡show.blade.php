@@ -102,8 +102,8 @@ new #[Title('Recurring schedule')] class extends Component {
     }
 
     /**
-     * Why an invoice of this schedule is left as a draft although it is set to
-     * post them, or null.
+     * Why invoices of this schedule are left as drafts although it is set to
+     * post them, or null. Stays until the last of them is posted or deleted.
      */
     #[Computed]
     public function autoPostProblem(): ?string
@@ -113,7 +113,7 @@ new #[Title('Recurring schedule')] class extends Component {
 
         return match (true) {
             $code !== null => __('Tax code :code has no tax agency, so this schedule\'s invoices are left as drafts instead of being posted. Choose its agency in Settings → Lists → Tax codes, then post those drafts.', ['code' => $code->code]),
-            $refused !== null => __('An invoice could not be posted, so it was left as a draft. Fix the cause, then post the draft below. Reason: :reason', ['reason' => $refused]),
+            $refused !== null => trans_choice('An invoice could not be posted, so it was left as a draft. Fix the cause, then post the draft below. Reason: :reason|:count invoices could not be posted, so they were left as drafts. Fix the cause, then post the drafts below. Latest reason: :reason', $this->recurring->refusedDrafts()->count(), ['reason' => $refused]),
             default => null,
         };
     }
@@ -183,7 +183,8 @@ new #[Title('Recurring schedule')] class extends Component {
         <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Paused — needs attention')">
             {{ $recurring->paused_reason }}
         </flux:callout>
-    @elseif ($this->autoPostProblem)
+    @endif
+    @if ($this->autoPostProblem)
         <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Needs attention')" data-test="auto-post-problem">
             {{ $this->autoPostProblem }}
         </flux:callout>

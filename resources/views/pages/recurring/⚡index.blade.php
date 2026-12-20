@@ -25,7 +25,7 @@ new #[Title('Recurring')] class extends Component {
     {
         return RecurringDocument::query()
             ->with(['contact', 'lines.taxCode', 'lines.secondaryTaxCode'])
-            ->withDraftsWaiting()
+            ->withCount('refusedDrafts')
             ->when(in_array($this->typeFilter, ['invoice', 'bill'], true), fn ($q) => $q->where('document_type', $this->typeFilter))
             ->orderBy('is_active', 'desc')
             ->orderBy('next_run_date')

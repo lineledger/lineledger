@@ -33,7 +33,7 @@ class RecurringScheduleProblemNotification extends Notification implements Shoul
     /** Whether the schedule stopped, rather than left an invoice as a draft. */
     public bool $paused;
 
-    public function __construct(public Company $company, RecurringDocument|RecurringJournalEntry $schedule, public string $reason)
+    public function __construct(public Company $company, RecurringDocument|RecurringJournalEntry $schedule, public string $reason, public int $drafts = 1)
     {
         $this->scheduleId = (int) $schedule->id;
         $this->isJournal = $schedule instanceof RecurringJournalEntry;
@@ -61,11 +61,11 @@ class RecurringScheduleProblemNotification extends Notification implements Shoul
             ->greeting(__('A recurring schedule needs attention'))
             ->line($this->paused
                 ? __('The schedule ":name" at :company could not create its next document, so it was paused.', $values)
-                : __('The schedule ":name" at :company created an invoice but could not post it, so the invoice was left as a draft. It has not been sent to the customer.', $values))
+                : trans_choice('The schedule ":name" at :company created an invoice but could not post it, so the invoice was left as a draft. It has not been sent to the customer.|The schedule ":name" at :company created :count invoices but could not post them, so they were left as drafts. They have not been sent to the customer.', $this->drafts, $values))
             ->line(__('Reason: :reason', ['reason' => $this->reason]))
             ->line($this->paused
                 ? __('Your other schedules carried on. Fix the cause, then resume the schedule: it creates what it missed on its next run.')
-                : __('Your other schedules carried on. Fix the cause, then post the draft. You get no more emails about this schedule while the draft is waiting.'))
+                : trans_choice('Your other schedules carried on. Fix the cause, then post the draft. You get no more emails about this schedule while the draft is waiting.|Your other schedules carried on. Fix the cause, then post the drafts. You get no more emails about this schedule while a draft is waiting.', $this->drafts))
             ->action(__('Open the schedule'), CanonicalUrl::route(
                 $this->isJournal ? 'recurring-journal.show' : 'recurring.show',
                 ['company' => $this->company->slug, 'recurring' => $this->scheduleId],

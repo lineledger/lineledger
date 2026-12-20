@@ -26,7 +26,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'company_id', 'document_type', 'automation_mode', 'contact_id', 'bill_type', 'vendor_reference',
     'terms_id', 'memo', 'name', 'frequency', 'start_date', 'day_of_month', 'day_anchor',
     'end_type', 'end_date', 'max_occurrences', 'occurrences_generated',
-    'next_run_date', 'last_generated_at', 'is_active', 'paused_reason', 'post_problem',
+    'next_run_date', 'last_generated_at', 'is_active', 'paused_reason',
 ])]
 class RecurringDocument extends Model implements RecurringSchedule
 {
@@ -100,38 +100,35 @@ class RecurringDocument extends Model implements RecurringSchedule
     }
 
     /**
-     * Why the last invoice this schedule was to post by itself is still a draft,
-     * or null once no draft of it is left waiting.
+     * The invoices this schedule was to post by itself and the books refused,
+     * still waiting as drafts. A draft nobody tried to post is not one of them.
+     *
+     * @return HasMany<Invoice, $this>
      */
-    public function waitingPostProblem(): ?string
+    public function refusedDrafts(): HasMany
     {
-        if ($this->post_problem === null || ! $this->automation_mode?->postsAutomatically()) {
-            return null;
-        }
-
-        // The list loads this for every row at once (withDraftsWaiting()).
-        $waiting = array_key_exists('drafts_waiting', $this->attributes)
-            ? (bool) $this->attributes['drafts_waiting']
-            : $this->invoices()->where('status', InvoiceStatus::Draft->value)->exists();
-
-        return $waiting ? $this->post_problem : null;
+        return $this->invoices()->where('status', InvoiceStatus::Draft->value)->whereNotNull('auto_post_problem');
     }
 
     /**
-     * @param  Builder<RecurringDocument>  $query
+     * Why the newest refused draft was refused, or null once none is waiting. A
+     * schedule that only drafts has nothing to say: each draft is there to review.
      */
-    public function scopeWithDraftsWaiting(Builder $query): void
+    public function waitingPostProblem(): ?string
     {
-        $query->withExists(['invoices as drafts_waiting' => fn (Builder $invoices) => $invoices->where('status', InvoiceStatus::Draft->value)]);
+        return $this->automation_mode?->postsAutomatically()
+            ? $this->refusedDrafts()->latest('id')->value('auto_post_problem')
+            : null;
     }
 
     /**
      * Whether someone has to look at this schedule before it works as set up.
+     * The list counts the refused drafts for every row at once.
      */
     public function needsAttention(): bool
     {
         return $this->paused_reason !== null
-            || $this->waitingPostProblem() !== null
+            || ($this->automation_mode?->postsAutomatically() && ($this->getAttributes()['refused_drafts_count'] ?? $this->refusedDrafts()->count()) > 0)
             || ($this->is_active && $this->taxCodeBlockingAutoPost() !== null);
     }
 

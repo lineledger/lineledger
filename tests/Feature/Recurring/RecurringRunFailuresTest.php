@@ -23,6 +23,8 @@ use App\Models\User;
 use App\Notifications\Companies\RecurringScheduleProblemNotification;
 use App\Notifications\Sales\InvoiceSharedNotification;
 use App\Services\Posting\InvoicePaymentLineSync;
+use App\Services\Posting\InvoicePoster;
+use App\Services\Recurring\RecurringDocumentGenerator;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
@@ -70,6 +72,19 @@ beforeEach(function () {
         'cogs_account_id' => Account::query()->where('subtype', AccountSubtype::CostOfGoodsSold->value)->value('id'),
     ]);
 
+    // The tax period a schedule's GST invoice can't be posted into.
+    $this->fileReturn = function (string $from, string $to): array {
+        $gst = TaxCode::query()->where('code', 'GST')->firstOrFail();
+        TaxReturn::create([
+            'tax_agency_id' => $gst->agency_id, 'tax_return_no' => 'TAX-1', 'filed_at' => now(),
+            'period_start' => $from, 'period_end' => $to, 'status' => TaxReturnStatus::Filed,
+        ]);
+
+        return ['tax_code_id' => $gst->id];
+    };
+
+    $this->statuses = fn (RecurringDocument $schedule): array => Invoice::query()->where('recurring_document_id', $schedule->id)->orderBy('id')->get()->map(fn (Invoice $invoice): string => $invoice->status->value)->all();
+
     // As the scheduler runs it: no organization bound.
     $this->runOn = function (string $date): void {
         CarbonImmutable::setTestNow($date.' 12:00:00');
@@ -106,26 +121,21 @@ it('leaves an out-of-stock invoice as a draft and goes on to the other schedules
     expect($blocked->is_active)->toBeTrue()
         ->and($blocked->next_run_date->toDateString())->toBe('2026-08-16')
         ->and($blocked->occurrences_generated)->toBe(1)
-        ->and($blocked->post_problem)->toContain('Insufficient stock for Widget');
+        ->and($blocked->waitingPostProblem())->toContain('Insufficient stock for Widget');
 
     Notification::assertNotSentTo($this->customer, InvoiceSharedNotification::class);
     Notification::assertSentOnDemandTimes(InvoiceSharedNotification::class, 0);
 });
 
 it('leaves an invoice dated in a filed tax period as a draft and goes on', function () {
-    $gst = TaxCode::query()->where('code', 'GST')->firstOrFail();
-    TaxReturn::create([
-        'tax_agency_id' => $gst->agency_id, 'tax_return_no' => 'TAX-1', 'filed_at' => now(),
-        'period_start' => '2026-07-01', 'period_end' => '2026-07-31', 'status' => TaxReturnStatus::Filed,
-    ]);
-    $blocked = ($this->invoiceSchedule)(['tax_code_id' => $gst->id]);
+    $blocked = ($this->invoiceSchedule)(($this->fileReturn)('2026-07-01', '2026-07-31'));
     $healthy = ($this->invoiceSchedule)();
 
     ($this->runOn)('2026-07-16');
 
     expect(Invoice::query()->where('recurring_document_id', $blocked->id)->sole()->status)->toBe(InvoiceStatus::Draft)
         ->and(Invoice::query()->where('recurring_document_id', $healthy->id)->sole()->status)->toBe(InvoiceStatus::Posted)
-        ->and($blocked->fresh()->post_problem)->toContain('has been filed');
+        ->and($blocked->fresh()->waitingPostProblem())->toContain('has been filed');
 });
 
 it('keeps no trace of a posting that was refused halfway, and does not email the invoice', function () {
@@ -182,16 +192,85 @@ it('writes to the owners who can still sign in, and to nobody else', function ()
     Notification::assertNotSentTo($bookkeeper, RecurringScheduleProblemNotification::class);
 });
 
-it('drops the problem once an invoice posts by itself again', function () {
+it('keeps the problem while a refused draft waits, though a later invoice posts', function () {
+    $this->company->forceFill(['lock_date' => '2026-06-30'])->save();
+    $schedule = ($this->invoiceSchedule)([], ['name' => 'Retainer', 'start_date' => '2026-05-16']);
+
+    ($this->runOn)('2026-07-16');
+    expect(($this->statuses)($schedule))->toBe(['draft', 'draft', 'posted']);
+
+    // August posts as well, on a run of its own.
+    ($this->runOn)('2026-08-16');
+    expect(($this->statuses)($schedule))->toBe(['draft', 'draft', 'posted', 'posted']);
+
+    $this->actingAs($this->owner);
+    $page = fn () => Livewire::test('pages::recurring.show', ['company' => $this->company, 'recurring' => $schedule->fresh()]);
+    $page()->assertSee('Needs attention')->assertSee('2 invoices could not be posted');
+    Livewire::test('pages::recurring.index', ['company' => $this->company])->assertSee('Needs attention');
+
+    // Dealing with one leaves the other.
+    Invoice::query()->where('recurring_document_id', $schedule->id)->orderBy('id')->first()->delete();
+    $page()->assertSee('Needs attention')->assertSee('An invoice could not be posted')->assertDontSee('2 invoices');
+
+    $this->company->forceFill(['lock_date' => null])->save();
+    app(InvoicePoster::class)->post(Invoice::query()->where('recurring_document_id', $schedule->id)->where('status', InvoiceStatus::Draft->value)->sole());
+    $page()->assertDontSee('Needs attention');
+    Livewire::test('pages::recurring.index', ['company' => $this->company])->assertDontSee('Needs attention');
+});
+
+it('keeps the problem when Generate now posts after a refusal', function () {
     $schedule = ($this->invoiceSchedule)(['item_id' => $this->widget->id], ['frequency' => 'weekly', 'day_of_month' => null]);
     ($this->runOn)('2026-07-16');
-    expect($schedule->fresh()->post_problem)->not->toBeNull();
-
     $this->widget->update(['track_inventory' => false]);
+    $this->actingAs($this->owner);
+
+    Livewire::test('pages::recurring.show', ['company' => $this->company, 'recurring' => $schedule->fresh()])->call('generateNow')->assertHasNoErrors();
+
+    expect(($this->statuses)($schedule))->toBe(['draft', 'posted'])
+        ->and((string) $schedule->fresh()->waitingPostProblem())->toContain('Insufficient stock for Widget');
+});
+
+it('does not count a draft nobody tried to post as a refused one', function () {
+    $schedule = ($this->invoiceSchedule)([], ['frequency' => 'weekly', 'day_of_month' => null, 'automation_mode' => 'draft']);
+    ($this->runOn)('2026-07-16');
+
+    // The schedule posts by itself from now on; the first draft is still there to review.
+    $schedule->fresh()->update(['automation_mode' => 'post']);
+    $schedule->lines()->update(($this->fileReturn)('2026-07-17', '2026-07-31'));
     ($this->runOn)('2026-07-23');
 
-    expect($schedule->fresh()->post_problem)->toBeNull()
-        ->and(Invoice::query()->where('recurring_document_id', $schedule->id)->latest('id')->first()->status)->toBe(InvoiceStatus::Posted);
+    expect(($this->statuses)($schedule))->toBe(['draft', 'draft']);
+    Notification::assertSentToTimes($this->owner, RecurringScheduleProblemNotification::class, 1);
+
+    Invoice::query()->where('recurring_document_id', $schedule->id)->latest('id')->first()->delete();
+    expect($schedule->fresh()->waitingPostProblem())->toBeNull()
+        ->and($schedule->fresh()->needsAttention())->toBeFalse();
+});
+
+it('emails the newest invoice that posted when the last one was refused', function () {
+    $schedule = ($this->invoiceSchedule)(($this->fileReturn)('2026-07-10', '2026-07-31'), [
+        'frequency' => 'weekly', 'day_of_month' => null, 'start_date' => '2026-07-02', 'automation_mode' => 'post_and_email',
+    ]);
+
+    ($this->runOn)('2026-07-16');
+
+    expect(($this->statuses)($schedule))->toBe(['posted', 'posted', 'draft']);
+    $newest = Invoice::query()->where('recurring_document_id', $schedule->id)->where('status', InvoiceStatus::Posted->value)->latest('id')->first();
+    Notification::assertSentOnDemandTimes(InvoiceSharedNotification::class, 1);
+    Notification::assertSentOnDemand(InvoiceSharedNotification::class, fn (InvoiceSharedNotification $mail): bool => $mail->invoice->is($newest));
+});
+
+it('tells the owners how many invoices a catch-up left as drafts', function () {
+    $this->company->forceFill(['lock_date' => '2026-06-30'])->save();
+    ($this->invoiceSchedule)([], ['start_date' => '2026-05-16']);
+
+    ($this->runOn)('2026-07-16');
+
+    Notification::assertSentToTimes($this->owner, RecurringScheduleProblemNotification::class, 1);
+    Notification::assertSentTo($this->owner, RecurringScheduleProblemNotification::class, fn ($notification): bool => str_contains(
+        implode("\n", $notification->toMail($this->owner)->introLines),
+        'created 2 invoices but could not post them',
+    ));
 });
 
 it('shows the reason on the schedule and the list while the draft is waiting', function () {
@@ -211,7 +290,7 @@ it('shows the reason on the schedule and the list while the draft is waiting', f
     Livewire::test('pages::recurring.index', ['company' => $this->company])->assertDontSee('Needs attention');
 });
 
-it('says why when Generate now leaves the invoice as a draft, without an email', function () {
+it('says why when Generate now leaves the invoice as a draft, and does not email the only owner, who saw it', function () {
     $schedule = ($this->invoiceSchedule)(['item_id' => $this->widget->id]);
     $this->actingAs($this->owner);
 
@@ -221,8 +300,38 @@ it('says why when Generate now leaves the invoice as a draft, without an email',
         ->assertRedirect();
 
     expect(Invoice::query()->where('recurring_document_id', $schedule->id)->sole()->status)->toBe(InvoiceStatus::Draft)
-        ->and($schedule->fresh()->post_problem)->toContain('Insufficient stock for Widget');
+        ->and($schedule->fresh()->waitingPostProblem())->toContain('Insufficient stock for Widget');
     Notification::assertNothingSent();
+});
+
+it('emails the owners who did not see Generate now refused, once', function () {
+    $other = User::factory()->create();
+    $this->company->members()->attach($other, ['role' => CompanyRole::Owner->value]);
+    $schedule = ($this->invoiceSchedule)(['item_id' => $this->widget->id], ['frequency' => 'weekly', 'day_of_month' => null]);
+
+    // Signed in as the first owner.
+    $this->actingAs($this->owner);
+    app(RecurringDocumentGenerator::class)->generateOne($schedule);
+    Notification::assertSentToTimes($other, RecurringScheduleProblemNotification::class, 1);
+    Notification::assertNotSentTo($this->owner, RecurringScheduleProblemNotification::class);
+
+    // The nightly run is refused too while that draft waits: they know.
+    ($this->runOn)('2026-07-23');
+    expect(($this->statuses)($schedule))->toBe(['draft', 'draft']);
+    Notification::assertSentToTimes($other, RecurringScheduleProblemNotification::class, 1);
+    Notification::assertNotSentTo($this->owner, RecurringScheduleProblemNotification::class);
+});
+
+it('emails the owner when somebody else\'s Generate now was refused', function () {
+    $bookkeeper = User::factory()->create();
+    $this->company->members()->attach($bookkeeper, ['role' => CompanyRole::Accountant->value]);
+    $schedule = ($this->invoiceSchedule)(['item_id' => $this->widget->id]);
+
+    $this->actingAs($bookkeeper);
+    app(RecurringDocumentGenerator::class)->generateOne($schedule);
+
+    Notification::assertSentToTimes($this->owner, RecurringScheduleProblemNotification::class, 1);
+    Notification::assertNotSentTo($bookkeeper, RecurringScheduleProblemNotification::class);
 });
 
 it('pauses a journal schedule whose draft cannot be built, tells the owner once, and goes on', function () {
@@ -281,7 +390,7 @@ it('reports an unexpected error, undoes that schedule only, and tries it again o
         ->and($broken->next_run_date->toDateString())->toBe('2026-07-09')
         ->and($broken->occurrences_generated)->toBe(0)
         ->and($broken->is_active)->toBeTrue()
-        ->and($broken->post_problem)->toBeNull()
+        ->and($broken->waitingPostProblem())->toBeNull()
         ->and(Invoice::query()->where('recurring_document_id', $healthy->id)->count())->toBe(1)
         ->and(JournalEntry::query()->where('recurring_journal_entry_id', $journal->id)->count())->toBe(1);
 

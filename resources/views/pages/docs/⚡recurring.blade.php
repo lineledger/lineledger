@@ -146,7 +146,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('If the scheduler misses a few days, or a schedule starts with a date in the past, it catches up the missed occurrences rather than skipping them — up to 60 in a single run, with anything beyond that picked up the following night. On a catch-up that generates several invoices at once, a post-and-email schedule posts them all but emails only the most recent one, so a backdated start date does not blast the customer with a stack of messages.') }}
+            {{ __('If the scheduler misses a few days, or a schedule starts with a date in the past, it catches up the missed occurrences rather than skipping them — up to 60 in a single run, with anything beyond that picked up the following night. On a catch-up that generates several invoices at once, a post-and-email schedule posts them all but emails only the most recent one, so a backdated start date does not blast the customer with a stack of messages. If Send payment reminders is on for the customer, the others reach them with a reminder, which attaches the invoice. Its reminders count from the day the invoice was posted when that is after its due date, so the first one is the first overdue notice, not the final one. If reminders are off, send those invoices yourself.') }}
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Generate one on demand') }}">
@@ -184,7 +184,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Needs attention') }}">
             {{ __('If the contact or a line account a schedule depends on is deleted, the nightly run pauses the schedule automatically and records why, rather than failing silently. The list badges it Needs attention, and its page shows a "Paused — needs attention" notice with the reason ("The linked contact no longer exists." or "A line account no longer exists."). Fix or replace what is missing — usually with Actions → Edit — then choose Actions → Resume, which clears the notice. Schedules paused this way also surface as a daily insight, so they are hard to overlook; see ') }}<a class="underline" href="{{ route('docs.insights') }}" wire:navigate>{{ __('Insights') }}</a>{{ __('.') }}
-            {{ __('A schedule also needs attention when it is set to post its invoices and the books refused one: the invoice waits as a draft, and the schedule’s page says why until you post or delete that draft. The organization’s owners get one email when a schedule is paused or an invoice is left as a draft, and no more about it while the draft waits.') }}
+            {{ __('A schedule also needs attention when it is set to post its invoices and the books refused one: the invoice waits as a draft, and the schedule’s page says why, and how many are waiting, until you post or delete the last of those drafts, even if later invoices post. The organization’s owners get one email when a schedule is paused or an invoice is left as a draft, and no more about it while the draft waits.') }}
         </x-docs.callout>
 
         <x-docs.figure

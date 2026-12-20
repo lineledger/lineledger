@@ -34,11 +34,13 @@ use Throwable;
  * reviews and posts. An invoice schedule may instead opt to post automatically,
  * or post and email the customer — see {@see RecurringAutomationMode}. Posting
  * the books refuse (a closed or filed period, no stock, no tax agency, …) leaves
- * the invoice as a draft and says why on the schedule, and on a multi-occurrence
- * catch-up only the most recent invoice is emailed. Bill schedules always draft.
+ * the invoice as a draft with the reason on it, which its schedule shows until the
+ * draft is dealt with, and on a multi-occurrence catch-up only the most recent
+ * invoice that posted is emailed. Bill schedules always draft.
  *
  * A draft that can't even be built pauses the schedule with the reason. The
- * owners are told once per problem. An unexpected error is thrown, undoing this
+ * owners are told once, when the first refused draft starts waiting, whether the
+ * nightly run or "Generate now" left it. An unexpected error is thrown, undoing this
  * schedule's work; the caller goes on to the next schedule.
  *
  * Runs safely outside an HTTP request: the SaveX actions read app('current_company'),
@@ -92,8 +94,7 @@ class RecurringDocumentGenerator
             }
 
             $iterations = 0;
-            $problem = null;
-            $ownersKnow = $doc->waitingPostProblem() !== null;
+            $ownersKnow = $doc->refusedDrafts()->exists();
 
             while ($doc->is_active
                 && $doc->next_run_date !== null
@@ -120,25 +121,21 @@ class RecurringDocumentGenerator
                     break;
                 }
 
-                $problem = $doc->post_problem ?? $problem;
-
                 if (! $doc->is_active) {
                     break;
                 }
             }
 
-            if ($problem !== null) {
-                // Kept even if a later date in the same run did post.
-                $doc->forceFill(['post_problem' => $problem])->save();
+            $refused = $created->whereNotNull('auto_post_problem');
 
-                if (! $ownersKnow) {
-                    $this->alert->send($company, $doc, $problem);
-                }
+            if ($refused->isNotEmpty() && ! $ownersKnow) {
+                $this->alert->send($company, $doc, $refused->last()->auto_post_problem, $refused->count());
             }
 
-            // Post all caught-up occurrences but email only the most recent, so a
-            // backdated schedule doesn't blast the customer with a stack of invoices.
-            $this->queueAutoEmail($doc, $company, $created->last());
+            // Post all caught-up occurrences but email only the most recent that
+            // posted, so a backdated schedule doesn't blast the customer with a
+            // stack of invoices. The others reach them with a payment reminder.
+            $this->queueAutoEmail($doc, $company, $created->whereNotNull('journal_entry_id')->last());
         }));
 
         return $created;
@@ -169,7 +166,13 @@ class RecurringDocumentGenerator
                 ? CarbonImmutable::parse($doc->next_run_date->toDateString())
                 : $company->currentDateTime()->startOfDay();
 
+            $ownersKnow = $doc->refusedDrafts()->exists();
             $created = $this->generateStep($doc, $company, $date);
+
+            // Whoever pressed the button reads the reason on screen.
+            if ($created instanceof Invoice && $created->auto_post_problem !== null && ! $ownersKnow) {
+                $this->alert->send($company, $doc, $created->auto_post_problem, except: Auth::user());
+            }
 
             $this->queueAutoEmail($doc, $company, $created);
 
@@ -185,7 +188,7 @@ class RecurringDocumentGenerator
         $created = $this->withCompany($company, fn (): Invoice|Bill => $this->createDraftFor($doc, $date));
 
         if ($created instanceof Invoice && $this->automationMode($doc)->postsAutomatically()) {
-            $doc->post_problem = $this->autoPost($company, $created);
+            $this->autoPost($company, $created);
         }
 
         $doc->occurrences_generated = (int) $doc->occurrences_generated + 1;
@@ -265,28 +268,24 @@ class RecurringDocumentGenerator
     }
 
     /**
-     * Post a freshly generated invoice to the books. Returns null, or why the
-     * books refused it: the invoice then stays a draft, with nothing left of the
-     * attempt.
+     * Post a freshly generated invoice to the books. When they refuse it, it stays
+     * a draft that says why, with nothing else left of the attempt.
      */
-    protected function autoPost(Company $company, Invoice $invoice): ?string
+    protected function autoPost(Company $company, Invoice $invoice): void
     {
         try {
             $this->withCompany($company, fn () => app(InvoicePoster::class)->post($invoice));
-
-            return null;
         } catch (Throwable $e) {
             $reason = ScheduleRefusal::reasonOrThrow($e);
             // The poster's transaction was rolled back; so is what it left on the model.
             $invoice->refresh();
+            $invoice->forceFill(['auto_post_problem' => $reason])->save();
 
             Log::warning('Recurring auto-post refused; left as a draft.', [
                 'invoice_id' => $invoice->id,
                 'company_id' => $company->id,
                 'reason' => $reason,
             ]);
-
-            return $reason;
         }
     }
 
