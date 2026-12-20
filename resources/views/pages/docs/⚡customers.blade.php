@@ -176,6 +176,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Imported books: a balance that was already settled') }}">
             {{ __('If you brought your books in from another system, an invoice can show a balance that a journal entry posted straight to Accounts Receivable already paid off. Choose Close settled balance from the invoice’s Actions menu to clear it without posting anything new. The Open Invoices report offers the same thing for many invoices at once as “Close ledger-settled”.') }}
+            {{ __('If the credit that settled it is later made smaller or taken away (a credit memo is edited down, a payment or a journal entry is voided), the invoice opens again by as much as the ledger no longer covers. With several closed invoices, the newest opens first.') }}
         </x-docs.callout>
 
         {{-- ──────────────── Optional invoice fields and columns ─────────────── --}}
