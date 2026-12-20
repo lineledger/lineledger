@@ -145,15 +145,20 @@ new #[Title('Tax codes')] class extends Component {
         $editing = $this->editingId ? TaxCode::findOrFail($this->editingId) : null;
         abort_if($editing !== null && $editing->company_id !== $this->company->id, 403);
 
-        app(SaveTaxCode::class)->handle([
-            'code' => $validated['f_code'],
-            'name' => $validated['f_name'],
-            'rate_basis_points' => round(((float) $validated['f_rate']) * 100, 3),
-            'agency_id' => $validated['f_agency_id'] ?: null,
-            'applies_to' => $validated['f_applies_to'],
-            'is_recoverable' => $validated['f_is_recoverable'],
-            'is_active' => $validated['f_is_active'],
-        ], $editing);
+        try {
+            app(SaveTaxCode::class)->handle([
+                'code' => $validated['f_code'],
+                'name' => $validated['f_name'],
+                'rate_basis_points' => round(((float) $validated['f_rate']) * 100, 3),
+                'agency_id' => $validated['f_agency_id'] ?: null,
+                'applies_to' => $validated['f_applies_to'],
+                'is_recoverable' => $validated['f_is_recoverable'],
+                'is_active' => $validated['f_is_active'],
+            ], $editing);
+        } catch (ValidationException $e) {
+            // The action names the API's field; show it under the form's.
+            throw ValidationException::withMessages(['f_agency_id' => $e->validator->errors()->first('agency_id')]);
+        }
 
         $this->completeEditLockSave();
         Flux::modal('tax-code-form')->close();
@@ -548,7 +553,12 @@ new #[Title('Tax codes')] class extends Component {
                                     <td class="px-4 py-2 font-mono">{{ $t->label() }}</td>
                                     <td class="px-4 py-2">{{ $t->displayName() }}</td>
                                     <td class="px-4 py-2 text-right font-mono">{{ rtrim(rtrim(number_format($t->rate_basis_points / 100, 3), '0'), '.') }}%</td>
-                                    <td class="px-4 py-2 text-muted-foreground">{{ optional($t->agency)->name }}</td>
+                                    <td class="px-4 py-2 text-muted-foreground">
+                                        {{ optional($t->agency)->name }}
+                                        @if ($t->lacksAgency())
+                                            <flux:badge size="sm" color="amber" data-test="tax-code-needs-agency">{{ __('Needs an agency') }}</flux:badge>
+                                        @endif
+                                    </td>
                                     <td class="px-4 py-2 text-right">
                                         <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openEdit({{ $t->id }})" />
                                         @if (! $t->is_active)

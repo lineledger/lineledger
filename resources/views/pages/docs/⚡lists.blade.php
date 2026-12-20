@@ -118,7 +118,7 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Settings → Lists → Tax codes, then select New code.') }}</li>
             <li>{{ __('Enter a short Code (such as GST), the Rate (%) as a percentage, and a descriptive Name.') }}</li>
-            <li>{{ __('Choose the Agency the tax is remitted to, or leave it as “— None —”. To add one on the spot, select New authority under the picker.') }}</li>
+            <li>{{ __('Choose the Agency the tax is remitted to. The tax posts to that agency’s payable account, so leave it as “— None —” only for a 0% code, or for a tax on purchases that you can’t claim back, which is part of the cost. To add one on the spot, select New authority under the picker.') }}</li>
             <li>{{ __('Set Applies to — Sales & purchases (the default), Sales only, or Purchases only. Recoverable (input tax credit) is on by default: leave it on for a tax you can claim back from the government, and switch it off for one you cannot.') }}</li>
             <li>{{ __('Select Save.') }}</li>
         </ol>
@@ -141,6 +141,12 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
             alt="{{ __('The Tax codes list with GST, HST, zero-rated, and exempt codes and their rates, with the Tax agencies table below showing the Canada Revenue Agency') }}"
             caption="{{ __('The Tax codes page. The Tax agencies section below shows each agency’s registration number and the account its tax collects into.') }}"
         />
+
+        <x-docs.callout type="warning" heading="{{ __('Codes marked Needs an agency') }}">
+            {{ __('An older version could save a code that charges tax on sales, or tax you claim back on purchases, with no agency. The list marks such a code Needs an agency. Until you choose one, a document with tax on that code can’t be posted, nor saved again if it already is.') }}
+            {{ __('Before version 1.5.8 those documents did post, and the tax on a sale went to the income account. Choose the agency, then open each invoice, sales receipt, and credit memo that used the code and save it again: its tax moves to the agency’s payable account. If that is refused because the period is closed, the agency’s return for it is filed, or the money is reconciled, leave the document and add the tax to your next return as a Collected adjustment coded to the income account. See') }}
+            <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __('.') }}
+        </x-docs.callout>
 
         <x-docs.callout type="tip" heading="{{ __('The id the API wants') }}">
             {{ __('Open an existing tax code, agency, payment term, or payment method for editing and the dialog shows its API id, labelled “Payment Method ID (API)” on a payment method. That is the number the REST API takes as tax_code_id, agency_id, terms_id, or payment_method_id. A tax code’s id is also what the AI assistant’s proposed invoices and bills take as tax_code_id on a line. Codes and names can be renamed; the id never changes. See') }}
