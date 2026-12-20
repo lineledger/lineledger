@@ -5,6 +5,7 @@ namespace App\Support\Sales;
 use App\Enums\DocumentLineType;
 use App\Models\TaxCode;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 
 /**
  * Works out a sales form's lines in order, the way QuickBooks Desktop does, so that
@@ -55,11 +56,14 @@ final class DocumentLineSequence
      *
      * @param  array<int, array<string, mixed>>  $lines
      * @param  bool  $pricesIncludeTax  the document's prices are gross (see the class comment)
+     * @param  ?KeptLineAmounts  $kept  what a document being saved again keeps of its old amounts
+     * @param  ?DocumentDiscount  $discount  an invoice's discount on the whole document, which its tax is worked out after
      * @return list<array{line_type: DocumentLineType, quantity: string, unit_price_cents: int, rate_pct: ?string, subtotal_cents: int, tax_cents: int, secondary_tax_cents: int, total_cents: int, discount_cents: int, markup_cents: int, amount_cents: int}>
      */
-    public static function compute(array $lines, TaxCalculator $calculator, bool $pricesIncludeTax = false): array
+    public static function compute(array $lines, TaxCalculator $calculator, bool $pricesIncludeTax = false, ?KeptLineAmounts $kept = null, ?DocumentDiscount $discount = null): array
     {
         $out = [];
+        $taxes = [];
         $sinceSubtotal = 0;
         $previousAmount = null;
         // What a line counts for toward a Subtotal or a percentage Discount.
@@ -125,6 +129,7 @@ final class DocumentLineSequence
                         $pricesIncludeTax,
                         $taxOverride,
                         $secondaryTaxOverride,
+                        $kept,
                     );
                     $row = [
                         'line_type' => $type,
@@ -139,9 +144,10 @@ final class DocumentLineSequence
             }
 
             $out[] = $row;
+            $taxes[] = $type->postsIncome() ? [$taxCode, $secondary, $taxOverride, $secondaryTaxOverride] : [null, null, null, null];
         }
 
-        return $out;
+        return $discount?->taxAfter($out, $taxes, $calculator, $pricesIncludeTax) ?? $out;
     }
 
     /**

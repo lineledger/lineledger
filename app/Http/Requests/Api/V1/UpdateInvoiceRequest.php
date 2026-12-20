@@ -56,6 +56,9 @@ class UpdateInvoiceRequest extends FormRequest
             // percentage, like a line's (see SalesLineRules::validatePercentages()).
             'document_discount_pct' => ['nullable', 'numeric', 'between:0,100', 'decimal:0,4'],
             'document_discount_cents' => ['nullable', 'integer', 'min:0', 'max:'.SalesLineRules::MAX_ADJUSTMENT_CENTS],
+            // True works the tax out after that discount on an invoice from
+            // before 1.6.0, which charged it before (see DocumentDiscount).
+            'document_discount_reduces_tax' => ['nullable', 'boolean'],
             // The lines' prices are gross, with the tax taken out of them.
             'prices_include_tax' => SalesLineRules::pricesIncludeTax(),
 

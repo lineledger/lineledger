@@ -119,6 +119,11 @@ new #[Title('Estimate')] class extends NumberedDocumentForm
         'location_column' => 'show_location_column',
     ];
 
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->estimate;
+    }
+
     protected function editLockRecord(): ?Model
     {
         return $this->estimate;
@@ -238,6 +243,8 @@ new #[Title('Estimate')] class extends NumberedDocumentForm
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     /**

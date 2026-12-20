@@ -17,6 +17,7 @@ use App\Models\TaxCode;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -274,7 +275,7 @@ new #[Title('Purchase Order')] class extends NumberedDocumentForm
 
         $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
 
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode);
+        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode, kept: KeptLineAmounts::of($this->purchaseOrder));
 
         $this->lines[$i]['subtotal'] = $totals['subtotal_cents'];
         $this->lines[$i]['tax'] = $totals['tax_cents'];

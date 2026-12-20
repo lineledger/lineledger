@@ -76,7 +76,7 @@ it('keeps an invoice\'s discounts when it was discounted in the web app, read ov
 
     $read = $this->getJson("/api/v1/invoices/{$invoice->id}", $this->h)->assertOk()->json('data');
 
-    // 120,000 + 2.5% markup = 123,000; less 10% = 110,700; GST 5,535; less the 5% invoice discount (5,535).
+    // 120,000 + 2.5% markup = 123,000; less 10% = 110,700; less the 5% invoice discount (5,535) = 105,165; GST 5,258.
     expect($read['lines'][0])->toMatchArray([
         'service_date' => '2026-05-18',
         'line_markup_pct' => '2.5000',
@@ -84,20 +84,20 @@ it('keeps an invoice\'s discounts when it was discounted in the web app, read ov
         'line_discount_pct' => '10.0000',
         'line_discount_cents' => 12300,
         'line_subtotal_cents' => 110700,
-        'line_tax_cents' => 5535,
+        'line_tax_cents' => 5258,
         'class_id' => $this->class->id,
         'location_id' => $this->location->id,
     ])
         ->and($read['document_discount_pct'])->toBe('5.0000')
         ->and($read['document_discount_cents'])->toBe(5535)
         ->and($read['subtotal_cents'])->toBe(110700)
-        ->and($read['total_cents'])->toBe(110700);
+        ->and($read['total_cents'])->toBe(110423);
 
     $sentBack = $this->putJson("/api/v1/invoices/{$invoice->id}", $read, $this->h)->assertOk()->json('data');
 
     expect(($this->comparable)($sentBack))->toBe(($this->comparable)($read))
         ->and($sentBack['status'])->toBe('posted')
-        ->and($this->customer->fresh()->ar_balance_cents)->toBe(110700);
+        ->and($this->customer->fresh()->ar_balance_cents)->toBe(110423);
 });
 
 it('takes a line discount and a markup on an invoice as percentages, with the amounts they work out to', function () {
@@ -151,8 +151,8 @@ it('takes a discount on the whole invoice as a percentage, and drops it when an 
         ->assertJsonPath('data.document_discount_pct', '10.0000')
         ->assertJsonPath('data.document_discount_cents', 2000)
         ->assertJsonPath('data.subtotal_cents', 20000)
-        ->assertJsonPath('data.tax_cents', 1000)
-        ->assertJsonPath('data.total_cents', 19000);
+        ->assertJsonPath('data.tax_cents', 900)
+        ->assertJsonPath('data.total_cents', 18900);
 
     $this->putJson('/api/v1/invoices/'.$created->json('data.id'), $body(), $this->h)
         ->assertOk()

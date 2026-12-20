@@ -755,6 +755,12 @@ new #[Title('Invoice')] class extends Component {
                     <td colspan="{{ $this->lineLeadingColspan }}" class="px-4 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
                     <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->subtotal_cents / 100, 2) }}</td>
                 </tr>
+                @if ((int) $invoice->document_discount_cents !== 0)
+                    <tr data-test="invoice-document-discount">
+                        <td colspan="{{ $this->lineLeadingColspan }}" class="px-4 py-2 text-right font-medium">{{ __('Discount') }}</td>
+                        <td class="px-4 py-2 text-right font-mono">({{ number_format($invoice->document_discount_cents / 100, 2) }})</td>
+                    </tr>
+                @endif
                 @php
                     $taxRows = LineTaxBreakdown::forLines($invoice->lines);
                 @endphp

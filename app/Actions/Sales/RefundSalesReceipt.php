@@ -16,6 +16,7 @@ use App\Models\SalesReceiptLine;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptRefunds;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -131,7 +132,7 @@ final class RefundSalesReceipt
                 'currency_code' => $receipt->currency_code ?? $receipt->company->currency_code,
                 'prices_include_tax' => (bool) $receipt->prices_include_tax,
                 'lines' => $whole ? $this->wholeReceiptLines($receipt) : array_values($lines),
-            ]);
+            ], madeFrom: $receipt);
 
             $total = (int) $creditMemo->total_cents;
 
@@ -313,7 +314,7 @@ final class RefundSalesReceipt
     private function comesToTheSame(array $lines, Collection $source, SalesReceipt $receipt): bool
     {
         try {
-            $rows = $this->lineBuilder->build($lines, SalesDocumentKind::CreditMemo, pricesIncludeTax: (bool) $receipt->prices_include_tax);
+            $rows = $this->lineBuilder->build($lines, SalesDocumentKind::CreditMemo, pricesIncludeTax: (bool) $receipt->prices_include_tax, kept: KeptLineAmounts::of($receipt));
         } catch (ValidationException) {
             return false;
         }

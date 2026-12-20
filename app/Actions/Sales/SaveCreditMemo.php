@@ -15,7 +15,9 @@ use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptRefunds;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -66,18 +68,19 @@ final class SaveCreditMemo
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  ?Model  $madeFrom  the document a new one is made from, whose line amounts it keeps ({@see KeptLineAmounts})
      *
      * @throws PostingValidationException
      * @throws ValidationException an edit its refunds don't allow
      */
-    public function handle(array $data, ?CreditMemo $memo = null): CreditMemo
+    public function handle(array $data, ?CreditMemo $memo = null, ?Model $madeFrom = null): CreditMemo
     {
         $existing = $memo && $memo->exists ? $memo : null;
 
         // An edit begins by locking the sales receipt this credit memo refunds,
         // if any, then the credit memo, which a refund of it locks too. What
         // $existing holds from there on is what the locked row holds.
-        return $this->locks->transaction($existing, function () use ($data, $existing): CreditMemo {
+        return $this->locks->transaction($existing, function () use ($data, $existing, $madeFrom): CreditMemo {
             if ($existing?->status === CreditMemoStatus::Void) {
                 throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
             }
@@ -119,6 +122,8 @@ final class SaveCreditMemo
                 fixedReason: $this->fixedRates->reason($existing),
             );
 
+            // Read before the header and the lines they depend on are rewritten.
+            $kept = KeptLineAmounts::of($existing ?? $madeFrom);
             $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
             $header['prices_include_tax'] = $pricesIncludeTax;
 
@@ -142,7 +147,7 @@ final class SaveCreditMemo
                 $memo->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax, kept: $kept) as $row) {
                 $memo->lines()->create($row);
             }
 

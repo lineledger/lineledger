@@ -174,6 +174,8 @@ new #[Title('Recurring')] class extends Component {
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     public function updatedLines(mixed $value, ?string $key = null): void

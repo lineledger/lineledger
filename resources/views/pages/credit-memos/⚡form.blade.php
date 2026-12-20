@@ -26,8 +26,10 @@ use App\Rules\MoneyString;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Sales\DocumentLineSequence;
+use App\Support\Sales\InvoiceCreditLines;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
 use Flux\Flux;
@@ -35,6 +37,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use App\Support\Access\RecordRedirect;
 
@@ -101,6 +104,24 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
      * }>
      */
     public array $lines = [];
+
+    /**
+     * The invoice this new credit memo was started from, whose line amounts it
+     * gives back.
+     */
+    #[Locked]
+    public ?int $source_invoice_id = null;
+
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->creditMemo ?? $this->sourceInvoice;
+    }
+
+    #[Computed]
+    public function sourceInvoice(): ?Invoice
+    {
+        return $this->source_invoice_id !== null ? Invoice::query()->with('lines')->find($this->source_invoice_id) : null;
+    }
 
     protected function editLockRecord(): ?Model
     {
@@ -198,13 +219,14 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
         // The credit is in the invoice's own terms: prices that include tax
         // stay that way, and each line keeps the tax codes (or none), the
         // amount discount and the tax the invoice stated for it, so a line
-        // credited unchanged comes to exactly what was invoiced. A line this
-        // form can't reproduce (one with a markup) no longer matches its
-        // tax_basis and is worked out.
+        // credited unchanged comes to exactly what was invoiced, its share of
+        // a discount on the whole invoice taken off (InvoiceCreditLines). A
+        // line this form can't reproduce (one with a markup) no longer matches
+        // its tax_basis and is worked out.
         $this->prices_include_tax = (bool) $invoice->prices_include_tax;
+        $this->source_invoice_id = $invoice->id;
 
-        // A Payment line belongs to the invoice alone; a credit memo can't carry one.
-        $lines = $invoice->lines->reject(fn ($l) => $l->line_type === DocumentLineType::Payment)->values()->map(fn ($l) => [
+        $lines = InvoiceCreditLines::of($invoice)->map(fn ($l) => [
             'item_id' => $l->item_id,
             'account_id' => $l->account_id,
             'description' => $l->description ?? '',
@@ -228,8 +250,9 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
 
         if ($lines !== []) {
             $this->lines = $lines;
-            $this->fillSalesLineAmounts();
             $this->stampStatedTaxBasis();
+            // What the form shows is what it would save.
+            $this->recalcSalesLines();
 
             return;
         }
@@ -299,7 +322,8 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
         $price = Money::tryFromString(trim((string) ($line['unit_price'] ?? '')))?->cents;
 
         if ($price !== null) {
-            $comesTo = bcdiv(bcmul((string) $quantity, (string) $price), '10000', 0);
+            // Half up, as the line itself is rounded (LineAmount).
+            $comesTo = bcdiv(bcadd(bcmul((string) $quantity, (string) $price), '5000'), '10000', 0);
             $limit = bccomp($comesTo, '0') === 1 ? $comesTo : '0';
 
             if (bccomp($share, $limit) === 1) {
@@ -350,6 +374,8 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     public function updatedLines(mixed $value, ?string $key = null): void
@@ -622,7 +648,7 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
                 'class_id' => $line['class_id'] ?? null,
                 'location_id' => $line['location_id'] ?? null,
             ], $lines, array_keys($lines)),
-        ], $this->creditMemo);
+        ], $this->creditMemo, $this->sourceInvoice);
     }
 
     /**
@@ -655,7 +681,7 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
             ...$stated[$position],
         ], $lines, array_keys($lines));
 
-        return (int) array_sum(array_column(DocumentLineSequence::compute($inputs, app(TaxCalculator::class), $this->prices_include_tax), 'total_cents'));
+        return (int) array_sum(array_column(DocumentLineSequence::compute($inputs, app(TaxCalculator::class), $this->prices_include_tax, KeptLineAmounts::of($this->amountsComeFrom())), 'total_cents'));
     }
 
     #[Computed]

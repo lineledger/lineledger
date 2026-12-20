@@ -266,6 +266,18 @@ The spec also got stricter and more complete. Everything that changed:
   or an amount with no percentage where only a percentage is taken (see the next
   item), is a `422`. See
   [What a sales line carries](#what-a-sales-line-carries).
+- **An invoice's discount lowers its tax.** `document_discount_pct` came off an invoice's
+  total but not its tax: 1,000.00 less 10% with 13% HST was charged 130.00 of HST
+  instead of 117.00. The discount is now shared over the lines and each line's tax worked
+  out on what is left. **An invoice saved before this keeps its tax and total** when you
+  read it and send it back; `document_discount_reduces_tax` says which way an invoice was
+  worked out, and sending it as `true` on an update moves an older one. See
+  [What a sales line carries](#what-a-sales-line-carries).
+- **Quantity × unit price is rounded to the cent.** On every document, half a cent rounds
+  up (away from zero when it is negative); before, the fraction was dropped, so
+  2.5 × 33.33 was 83.32 and is now 83.33. **Check this if you work totals out yourself.**
+  A document saved before keeps its amounts when you send it back: only a line whose
+  quantity or price is new to it is rounded.
 - **Tax as it was charged.** For a sale another system has already taxed, such as an
   online order, invoices, sales receipts and credit memos take the tax as that system
   worked it out. A line's `tax_override_cents` and `secondary_tax_override_cents` are
@@ -2293,7 +2305,22 @@ and it is cleared, like any other optional field.
 is worked out on that. An invoice also has a discount on the whole document:
 `document_discount_pct`, a percentage of the lines' subtotal, with
 `document_discount_cents` the amount it works out to. It comes off `total_cents`,
-not `subtotal_cents`, and posts to Sales Discounts.
+not `subtotal_cents`, and posts to Sales Discounts. It also lowers the tax: the discount
+is shared over the lines by value, to the cent, and each line's tax is worked out on its
+amount less its share. A line with no tax takes its part of the discount too, and tax sent
+as `tax_override_cents` is what was charged, so it is never reduced. The line's
+`line_subtotal_cents` stays the amount before the discount.
+
+An invoice discounted before version 1.6.0 had its tax worked out on the amounts before
+the discount. It is returned with `document_discount_reduces_tax: false` and keeps that
+tax and total, through an update too, until its discount changes or an update sends
+`document_discount_reduces_tax: true`. An update that sends `false`, or leaves it out,
+changes nothing, and an invoice never moves back. A new invoice is always `true`.
+
+Quantity × unit price is rounded to the cent, half a cent up and away from zero when it
+is negative: 2.5 × 33.33 is 83.33. Versions before 1.6.0 dropped the fraction. A document
+saved then keeps its amounts when it is updated; only a line whose quantity or price it
+did not have before is rounded.
 
 **A discount as an amount.** An online shop's coupon is an amount off a line, and no
 percentage reproduces it to the cent. On an invoice, sales receipt or credit memo, send
@@ -2341,7 +2368,10 @@ three fields. Sales orders, and everything on the purchase side, are unchanged.
   what is left. (So where two equal rates split an odd number of cents, the extra cent
   is the second's: 11.11 at 5% + 5% is 10.10 + 0.50 + 0.51.) To hold each tax to the
   shop's own figure, state it. Subtotal and Discount item lines work on
-  the gross amounts, and so does an invoice's `document_discount_pct`. What is stored
+  the gross amounts, and so does an invoice's `document_discount_pct`: the tax is taken
+  out of what is left, and `document_discount_cents` is the part of the discount that
+  isn't tax (10% off 113.00 with 13% tax in it: subtotal 100.00, discount 10.00, tax
+  11.70, total 101.70). What is stored
   and posted is what it always was: `line_subtotal_cents` is the net, and
   `line_tax_cents` and `secondary_tax_cents` the tax. Reports and tax returns read
   those, so they need nothing new. `amount_cents` is the gross amount, and the printed

@@ -227,7 +227,9 @@ it('computes exactly as before for a caller that asks for neither', function () 
         $markupCents = mt_rand(0, 4) === 0 ? mt_rand(0, 50000) : 0;
         $markupPct = mt_rand(0, 4) === 0 ? (string) (mt_rand(0, 20000) / 100) : null;
 
-        $gross = (int) intdiv(((int) round(((float) $quantity) * 10000)) * $price, 10000);
+        // Rounded half away from zero since 1.6.0; the fraction was dropped before.
+        $product = ((int) round(((float) $quantity) * 10000)) * $price;
+        $gross = ($product <=> 0) * intdiv(abs($product) + 5000, 10000);
         $markup = max(0, $markupPct !== null ? (int) round($gross * ((float) $markupPct) / 100) : $markupCents);
         $base = $gross + $markup;
         $discount = max(0, min($discountPct !== null ? (int) round($base * ((float) $discountPct) / 100) : $discountCents, $base));

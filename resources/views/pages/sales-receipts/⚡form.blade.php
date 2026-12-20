@@ -80,6 +80,11 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
      */
     public array $lines = [];
 
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->receipt;
+    }
+
     protected function editLockRecord(): ?Model
     {
         return $this->receipt;
@@ -213,6 +218,8 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     public function updatedLines(mixed $value, ?string $key = null): void

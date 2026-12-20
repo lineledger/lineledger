@@ -89,6 +89,11 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
      */
     public array $lines = [];
 
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->salesOrder;
+    }
+
     protected function editLockRecord(): ?Model
     {
         return $this->salesOrder;
@@ -187,6 +192,8 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     /**

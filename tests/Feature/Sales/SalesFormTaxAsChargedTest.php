@@ -376,11 +376,11 @@ it('takes an invoice\'s own discount off the gross amounts on the form, as it is
 
     $form->set('document_discount_pct', '10');
 
-    expect($form->get('totals'))->toMatchArray(['subtotal' => 10000, 'tax' => 2000, 'discount' => 1200, 'total' => 10800]);
+    expect($form->get('totals'))->toMatchArray(['subtotal' => 10000, 'tax' => 1800, 'discount' => 1000, 'total' => 10800]);
 
     $form->call('postInvoice')->assertHasNoErrors();
 
-    expect($invoice->fresh()->document_discount_cents)->toBe(1200)
+    expect($invoice->fresh()->document_discount_cents)->toBe(1000)
         ->and($invoice->fresh()->total_cents)->toBe(10800);
 });
 

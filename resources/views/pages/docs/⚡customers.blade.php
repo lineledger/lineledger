@@ -217,6 +217,16 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             {{ __('Tick Amounts include tax, above the lines, when the prices you type already include tax. Each line\'s amount is then exactly its quantity times its price, the tax is taken out of that amount instead of added to it, and the invoice prints “Prices include tax.” for the customer. Ticking or clearing the box works every line out again. An invoice sent in by an online shop through the API can also carry the exact tax the shop charged on a line, and a discount that is an amount rather than a percentage. The form keeps both while you change other things: the amount shows under Disc % with a button to remove it, and typing a percentage replaces it. A line\'s tax is worked out from the rate again only when you change that line\'s quantity, price, discount or tax code; the invoice\'s own page marks such a tax “as charged”. Credit memos work the same way, and a credit memo started from an invoice keeps the invoice\'s setting, tax and discounts on the lines you leave as they are.') }}
         </flux:text>
 
+        {{-- ───────────── A discount on the whole invoice ────────────── --}}
+        <flux:heading size="md" class="mt-6">{{ __('A discount on the whole invoice') }}</flux:heading>
+        <flux:text>
+            {{ __('Type a percentage in Document discount, under the lines, to take it off the whole invoice. The discount is shared over every line by value, and the sales tax is worked out on what is left, because that is what the customer pays: 1,000.00 less 10% with 13% HST is 900.00 plus 117.00. A line with no tax takes its part of the discount too, and tax an online shop sent in as charged is never reduced. The discount posts to Sales Discounts. A credit memo started from the invoice has each line\'s part of the discount already taken off, so crediting every line gives back exactly what was charged.') }}
+        </flux:text>
+
+        <x-docs.callout type="note" heading="{{ __('Invoices saved before version 1.6.0') }}">
+            {{ __('Earlier versions charged tax on the price before the document discount. Such an invoice keeps its tax and its total, even when you edit it, until you change its discount or tick Work out tax after the discount under its totals. Earlier versions also dropped a fraction of a cent from quantity times price, which is now rounded to the nearest cent. A document saved then keeps its amounts; only a line whose quantity or price you change is rounded.') }}
+        </x-docs.callout>
+
         {{-- ───────────────── Deposits and progress billing ───────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Deposits and progress billing') }}</flux:heading>
         <flux:text>
