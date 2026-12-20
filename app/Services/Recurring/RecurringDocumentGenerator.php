@@ -17,6 +17,7 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\Member;
 use App\Models\RecurringDocument;
+use App\Services\Currency\MissingExchangeRateException;
 use App\Services\Posting\InvoicePoster;
 use App\Support\Mail\Recipients;
 use App\Support\Security\SensitiveFeatureGate;
@@ -229,9 +230,10 @@ class RecurringDocumentGenerator
     }
 
     /**
-     * Post a freshly generated invoice to the books. A locked posting period, or
-     * tax on a code with no tax agency, leaves it as a draft (logged) instead of
-     * aborting the whole run; the schedule's page says so for the tax code.
+     * Post a freshly generated invoice to the books. A locked posting period, tax
+     * on a code with no tax agency, or no exchange rate for a foreign invoice's
+     * date leaves it as a draft (logged) instead of aborting the whole run; the
+     * schedule's page says so for the tax code.
      */
     protected function autoPost(Company $company, Invoice $invoice): void
     {
@@ -244,6 +246,12 @@ class RecurringDocumentGenerator
             ]);
         } catch (TaxCodeWithoutAgencyException $e) {
             Log::warning('Recurring auto-post skipped: a tax code has no tax agency; left as a draft.', [
+                'invoice_id' => $invoice->id,
+                'company_id' => $company->id,
+                'reason' => $e->getMessage(),
+            ]);
+        } catch (MissingExchangeRateException $e) {
+            Log::warning('Recurring auto-post skipped: no exchange rate for the date; left as a draft.', [
                 'invoice_id' => $invoice->id,
                 'company_id' => $company->id,
                 'reason' => $e->getMessage(),

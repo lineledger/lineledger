@@ -23,7 +23,6 @@ use App\Services\Posting\ReceiptRowLocks;
 use App\Support\Accounting\PaymentExchangeRate;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
-use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -231,12 +230,7 @@ final class RecordCustomerRefund
 
         try {
             $this->receiptPoster->post($receipt);
-        } catch (MissingExchangeRateException|HttpClientException $e) {
-            // None on file, or none on file and the rate provider can't be reached.
-            if ($e instanceof HttpClientException) {
-                report($e);
-            }
-
+        } catch (MissingExchangeRateException) {
             throw ValidationException::withMessages(['fx_rate' => __('No :currency exchange rate is on file for this date. Enter the rate your bank used.', ['currency' => $currency])]);
         }
 
