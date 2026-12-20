@@ -280,6 +280,11 @@ final class SaveItem
             return;
         }
 
+        // An older version took the account away from an item that stopped being tracked.
+        if ($now === 0 && $onHand === 0.0) {
+            $now = $this->inventoryAccount->postedTo($item);
+        }
+
         if ($now === 0 || $now === $new) {
             return;
         }
