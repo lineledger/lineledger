@@ -158,7 +158,7 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
 
         <x-docs.callout type="warning" heading="{{ __('Codes marked Needs an agency') }}">
             {{ __('An older version could save a code that charges tax on sales, or tax you claim back on purchases, with no agency. The list marks such a code Needs an agency. Until you choose one, a document with tax on that code can’t be posted, nor saved again if it already is.') }}
-            {{ __('Before version 1.6.0 those documents did post, and the tax on a sale went to the income account. Choose the agency, then open each invoice, sales receipt, and credit memo that used the code and save it again: its tax moves to the agency’s payable account. If that is refused because the period is closed, the agency’s return for it is filed, or the money is reconciled, leave the document and add the tax to your next return as a Collected adjustment coded to the income account. See') }}
+            {{ __('Before version 1.5.8 those documents did post, and the tax on a sale went to the income account. Choose the agency, then open each invoice, sales receipt, and credit memo that used the code and save it again: its tax moves to the agency’s payable account. If that is refused because the period is closed, the agency’s return for it is filed, or the money is reconciled, leave the document and add the tax to your next return as a Collected adjustment coded to the income account. See') }}
             <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __('.') }}
         </x-docs.callout>
 

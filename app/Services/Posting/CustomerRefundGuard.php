@@ -109,7 +109,7 @@ class CustomerRefundGuard
      * Refuse a refund in another currency than the credit it pays back. A
      * refund cheque is in its bank account's currency, so one moved to another
      * bank account is caught here, as is any refund of a foreign-currency
-     * credit memo recorded before 1.6.0, whose foreign amount was booked as
+     * credit memo recorded before 1.5.8, whose foreign amount was booked as
      * home currency. A cheque's receivable line has to be on the credit's own
      * receivable account too: that is the one the credit is waiting on.
      */

@@ -431,29 +431,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tax withheld, recovered only on their tax return. The extra amount for dependants on Form
   TD1ON is not included yet. Pay dates before 2027 calculate as before.
 
-- **A second default tax for customers, vendors and membership levels.** Each takes up to two
-  **Default tax codes**, such as GST and QST, as items and accounts already did. Both fill in
-  when you pick the customer or vendor on any form, and on invoices made from time entries
-  and membership dues, on recurring documents and on imported bank transactions. The API
-  reads and writes it as `default_secondary_tax_code_id` on contacts; an update that sends
-  only `default_tax_code_id` keeps the second code unless the first one changes. One
-  migration.
-
-- **Send invoices as a PDF only, with no links.** Settings → Invoices → **What invoice emails
-  contain** chooses between the PDF with a link to view and pay online (the default, as
-  before) and the PDF only. With the PDF only, no sign-in link to the customer portal is
-  created. Payment reminders and recurring invoices emailed automatically follow it too.
-  Estimates keep their link, which customers need to accept or reject. One migration.
-
-- **Your logo on customer emails.** Invoice, reminder, estimate and statement emails show the
-  organization's logo at the top, embedded in the message, in place of its name. It is the
-  document logo, or the sidebar one when there is none. SVG logos are left out, since many
-  mail apps block them, and the name shows instead.
-
-- **CC my business email by default.** A switch in Settings → Invoices ticks the box on
-  invoice and estimate emails, and copies the organization on payment reminders and
-  recurring invoices emailed automatically.
-
 ### Changed
 
 - **A payment or sales receipt on a deposit can't be voided or re-amounted until it is
@@ -470,17 +447,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Undeposited Funds balance with the receipts still waiting to be deposited. No
   migration.
 
-- **A foreign-currency payment or sales receipt can't be put on a deposit.** Undeposited
-  Funds holds such a receipt at its home value, and a deposit could only clear the
-  foreign figure, so the difference stayed in Undeposited Funds for good (USD 100.00
-  received at 1.40 left CAD 40.00 behind). The Deposits screen no longer lists them
-  and a deposit naming one is refused: receive foreign money straight into the bank
-  account. A sales receipt received into a bank account in a foreign currency must
-  now be in that currency. No migration.
-
-- **Tax pickers say a line can take two taxes.** The menu opens with "Pick up to two taxes"
-  and counts them, and once one is picked **+ Add a second tax** shows under it. This is on
-  every form with a tax picker, except for UK organizations, where VAT is a single code.
+- **A sales receipt into a foreign-currency bank account has to be in that currency.** One
+  in another currency is refused with the reason. No migration.
 
 ### Fixed
 
@@ -490,42 +458,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   113.51 with untaxed shipping became a credit of 113.94. Lines brought in from an
   invoice now keep their tax codes, none included; a line you add yourself still takes
   the customer's default. No migration.
-
-- **Tax on a tax code with no tax agency no longer posts to income.** A tax code could be
-  saved without an agency, and then had no payable account to post its tax to. An invoice,
-  sales receipt or credit memo that used one charged the customer the tax and posted it to
-  the line's income account, so income was too high and no tax return showed the tax. On a
-  bill, expense, cheque or vendor credit, recoverable tax went to whichever line's account
-  had the largest amount instead of being claimed back. On a vendor credit, so did tax you
-  can't claim back; it now comes off its own line's account, as the bill put it there.
-  - **What happens now.** Such a document is refused when you post it, or save it again once
-    it is posted, and the message names the tax code and where to set its agency. That goes
-    for the web app, the REST API (`422`) and the AI assistant. A recurring invoice set to
-    post automatically is left as a draft, the other schedules still run, and the schedule
-    is marked Needs attention. A code whose tax is zero, and purchase tax you can't claim
-    back (part of the cost), still need no agency.
-  - **Saving a tax code** that charges tax on sales, or recoverable tax on purchases, asks
-    for the agency, in Settings and over the API. An integration that creates such codes
-    has to send `agency_id`. An API update that leaves `agency_id` out now keeps the
-    agency; it used to clear it, which is one way a code lost its own.
-  - **See whether this happened to you.** Open Settings → Lists → Tax codes. Any document
-    with tax on a code marked **Needs an agency**, active or not, is affected; if none is
-    marked, no code lacks one now. The codes a new organization starts with all have their
-    agency. Note the marked codes, then choose the agency for each (or deactivate and
-    delete one you never used).
-  - **Correct what is already posted.** Nothing posted is changed for you. Open each
-    invoice, sales receipt and credit memo that used the code and save it again without
-    changing anything: its tax moves from income to the agency's payable account, and onto
-    the Sales Tax report for its date. A document still to be corrected shows tax in its
-    totals but has no "Sales tax" line in its journal entry. Do this before you refund or
-    credit an old sale, or the refund takes tax out of an account it never went into.
-    Bills, cheques and vendor credits with recoverable tax are corrected the same way; a
-    posted expense has to be voided and entered again. If a save is refused because the
-    period is closed, the agency's return for it is filed, or the money is reconciled,
-    leave the document and add the tax to your next return as a Collected adjustment coded
-    to the income account: filing then moves it to the payable account.
-
-  No migration.
 
 - **REST API: two writes at the same moment no longer look like a bad request.** When
   two requests wanted the same records at once and the database stopped one of them (a
@@ -626,33 +558,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the past, look for two customers whose balances differ by the same amount in opposite
   directions. No migration.
 
-- **Refunding a credit memo in a foreign currency posts the right amounts.** In an
-  organization that keeps its books in CAD, refunding a 1,000.00 USD credit memo, by cheque
-  or by card, on the web or through the REST API, was recorded as 1,000.00 **CAD**: the bank
-  paid out too little, the CAD receivable was charged instead of the USD one, and the USD
-  credit stayed on the books, where every period-end revaluation restated it. A refund is now
-  in the credit memo's own currency. The credit comes off the receivable at the rate the
-  credit memo was booked at, the bank posts at the refund's rate, and the difference goes to
-  Exchange Gain or Loss, as it does when a customer pays a foreign invoice.
-  - **Where the money can come from.** A cheque has to be drawn on a bank account in the
-    credit memo's currency (those used to be refused). A card refund can come from a bank
-    account in that currency or in yours, with an Exchange rate box for the rate your bank
-    used. A cheque on any other account, a card refund out of Undeposited Funds, and a draft
-    refund cheque left from before are refused with a message that says what to do.
-  - **Find the ones booked wrongly.** Run `php artisan integrity:check`. It now names each
-    of these refunds and the credit memo it pays back. The same check runs every night and
-    at the end of `app:upgrade --verify`, so if you have any, expect its email and a failed
-    check there until they are corrected; the upgrade itself is done. On the credit memo's
-    page, the Refunds list shows such a refund in your own currency.
-  - **Correct them.** Void or delete the refund, then refund the credit memo again with
-    **Refund to client**, entering the rate from your bank statement. The customer's balance
-    and the foreign receivable then come to zero. A void is dated the day you do it, so
-    reports for earlier dates still count the wrong refund; a delete takes it out of its own
-    date, but needs that period open. A refund that is on a deposit has to come off it first.
-    If you put one right with a journal entry at the time, reverse that entry too. Earlier
-    revaluations reversed themselves the next day and need nothing.
-  - Refunds in your own currency post exactly as before. No migration.
-
 - **A deposit and a void at the same moment can't both go through.** On MySQL, a payment
   or sales receipt voided, or given another amount, in the instant a deposit took it could
   end up gone or changed while the deposit still held its money, and two deposits made
@@ -701,9 +606,162 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fit. On MySQL a longer one was refused with "This document could not be posted." and no reason.
   It is now a `422` that names the field, and the OpenAPI spec gives the limit as 40. No migration.
 
+### Security
+
+- **Only a key's creator or an owner can add scopes to it.** A key acts with the
+  permissions of the person who created it, so letting one do more, by adding scopes or
+  by clearing them for full access, is now for that person or an owner of the
+  organization. For a key with no recorded creator, it is for an owner. Anyone whose role
+  can manage API keys can still take scopes away, rename, rotate and revoke any key; a
+  rotated key belongs to whoever rotated it. Nobody can add scopes to a key that an app
+  received through the connect link. Existing keys keep the scopes they have. No migration.
+
+- **Password prompts allow six tries a minute.** Closing the books, changing a closed
+  period, signing out other sessions, changing your password, deleting your account and
+  approving an app now limit tries the way the Confirm password page does: six a minute for
+  each person, all of these prompts together, then a message that says how long to wait. The
+  right password, or a confirmation from your identity provider, gives the tries back.
+  Changing a password in the employee portal has the same limit of its own. No migration.
+
+## [1.5.8] - 2026-12-19
+
+**Highlights.** Customers, vendors and membership levels can have a second default tax, such
+as QST beside GST. Invoices can be emailed as a PDF with no links, and customer emails show
+your logo. **Four fixes affect the books, so upgrade soon:** refunding a foreign-currency
+credit memo posts the right amounts, a deposit no longer takes a foreign-currency payment at
+face value, tax on a tax code with no tax agency is refused instead of posting to income, and
+a filed sales tax return protects the second tax on a line as well as the first. API keys and
+bank reconciliations keep payroll details to people who can open pay runs. Two migrations, no
+backfills and no new settings. See `UPGRADING.md`.
+
+### Added
+
+- **A second default tax for customers, vendors and membership levels.** Each takes up to two
+  **Default tax codes**, such as GST and QST, as items and accounts already did. Both fill in
+  when you pick the customer or vendor on any form, and on invoices made from time entries
+  and membership dues, on recurring documents and on imported bank transactions. The API
+  reads and writes it as `default_secondary_tax_code_id` on contacts; an update that sends
+  only `default_tax_code_id` keeps the second code unless the first one changes. One
+  migration.
+
+- **Send invoices as a PDF only, with no links.** Settings → Invoices → **What invoice emails
+  contain** chooses between the PDF with a link to view and pay online (the default, as
+  before) and the PDF only. With the PDF only, no sign-in link to the customer portal is
+  created. Payment reminders and recurring invoices emailed automatically follow it too.
+  Estimates keep their link, which customers need to accept or reject. One migration.
+
+- **Your logo on customer emails.** Invoice, reminder, estimate and statement emails show the
+  organization's logo at the top, embedded in the message, in place of its name. It is the
+  document logo, or the sidebar one when there is none. SVG logos are left out, since many
+  mail apps block them, and the name shows instead.
+
+- **CC my business email by default.** A switch in Settings → Invoices ticks the box on
+  invoice and estimate emails, and copies the organization on payment reminders and
+  recurring invoices emailed automatically.
+
+### Changed
+
+- **Tax pickers say a line can take two taxes.** The menu opens with "Pick up to two taxes"
+  and counts them, and once one is picked **+ Add a second tax** shows under it. This is on
+  every form with a tax picker, except for UK organizations, where VAT is a single code.
+
+### Fixed
+
+- **A filed sales tax return protects a line's second tax too.** Once a return is filed, its
+  period takes no more of that tax. Only the first tax code on each line was checked, so
+  with GST first and QST or PST second, a new or edited document could still change what
+  the filed QST or PST return had reported. Both are checked now on invoices, sales
+  receipts, credit memos, bills, vendor credits and cheques, in the web app and the REST
+  API; expenses already did. If you file QST or PST, compare each filed return with the
+  balance of its payable account. No migration.
+
+- **Tax on a tax code with no tax agency no longer posts to income.** A tax code could be
+  saved without an agency, and then had no payable account to post its tax to. An invoice,
+  sales receipt or credit memo that used one charged the customer the tax and posted it to
+  the line's income account, so income was too high and no tax return showed the tax. On a
+  bill, expense, cheque or vendor credit, recoverable tax went to whichever line's account
+  had the largest amount instead of being claimed back. On a vendor credit, so did tax you
+  can't claim back; it now comes off its own line's account, as the bill put it there.
+  - **What happens now.** Such a document is refused when you post it, or save it again once
+    it is posted, and the message names the tax code and where to set its agency. That goes
+    for the web app, the REST API (`422`) and the AI assistant. A recurring invoice set to
+    post automatically is left as a draft, the other schedules still run, and the schedule
+    is marked Needs attention. A code whose tax is zero, and purchase tax you can't claim
+    back (part of the cost), still need no agency.
+  - **Saving a tax code** that charges tax on sales, or recoverable tax on purchases, asks
+    for the agency, in Settings and over the API. An integration that creates such codes
+    has to send `agency_id`. An API update that leaves `agency_id` out now keeps the
+    agency; it used to clear it, which is one way a code lost its own.
+  - **See whether this happened to you.** Open Settings → Lists → Tax codes. Any document
+    with tax on a code marked **Needs an agency**, active or not, is affected; if none is
+    marked, no code lacks one now. The codes a new organization starts with all have their
+    agency. Note the marked codes, then choose the agency for each (or deactivate and
+    delete one you never used).
+  - **Correct what is already posted.** Nothing posted is changed for you. Open each
+    invoice, sales receipt and credit memo that used the code and save it again without
+    changing anything: its tax moves from income to the agency's payable account, and onto
+    the Sales Tax report for its date. A document still to be corrected shows tax in its
+    totals but has no "Sales tax" line in its journal entry. Do this before you credit an
+    old sale, or the credit memo takes tax out of an account it never went into. Bills,
+    cheques and vendor credits with recoverable tax are corrected the same way; a posted
+    expense has to be voided and entered again. If a save is refused because the period is
+    closed, the agency's return for it is filed, or the money is reconciled, leave the
+    document and add the tax to your next return as a Collected adjustment coded to the
+    income account: filing then moves it to the payable account.
+
+  No migration.
+
 - **Voiding the same document twice at once reverses it once.** When two people voided the
   same invoice, payment or other posted document at the same moment, both could go through
   and reverse it twice. The second is now told it has already been voided.
+
+- **Refunding a credit memo in a foreign currency posts the right amounts.** In an
+  organization that keeps its books in CAD, refunding a 1,000.00 USD credit memo, by cheque
+  or by card, on the web or through the REST API, was recorded as 1,000.00 **CAD**: the bank
+  paid out too little, the CAD receivable was charged instead of the USD one, and the USD
+  credit stayed on the books, where every period-end revaluation restated it. A refund is now
+  in the credit memo's own currency. The credit comes off the receivable at the rate the
+  credit memo was booked at, the bank posts at the refund's rate, and the difference goes to
+  Exchange Gain or Loss, as it does when a customer pays a foreign invoice.
+  - **Where the money can come from.** A cheque has to be drawn on a bank account in the
+    credit memo's currency (those used to be refused). A card refund can come from a bank
+    account in that currency or in yours, with an Exchange rate box for the rate your bank
+    used. A cheque on any other account, a card refund out of Undeposited Funds, and a draft
+    refund cheque left from before are refused with a message that says what to do.
+  - **Find the ones booked wrongly.** Run `php artisan integrity:check`. It now names each
+    of these refunds and the credit memo it pays back. The same check runs every night and
+    at the end of `app:upgrade --verify`, so if you have any, expect its email and a failed
+    check there until they are corrected; the upgrade itself is done. On the credit memo's
+    page, the Refunds list shows such a refund in your own currency.
+  - **Correct them.** Void or delete the refund, then refund the credit memo again with
+    **Refund to client**, entering the rate from your bank statement. The customer's balance
+    and the foreign receivable then come to zero. A void is dated the day you do it, so
+    reports for earlier dates still count the wrong refund; a delete takes it out of its own
+    date, but needs that period open. A refund that is on a deposit has to come off it first.
+    If you put one right with a journal entry at the time, reverse that entry too. Earlier
+    revaluations reversed themselves the next day and need nothing.
+  - **API integrations.** `POST /credit-memos/{id}/refund` takes `amount_cents` in the credit
+    memo's currency and an optional `fx_rate`. For a foreign credit memo, Undeposited Funds is
+    now a `422`; so is an `fx_rate` on one in your own currency, where it used to be ignored.
+  - Refunds in your own currency post exactly as before. No migration.
+
+- **A foreign-currency payment or sales receipt can't be put on a deposit.** Undeposited
+  Funds holds such a receipt at its value in your own currency, but a deposit counted the
+  foreign figure as if it were yours: 1,000.00 USD received at 1.40 went into the bank as
+  1,000.00 CAD, and 400.00 CAD stayed in Undeposited Funds for good. The Deposits screen no
+  longer lists such receipts, and a deposit that names one is refused, in the web app and
+  over the REST API (`422`), as is posting a draft saved with one. Receive foreign money
+  straight into the bank account instead.
+  - **See whether this happened to you.** Look through the Undeposited Funds account for
+    payments and sales receipts in another currency. Any that is still there, or that a
+    deposit took, needs correcting.
+  - **Correct it.** If a deposit holds the receipt, edit the deposit and untick it, or void
+    the deposit if it holds nothing else. Then edit the payment or sales receipt and set
+    **Deposit to** to the bank account the money went into, with the exchange rate your bank
+    used. If you cleared the difference with a journal entry at the time, reverse that entry
+    too.
+
+  No migration.
 
 - **"CC my business email" copies the organization's address.** On invoices, estimates and
   customer statements the copy went to the email the sender signs in with. It now goes to the
@@ -723,38 +781,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and pay portal sign-in emails showed the fallback address as raw `[address](address)` text.
   It is now a link, and the plain-text part shows the address alone.
 
-- **A filed sales tax return protects a line's second tax too.** Once a return is filed, its
-  period takes no more of that tax. Only the first tax code on each line was checked, so
-  with GST first and QST or PST second, a new or edited document could still change what
-  the filed QST or PST return had reported. Both are checked now on invoices, sales
-  receipts, credit memos, bills, vendor credits and cheques, in the web app and the REST
-  API; expenses already did. If you file QST or PST, compare each filed return with the
-  balance of its payable account. No migration.
-
 ### Security
-
-- **Only a key's creator or an owner can add scopes to it.** A key acts with the
-  permissions of the person who created it, so letting one do more, by adding scopes or
-  by clearing them for full access, is now for that person or an owner of the
-  organization. For a key with no recorded creator, it is for an owner. Anyone whose role
-  can manage API keys can still take scopes away, rename, rotate and revoke any key; a
-  rotated key belongs to whoever rotated it. Nobody can add scopes to a key that an app
-  received through the connect link. Existing keys keep the scopes they have. No migration.
-
-- **Password prompts allow six tries a minute.** Closing the books, changing a closed
-  period, signing out other sessions, changing your password, deleting your account and
-  approving an app now limit tries the way the Confirm password page does: six a minute for
-  each person, all of these prompts together, then a message that says how long to wait. The
-  right password, or a confirmation from your identity provider, gives the tries back.
-  Changing a password in the employee portal has the same limit of its own. No migration.
-
-- **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
-  from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
-  on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a
-  `Proxy` request header could become the HTTP proxy for the app's outgoing requests. The
-  supported setups aren't affected: the Docker image and DigitalOcean run FrankenPHP in
-  classic mode, Forge runs PHP-FPM, and development uses `php artisan serve`, none of which
-  the advisory affects. Lock file only.
 
 - **API keys follow the payroll rule on journal entries.** Payroll detail in the ledger is
   for people who can open pay runs, and an API key is now held to that like the person who
@@ -769,6 +796,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   payroll cheques and remittances read "Payroll" with their amount on the reconcile page, a
   finished reconciliation and its CSV, Excel and PDF downloads, as they do in the bank
   register. Reconciling them works as before.
+
+- **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
+  from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):
+  on PHP application servers that run on the CLI, such as RoadRunner and Laravel Octane, a
+  `Proxy` request header could become the HTTP proxy for the app's outgoing requests. The
+  supported setups aren't affected: the Docker image and DigitalOcean run FrankenPHP in
+  classic mode, Forge runs PHP-FPM, and development uses `php artisan serve`, none of which
+  the advisory affects. Lock file only.
 
 ## [1.5.7] - 2026-12-16
 
@@ -3748,7 +3783,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.7...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.8...HEAD
+[1.5.8]: https://github.com/lineledger/lineledger/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/lineledger/lineledger/compare/v1.5.5...v1.5.6
 [1.5.5]: https://github.com/lineledger/lineledger/compare/v1.5.4...v1.5.5

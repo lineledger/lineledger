@@ -8,7 +8,7 @@ those requests in one call.
 
 > **Two documents, one API.** This guide is the narrative — auth, conventions,
 > lifecycle, and worked examples. The complete per-endpoint reference is the
-> machine-readable OpenAPI 3.2 spec (version `1.5.7`), served **unauthenticated** at
+> machine-readable OpenAPI 3.2 spec (version `1.5.8`), served **unauthenticated** at
 > **`GET /api/v1/openapi.json`** (source: `resources/api/openapi.yaml`). It covers
 > every resource in [§3](#3-the-resource-map). Point your client generator at that;
 > read this to understand how the API behaves.
@@ -60,15 +60,16 @@ in these cases only:
   whichever write came last won (see "One write at a time").
 - **It changed a payment that a deposit holds, or put a foreign-currency payment on a
   deposit.** A held payment can no longer be voided, re-amounted or moved to another
-  account, and a foreign-currency payment can no longer go on a deposit. Both used to
-  succeed and leave the books wrong (see "A receipt on a deposit").
+  account, and a foreign-currency payment can no longer go on a deposit (already so in
+  1.5.8). Both used to succeed and leave the books wrong (see "A receipt on a deposit").
 - **It moved a refunded credit memo to another customer.** A new `contact_id` is a
   `422` until the refund is removed. It used to leave the refund with the old customer.
 - **It refunded a credit memo in a foreign currency.** The refund now posts in that
   currency, and out of Undeposited Funds it is a `422`. It used to book the foreign
-  amount as home currency (see "Refunding a foreign-currency credit memo").
+  amount as home currency (see "Refunding a foreign-currency credit memo"). Already so
+  in 1.5.8.
 - **It put tax on a tax code that has no tax agency, or saved such a code.** Both are a
-  `422` now (see "Tax codes need an agency").
+  `422` now (see "Tax codes need an agency"). Already so in 1.5.8.
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
 
@@ -243,7 +244,7 @@ The spec also got stricter and more complete. Everything that changed:
   The key needs `sales-receipts:write` only, though its creator must be allowed to
   create credit memos and receipts. See
   [Refunding a sales receipt](#refunding-a-sales-receipt).
-- **Refunding a foreign-currency credit memo posts the right amounts.**
+- **Refunding a foreign-currency credit memo posts the right amounts (since 1.5.8).**
   `POST /credit-memos/{id}/refund` takes `amount_cents` in the credit memo's currency
   and an optional `fx_rate`, the rate the bank used, and the refund receipt reports its
   `currency_code`, `fx_rate` and `home_amount_cents`. `deposit_to_account_id` must be a
@@ -275,7 +276,7 @@ The spec also got stricter and more complete. Everything that changed:
   All three are returned on every read. **If you already send any of these fields** on
   an invoice or a credit memo, they were ignored before: they take effect now. See
   [Recording tax as it was charged](#recording-tax-as-it-was-charged).
-- **Tax codes need an agency.** Tax posts to the payable account of its code's tax
+- **Tax codes need an agency (since 1.5.8).** Tax posts to the payable account of its code's tax
   agency. On a code with no agency it used to post to income on a sale, and to one of
   the expense accounts on a purchase, and no tax return showed it. Now posting an invoice,
   sales receipt or credit memo with such tax, or editing a posted one, is a `422`
@@ -295,8 +296,8 @@ The spec also got stricter and more complete. Everything that changed:
   Before, those requests succeeded and left the bank holding money for a sale that
   was gone or another size. `row_version` and `updated_at` now move when a deposit
   takes or releases a receipt, so `If-Match`, `updated_since` and webhooks see it.
-- **Foreign-currency receipts don't go through Undeposited Funds.** Putting a
-  foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
+- **Foreign-currency receipts don't go through Undeposited Funds (since 1.5.8).** Putting
+  a foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
   could only clear the foreign figure, not the home value Undeposited Funds holds, and
   the difference stayed there for good. Receive foreign money straight into the bank
   account. A sales receipt into a bank account in a foreign currency must be in that
@@ -1947,6 +1948,15 @@ may open pay runs. `/invoice-lines` totals every match per currency in
 `Contact` model filtered by role flag. A contact can hold more than one role, but a
 `GET /api/v1/vendors/{id}` for a contact that isn't a vendor returns `404` — each
 endpoint only sees its own role.
+
+**Tax codes need an agency.** Tax posts to the payable account of its code's tax agency.
+Creating or updating an active tax code that charges sales tax, or recoverable tax on
+purchases, with no `agency_id` (`GET /tax-agencies`) is a `422` on that field. A zero rate,
+and purchase tax that isn't recoverable (it is part of the cost), need none. On an update,
+an `agency_id` you leave out is kept; before 1.5.8 it cleared the agency. A code saved
+without one by an older version can still be put on a draft, but posting an invoice or
+credit memo with tax on it, or a purchase whose tax is recoverable, or editing a posted
+one, is a `422` that names the code.
 
 ---
 
