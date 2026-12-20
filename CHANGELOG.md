@@ -610,11 +610,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opens. If someone else has used it by the time you save, your document gets the next free
   one instead of "already been taken". A number you type yourself is never changed, and is
   still refused when it is taken. Imports, backups and calculating a pay run stay out of the
-  turns, and a save in the web app waits about three seconds at most for its turn. Nothing was saved
-  wrongly in an error like that, so a document that went missing only has to be entered
-  again. An account's balance could in rare cases be left out of step with its ledger by two
-  such saves: `php artisan integrity:check` lists any, and `--fix` corrects them. No
-  migration of its own.
+  turns, and a save in the web app waits about three seconds at most for its turn. Nothing
+  was saved wrongly in an error like that, so a document that went missing only has to be
+  entered again. An account's balance could in rare cases be left out of step with its
+  ledger by two such saves: `php artisan integrity:check` lists any, and `--fix` corrects
+  them. No migration of its own.
 
 - **A list over its limit is refused at once.** A document takes at most 1,000 lines,
   but every line sent was checked before they were counted: 50,000 empty lines, a
