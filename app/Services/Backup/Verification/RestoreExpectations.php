@@ -58,6 +58,12 @@ final class RestoreExpectations
             'idempotency_key' => self::IGNORE,
             'status' => self::PENDING_EXPIRES,
         ],
+        'contacts' => [
+            // Worked out again from the restored ledger; the integrity check
+            // on the copy proves they match it.
+            'ar_balance_cents' => self::IGNORE,
+            'ap_balance_cents' => self::IGNORE,
+        ],
         'customer_receipts' => [
             'stripe_payment_intent_id' => self::NULL,
         ],

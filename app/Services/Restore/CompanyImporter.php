@@ -15,6 +15,7 @@ use App\Services\Audit\CanonicalJson;
 use App\Services\Backup\BackupTableRegistry;
 use App\Services\Backup\CompanyExporter;
 use App\Services\Backup\JsonlTableWriter;
+use App\Services\Posting\ContactBalances;
 use App\Services\Restore\Exceptions\BundleValidationException;
 use App\Support\Encryption\EncryptedColumns;
 use App\Support\Gifi\GifiCodeCorrections;
@@ -93,6 +94,7 @@ final class CompanyImporter
         private readonly LegacyRoleConverter $roleConverter,
         private readonly BundleExtractor $extractor,
         private readonly BundleRowGuard $guard,
+        private readonly ContactBalances $contactBalances,
     ) {}
 
     /**
@@ -577,6 +579,11 @@ final class CompanyImporter
                         'count' => count($orphanedRefs),
                         'samples' => array_slice($orphanedRefs, 0, 20),
                     ];
+
+                    // The balances customers and vendors carry are copies of the
+                    // ledger's. An organization backed up before 1.6.0 can hold old
+                    // ones, so the copy starts with what its own ledger says.
+                    $this->contactBalances->refresh((int) $newCompany->id);
                 });
 
                 // ---- Attachment pass + logo pass (outside AuditMute but inside
