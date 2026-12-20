@@ -12,8 +12,8 @@ use Illuminate\Support\Collection;
  * Finds the two legs of an inter-account transfer hiding in the review feed: an
  * outflow on one bank/credit-card account and a matching inflow on another, of
  * equal magnitude, same currency, within a few days. Each leg is paired at most
- * once, closest-dated first. Cross-currency movements (unequal magnitudes) and
- * same-account pairs are ignored.
+ * once, closest-dated first ({@see ClosestDatePairs}). Cross-currency movements
+ * (unequal magnitudes) and same-account pairs are ignored.
  */
 class TransferPairMatcher
 {
@@ -36,30 +36,30 @@ class TransferPairMatcher
         $outs = $lines->filter(fn (BankStatementLine $l): bool => (int) $l->amount_cents < 0)->values();
         $ins = $lines->filter(fn (BankStatementLine $l): bool => (int) $l->amount_cents > 0)->values();
 
-        $usedIn = [];
-        $pairs = collect();
+        // Outflows and inflows by position, which is date order.
+        $options = [];
 
-        foreach ($outs as $out) {
-            $match = $ins
-                ->reject(fn (BankStatementLine $in): bool => in_array($in->id, $usedIn, true))
-                ->filter(fn (BankStatementLine $in): bool => $in->account_id !== $out->account_id
-                    && (int) $in->amount_cents === -(int) $out->amount_cents
-                    && ($in->account->currency_code ?? '') === ($out->account->currency_code ?? '')
-                    && abs($this->dayDiff($in, $out)) <= self::WINDOW_DAYS)
-                ->sortBy(fn (BankStatementLine $in): int => abs($this->dayDiff($in, $out)))
-                ->first();
+        foreach ($outs as $outKey => $out) {
+            foreach ($ins as $inKey => $in) {
+                if ($in->account_id === $out->account_id
+                    || (int) $in->amount_cents !== -(int) $out->amount_cents
+                    || ($in->account->currency_code ?? '') !== ($out->account->currency_code ?? '')) {
+                    continue;
+                }
 
-            if ($match !== null) {
-                $usedIn[] = $match->id;
-                $pairs->push(['out' => $out, 'in' => $match, 'days' => abs($this->dayDiff($match, $out))]);
+                $days = ClosestDatePairs::daysApart(CarbonImmutable::parse($in->txn_date), CarbonImmutable::parse($out->txn_date));
+
+                if ($days <= self::WINDOW_DAYS) {
+                    $options[] = [$outKey, $inKey, $days];
+                }
             }
         }
 
-        return $pairs->values();
-    }
+        $picked = ClosestDatePairs::pick($options);
+        ksort($picked);
 
-    private function dayDiff(BankStatementLine $a, BankStatementLine $b): int
-    {
-        return (int) CarbonImmutable::parse($a->txn_date)->diffInDays(CarbonImmutable::parse($b->txn_date), false);
+        return collect($picked)
+            ->map(fn (array $pair, int $outKey): array => ['out' => $outs[$outKey], 'in' => $ins[$pair['right']], 'days' => $pair['days']])
+            ->values();
     }
 }
