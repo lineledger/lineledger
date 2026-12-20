@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * The inventory account the value of a movement's stock went into or came out
@@ -15,14 +15,14 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('stock_movements', function (Blueprint $table) {
+        RestartableSchema::table('stock_movements', function (Blueprint $table) {
             $table->foreignId('item_account_id')->nullable()->after('cogs_account_id')->constrained('accounts')->nullOnDelete();
         });
     }
 
     public function down(): void
     {
-        Schema::table('stock_movements', function (Blueprint $table) {
+        RestartableSchema::table('stock_movements', function (Blueprint $table) {
             $table->dropConstrainedForeignId('item_account_id');
         });
     }
