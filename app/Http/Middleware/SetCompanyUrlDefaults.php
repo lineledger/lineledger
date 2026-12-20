@@ -15,12 +15,21 @@ class SetCompanyUrlDefaults
      * Within a /{company}/... URL the EnsureCompanyMembership middleware
      * overrides this with the route-bound company.
      *
+     * Someone whose most-recently-used company is gone (deleted, or none was
+     * ever set) gets another of theirs. Pages outside a company, such as the
+     * documentation and a person's own settings, show the sidebar too, and
+     * every link in it needs one.
+     *
      * @param  Closure(Request): (Response)  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if ($currentCompany = $request->user('web')?->currentCompany) {
+        $user = $request->user('web');
+
+        if ($currentCompany = $user?->currentCompany) {
             URL::defaults(['company' => $currentCompany->slug]);
+        } elseif ($fallback = $user?->fallbackCompany()) {
+            $user->switchCompany($fallback);
         }
 
         return $next($request);
