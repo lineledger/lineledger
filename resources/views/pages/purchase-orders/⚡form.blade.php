@@ -4,6 +4,7 @@ use App\Actions\Purchasing\SavePurchaseOrder;
 use App\Enums\AccountType;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -24,9 +25,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Purchase Order')] class extends Component
+new #[Title('Purchase Order')] class extends NumberedDocumentForm
 {
     use FillsVendorLineDefaults;
     use GuardsEditLockedForm;
@@ -72,6 +72,11 @@ new #[Title('Purchase Order')] class extends Component
         return $this->purchaseOrder;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['po_no', PurchaseOrder::class, $this->purchaseOrder];
+    }
+
     public function mount(Company $company, ?PurchaseOrder $purchaseOrder = null): void
     {
         $this->company = $company;
@@ -108,7 +113,7 @@ new #[Title('Purchase Order')] class extends Component
             ])->all();
         } else {
             $this->po_date = $this->company->currentDateTime()->toDateString();
-            $this->po_no = app(DocumentNumberGenerator::class)->next($company, PurchaseOrder::class, 'po_no', 'PO');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, PurchaseOrder::class, 'po_no', 'PO'));
             $this->lines = [$this->emptyLine()];
         }
     }
@@ -303,12 +308,7 @@ new #[Title('Purchase Order')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_vendor', true)],
-            'po_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('purchase_orders', 'po_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->purchaseOrder?->id),
-            ],
+            'po_no' => $this->numberRules(),
             'po_date' => ['required', 'date'],
             'expected_date' => ['nullable', 'date'],
             'terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $companyId)],
@@ -330,7 +330,7 @@ new #[Title('Purchase Order')] class extends Component
 
         $this->purchaseOrder = app(SavePurchaseOrder::class)->handle([
             'contact_id' => $validated['contact_id'],
-            'po_no' => $validated['po_no'],
+            'po_no' => $this->numberToSave(),
             'po_date' => $validated['po_date'],
             'expected_date' => $validated['expected_date'] ?: null,
             'ship_to' => $validated['ship_to'] ?: null,

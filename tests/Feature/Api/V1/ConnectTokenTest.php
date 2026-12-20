@@ -251,6 +251,9 @@ it('takes its turn among the API writes of the organization the code is for', fu
     ConnectLink::approve($other, $this->owner);
     $code = ConnectLink::approve($this->company, $this->owner);
 
+    // What setting this up has saved took turns of its own.
+    DB::table('api_write_locks')->delete();
+
     // The first makes the key, the second revokes it: one transaction each,
     // which begins by locking the organization's row.
     foreach ([201, 400] as $status) {

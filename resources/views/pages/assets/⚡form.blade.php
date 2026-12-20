@@ -4,6 +4,7 @@ use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\AssetStatus;
 use App\Livewire\Concerns\GuardsEditLockedForm;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Asset;
 use App\Models\AssetCategory;
@@ -20,9 +21,8 @@ use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Asset')] class extends Component {
+new #[Title('Asset')] class extends NumberedDocumentForm {
     use GuardsEditLockedForm;
 
     public Company $company;
@@ -84,6 +84,11 @@ new #[Title('Asset')] class extends Component {
         return $this->asset;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['asset_no', Asset::class, $this->asset];
+    }
+
     public function mount(Company $company, ?Asset $asset = null): void
     {
         $this->company = $company;
@@ -117,7 +122,7 @@ new #[Title('Asset')] class extends Component {
             return;
         }
 
-        $this->asset_no = app(DocumentNumberGenerator::class)->next($company, Asset::class, 'asset_no', 'AST');
+        $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, Asset::class, 'asset_no', 'AST'));
         $this->acquired_date = $this->company->currentDateTime()->toDateString();
 
         $sourceType = request()->query('source_type');
@@ -172,7 +177,7 @@ new #[Title('Asset')] class extends Component {
         $companyId = $this->company->id;
 
         $validated = $this->validate([
-            'asset_no' => ['required', 'string', 'max:40'],
+            'asset_no' => $this->numberRules(),
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'asset_category_id' => ['nullable', 'integer', Rule::exists('asset_categories', 'id')->where('company_id', $companyId)],
@@ -212,7 +217,7 @@ new #[Title('Asset')] class extends Component {
         ]);
 
         $this->asset = app(\App\Actions\Assets\SaveAsset::class)->handle([
-            'asset_no' => $validated['asset_no'],
+            'asset_no' => $this->numberToSave(),
             'name' => $validated['name'],
             'description' => $validated['description'] ?: null,
             'asset_category_id' => $validated['asset_category_id'] ?: null,

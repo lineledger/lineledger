@@ -6,6 +6,7 @@ use App\Concerns\HasRowVersion;
 use App\Exceptions\Api\ProblemException;
 use App\Http\Middleware\LockOrganizationForApiWrite;
 use App\Services\Posting\ReceiptRowLocks;
+use App\Support\Database\OrganizationTurn;
 use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\DeadlockException;
@@ -20,7 +21,8 @@ use Throwable;
  * running ({@see LockOrganizationForApiWrite}), every outermost transaction it
  * opens begins by locking the organization's row in `api_write_locks`. A second
  * write for that organization waits there for the first to commit; one for
- * another organization locks another row and waits for nobody.
+ * another organization locks another row and waits for nobody. Saves in the web
+ * app take the same row, by rules of their own ({@see OrganizationTurn}).
  *
  * Without it two creates at the same moment always cost one of them. Numbering
  * a document or a journal entry locks the newest one and the gap after it
@@ -30,7 +32,7 @@ use Throwable;
  * Those rows are for this and nothing else. The organization's row in
  * `companies` would not do: every insert with a company_id foreign key takes a
  * shared lock on it, so a long import in the web app would hold up the API, and
- * an API write everyone in the web app. No foreign key may point to
+ * an API write would hold up that import. No foreign key may point to
  * `api_write_locks`, or the same happens here. The row is made the first time an
  * organization writes over the API, before any transaction of the request and in
  * a statement of its own, so that nothing the insert locked is still locked
@@ -45,7 +47,7 @@ use Throwable;
  * It is taken as the transaction begins, whoever opens it (posting(), the
  * transaction around a create, TransactionDeleter, DeleteListRecord), rather
  * than by each of them: those two check the edit lock first and are shared with
- * the web app, which doesn't take this one. A write in no transaction at all
+ * the web app. A write in no transaction at all
  * isn't covered, so an API write always has one (ApiController::writing()).
  *
  * The request's own record was read before the wait, and whoever was ahead may
@@ -54,10 +56,11 @@ use Throwable;
  * would be in the ledger twice. So when it isn't the version that was read,
  * the write stops and nothing is saved ({@see self::ensureUnchanged()}).
  *
- * The web app takes no part in this, so someone there may be in the middle of
- * saving that record. The check therefore locks its row, as the writes that
- * follow do, and waits for them: a plain read would see the old version, and go
- * on to show everything else as it was before that save.
+ * Someone in the web app may be in the middle of changing that record without a
+ * turn (long work takes none, and nor does an update outside a transaction). The
+ * check therefore locks its row, as the writes that follow do, and waits for
+ * them: a plain read would see the old version, and go on to show everything
+ * else as it was before that save.
  */
 final class OrganizationWriteLock
 {
@@ -99,6 +102,12 @@ final class OrganizationWriteLock
         }
     }
 
+    /** Whether an API write is in progress: its transactions take their turn here, and not in OrganizationTurn. */
+    public static function isActive(): bool
+    {
+        return self::$current !== null;
+    }
+
     /** Listens to TransactionBeginning: before the transaction's own first statement. */
     public static function begin(TransactionBeginning $event): void
     {
@@ -133,7 +142,7 @@ final class OrganizationWriteLock
      * Two first writes at the same moment both insert it, and the second insert
      * does nothing.
      */
-    private static function makeRow(Connection $connection, int $companyId): void
+    public static function makeRow(Connection $connection, int $companyId): void
     {
         $rows = $connection->table('api_write_locks');
 

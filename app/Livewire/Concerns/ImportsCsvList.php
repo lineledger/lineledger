@@ -6,6 +6,7 @@ use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Services\Migration\Importers\CompanyCsvImporter;
 use App\Services\Migration\ImportResult;
+use App\Support\Database\OrganizationTurn;
 use Flux\Flux;
 use Illuminate\Validation\Rules\File;
 use Livewire\Attributes\Computed;
@@ -95,7 +96,7 @@ trait ImportsCsvList
             return;
         }
 
-        $result = $importer->commitForCompany($this->importFile->getRealPath(), $this->company);
+        $result = OrganizationTurn::aside(fn () => $importer->commitForCompany($this->importFile->getRealPath(), $this->company));
         $this->applyImportResult($result);
 
         // The commit runs in one transaction: any failure rolls back every row, so

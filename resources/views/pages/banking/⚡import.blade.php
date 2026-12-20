@@ -31,6 +31,7 @@ use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Classification\CategorySuggester;
 use App\Services\EditLocks\EditLockManager;
 use App\Support\Banking\LastBankAccount;
+use App\Support\Database\OrganizationTurn;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Support\Collection;
@@ -1104,7 +1105,7 @@ new #[Title('Import statement')] class extends Component {
         $leftBehind = $leaveUnconfirmed ? app(StatementImportCommitter::class)->unconfirmedSuggestionCount($import) : 0;
 
         try {
-            app(StatementImportCommitter::class)->commit($import, Auth::id(), $leaveUnconfirmed);
+            OrganizationTurn::aside(fn () => app(StatementImportCommitter::class)->commit($import, Auth::id(), $leaveUnconfirmed));
         } catch (\Throwable $e) {
             Flux::toast(variant: 'danger', text: $e->getMessage());
 

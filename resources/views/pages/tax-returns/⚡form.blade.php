@@ -5,6 +5,7 @@ use App\Enums\SalesTaxBucket;
 use App\Enums\TaxReturnAdjustmentKind;
 use App\Enums\TaxReturnStatus;
 use App\Livewire\Concerns\GuardsEditLockedForm;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Cheque;
@@ -27,9 +28,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 
-new #[Title('Tax return')] class extends Component {
+new #[Title('Tax return')] class extends NumberedDocumentForm {
     use GuardsEditLockedForm;
 
     public Company $company;
@@ -90,6 +90,11 @@ new #[Title('Tax return')] class extends Component {
         return $this->taxReturn;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['tax_return_no', TaxReturn::class, $this->taxReturn];
+    }
+
     public function mount(Company $company, ?TaxReturn $tax_return = null): void
     {
         $this->company = $company;
@@ -116,8 +121,8 @@ new #[Title('Tax return')] class extends Component {
             $defaultStart = $this->company->currentDateTime()->startOfQuarter()->subQuarter();
             $this->period_start = $defaultStart->toDateString();
             $this->period_end = $defaultStart->copy()->endOfQuarter()->toDateString();
-            $this->tax_return_no = app(DocumentNumberGenerator::class)
-                ->next($company, TaxReturn::class, 'tax_return_no', 'TR');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)
+                ->next($company, TaxReturn::class, 'tax_return_no', 'TR'));
         }
     }
 
@@ -407,12 +412,7 @@ new #[Title('Tax return')] class extends Component {
     {
         return $this->validate([
             'tax_agency_id' => ['required', Rule::exists('tax_agencies', 'id')->where('company_id', $this->company->id)],
-            'tax_return_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('tax_returns', 'tax_return_no')
-                    ->where('company_id', $this->company->id)
-                    ->ignore($this->taxReturn?->id),
-            ],
+            'tax_return_no' => $this->numberRules(),
             'period_start' => ['required', 'date'],
             'period_end' => ['required', 'date', 'after_or_equal:period_start'],
             'filing_reference' => ['nullable', 'string', 'max:120'],
@@ -453,6 +453,8 @@ new #[Title('Tax return')] class extends Component {
             ->map('intval')
             ->all() ?? [];
         $data['outside_scheme_journal_line_ids'] = array_values(array_intersect(array_map('intval', $this->outsideSchemeLineIds), $outsideIds));
+
+        $data['tax_return_no'] = $this->numberToSave();
 
         $data['adjustments'] = array_map(fn (array $row) => [
             'kind' => $row['kind'],

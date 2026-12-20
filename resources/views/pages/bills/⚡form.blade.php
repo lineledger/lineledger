@@ -10,6 +10,7 @@ use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Attachment;
 use App\Models\Bill;
@@ -38,11 +39,10 @@ use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
-use Livewire\Component;
 use Livewire\WithFileUploads;
 use App\Support\Access\RecordRedirect;
 
-new #[Title('Bill')] class extends Component
+new #[Title('Bill')] class extends NumberedDocumentForm
 {
     use AppliesBusinessUse;
     use EntersExchangeRate;
@@ -118,6 +118,11 @@ new #[Title('Bill')] class extends Component
         return $this->bill_date;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['bill_no', Bill::class, $this->bill];
+    }
+
     public function mount(Company $company, ?Bill $bill = null): void
     {
         $this->company = $company;
@@ -164,7 +169,7 @@ new #[Title('Bill')] class extends Component
         } else {
             $this->bill_date = $this->company->currentDateTime()->toDateString();
             $this->due_date = $this->company->currentDateTime()->addDays(30)->toDateString();
-            $this->bill_no = app(DocumentNumberGenerator::class)->next($company, Bill::class, 'bill_no', 'BILL');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, Bill::class, 'bill_no', 'BILL'));
             $this->lines = [$this->emptyLine()];
 
             if ($this->duplicateFromId) {
@@ -584,12 +589,7 @@ new #[Title('Bill')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_vendor', true)],
-            'bill_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('bills', 'bill_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->bill?->id),
-            ],
+            'bill_no' => $this->numberRules(),
             'vendor_reference' => ['nullable', 'string', 'max:100'],
             'bill_date' => ['required', 'date'],
             'due_date' => ['required', 'date'],
@@ -616,7 +616,7 @@ new #[Title('Bill')] class extends Component
         $this->bill = app(SaveBill::class)->handle([
             'contact_id' => $validated['contact_id'],
             'bill_type' => BillType::Vendor->value,
-            'bill_no' => $validated['bill_no'],
+            'bill_no' => $this->numberToSave(),
             'vendor_reference' => $validated['vendor_reference'] ?: null,
             'bill_date' => $validated['bill_date'],
             'due_date' => $validated['due_date'],

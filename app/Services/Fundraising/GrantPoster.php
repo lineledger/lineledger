@@ -16,6 +16,7 @@ use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\Posting\EntryNumberGenerator;
 use App\Services\Posting\JournalPoster;
+use App\Support\Database\LockedRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +41,9 @@ class GrantPoster
     public function postAward(Grant $grant): JournalEntry
     {
         return DB::transaction(fn () => AuditMute::silence(function () use ($grant) {
+            // Somebody else may have posted it since it was read. (JournalPoster
+            // checks every document that posts one entry; a grant posts several.)
+            LockedRecord::reload($grant);
             $grant->loadMissing('company');
             $company = $grant->company;
 

@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Database\OrganizationTurn;
 use Illuminate\Database\Eloquent\Builder;
 use App\Livewire\Concerns\DeletesListRecords;
 use App\Actions\Accounting\MergeAccounts;
@@ -363,7 +364,7 @@ new #[Title('Chart of Accounts')] class extends Component {
             return;
         }
 
-        $result = $importer->commitForCompany($this->importFile->getRealPath(), $this->company);
+        $result = OrganizationTurn::aside(fn () => $importer->commitForCompany($this->importFile->getRealPath(), $this->company));
         $this->applyImportResult($result);
 
         // The commit runs in one transaction: any failure rolls back every row, so

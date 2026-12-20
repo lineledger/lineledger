@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\CompanyBackup;
 use App\Models\Invoice;
 use App\Models\User;
+use App\Support\Database\OrganizationTurn;
 use App\Support\Storage\StorageDisks;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -241,9 +242,13 @@ final class CompanyExporter
             return $read();
         }
 
-        $connection->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        // Aside: nobody waits for a backup. (Nor may anything run between these
+        // two statements: the first is only about the next transaction.)
+        return OrganizationTurn::aside(function () use ($connection, $read): mixed {
+            $connection->statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
 
-        return $connection->transaction($read);
+            return $connection->transaction($read);
+        });
     }
 
     /**

@@ -43,6 +43,9 @@ const BATCH_REQUEST_STATE_DECISIONS = [
     'scoped PayrollDetail::REVERSED_SOURCES' => ['reset', 'PayrollDetail::forget()', 'Memoises the source type of reversed entries for the request.'],
     'scoped WebhookEventRecorder::class' => ['survives', 'A batch is one unit of work: the events of every operation wait here, merged per record, and are sent once the batch has answered. Forgetting it between operations would drop the events held so far. Its memo of who is listening is keyed by organization and dropped when an endpoint changes (BatchWebhooksTest).'],
 
+    'scoped OrganizationTurn::class' => ['survives', 'Stands back while an API write is in progress. Its count of work standing aside is raised and lowered in a try/finally, and only a web form leaves it a check to run.'],
+    'scoped SuggestedNumbers::class' => ['survives', 'Filled by a web form only: the API never suggests a number.'],
+
     // ---- Singletons: one for the process -------------------------------------
     'singleton CompanyAccess::class' => ['survives', 'Answers from the organization it is asked about; keeps nothing between calls.'],
     'singleton StripeClient::class' => ['survives', 'An HTTP client configured from the environment; nothing of a request.'],
@@ -67,6 +70,7 @@ const BATCH_REQUEST_STATE_DECISIONS = [
     'static InvoicePaymentLineSync::$running' => ['survives', 'Raised and lowered around one sync in a try/finally.'],
     'static DocumentNumbers::$scopes' => ['survives', 'A stack pushed and popped around one document\'s rendering in a try/finally.'],
     'static OrganizationWriteLock::$current' => ['survives', 'Set and put back around one request in a try/finally. Every operation that writes gets an instance of its own, so each takes the lock for itself and checks its own record; the batch\'s, put back in between, opens no transaction (OrganizationWriteLockTest).'],
+    'static OrganizationTurn::$watched' => ['survives', 'The database connections that already make an organization\'s row before a transaction, held weakly: nothing of a request.'],
     'static WebhookDeliveries::$handingOut' => ['survives', 'Which organizations are being handed deliveries right now: set and cleared around one hand-out in a try/finally.'],
     'static PeriodLockOverride::$companyId' => ['survives', 'Set and put back around one confirmed web action in a try/finally; the API never opens one.'],
     'static PeriodLockOverride::$crossed' => ['survives', 'Set and put back with $companyId, in the same try/finally.'],

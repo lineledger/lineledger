@@ -47,15 +47,6 @@ class CurrencyRevaluationService
             return null;
         }
 
-        $existing = CurrencyRevaluation::withoutGlobalScopes()
-            ->where('company_id', $company->id)
-            ->whereDate('as_of_date', $asOf->toDateString())
-            ->exists();
-
-        if ($existing) {
-            throw new DomainException("A currency revaluation already exists for {$asOf->toDateString()}.");
-        }
-
         $unrealizedId = $company->unrealized_gain_loss_account_id;
 
         if ($unrealizedId === null) {
@@ -63,6 +54,15 @@ class CurrencyRevaluationService
         }
 
         return DB::transaction(fn () => AuditMute::silence(function () use ($company, $asOf, $rateOverrides, $unrealizedId): ?CurrencyRevaluation {
+            $existing = CurrencyRevaluation::withoutGlobalScopes()
+                ->where('company_id', $company->id)
+                ->whereDate('as_of_date', $asOf->toDateString())
+                ->exists();
+
+            if ($existing) {
+                throw new DomainException("A currency revaluation already exists for {$asOf->toDateString()}.");
+            }
+
             $accounts = Account::withoutGlobalScopes()
                 ->where('company_id', $company->id)
                 ->whereNotNull('currency_code')

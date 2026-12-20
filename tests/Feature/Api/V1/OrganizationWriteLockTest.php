@@ -251,13 +251,15 @@ it('locks only its own organization, and nothing for a read', function () {
         ->and(WatchApiWriteLocks::violations())->toBe([]);
 });
 
-it('leaves transactions outside an API write alone', function () {
+it('is over with the request, and locks nothing for a transaction of no organization', function () {
     $queries = [];
     Event::listen(QueryExecuted::class, function (QueryExecuted $query) use (&$queries): void {
         $queries[] = $query->sql;
     });
 
     ($this->write)('PUT', "customers/{$this->customer}", ['display_name' => 'Renamed']);
+    expect(OrganizationWriteLock::isActive())->toBeFalse();
+    app()->forgetInstance('current_company');
     $queries = [];
     DB::transaction(fn () => PaymentTerm::withoutGlobalScopes()->count());
 
@@ -265,6 +267,8 @@ it('leaves transactions outside an API write alone', function () {
 });
 
 it('makes the row to lock once, before any transaction of the request', function () {
+    // What setting this up has saved took turns of its own.
+    DB::table('api_write_locks')->delete();
     $level = DB::transactionLevel();
     $made = [];
     Event::listen(QueryExecuted::class, function (QueryExecuted $query) use (&$made): void {
@@ -316,7 +320,7 @@ it('is gone with a purged organization, and a restored one gets its own', functi
     app()->instance('current_company', $this->company);
     $copy = BackupRoundTrip::restore(BackupRoundTrip::bundle($this->company, $owner), $owner)->companyId;
     app()->forgetInstance('current_company');
-    expect(DB::table('api_write_locks')->pluck('company_id')->all())->toBe([$this->company->id]);
+    expect(DB::table('api_write_locks')->pluck('company_id')->all())->toContain($this->company->id)->not->toContain($copy);
 
     $headers = ['Authorization' => 'Bearer '.CompanyApiKey::mint(Company::findOrFail($copy), 'Copy')['plaintext']];
     $this->postJson('/api/v1/customers', ['display_name' => 'New there'], $headers)->assertCreated();
@@ -324,7 +328,7 @@ it('is gone with a purged organization, and a restored one gets its own', functi
 
     $this->company->delete();
     app(PurgeCompany::class)->handle(Company::withTrashed()->findOrFail($this->company->id));
-    expect(DB::table('api_write_locks')->pluck('company_id')->all())->toBe([$copy]);
+    expect(DB::table('api_write_locks')->pluck('company_id')->all())->toContain($copy)->not->toContain($this->company->id);
 });
 
 /*

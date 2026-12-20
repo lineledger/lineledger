@@ -10,6 +10,7 @@ use App\Enums\InboxItemStatus;
 use App\Models\Account;
 use App\Models\Attachment;
 use App\Models\InboxItem;
+use App\Support\Database\LockedRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -50,11 +51,14 @@ final class PromoteInboxItem
      */
     public function handle(InboxItem $item, array $overrides = []): Model
     {
-        if ($item->status === InboxItemStatus::Promoted) {
-            throw new RuntimeException('This inbox item has already been promoted.');
-        }
-
         return DB::transaction(function () use ($item, $overrides): Model {
+            // Somebody else may have promoted it since it was read.
+            LockedRecord::reload($item);
+
+            if ($item->status === InboxItemStatus::Promoted) {
+                throw new RuntimeException('This inbox item has already been promoted.');
+            }
+
             $extracted = (array) ($item->extracted ?? []);
 
             $vendor = $overrides['vendor'] ?? ($extracted['vendor'] ?? null);

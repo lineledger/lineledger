@@ -12,6 +12,7 @@ use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Banking\StatementLineCurrencyGuard;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\ExpensePoster;
+use App\Support\Database\LockedRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -51,12 +52,6 @@ final class SplitStatementLine
      */
     public function handle(BankStatementLine $line, array $splits, ?int $payeeContactId = null): void
     {
-        if ($line->created_journal_entry_id !== null) {
-            throw new PostingValidationException(__('This line has already been added — undo it before splitting.'));
-        }
-
-        $line->ensureNotPossibleMatch();
-
         $splits = array_values($splits);
         $total = array_sum(array_map(fn (array $s): int => (int) $s['amount_cents'], $splits));
         $target = abs((int) $line->amount_cents);
@@ -72,6 +67,15 @@ final class SplitStatementLine
         $this->categories->assertUsable($line, array_map(fn (array $s): int => (int) $s['account_id'], $splits));
 
         DB::transaction(function () use ($line, $splits, $payeeContactId): void {
+            // Somebody else may have added it since it was read.
+            LockedRecord::reload($line);
+
+            if ($line->created_journal_entry_id !== null) {
+                throw new PostingValidationException(__('This line has already been added — undo it before splitting.'));
+            }
+
+            $line->ensureNotPossibleMatch();
+
             $account = $line->account()->firstOrFail();
             $this->currencyGuard->assertCategoriesFit($account, array_map(fn (array $s): int => (int) $s['account_id'], $splits));
 

@@ -11,6 +11,7 @@ use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -35,10 +36,9 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 use App\Support\Access\RecordRedirect;
 
-new #[Title('Credit memo')] class extends Component
+new #[Title('Credit memo')] class extends NumberedDocumentForm
 {
     use EntersExchangeRate;
     use ComputesSalesLines;
@@ -122,6 +122,11 @@ new #[Title('Credit memo')] class extends Component
         return $this->credit_memo_date;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['credit_memo_no', CreditMemo::class, $this->creditMemo];
+    }
+
     public function mount(Company $company, ?CreditMemo $credit_memo = null): void
     {
         $this->company = $company;
@@ -165,7 +170,7 @@ new #[Title('Credit memo')] class extends Component
             $this->stampStatedTaxBasis();
         } else {
             $this->credit_memo_date = $this->company->currentDateTime()->toDateString();
-            $this->credit_memo_no = app(DocumentNumberGenerator::class)->next($company, CreditMemo::class, 'credit_memo_no', 'CM');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, CreditMemo::class, 'credit_memo_no', 'CM'));
             $this->lines = [$this->emptyLine()];
 
             $this->prefillFromInvoice($company);
@@ -553,12 +558,7 @@ new #[Title('Credit memo')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_customer', true)],
-            'credit_memo_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('credit_memos', 'credit_memo_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->creditMemo?->id),
-            ],
+            'credit_memo_no' => $this->numberRules(),
             'credit_memo_date' => ['required', 'date'],
             'sales_rep_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_employee', true)],
             'memo' => ['nullable', 'string'],
@@ -602,7 +602,7 @@ new #[Title('Credit memo')] class extends Component
         $this->creditMemo = app(SaveCreditMemo::class)->handle([
             'contact_id' => $validated['contact_id'],
             'sales_rep_id' => $validated['sales_rep_id'] ?: null,
-            'credit_memo_no' => $validated['credit_memo_no'],
+            'credit_memo_no' => $this->numberToSave(),
             'credit_memo_date' => $validated['credit_memo_date'],
             'memo' => $validated['memo'] ?: null,
             'customer_message' => $validated['customer_message'] ?: null,

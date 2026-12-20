@@ -6,6 +6,7 @@ use App\Enums\StatementLineMatchStatus;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Models\BankStatementLine;
 use App\Services\Posting\TransferPoster;
+use App\Support\Database\LockedRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -24,13 +25,6 @@ final class PairStatementTransfer
 
     public function handle(BankStatementLine $outLine, BankStatementLine $inLine): void
     {
-        if ($outLine->created_journal_entry_id !== null || $inLine->created_journal_entry_id !== null) {
-            throw new PostingValidationException(__('One of these transactions has already been categorized.'));
-        }
-
-        $outLine->ensureNotPossibleMatch();
-        $inLine->ensureNotPossibleMatch();
-
         if ($outLine->account_id === $inLine->account_id) {
             throw new PostingValidationException(__('A transfer must move between two different accounts.'));
         }
@@ -40,6 +34,17 @@ final class PairStatementTransfer
         }
 
         DB::transaction(function () use ($outLine, $inLine): void {
+            // Somebody else may have categorized either since it was read.
+            LockedRecord::reload($outLine);
+            LockedRecord::reload($inLine);
+
+            if ($outLine->created_journal_entry_id !== null || $inLine->created_journal_entry_id !== null) {
+                throw new PostingValidationException(__('One of these transactions has already been categorized.'));
+            }
+
+            $outLine->ensureNotPossibleMatch();
+            $inLine->ensureNotPossibleMatch();
+
             $fromAccount = $outLine->account()->firstOrFail();
             $toAccount = $inLine->account()->firstOrFail();
 

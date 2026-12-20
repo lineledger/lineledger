@@ -39,12 +39,14 @@ use App\Services\Access\PermissionResolver;
 use App\Services\Currency\ExchangeRateProvider;
 use App\Services\Currency\Providers\FrankfurterProvider;
 use App\Services\Currency\Providers\NullExchangeRateProvider;
+use App\Services\Posting\SuggestedNumbers;
 use App\Services\Webhooks\WebhookEventRecorder;
 use App\Support\Access\CurrentViewer;
 use App\Support\Access\DefaultCompanyAccess;
 use App\Support\Api\Batch\BatchOperationRequest;
 use App\Support\Api\OrganizationWriteLock;
 use App\Support\CurrentCompany;
+use App\Support\Database\OrganizationTurn;
 use App\Support\Http\CanonicalUrl;
 use App\Support\Http\DnsHostResolver;
 use App\Support\MailSettings;
@@ -57,6 +59,7 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Contracts\Translation\Translator;
+use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
@@ -129,6 +132,12 @@ class AppServiceProvider extends ServiceProvider
 
         // Webhook events noticed during one request or job, held until it ends.
         $this->app->scoped(WebhookEventRecorder::class);
+
+        // Whether saves take turns right now, and what to check once one has its own.
+        $this->app->scoped(OrganizationTurn::class);
+
+        // The number a form suggested for what this request is saving.
+        $this->app->scoped(SuggestedNumbers::class);
 
         // How the outbound address guard looks a host name up. singletonIf so a
         // test's table of names, bound first, is the one used.
@@ -243,9 +252,13 @@ class AppServiceProvider extends ServiceProvider
         // registered by discovery; an Event::listen() here would run it twice.
         Event::subscribe(SecurityLogListener::class);
 
-        // While an API request writes, its transactions begin with its
-        // organization's lock for API writes. At any other time this does nothing.
+        // Writes of one organization take turns: every outermost transaction
+        // begins by locking its row for that. While an API request writes the
+        // first does it, and at any other time the second.
         Event::listen(TransactionBeginning::class, OrganizationWriteLock::begin(...));
+        Event::listen(TransactionBeginning::class, static fn (TransactionBeginning $event) => app(OrganizationTurn::class)->begin($event));
+        Event::listen(ConnectionEstablished::class, static fn (ConnectionEstablished $event) => OrganizationTurn::watch($event->connection));
+        array_map(OrganizationTurn::watch(...), DB::getConnections());
 
         // Platform-level (cross-tenant) authorization for the site admin portal.
         // Used for menu visibility and Blade @can; route access is additionally

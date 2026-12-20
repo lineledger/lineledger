@@ -8,6 +8,7 @@ use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Classification;
@@ -29,10 +30,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 use App\Support\Access\RecordRedirect;
 
-new #[Title('Vendor credit')] class extends Component
+new #[Title('Vendor credit')] class extends NumberedDocumentForm
 {
     use EntersExchangeRate;
     use FillsVendorLineDefaults;
@@ -84,6 +84,11 @@ new #[Title('Vendor credit')] class extends Component
         return $this->vendor_credit_date;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['vendor_credit_no', VendorCredit::class, $this->vendorCredit];
+    }
+
     public function mount(Company $company, ?VendorCredit $vendor_credit = null): void
     {
         $this->company = $company;
@@ -118,7 +123,7 @@ new #[Title('Vendor credit')] class extends Component
             ])->all();
         } else {
             $this->vendor_credit_date = $this->company->currentDateTime()->toDateString();
-            $this->vendor_credit_no = app(DocumentNumberGenerator::class)->next($company, VendorCredit::class, 'vendor_credit_no', 'VC');
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, VendorCredit::class, 'vendor_credit_no', 'VC'));
             $this->lines = [$this->emptyLine()];
 
             $this->prefillFromBill($company);
@@ -402,12 +407,7 @@ new #[Title('Vendor credit')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_vendor', true)],
-            'vendor_credit_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('vendor_credits', 'vendor_credit_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->vendorCredit?->id),
-            ],
+            'vendor_credit_no' => $this->numberRules(),
             'vendor_credit_date' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
             'vendor_message' => ['nullable', 'string'],
@@ -428,7 +428,7 @@ new #[Title('Vendor credit')] class extends Component
 
         $this->vendorCredit = app(SaveVendorCredit::class)->handle([
             'contact_id' => $validated['contact_id'],
-            'vendor_credit_no' => $validated['vendor_credit_no'],
+            'vendor_credit_no' => $this->numberToSave(),
             'vendor_credit_date' => $validated['vendor_credit_date'],
             'memo' => $validated['memo'] ?: null,
             'vendor_message' => $validated['vendor_message'] ?: null,

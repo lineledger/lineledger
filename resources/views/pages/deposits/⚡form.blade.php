@@ -12,6 +12,7 @@ use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -37,9 +38,8 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
-use Livewire\Component;
 
-new #[Title('Make deposit')] class extends Component
+new #[Title('Make deposit')] class extends NumberedDocumentForm
 {
     use EntersExchangeRate;
     use GuardsEditLockedForm;
@@ -129,6 +129,11 @@ new #[Title('Make deposit')] class extends Component
         return $this->deposit?->exists ? $this->currencyOfAccount($this->deposit->bank_account_id) : null;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['deposit_no', Deposit::class, $this->deposit];
+    }
+
     public function mount(Company $company, ?Deposit $deposit = null): void
     {
         $this->company = $company;
@@ -151,7 +156,7 @@ new #[Title('Make deposit')] class extends Component
 
         $this->deposit_date = $this->company->currentDateTime()->toDateString();
         $this->bank_account_id = $this->defaultBankAccountId();
-        $this->deposit_no = app(DocumentNumberGenerator::class)->next($company, Deposit::class, 'deposit_no', 'DEP');
+        $this->suggestNumber(app(DocumentNumberGenerator::class)->next($company, Deposit::class, 'deposit_no', 'DEP'));
 
         $this->loadAvailableReceipts();
 
@@ -526,12 +531,7 @@ new #[Title('Make deposit')] class extends Component
 
         $validated = $this->validate([
             'bank_account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)->where('subtype', AccountSubtype::Bank->value)],
-            'deposit_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('deposits', 'deposit_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->deposit?->id),
-            ],
+            'deposit_no' => $this->numberRules(),
             'deposit_date' => ['required', 'date'],
             'memo' => ['nullable', 'string'],
             'otherLines.*.account_id' => ['nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
@@ -629,7 +629,7 @@ new #[Title('Make deposit')] class extends Component
 
         return [
             'bank_account_id' => $validated['bank_account_id'],
-            'deposit_no' => $validated['deposit_no'],
+            'deposit_no' => $this->numberToSave(),
             'deposit_date' => $validated['deposit_date'],
             'memo' => $validated['memo'] ?: null,
             'fx_rate' => $this->exchangeRateForSave(),

@@ -109,8 +109,9 @@ beforeEach(function () {
         $base = DB::transactionLevel();
         $log = null;
 
-        // From the first statement, which for an API write is one the app makes
-        // as the transaction begins (OrganizationWriteLock).
+        // From the first statement, which is one the app makes as the
+        // transaction begins (OrganizationTurn, or OrganizationWriteLock for an
+        // API write).
         DB::listen(function ($query) use ($base, &$log): void {
             $log ??= DB::transactionLevel() > $base ? [] : null;
 
@@ -152,7 +153,7 @@ it('locks the sales receipt before anything else', function (Closure $write) {
 
     $statements = ($this->statements)(fn () => $write->call($this, $sale));
 
-    expect($statements[0])->toBe(['select', 'sales_receipts', true]);
+    expect(array_slice($statements, 0, 2))->toBe([['select', 'api_write_locks', true], ['select', 'sales_receipts', true]]);
 })->with([
     'void' => [function (SalesReceipt $sale) {
         app(SalesReceiptPoster::class)->void($sale);
@@ -173,7 +174,7 @@ it('locks the customer payment before anything else', function (Closure $write) 
 
     $statements = ($this->statements)(fn () => $write->call($this, $payment));
 
-    expect($statements[0])->toBe(['select', 'customer_receipts', true]);
+    expect(array_slice($statements, 0, 2))->toBe([['select', 'api_write_locks', true], ['select', 'customer_receipts', true]]);
 })->with([
     'void' => [function (CustomerReceipt $payment) {
         app(ReceiptPoster::class)->void($payment);
@@ -197,8 +198,8 @@ it('locks a deposit\'s receipts first, sales receipts then payments, and the dep
 
     $statements = ($this->statements)(fn () => $write->call($this, $deposit, $payment, $sale, $other));
 
-    expect($statements[0])->toBe(['select', 'sales_receipts', true])
-        ->and($statements[1])->toBe(['select', 'customer_receipts', true])
+    expect(array_slice($statements, 0, 2))->toBe([['select', 'api_write_locks', true], ['select', 'sales_receipts', true]])
+        ->and($statements[2])->toBe(['select', 'customer_receipts', true])
         ->and(($this->lockOrder)($statements))->toBe(['sales_receipts', 'customer_receipts', 'deposits']);
 })->with([
     'void' => [function (Deposit $deposit) {
@@ -253,7 +254,7 @@ it('keeps that order on the deposit form', function () {
             ->call('save')
             ->assertHasNoErrors();
     });
-    $first = array_values(array_filter($statements, fn (array $s): bool => $s[2] && $s[1] !== 'edit_locks'))[0];
+    $first = array_values(array_filter($statements, fn (array $s): bool => $s[2] && ! in_array($s[1], ['edit_locks', 'api_write_locks'], true)))[0];
 
     expect($first)->toBe(['select', 'sales_receipts', true])
         ->and(($this->lockOrder)($statements))->toBe(['sales_receipts', 'customer_receipts', 'deposits']);
@@ -269,7 +270,8 @@ it('looks for the deposit that holds a receipt with a locking read, after lockin
     });
 
     expect($statements)->toContain(['select', 'deposit_lines', true])
-        ->and($statements[0][2])->toBeTrue();
+        ->and($statements[0])->toBe(['select', 'api_write_locks', true])
+        ->and($statements[1][2])->toBeTrue();
 })->with([
     'void a sale' => ['sale', function (SalesReceipt $sale) {
         app(SalesReceiptPoster::class)->void($sale);
@@ -406,7 +408,7 @@ it('locks the sale before the credit memo and the receipt that refund it', funct
 
     $statements = ($this->statements)(fn () => $write->call($this, $memo->fresh(), $refund->fresh()));
 
-    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+    expect(array_slice($statements, 0, 2))->toBe([['select', 'api_write_locks', true], ['select', 'sales_receipts', true]])
         ->and($statements[1][0])->toBe('select')
         ->and($statements[1][2])->toBeTrue()
         ->and(($this->lockOrder)($statements))->toBe($order);
@@ -436,7 +438,7 @@ it('locks the sale before its credit memo once the refund is off it', function (
 
     $statements = ($this->statements)(fn () => $write->call($this, $memo->fresh()));
 
-    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+    expect(array_slice($statements, 0, 2))->toBe([['select', 'api_write_locks', true], ['select', 'sales_receipts', true]])
         ->and(array_slice(($this->lockOrder)($statements), 0, 2))->toBe(['sales_receipts', 'credit_memos']);
 })->with([
     'void the credit memo' => [function (?CreditMemo $memo) {
@@ -460,7 +462,7 @@ it('locks the sale first when it is refunded, and counts its refunds with a lock
     $before = array_slice($statements, 0, $written);
     $after = array_slice($statements, $written);
 
-    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+    expect(array_slice($statements, 0, 2))->toBe([['select', 'api_write_locks', true], ['select', 'sales_receipts', true]])
         // The one lock taken before it is on the newest credit memo, to number
         // this one; a locking read of the sale's refunds would lock a gap.
         ->and(count(array_keys($before, ['select', 'credit_memos', true], true)))->toBe(1)
@@ -518,7 +520,7 @@ it('looks for the refunds of a sale with a locking read, after locking the sale'
         expect(fn () => $write->call($this, $sale->fresh(), $memo->fresh()))->toThrow(SalesReceiptRefundedException::class);
     });
 
-    expect($statements[0])->toBe(['select', 'sales_receipts', true])
+    expect(array_slice($statements, 0, 2))->toBe([['select', 'api_write_locks', true], ['select', 'sales_receipts', true]])
         ->and(count(array_keys($statements, ['select', 'credit_memos', true], true)))->toBe($lockingReads);
 })->with([
     'void the sale' => [function (SalesReceipt $sale) {

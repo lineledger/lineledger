@@ -15,6 +15,7 @@ use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
@@ -41,10 +42,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
-use Livewire\Component;
 use App\Support\Access\RecordRedirect;
 
-new #[Title('Invoice')] class extends Component
+new #[Title('Invoice')] class extends NumberedDocumentForm
 {
     use EntersExchangeRate;
     use ComputesSalesLines;
@@ -158,6 +158,11 @@ new #[Title('Invoice')] class extends Component
         return $this->invoice_date;
     }
 
+    protected function numberedDocument(): array
+    {
+        return ['invoice_no', Invoice::class, $this->invoice];
+    }
+
     public function mount(Company $company, ?Invoice $invoice = null): void
     {
         $this->company = $company;
@@ -212,7 +217,7 @@ new #[Title('Invoice')] class extends Component
         } else {
             $this->invoice_date = $this->company->currentDateTime()->toDateString();
             $this->due_date = $this->company->currentDateTime()->addDays(30)->toDateString();
-            $this->invoice_no = app(DocumentNumberGenerator::class)->nextInvoiceNumber($company);
+            $this->suggestNumber(app(DocumentNumberGenerator::class)->nextInvoiceNumber($company));
             $this->form_style_id = FormStyle::query()
                 ->where('is_default', true)
                 ->where('is_active', true)
@@ -823,12 +828,7 @@ new #[Title('Invoice')] class extends Component
 
         $validated = $this->validate([
             'contact_id' => ['required', 'integer', Rule::exists('contacts', 'id')->where('company_id', $companyId)->where('is_customer', true)],
-            'invoice_no' => [
-                'required', 'string', 'max:40',
-                Rule::unique('invoices', 'invoice_no')
-                    ->where('company_id', $companyId)
-                    ->ignore($this->invoice?->id),
-            ],
+            'invoice_no' => $this->numberRules(),
             'invoice_date' => ['required', 'date'],
             'due_date' => ['required', 'date'],
             'terms_id' => ['nullable', 'integer', Rule::exists('payment_terms', 'id')->where('company_id', $companyId)],
@@ -870,7 +870,7 @@ new #[Title('Invoice')] class extends Component
         $this->invoice = app(SaveInvoice::class)->handle([
             'contact_id' => $validated['contact_id'],
             'sales_rep_id' => $validated['sales_rep_id'] ?: null,
-            'invoice_no' => $validated['invoice_no'],
+            'invoice_no' => $this->numberToSave(),
             'invoice_date' => $validated['invoice_date'],
             'due_date' => $validated['due_date'],
             'ship_date' => $validated['ship_date'] ?: null,

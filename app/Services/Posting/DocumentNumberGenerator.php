@@ -8,7 +8,10 @@ use App\Models\DeletedTransaction;
 use App\Models\Invoice;
 use App\Models\InvoiceSetting;
 use App\Models\PayrollCheque;
+use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -36,7 +39,7 @@ class DocumentNumberGenerator
      */
     public function next(Company $company, string $modelClass, string $column, string $prefix): string
     {
-        return DB::transaction(function () use ($company, $modelClass, $column, $prefix) {
+        return $this->allocate($company, $modelClass, $column, function (bool $lock) use ($company, $modelClass, $column, $prefix): string {
             // Most-recent number overall — captures any custom format the user adopted.
             $lastOverall = $modelClass::query()
                 ->withoutGlobalScopes()
@@ -44,7 +47,7 @@ class DocumentNumberGenerator
                 ->whereNotNull($column)
                 ->where($column, '!=', '')
                 ->orderByDesc('id')
-                ->lockForUpdate()
+                ->when($lock, fn (Builder $query) => $query->lockForUpdate())
                 ->first();
 
             if ($lastOverall) {
@@ -72,6 +75,32 @@ class DocumentNumberGenerator
             }
 
             return $free;
+        });
+    }
+
+    /**
+     * Find a number, keeping it for the write in progress. Outside one (a form
+     * suggesting a number as it opens) there is nothing to keep it for, so
+     * nothing is locked: a lock would be gone as soon as it was had, and until
+     * then make opening a form wait for whatever save or import holds it.
+     *
+     * @param  class-string<Model>  $modelClass
+     * @param  Closure(bool): string  $find  told whether to lock what it counts on from
+     */
+    private function allocate(Company $company, string $modelClass, string $column, Closure $find): string
+    {
+        if (! OrganizationTurn::inWrite()) {
+            return $find(false);
+        }
+
+        return DB::transaction(function () use ($company, $modelClass, $column, $find): string {
+            $suggested = app(SuggestedNumbers::class)->take($modelClass);
+
+            return $suggested !== null
+                && ! $this->isTaken($company, $modelClass, $column, $suggested)
+                && ! in_array($suggested, $this->deletedNumbers($company, $modelClass), true)
+                    ? $suggested
+                    : $find(true);
         });
     }
 
@@ -112,13 +141,13 @@ class DocumentNumberGenerator
      */
     public function nextWithSuffix(Company $company, string $modelClass, string $column, string $suffix): string
     {
-        return DB::transaction(function () use ($company, $modelClass, $column, $suffix) {
-            // Same row lock as next(): two invoices created at once queue here.
+        return $this->allocate($company, $modelClass, $column, function (bool $lock) use ($company, $modelClass, $column, $suffix): string {
+            // Same row lock as next().
             $modelClass::query()
                 ->withoutGlobalScopes()
                 ->where('company_id', $company->id)
                 ->orderByDesc('id')
-                ->lockForUpdate()
+                ->when($lock, fn (Builder $query) => $query->lockForUpdate())
                 ->first();
 
             $counter = $this->highestCounterWithSuffix($company, $modelClass, $column, $suffix);
