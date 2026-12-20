@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * The accounts each stock movement was posted to, so that editing its document
@@ -15,7 +15,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('stock_movements', function (Blueprint $table) {
+        RestartableSchema::table('stock_movements', function (Blueprint $table) {
             $table->foreignId('inventory_account_id')->nullable()->after('journal_entry_id')->constrained('accounts')->nullOnDelete();
             $table->foreignId('cogs_account_id')->nullable()->after('inventory_account_id')->constrained('accounts')->nullOnDelete();
         });
@@ -23,7 +23,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('stock_movements', function (Blueprint $table) {
+        RestartableSchema::table('stock_movements', function (Blueprint $table) {
             $table->dropConstrainedForeignId('inventory_account_id');
             $table->dropConstrainedForeignId('cogs_account_id');
         });

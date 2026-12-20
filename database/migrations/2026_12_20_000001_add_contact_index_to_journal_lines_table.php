@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -13,14 +13,14 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('journal_lines', function (Blueprint $table) {
+        RestartableSchema::table('journal_lines', function (Blueprint $table) {
             $table->index(['contact_id', 'account_id'], 'journal_lines_contact_idx');
         });
     }
 
     public function down(): void
     {
-        Schema::table('journal_lines', function (Blueprint $table) {
+        RestartableSchema::table('journal_lines', function (Blueprint $table) {
             $table->dropIndex('journal_lines_contact_idx');
         });
     }

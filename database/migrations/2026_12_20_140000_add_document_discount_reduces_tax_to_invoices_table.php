@@ -1,9 +1,9 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use App\Support\Sales\DocumentDiscount;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * How an invoice's discount on the whole document was treated: true when its tax is
@@ -18,14 +18,14 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('invoices', function (Blueprint $table) {
+        RestartableSchema::table('invoices', function (Blueprint $table) {
             $table->boolean('document_discount_reduces_tax')->default(false)->after('document_discount_pct');
         });
     }
 
     public function down(): void
     {
-        Schema::table('invoices', function (Blueprint $table) {
+        RestartableSchema::table('invoices', function (Blueprint $table) {
             $table->dropColumn('document_discount_reduces_tax');
         });
     }

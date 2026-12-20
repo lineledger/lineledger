@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -14,14 +14,14 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('stock_layers', function (Blueprint $table) {
+        RestartableSchema::table('stock_layers', function (Blueprint $table) {
             $table->bigInteger('value_remaining_cents')->nullable()->after('unit_cost_cents');
         });
     }
 
     public function down(): void
     {
-        Schema::table('stock_layers', function (Blueprint $table) {
+        RestartableSchema::table('stock_layers', function (Blueprint $table) {
             $table->dropColumn('value_remaining_cents');
         });
     }

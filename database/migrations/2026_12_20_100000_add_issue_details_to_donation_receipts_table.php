@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -14,7 +14,7 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('donation_receipts', function (Blueprint $table): void {
+        RestartableSchema::table('donation_receipts', function (Blueprint $table): void {
             $table->string('charity_registration_number')->nullable()->after('issued_date');
             $table->string('issued_place')->nullable()->after('charity_registration_number');
         });
@@ -22,7 +22,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('donation_receipts', function (Blueprint $table): void {
+        RestartableSchema::table('donation_receipts', function (Blueprint $table): void {
             $table->dropColumn(['charity_registration_number', 'issued_place']);
         });
     }

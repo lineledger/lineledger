@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -18,7 +18,7 @@ return new class extends Migration
     public function up(): void
     {
         foreach (self::TABLES as $table) {
-            Schema::table($table, function (Blueprint $blueprint) {
+            RestartableSchema::table($table, function (Blueprint $blueprint) {
                 $blueprint->bigInteger('home_amount_cents')->nullable()->after('amount_cents');
             });
         }
@@ -27,7 +27,7 @@ return new class extends Migration
     public function down(): void
     {
         foreach (self::TABLES as $table) {
-            Schema::table($table, function (Blueprint $blueprint) {
+            RestartableSchema::table($table, function (Blueprint $blueprint) {
                 $blueprint->dropColumn('home_amount_cents');
             });
         }

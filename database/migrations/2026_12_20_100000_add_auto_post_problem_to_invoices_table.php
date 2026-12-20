@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -13,14 +13,14 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('invoices', function (Blueprint $table) {
+        RestartableSchema::table('invoices', function (Blueprint $table) {
             $table->text('auto_post_problem')->nullable()->after('recurring_document_id');
         });
     }
 
     public function down(): void
     {
-        Schema::table('invoices', function (Blueprint $table) {
+        RestartableSchema::table('invoices', function (Blueprint $table) {
             $table->dropColumn('auto_post_problem');
         });
     }
