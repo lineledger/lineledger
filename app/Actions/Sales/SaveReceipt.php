@@ -34,8 +34,9 @@ use Carbon\CarbonImmutable;
  *
  * Every application is checked before anything is written
  * (ReceiptPoster::ensureApplicationsPayable()): it must be to a posted invoice
- * of this organization and this customer, for no more than the invoice still
- * owes. What the receipt doesn't apply stays on account as customer credit.
+ * of this organization and this customer, in the receipt's currency, for no more
+ * than the invoice still owes. What the receipt doesn't apply stays on account
+ * as customer credit.
  *
  * A receipt in a foreign currency may carry fx_rate, the rate the bank used
  * (home units per 1 foreign unit, above zero, at most 8 decimals). It is saved
@@ -123,16 +124,17 @@ final class SaveReceipt
                 app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
             }
 
-            // Before anything is written: each application must be to a posted
-            // invoice of this organization and this customer, within what it
-            // still owes — whatever the form, the API or any other caller sent.
-            $this->poster->ensureApplicationsPayable((int) $company->id, (int) $data['contact_id'], $data['applications'] ?? [], $existing);
-
             // A receipt keeps the currency it was created in. A rate sent with it
             // is this receipt's own; one already saved stays unless replaced.
             $currencyCode = $existing
                 ? $existing->currency_code
                 : $this->resolveCurrencyCode($company, $data);
+
+            // Before anything is written: each application must be to a posted
+            // invoice of this organization and this customer, in this receipt's
+            // currency and within what it still owes — whatever the form, the
+            // API or any other caller sent.
+            $this->poster->ensureApplicationsPayable((int) $company->id, (int) $data['contact_id'], $currencyCode, $data['applications'] ?? [], $existing);
 
             $header += PaymentExchangeRate::columns(
                 ! $company->isHomeCurrency($currencyCode),

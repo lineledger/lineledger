@@ -12,10 +12,12 @@ use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
+use App\Support\Accounting\ContactCurrency;
 use App\Support\Accounting\ControlAccountBalances;
 use App\Support\Accounting\ControlAccountRoles;
 use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -42,15 +44,7 @@ class InvoiceReconciler
      */
     public function reconcileInvoice(Invoice $invoice): int
     {
-        if ($invoice->contact_id === null || ! $invoice->status->isOpen()) {
-            return 0;
-        }
-
-        $company = $invoice->company;
-        $asOf = $company->currentDateTime();
-
-        $available = $this->availableToReconcile($company, (int) $invoice->contact_id, $asOf);
-        $amount = min($invoice->balanceCents(), $available);
+        $amount = $this->closableCents($invoice);
 
         if ($amount <= 0) {
             return 0;
@@ -59,6 +53,22 @@ class InvoiceReconciler
         $this->applyReconciliation($invoice, $amount);
 
         return $amount;
+    }
+
+    /**
+     * How much of this invoice's balance the ledger has already settled for its customer.
+     * Nothing for one in another currency than theirs: the credit they hold isn't
+     * in its currency.
+     */
+    public function closableCents(Invoice $invoice): int
+    {
+        $company = $invoice->company;
+
+        if ($invoice->contact_id === null || ! $invoice->status->isOpen() || ! ContactCurrency::documents(Invoice::query()->whereKey($invoice->id), $company)->exists()) {
+            return 0;
+        }
+
+        return min($invoice->balanceCents(), $this->availableToReconcile($company, (int) $invoice->contact_id, $company->currentDateTime()));
     }
 
     /**
@@ -76,7 +86,7 @@ class InvoiceReconciler
             return ['invoices' => 0, 'cents' => 0];
         }
 
-        $openByContact = Invoice::query()
+        $openByContact = ContactCurrency::documents(Invoice::query(), $company)
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
             ->whereNotNull('contact_id')
             ->orderBy('invoice_date')
@@ -138,7 +148,7 @@ class InvoiceReconciler
         // afterwards) takes no credit, so it isn't counted.
         $open = 'total_cents - amount_paid_cents';
 
-        $closed = Invoice::query()
+        $closed = ContactCurrency::documents(Invoice::query(), $company)
             ->where('company_id', $company->id)
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value, InvoiceStatus::Paid->value])
             ->whereNotNull('contact_id')
@@ -155,7 +165,7 @@ class InvoiceReconciler
             return [];
         }
 
-        $ledger = ControlAccountBalances::withoutCharges((int) $company->id, $closed->pluck('contact_id')->map(fn ($id): int => (int) $id)->values()->all());
+        $ledger = ControlAccountBalances::withoutCharges($company, $closed->pluck('contact_id')->map(fn ($id): int => (int) $id)->values()->all());
         $excess = [];
 
         foreach ($closed as $row) {
@@ -192,7 +202,7 @@ class InvoiceReconciler
             return 0;
         }
 
-        $invoices = Invoice::query()
+        $invoices = ContactCurrency::documents(Invoice::query(), $company)
             ->where('company_id', $company->id)
             ->where('contact_id', $contactId)
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value, InvoiceStatus::Paid->value])
@@ -229,7 +239,7 @@ class InvoiceReconciler
             return 0;
         }
 
-        $openDoc = (int) Invoice::query()
+        $openDoc = (int) ContactCurrency::documents(Invoice::query(), $company)
             ->where('contact_id', $contactId)
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
             ->get()
@@ -301,11 +311,12 @@ class InvoiceReconciler
             ->whereIn('jl.account_id', $arAccountIds)
             ->where('jl.contact_id', $contactId)
             ->where('je.entry_date', '<=', $asOf)
+            ->tap(fn (Builder $lines) => ContactCurrency::controlLines($lines, $company, 'jl'))
             ->sum(DB::raw($expression));
 
         // An invoice dated ahead is among the documents, so it is counted here too.
         // Closing it would take credit this customer doesn't hold.
-        $ahead = ControlAccountBalances::withoutCharges((int) $company->id, [$contactId]);
+        $ahead = ControlAccountBalances::withoutCharges($company, [$contactId]);
 
         return max($balance, $ahead[$contactId][ControlAccountRoles::CUSTOMER][$foreign ? 'foreign' : 'home'] ?? 0);
     }

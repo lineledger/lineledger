@@ -21,6 +21,7 @@ use App\Actions\Purchasing\SaveBillPayment;
 use App\Rules\BillPaymentSource;
 use App\Rules\MoneyString;
 use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\DocumentCurrencyGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Accounting\HomeCurrency;
 use App\Support\Money;
@@ -203,6 +204,7 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
         $billType = $this->contactRole === 'employee' ? BillType::Reimbursement : BillType::Vendor;
 
         $bills = Bill::query()
+            ->with('contact:id,currency_code')
             ->where('contact_id', $this->contact_id)
             ->where('bill_type', $billType)
             ->where(function ($q) use ($existing) {
@@ -212,7 +214,9 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
                 }
             })
             ->orderBy('due_date')
-            ->get();
+            ->get()
+            // One an earlier release applied this payment to stays, whatever its currency.
+            ->filter(fn (Bill $bill): bool => $existing->has($bill->id) || $this->otherCurrencyNote($bill) === null);
 
         // The same open balance SaveBillPayment holds each application to, with
         // this payment's own existing application counted as still open.
@@ -229,6 +233,46 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
                 'apply' => number_format($existingApplied / 100, 2, '.', ''),
             ];
         }
+    }
+
+    /**
+     * Why this payment can't pay the bill, when they are in different
+     * currencies. A saved payment keeps its own; any other is in the payee's.
+     */
+    protected function otherCurrencyNote(Bill $bill): ?string
+    {
+        $currency = $this->payment !== null && $this->payment->contact_id === $bill->contact_id
+            ? $this->payment->currency_code
+            : $bill->contact?->currency_code;
+
+        return app(DocumentCurrencyGuard::class)->refusal($this->company, $bill, $currency);
+    }
+
+    /**
+     * Why the payee's open bills in another currency than this payment aren't
+     * among those to pay.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function otherCurrencyNotes(): array
+    {
+        if (! $this->contact_id) {
+            return [];
+        }
+
+        return Bill::query()
+            ->with('contact:id,currency_code')
+            ->where('contact_id', $this->contact_id)
+            ->where('bill_type', $this->contactRole === 'employee' ? BillType::Reimbursement : BillType::Vendor)
+            ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
+            ->whereNotIn('id', array_column($this->applyTable, 'bill_id'))
+            ->orderBy('due_date')
+            ->get()
+            ->map(fn (Bill $bill): ?string => $this->otherCurrencyNote($bill))
+            ->filter()
+            ->values()
+            ->all();
     }
 
     public function save(BillPaymentPoster $poster, bool $print = false): void
@@ -619,6 +663,8 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
                 {{ __(':amount of this payment isn\'t applied to a bill and stays on account with the payee. Increase an Apply amount, or lower the payment Amount, to clear it.', ['amount' => number_format($this->unappliedCents() / 100, 2)]) }}
             </flux:text>
         @endif
+
+        <x-other-currency-notes :notes="$this->otherCurrencyNotes" />
 
         @error('applyTable') <flux:text class="text-red-600">{{ $message }}</flux:text> @enderror
 

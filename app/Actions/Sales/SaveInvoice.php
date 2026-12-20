@@ -11,6 +11,7 @@ use App\Models\PaymentTerm;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Inventory\LinesBeforeEdit;
 use App\Services\Posting\DocumentContactGuard;
+use App\Services\Posting\DocumentCurrencyGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Tax\TaxAgencyGuard;
@@ -44,6 +45,8 @@ use Illuminate\Support\Facades\DB;
  *   form_style_id:    ?int     (sales-form template used when rendering the PDF)
  *   memo:             ?string
  *   customer_message: ?string
+ *   currency_code:    ?string  (the currency the amounts are in, when it is known: refused
+ *                              unless it is the customer's own, see DocumentCurrencyGuard)
  *   fx_rate:          ?string  (foreign invoice only: its own exchange rate, home units
  *                              per 1 foreign unit; null → keep the saved rate, or lock
  *                              the rate on file when it first posts)
@@ -136,6 +139,7 @@ final class SaveInvoice
             // it is this invoice's own; one already saved stays unless replaced,
             // and can't be while payments clear the invoice at it.
             app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
+            app(DocumentCurrencyGuard::class)->ensureOwnCurrency($company, $existing, (int) $data['contact_id'], $data['currency_code'] ?? null);
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);
@@ -220,14 +224,15 @@ final class SaveInvoice
     }
 
     /**
-     * The document's currency: an explicit override, else the contact's currency.
-     * Returns null for the home currency so single-currency invoices stay null.
+     * The invoice's currency is its customer's, null for the home currency so
+     * single-currency invoices stay null. A currency named with it has been held
+     * to that ({@see DocumentCurrencyGuard}).
      *
      * @param  array<string, mixed>  $data
      */
     protected function resolveCurrencyCode(Company $company, array $data): ?string
     {
-        $code = $data['currency_code'] ?? Contact::find($data['contact_id'])?->currency_code;
+        $code = Contact::find($data['contact_id'])?->currency_code;
 
         if ($code === null || $company->isHomeCurrency($code)) {
             return null;

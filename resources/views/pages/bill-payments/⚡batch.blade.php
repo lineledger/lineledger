@@ -12,6 +12,7 @@ use App\Models\Bill;
 use App\Models\Company;
 use App\Models\PaymentMethod;
 use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\DocumentCurrencyGuard;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Validation\Rule;
@@ -57,13 +58,7 @@ new #[Title('Pay bills')] class extends Component
     {
         $this->rows = [];
 
-        $bills = Bill::query()
-            ->with('contact:id,display_name')
-            ->where('bill_type', BillType::Vendor->value)
-            ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
-            ->orderBy('contact_id')
-            ->orderBy('due_date')
-            ->get();
+        $bills = $this->openBills()->filter(fn (Bill $bill): bool => $this->otherCurrencyNote($bill) === null);
 
         // The same open balance SaveBillPayment holds each application to.
         $balances = app(BillPaymentPoster::class)->openBalancesFor($bills);
@@ -80,6 +75,37 @@ new #[Title('Pay bills')] class extends Component
                 'apply' => '',
             ];
         }
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, Bill>
+     */
+    protected function openBills()
+    {
+        return Bill::query()
+            ->with('contact:id,display_name,currency_code')
+            ->where('bill_type', BillType::Vendor->value)
+            ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
+            ->orderBy('contact_id')
+            ->orderBy('due_date')
+            ->get();
+    }
+
+    /** A payment is in the vendor's currency. */
+    protected function otherCurrencyNote(Bill $bill): ?string
+    {
+        return app(DocumentCurrencyGuard::class)->refusal($this->company, $bill, $bill->contact?->currency_code);
+    }
+
+    /**
+     * Why the open bills in another currency than their vendor's aren't listed.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function otherCurrencyNotes(): array
+    {
+        return $this->openBills()->map(fn (Bill $bill): ?string => $this->otherCurrencyNote($bill))->filter()->values()->all();
     }
 
     public function payInFull(int $i): void
@@ -286,6 +312,8 @@ new #[Title('Pay bills')] class extends Component
                 @endif
             </table>
         </div>
+
+        <x-other-currency-notes :notes="$this->otherCurrencyNotes" />
 
         <div class="flex justify-end">
             <flux:button variant="primary" type="submit" data-test="batch-pay-button">{{ __('Record payments') }}</flux:button>

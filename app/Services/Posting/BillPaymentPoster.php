@@ -47,6 +47,7 @@ class BillPaymentPoster
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected DocumentCurrencyGuard $currencies,
     ) {}
 
     public function post(BillPayment $payment): JournalEntry
@@ -75,7 +76,7 @@ class BillPaymentPoster
                 throw new RuntimeException(__('Applied amount exceeds payment total.'));
             }
 
-            $this->ensureApplicationsPayable((int) $payment->company_id, (int) $payment->contact_id, $payment->getAttribute('payment_type'), $payment->applications, $payment);
+            $this->ensureApplicationsPayable((int) $payment->company_id, (int) $payment->contact_id, $payment->getAttribute('currency_code'), $payment->getAttribute('payment_type'), $payment->applications, $payment);
 
             $control = $this->controlAccount($payment);
 
@@ -246,15 +247,18 @@ class BillPaymentPoster
      * organization's or another payee's, of the kind the payment pays (a vendor
      * bill, or an employee's reimbursement), for a positive amount no larger
      * than the bill still has open for this payment ({@see openBalancesFor()});
-     * a bill named twice is held to the two amounts together. Used by
+     * a bill named twice is held to the two amounts together. Nor can it be in
+     * another currency than the payment ({@see DocumentCurrencyGuard}), except for
+     * what this payment already pays of one since an earlier release. Used by
      * SaveBillPayment before anything is written, and by post() for a draft
      * saved earlier, whose bill may have been paid since.
      *
+     * @param  ?string  $currencyCode  the payment's; null for the home currency
      * @param  iterable<array<string, mixed>|BillPaymentApplication>  $applications
      *
      * @throws PostingValidationException
      */
-    public function ensureApplicationsPayable(int $companyId, int $contactId, BillType $type, iterable $applications, ?BillPayment $payment = null): void
+    public function ensureApplicationsPayable(int $companyId, int $contactId, ?string $currencyCode, BillType $type, iterable $applications, ?BillPayment $payment = null): void
     {
         $amounts = [];
 
@@ -304,6 +308,16 @@ class BillPaymentPoster
 
             if (! in_array($bill->getAttribute('status'), [BillStatus::Posted, BillStatus::Partial, BillStatus::Paid], true)) {
                 throw new PostingValidationException(__('Bill :no is not open for payment.', $no));
+            }
+
+            $otherCurrency = $this->currencies->refusal($bill->company, $bill, $currencyCode);
+
+            if ($otherCurrency !== null) {
+                $already = $payment?->exists ? $this->liveAppliedCentsByBill([$billId], (int) $payment->id)[$billId] ?? 0 : 0;
+
+                if ($cents > $already) {
+                    throw new PostingValidationException($otherCurrency);
+                }
             }
 
             $available = $open[$billId] ?? 0;

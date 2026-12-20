@@ -51,6 +51,8 @@ class UpdateInvoiceRequest extends FormRequest
             // The customer's purchase-order number, the invoice's "Customer PO #".
             'customer_po' => ['nullable', 'string', 'max:100'],
             'contract_contact' => ['nullable', 'string', 'max:100'],
+            // Must be the currency the invoice was created in: see DocumentCurrencyGuard.
+            'currency_code' => ['nullable', 'string'],
             // A foreign-currency invoice's own exchange rate (see SaveInvoice).
             'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
             // A discount on the whole invoice, off the lines' subtotal. A

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\BillStatus;
@@ -394,4 +395,23 @@ it('rolls back reconstructed documents along with their journal entries', functi
 
     $this->ar->refresh()->recomputeBalance();
     expect((int) $this->ar->balance_cents)->toBe(0);
+});
+
+it('applies an imported payment only to invoices in its own currency', function () {
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    $document = fn (string $no, ?string $currency): Invoice => Invoice::create([
+        'contact_id' => $this->customer->id, 'invoice_no' => $no, 'invoice_date' => '2024-01-05', 'due_date' => '2024-02-05',
+        'status' => InvoiceStatus::Posted, 'total_cents' => 50000, 'currency_code' => $currency,
+    ]);
+    $usd = $document('USD-1', 'USD');
+    $cad = $document('CAD-1', null);
+
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."2,Payment,2024-01-20,,Acme Co,,{$this->bank->name},500.00,\n"
+        .",,,,,,{$this->ar->name},,500.00\n"
+    );
+
+    expect($usd->fresh()->amount_paid_cents)->toBe(0)
+        ->and($cad->fresh()->amount_paid_cents)->toBe(50000);
 });

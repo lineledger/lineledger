@@ -7,6 +7,7 @@ use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\Cheque;
+use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
@@ -137,7 +138,8 @@ final class ControlAccountBalances
      * {@see byContact()} without the charges no invoice or bill stands for: what
      * is left is the documents' own, less the credit that has settled them. So
      * the documents' total less this is the credit the contact still holds, and a
-     * new charge doesn't look as if credit had been used.
+     * new charge doesn't look as if credit had been used. Only what is in the
+     * contact's own currency counts ({@see ContactCurrency}).
      *
      * A charge is whatever adds to the balance and is neither one of DOCUMENTS
      * nor a refund that says which credit it pays back: a manual or recurring
@@ -151,11 +153,13 @@ final class ControlAccountBalances
      * @param  list<int>  $contactIds
      * @return array<int, array<string, array{home: int, foreign: int}>> as byContact()
      */
-    public static function withoutCharges(int $companyId, array $contactIds): array
+    public static function withoutCharges(Company $company, array $contactIds): array
     {
-        $balances = self::byContact($companyId, $contactIds);
+        $balances = $contactIds === [] ? [] : self::sums((int) $company->id, fn (Builder $lines) => ContactCurrency::controlLines($lines, $company)
+            ->where('is_posted', true)
+            ->whereIntegerInRaw('contact_id', $contactIds));
 
-        foreach (self::charges($companyId, $contactIds) as $contactId => $roles) {
+        foreach (self::charges($company, $contactIds) as $contactId => $roles) {
             foreach ($roles as $role => $charge) {
                 $balances[$contactId][$role] = [
                     'home' => ($balances[$contactId][$role]['home'] ?? 0) - $charge['home'],
@@ -171,9 +175,9 @@ final class ControlAccountBalances
      * @param  list<int>  $contactIds
      * @return array<int, array<string, array{home: int, foreign: int}>> as byContact()
      */
-    private static function charges(int $companyId, array $contactIds): array
+    private static function charges(Company $company, array $contactIds): array
     {
-        $accounts = self::accounts($companyId);
+        $accounts = self::accounts((int) $company->id);
         $charges = [];
 
         foreach (self::DOCUMENTS as $role => $documents) {
@@ -183,7 +187,7 @@ final class ControlAccountBalances
                 continue;
             }
 
-            foreach (self::undocumented($documents, $role, $accountIds, $contactIds) as $contactId => $nets) {
+            foreach (self::undocumented($company, $documents, $role, $accountIds, $contactIds) as $contactId => $nets) {
                 foreach ($nets as $net) {
                     $charge = $charges[$contactId][$role] ?? ['home' => 0, 'foreign' => 0];
                     $charges[$contactId][$role] = [
@@ -208,7 +212,7 @@ final class ControlAccountBalances
      * @param  list<int>  $contactIds
      * @return array<int, array<int, array{home: int, foreign: int}>> contact id => first entry id => net
      */
-    private static function undocumented(array $documents, string $role, array $accountIds, array $contactIds): array
+    private static function undocumented(Company $company, array $documents, string $role, array $accountIds, array $contactIds): array
     {
         // What the line adds to the balance: a debit on a receivable, a credit on a payable.
         [$home, $foreign] = $role === ControlAccountRoles::CUSTOMER
@@ -222,6 +226,7 @@ final class ControlAccountBalances
             ->whereIn('l.account_id', $accountIds)
             ->where('l.is_posted', true)
             ->whereIntegerInRaw('l.contact_id', $contactIds)
+            ->tap(fn (Builder $query) => ContactCurrency::controlLines($query, $company, 'l'))
             ->tap(fn (Builder $query) => self::withoutDocuments($query, $documents))
             ->groupBy('l.contact_id', 'origin.id', 'origin.reverses_entry_id')
             ->selectRaw("l.contact_id as contact_id, origin.id as entry_id, origin.reverses_entry_id as reverses_id, {$home} as home, {$foreign} as foreign_units");

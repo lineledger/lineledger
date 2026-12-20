@@ -292,14 +292,7 @@ new #[Title('Invoice')] class extends Component {
     #[Computed]
     public function reconcilableCents(): int
     {
-        if ($this->invoice->contact_id === null || ! $this->invoice->status->isOpen()) {
-            return 0;
-        }
-
-        $available = app(InvoiceReconciler::class)
-            ->availableToReconcile($this->company, (int) $this->invoice->contact_id, $this->company->currentDateTime());
-
-        return min($this->invoice->balanceCents(), $available);
+        return app(InvoiceReconciler::class)->closableCents($this->invoice);
     }
 
     #[Requires(null, PermissionAction::Modify)]

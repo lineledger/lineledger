@@ -8,6 +8,7 @@ use App\Enums\PermissionAction;
 use App\Enums\SalesDocumentKind;
 use App\Mcp\Concerns\ProposesWrites;
 use App\Models\Account;
+use App\Services\Posting\DocumentCurrencyGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -49,6 +50,12 @@ class ProposeInvoiceTool extends Tool
         $invoiceDate = $request->get('invoice_date');
         if (! is_string($invoiceDate) || $invoiceDate === '') {
             return Response::error('An "invoice_date" (YYYY-MM-DD) is required.');
+        }
+
+        $currency = $request->get('currency') ?: null;
+        $otherCurrency = app(DocumentCurrencyGuard::class)->contactRefusal($this->company(), $contact, $currency);
+        if ($otherCurrency !== null) {
+            return Response::error($otherCurrency);
         }
 
         $rawLines = $request->get('lines');
@@ -98,6 +105,7 @@ class ProposeInvoiceTool extends Tool
 
         $payload = [
             'contact_id' => $contact->id,
+            'currency_code' => $currency,
             'invoice_date' => CarbonImmutable::parse($invoiceDate)->toDateString(),
             'due_date' => $request->get('due_date') ?: null,
             'memo' => $request->get('memo') ?: null,
@@ -132,6 +140,7 @@ class ProposeInvoiceTool extends Tool
             'contact_id' => $schema->integer()->description('The customer contact id (alternative to "customer").'),
             'invoice_date' => $schema->string()->description('Invoice date, ISO YYYY-MM-DD.'),
             'due_date' => $schema->string()->description('Optional due date, ISO YYYY-MM-DD.'),
+            'currency' => $schema->string()->description('The ISO code of the currency the amounts are in, such as CAD, whenever it is known. An invoice is always in the customer\'s own currency, so any other is refused.'),
             'memo' => $schema->string()->description('Optional internal memo.'),
             'customer_message' => $schema->string()->description('Optional message shown to the customer.'),
             'post' => $schema->boolean()->description('Post the invoice to the ledger on confirm (default true). False creates a draft.'),

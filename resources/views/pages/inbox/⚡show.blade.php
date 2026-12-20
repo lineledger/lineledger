@@ -14,6 +14,7 @@ use App\Models\InboxItem;
 use App\Models\TaxCode;
 use App\Rules\MoneyString;
 use App\Services\Classification\CategorySuggester;
+use App\Services\Posting\DocumentCurrencyGuard;
 use App\Support\Money;
 use App\Support\Tax\LineTaxBreakdown;
 use App\Support\Tax\LineTaxOverrides;
@@ -34,6 +35,9 @@ new #[Title('Review document')] class extends Component {
     public string $vendor = '';
 
     public string $date = '';
+
+    /** The currency the amounts are in, as read from the document; '' when it wasn't read. */
+    public string $currency = '';
 
     public ?int $contactId = null;
 
@@ -64,6 +68,7 @@ new #[Title('Review document')] class extends Component {
 
         $this->vendor = (string) ($extracted['vendor'] ?? '');
         $this->date = (string) ($extracted['date'] ?? $company->currentDateTime()->toDateString());
+        $this->currency = $this->readCurrency();
         $this->contactId = $item->suggested_contact_id;
         $this->documentType = $item->suggested_document_type ?? 'bill';
 
@@ -291,6 +296,43 @@ new #[Title('Review document')] class extends Component {
         $this->lines[$i]['total'] = $amount + $taxCents + $secondaryTaxCents;
     }
 
+    protected function readCurrency(): string
+    {
+        $read = mb_strtoupper(trim((string) (((array) ($this->item->extracted ?? []))['currency'] ?? '')));
+
+        return preg_match('/^[A-Z]{3}$/', $read) === 1 ? $read : '';
+    }
+
+    /**
+     * The currencies the document can be in: the ones the organization uses, and
+     * the one that was read.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function currencyOptions(): array
+    {
+        return collect([$this->company->currency_code])
+            ->merge($this->company->currencies()->where('is_active', true)->orderBy('currency_code')->pluck('currency_code'))
+            ->push($this->readCurrency())
+            ->map(fn (?string $code): string => mb_strtoupper((string) $code))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * A bill or reimbursement is in the currency of whom it is owed to, so the
+     * one that was read is shown wherever it could be another.
+     */
+    public function asksCurrency(): bool
+    {
+        return in_array($this->documentType, ['bill', 'reimbursement'], true)
+            && $this->currency !== ''
+            && count($this->currencyOptions) > 1;
+    }
+
     #[Requires(null, PermissionAction::Modify)]
     #[Requires([Activity::Bills, Activity::Expenses, Activity::Reimbursements], PermissionAction::Create)]
     public function promote(PromoteInboxItem $action, MatchInboxItemToStatementLine $matcher): void
@@ -310,6 +352,15 @@ new #[Title('Review document')] class extends Component {
                     ->when($this->documentType === 'bill', fn ($rule) => $rule->where('is_vendor', true))
                     ->when($this->documentType === 'reimbursement', fn ($rule) => $rule->where('is_employee', true)),
             ],
+            'currency' => ['nullable', 'string', function (string $attribute, mixed $value, \Closure $fail) {
+                $reason = in_array($this->documentType, ['bill', 'reimbursement'], true)
+                    ? app(DocumentCurrencyGuard::class)->contactRefusal($this->company, Contact::query()->find($this->contactId), $value)
+                    : null;
+
+                if ($reason !== null) {
+                    $fail($reason);
+                }
+            }],
             'paymentAccountId' => [Rule::requiredIf($this->documentType === 'expense'), 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId), function (string $attribute, mixed $value, \Closure $fail) {
                 if ($this->documentType === 'expense' && ! Account::query()->expensePaymentSources()->where('is_active', true)->whereKey($value)->exists()) {
                     $fail(__('Choose a bank or credit-card account, or one switched on with Use to pay expenses.'));
@@ -330,6 +381,7 @@ new #[Title('Review document')] class extends Component {
             'document_type' => $this->documentType,
             'vendor' => $this->vendor !== '' ? $this->vendor : null,
             'date' => $this->date !== '' ? $this->date : null,
+            'currency' => $this->currency !== '' ? $this->currency : null,
             'contact_id' => $this->contactId,
             'payment_account_id' => $this->paymentAccountId,
             'lines' => array_map(fn (array $l): array => [
@@ -395,7 +447,7 @@ new #[Title('Review document')] class extends Component {
     #[Computed]
     public function contactOptions()
     {
-        return $this->offeredContacts()->orderBy('display_name')->get(['id', 'display_name']);
+        return $this->offeredContacts()->orderBy('display_name')->get(['id', 'display_name', 'currency_code']);
     }
 
     /**
@@ -585,7 +637,7 @@ new #[Title('Review document')] class extends Component {
                             {{ $documentType === 'reimbursement' ? __('Select an employee') : __('Select a contact') }}
                         </flux:select.option>
                         @foreach ($this->contactOptions as $contact)
-                            <flux:select.option :value="$contact->id">{{ $contact->display_name }}</flux:select.option>
+                            <flux:select.option :value="$contact->id">{{ $contact->display_name }}{{ $company->isHomeCurrency($contact->currency_code) ? '' : ' ('.$contact->currency_code.')' }}</flux:select.option>
                         @endforeach
                     </flux:select>
 
@@ -603,6 +655,14 @@ new #[Title('Review document')] class extends Component {
                             <flux:link :href="route('vendors.index', ['company' => $company->slug])" wire:navigate>{{ __('Add a vendor') }}</flux:link>
                             {{ __('(a contact marked as a vendor) to create this bill.') }}
                         </flux:text>
+                    @endif
+
+                    @if ($this->asksCurrency() || $errors->has('currency'))
+                        <flux:select wire:model="currency" :label="__('Currency')" :description="__('Read from the document. It has to be the currency of the contact above.')" data-test="inbox-currency">
+                            @foreach ($this->currencyOptions as $code)
+                                <flux:select.option :value="$code">{{ $code }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
                     @endif
 
                     <flux:input type="date" wire:model="date" :label="__('Date')" required data-test="inbox-date" />

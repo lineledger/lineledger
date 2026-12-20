@@ -479,7 +479,8 @@ class GeneralLedgerReplayImporter implements Importer
 
     /**
      * FIFO-apply this import's payments to its targets, per contact, via raw queries.
-     * Drafts and voided documents aren't in the books, so neither side takes them.
+     * Drafts and voided documents aren't in the books, so neither side takes them,
+     * and a payment only pays what is in its own currency.
      */
     protected function applyFifoSet(
         int $companyId,
@@ -496,26 +497,27 @@ class GeneralLedgerReplayImporter implements Importer
         // Every one of these documents calls them the same.
         $notInTheBooks = [InvoiceStatus::Draft->value, InvoiceStatus::Void->value];
 
-        // Contacts with import-created payments (linked to an entry tagged by this import).
-        $contactIds = DB::table($paymentTable)
+        // Contacts with import-created payments (linked to an entry tagged by this
+        // import), and the currencies those are in.
+        $payers = DB::table($paymentTable)
             ->join('journal_entries as je', 'je.id', '=', $paymentTable.'.journal_entry_id')
             ->where($paymentTable.'.company_id', $companyId)
             ->whereNull($paymentTable.'.deleted_at')
             ->whereNotNull('je.source_external_id')
             ->whereNotNull($paymentTable.'.contact_id')
             ->distinct()
-            ->pluck($paymentTable.'.contact_id');
+            ->get([$paymentTable.'.contact_id', $paymentTable.'.currency_code']);
 
-        foreach ($contactIds as $contactId) {
+        foreach ($payers as $payer) {
             $payments = DB::table($paymentTable)
-                ->where('company_id', $companyId)->where('contact_id', $contactId)
+                ->where('company_id', $companyId)->where('contact_id', $payer->contact_id)->where('currency_code', $payer->currency_code)
                 ->whereNull('deleted_at')->where('amount_cents', '>', 0)
                 ->whereNotIn('status', $notInTheBooks)
                 ->orderBy($paymentDateCol)->orderBy('id')
                 ->get(['id', 'amount_cents']);
 
             $targets = DB::table($targetTable)
-                ->where('company_id', $companyId)->where('contact_id', $contactId)
+                ->where('company_id', $companyId)->where('contact_id', $payer->contact_id)->where('currency_code', $payer->currency_code)
                 ->whereNull('deleted_at')
                 ->whereNotIn('status', $notInTheBooks)
                 ->orderBy($targetDateCol)->orderBy('id')
