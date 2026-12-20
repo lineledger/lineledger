@@ -7,12 +7,14 @@ use App\Enums\AccountType;
 use App\Enums\CompanyRole;
 use App\Enums\InvoiceStatus;
 use App\Enums\MembershipStatus;
+use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\Member;
 use App\Models\MembershipLevel;
+use App\Models\TaxCode;
 use App\Models\User;
 use App\Services\Backup\BackupTableRegistry;
 use Illuminate\Database\QueryException;
@@ -217,4 +219,15 @@ test('the member form blocks a second membership for an existing contact', funct
         ->set('contact_id', $contact->id)
         ->call('save')
         ->assertHasErrors('contact_id');
+});
+
+test('dues whose tax has no agency are refused when posting, and drafted otherwise', function () {
+    $levy = TaxCode::create(['code' => 'LEVY', 'name' => 'Local levy', 'rate_basis_points' => 300, 'agency_id' => null]);
+    $member = Member::factory()->create(['membership_level_id' => membershipLevel(['default_tax_code_id' => $levy->id])->id]);
+
+    expect(fn () => app(BillMemberDues::class)->handle($member, ['post' => true]))
+        ->toThrow(TaxCodeWithoutAgencyException::class, 'Tax code LEVY has no tax agency')
+        ->and(Invoice::query()->count())->toBe(0);
+
+    expect(app(BillMemberDues::class)->handle($member)->status)->toBe(InvoiceStatus::Draft);
 });

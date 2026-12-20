@@ -13,6 +13,7 @@ use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptRefunds;
+use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
@@ -149,9 +150,11 @@ final class SaveCreditMemo
             $memo->recalculateTotals();
 
             // Rejected inside this transaction, so an edit that would take a
-            // refunded credit memo below its refunds writes nothing at all.
+            // refunded credit memo below its refunds writes nothing at all. Nor
+            // does one whose tax has no agency, which could not be reposted.
             if ($memo->journal_entry_id !== null) {
                 $this->poster->ensureTotalCoversRefunds($memo);
+                TaxAgencyGuard::ensureSaleTaxCanPost($memo->lines);
             }
 
             // Nor can the credit memo of a sales receipt's refund grow past

@@ -239,6 +239,31 @@ it('refuses a stated tax on a tax code that has no tax agency', function (string
         ->assertJsonPath('data.total_cents', 10000);
 })->with('documents that post tax');
 
+it('refuses to post computed tax on a tax code that has no tax agency, and posts it once the code has one', function (string $kind) {
+    [$path, $header, $model] = $this->documents[$kind];
+
+    // As an older release let one be saved.
+    app()->instance('current_company', $this->company);
+    $noAgency = TaxCode::create(['code' => 'LEVY', 'name' => 'Local levy', 'rate_basis_points' => 300, 'agency_id' => null, 'applies_to' => TaxAppliesTo::Both, 'is_recoverable' => true, 'is_active' => true]);
+    app()->forgetInstance('current_company');
+
+    $body = [...$header, 'lines' => [['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 10000, 'account_id' => $this->sales->id, 'tax_code_id' => $noAgency->id]]];
+    $message = 'Tax code LEVY has no tax agency, so the tax on this document has nowhere to post. Choose its agency in Settings → Lists → Tax codes, then try again.';
+
+    assertApiProblem($this->postJson($path, $body, $this->h), ProblemType::PostingRejected, 422, $message);
+    expect($model::withoutGlobalScopes()->where('company_id', $this->company->id)->count())->toBe(0);
+
+    // A draft posts nothing, so it can wait for the agency.
+    $id = $this->postJson($path, [...$body, 'post' => false], $this->h)->assertCreated()->json('data.id');
+    assertApiProblem($this->postJson("{$path}/{$id}/post", [], $this->h), ProblemType::PostingRejected, 422, $message);
+
+    $this->patchJson("/api/v1/tax-codes/{$noAgency->id}", ['code' => 'LEVY', 'name' => 'Local levy', 'rate_basis_points' => 300, 'applies_to' => 'both', 'agency_id' => $this->pst->agency_id], $this->h)->assertOk();
+    $this->postJson("{$path}/{$id}/post", [], $this->h)->assertOk();
+
+    expect(collect(($this->journal)($model, $id))->map(fn (array $leg): array => [$leg[0], $leg[1] + $leg[2]])->all())
+        ->toContain(['4000', 10000], ['2210', 300]);
+})->with('documents that post tax');
+
 // ---- prices that include tax ---------------------------------------------------
 
 it('records a sale priced with tax included, and keeps the setting through a read then update', function (string $kind) {
