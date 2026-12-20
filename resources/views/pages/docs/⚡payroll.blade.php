@@ -482,6 +482,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('When an employee worked in two provinces') }}">
             {{ __('The CRA wants a separate T4 for each province of employment. The app makes them from the province on each posted pay run: after a move from Ontario to Quebec, one T4 has the Ontario pay and CPP, the other the Quebec pay and QPP, and the RL-1 covers the Quebec pay only. The employee gets both T4s in one PDF in the employee portal. A year finalized before the app did this keeps its slips as issued: if you haven’t filed them, unlock the year and finalize it again; if you have, correct them with the CRA.') }}
+            {{ __('CPP withheld before a move to Quebec counts toward the year’s QPP maximum, and QPP withheld before a move away counts toward the CPP maximum, each converted at the ratio of the two rates.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Before you file T4 or T4A XML') }}">

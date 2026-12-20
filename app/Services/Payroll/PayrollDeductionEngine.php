@@ -13,6 +13,7 @@ use App\Services\Payroll\Data\QpipResult;
 use App\Services\Payroll\Data\YtdTotals;
 use App\Support\Payroll\Constants\PayrollConstantsRepository;
 use App\Support\Payroll\PensionPlanAges;
+use App\Support\Payroll\PensionPlanTransfer;
 
 /**
  * The single entry point for Canadian source-deduction calculation. Given an
@@ -47,14 +48,17 @@ class PayrollDeductionEngine
         $isQc = $c->isQuebec();
 
         // Pension: one call. For QC the constant set returns QPP rates and the
-        // YTD comes from the QPP accumulators (cpp_* stays 0 for QC lines).
+        // YTD comes from the QPP accumulators (cpp_* stays 0 for QC lines), with
+        // what the other plan took this year before a move counted in.
+        [$ytdPension, $ytdPension2] = PensionPlanTransfer::towardMaximums($this->constants, $c, $ytd);
+
         $pension = $this->cpp->compute(
             $c,
             $earnings->pensionableCents,
             $context->payPeriodsPerYear,
             $ytd->pensionableCents,
-            $isQc ? $ytd->qppEmployeeCents : $ytd->cppEmployeeCents,
-            $isQc ? $ytd->qpp2EmployeeCents : $ytd->cpp2EmployeeCents,
+            $ytdPension,
+            $ytdPension2,
             $context->cppExempt || PensionPlanAges::exempts($context->payDate, $isQc, $context->dateOfBirth, $context->cpt30ElectionDate),
         );
 
@@ -90,6 +94,8 @@ class PayrollDeductionEngine
             - ($earnings->provincialDeductionsPerPeriodCents ?? $earnings->deductionsPerPeriodCents)
             - ($pension->enhancedDeductibleCents - $enhancedBonusProv);
 
+        $creditAdjustment = PensionPlanTransfer::baseCreditAdjustment($this->constants, $c, $ytd);
+
         $taxArgs = fn (int $annualLump, int $provincialAnnualLump) => $this->tax->compute(
             $c,
             $regularTaxable,
@@ -106,6 +112,7 @@ class PayrollDeductionEngine
             $annualLump,
             $provincialPeriodIncome,
             $provincialAnnualLump,
+            $creditAdjustment,
         );
 
         $tax = $taxArgs(0, 0);

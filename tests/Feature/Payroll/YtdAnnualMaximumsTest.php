@@ -23,6 +23,7 @@ use App\Models\Contact;
 use App\Models\EmployeePayrollProfile;
 use App\Models\PayrollSchedule;
 use App\Models\PayRun;
+use App\Models\PayRunLine;
 use App\Services\Payroll\CalculatePayRun;
 use App\Services\Posting\PayRunPoster;
 use App\Services\Reporting\T4SlipCalculator;
@@ -278,3 +279,51 @@ it('keeps QPP, QPP2, Quebec EI and QPIP within their maximums across same-date r
         ->and($slip['box18'] + YTDMAX_EI_QC - 1000)->toBe(YTDMAX_EI_QC)
         ->and($slip['box55'] + YTDMAX_QPIP - 300)->toBe(YTDMAX_QPIP);
 });
+
+it('counts the other plan’s contributions toward the maximum when an employee moves to or from Quebec', function (string $from, string $to) {
+    // T4127, Chapter 6, and TP-1015.G-V, 4.5.9: see PensionPlanTransfer.
+    $employee = ytdmax_employee('Mover '.$from, $from);
+    $employee->payrollProfile->forceFill(['opening_balances_as_of' => null, 'province_of_employment' => $from])->save();
+
+    $post = function (string $payDate) use ($employee): PayRunLine {
+        $run = ytdmax_run($payDate, 0, [$employee]);
+        ytdmax_calculate($run);
+        ytdmax_post($run);
+
+        return $run->fresh()->lines->first();
+    };
+
+    // $3,000 a pay: seven pays before the move, nineteen after.
+    $first = [];
+    $last = [];
+    $payDate = CarbonImmutable::parse('2026-01-09');
+    for ($pay = 0; $pay < 26; $pay++) {
+        if ($pay === 7) {
+            $employee->payrollProfile->fresh()->forceFill(['province_of_employment' => $to])->save();
+            $employee->refresh();
+        }
+
+        $line = $post($payDate->addWeeks(2 * $pay)->toDateString());
+        $pay < 7 ? $first[] = $line : $last[] = $line;
+    }
+
+    $contributions = fn (array $lines): array => [
+        array_sum(array_map(fn (PayRunLine $line): int => $line->cppEmployeeCents() + $line->qppEmployeeCents(), $lines)),
+        array_sum(array_map(fn (PayRunLine $line): int => $line->cpp2EmployeeCents() + $line->qpp2EmployeeCents(), $lines)),
+    ];
+    [$before, $beforeSecond] = $contributions($first);
+    [$after, $afterSecond] = $contributions($last);
+    [$ratio, $maximum] = $to === 'QC' ? [0.0630 / 0.0595, YTDMAX_QPP] : [0.0595 / 0.0630, YTDMAX_CPP];
+
+    expect($before)->toBe(7 * ($from === 'QC' ? 18052 : 17049))
+        ->and(abs($after + $before * $ratio - $maximum))->toBeLessThan(1)
+        ->and($beforeSecond + $afterSecond)->toBe(13600);
+
+    // An adjustment can't take it past that maximum either.
+    $run = ytdmax_calculate(ytdmax_run('2026-12-31', 0, [$employee]));
+    $column = $to === 'QC' ? 'qpp_employee_override_cents' : 'cpp_employee_override_cents';
+    $run->lines->first()->forceFill([$column => 500])->save();
+    $run->lines->first()->refresh()->recalculateTotals();
+
+    expect(fn () => ytdmax_post($run))->toThrow(AnnualMaximumExceededException::class);
+})->with([['ON', 'QC'], ['QC', 'ON']]);

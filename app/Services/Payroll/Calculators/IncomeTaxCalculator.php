@@ -50,6 +50,7 @@ class IncomeTaxCalculator
         int $annualLumpCents = 0,            // bonus-method lump added to A AFTER annualization (B + YTD bonuses)
         ?int $provincialPeriodIncomeCents = null, // provincial taxable income less F and enhanced CPP; null = the federal figure
         ?int $provincialAnnualLumpCents = null,   // provincial bonus-method lump; null = the federal lump
+        int $baseCppMaxAdjustmentCents = 0,       // K2R/K2RQ/K2RP: change to the creditable base CPP/QPP maximum after a move to or from Quebec
     ): IncomeTaxResult {
         $p = $payPeriodsPerYear;
         $isQuebec = $c->isQuebec();
@@ -64,7 +65,7 @@ class IncomeTaxCalculator
 
         // Credit bases shared by the federal and provincial/Quebec credits
         // (annualized, capped). QPIP is included only for Quebec (0 elsewhere).
-        $annualBaseCpp = min($p * $baseCppPerPeriodCents, $this->baseCppAnnualMaxCents($c));
+        $annualBaseCpp = min($p * $baseCppPerPeriodCents, $this->baseCppAnnualMaxCents($c) + $baseCppMaxAdjustmentCents);
         $annualEi = min($p * $eiPerPeriodCents, $c->eiMaxPremiumCents());
         $annualQpip = min($p * $qpipEmployeePerPeriodCents, RoundingPolicy::centsTimesRate($c->qpipMaxInsurableCents(), $c->qpipEmployeeRate()));
         $cppEiCreditBase = $annualBaseCpp + $annualEi + $annualQpip;

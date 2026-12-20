@@ -12,6 +12,7 @@ use App\Services\Payroll\Data\YtdTotals;
 use App\Services\Posting\PayRunPoster;
 use App\Support\Money;
 use App\Support\Payroll\Constants\PayrollConstantsRepository;
+use App\Support\Payroll\PensionPlanTransfer;
 use App\Support\Payroll\RoundingPolicy;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -109,7 +110,8 @@ class PayrollYtdService
     /**
      * Each employee deduction capped by an annual maximum (T4127 Chapters 6 and
      * 7; Revenu Québec TP-1015.G for QPP and QPIP) must leave the year's posted
-     * total, opening balances included, at or under that maximum. A line with
+     * total, opening balances included, at or under that maximum. CPP and QPP
+     * count together after a move ({@see PensionPlanTransfer}). A line with
      * nothing to deduct always passes, so an employee whose earlier pay already
      * went over (before this check existed) can still be paid.
      */
@@ -117,20 +119,21 @@ class PayrollYtdService
     {
         $c = $this->constants->resolve((string) $line->province_of_employment, $payDate);
         $posted = $this->postedYtd((int) $line->contact_id, $payDate, $line->profile, (int) $line->pay_run_id);
+        [$postedPension, $postedPension2] = PensionPlanTransfer::towardMaximums($this->constants, $c, $posted);
 
         // [label, this line's effective amount, posted year-to-date, maximum].
         // For Quebec the constant set returns the QPP, QPP2 and Quebec EI
         // maximums from the same accessors.
         $limits = $c->isQuebec()
             ? [
-                [__('QPP contribution'), $line->qppEmployeeCents(), $posted->qppEmployeeCents, $c->cppMaxContributionCents()],
-                [__('QPP2 contribution'), $line->qpp2EmployeeCents(), $posted->qpp2EmployeeCents, $c->cpp2MaxContributionCents()],
+                [__('QPP contribution'), $line->qppEmployeeCents(), $postedPension, $c->cppMaxContributionCents()],
+                [__('QPP2 contribution'), $line->qpp2EmployeeCents(), $postedPension2, $c->cpp2MaxContributionCents()],
                 [__('EI premium'), $line->eiEmployeeCents(), $posted->eiEmployeeCents, $c->eiMaxPremiumCents()],
                 [__('QPIP premium'), $line->qpipEmployeeCents(), $posted->qpipEmployeeCents, RoundingPolicy::centsTimesRate($c->qpipMaxInsurableCents(), $c->qpipEmployeeRate())],
             ]
             : [
-                [__('CPP contribution'), $line->cppEmployeeCents(), $posted->cppEmployeeCents, $c->cppMaxContributionCents()],
-                [__('CPP2 contribution'), $line->cpp2EmployeeCents(), $posted->cpp2EmployeeCents, $c->cpp2MaxContributionCents()],
+                [__('CPP contribution'), $line->cppEmployeeCents(), $postedPension, $c->cppMaxContributionCents()],
+                [__('CPP2 contribution'), $line->cpp2EmployeeCents(), $postedPension2, $c->cpp2MaxContributionCents()],
                 [__('EI premium'), $line->eiEmployeeCents(), $posted->eiEmployeeCents, $c->eiMaxPremiumCents()],
             ];
 
