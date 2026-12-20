@@ -4961,7 +4961,7 @@ components:
         payment_method_id: { type: [integer, "null"] }
         is_active: { type: boolean }
         track_inventory: { type: boolean, default: false }
-        inventory_asset_account_id: { type: [integer, "null"], description: "Required when track_inventory is true." }
+        inventory_asset_account_id: { type: [integer, "null"], description: "Required when track_inventory is true. Can't change once stock is posted to it." }
         cogs_account_id: { type: [integer, "null"], description: "Required when track_inventory is true." }
         reorder_point: { type: [string, number, "null"], description: "Decimal quantity ≥ 0." }
         opening_qty: { type: [string, number, "null"], description: "Opening quantity on hand ≥ 0 (tracked items)." }

@@ -59,7 +59,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('An item with stock stays an Inventory item') }}">
-            {{ __('While an item has a quantity on hand you can’t change its Type to one that isn’t tracked, or pick another Inventory asset account: the value of the stock would stay behind in the old account. Bring the quantity to zero first, with a sale or a stock adjustment.') }}
+            {{ __('While an item has a quantity on hand you can’t change its Type to one that isn’t tracked: bring the quantity to zero first, with a sale or a stock adjustment. Its Inventory asset account is fixed once stock has been posted to it, because editing or voiding those documents still uses that account. To use another one, make the item inactive and create a new one. The default account under Settings → Inventory is fixed the same way while items without one of their own use it.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('One person edits an item at a time') }}">
@@ -112,7 +112,7 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Changing or voiding a purchase whose stock was sold') }}">
-            {{ __('You can always correct a bill’s memo, date, or other lines: while the items, quantities, and costs stay the same, its stock is left alone, and the same goes for a sale, which keeps the cost it went out at. Changing what a bill brought in, or voiding the bill, depends on your costing method. Under FIFO it is refused once any of that stock has been sold. Under Weighted Average it is allowed as long as enough stock is left: the units still on hand take the new cost, and the difference on the ones already sold goes to cost-of-goods-sold, on the bill’s own journal entry. On hand can never go below zero, so when the stock is gone the app asks you to void the sales that used it first.') }}
+            {{ __('You can always correct a bill’s memo, date, or other lines: while the items, quantities, and costs stay the same, its stock is left alone, and the same goes for a sale, which keeps the cost it went out at. Changing what a bill brought in, or voiding the bill, depends on your costing method. Under FIFO it is refused once any of that stock has been sold. Under Weighted Average it is allowed as long as enough stock is left: the units still on hand take the new cost, and the difference on the ones already sold goes to cost-of-goods-sold, on the bill’s own journal entry. Voiding or changing a sale follows the same rule: its units come back at what they cost now, even if their purchase was corrected in the meantime. On hand can never go below zero, so when the stock is gone the app asks you to void the sales that used it first.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Returns and credits do not move stock') }}">

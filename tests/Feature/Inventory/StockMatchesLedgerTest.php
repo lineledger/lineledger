@@ -815,6 +815,32 @@ it('keeps the accounts of several items on an old bill and an old sale apart', f
         ->and($balances()[2])->toBe(0);
 });
 
+it('keeps an item\'s accounts when it stops being tracked', function (string $method) {
+    stockLedgerOrg($method);
+    $own = stockLedgerAccount('1499', 'Own stock');
+    $this->item->update(['inventory_asset_account_id' => $own->id]);
+    $bill = stockLedgerBill([[]]);
+    $invoice = stockLedgerInvoice('10');
+
+    $item = app(SaveItem::class)->handle(['name' => 'Widget', 'type' => ItemType::Service->value, 'income_account_id' => $this->income->id, 'inventory_asset_account_id' => null, 'cogs_account_id' => null], $this->item->fresh());
+    expect($item)->track_inventory->toBeFalse()
+        ->inventory_asset_account_id->toBe($own->id)
+        ->cogs_account_id->toBe($this->cogs->id);
+
+    // As an older version left the item, and with no default to fall back on.
+    $this->item->fresh()->update(['inventory_asset_account_id' => null, 'cogs_account_id' => null]);
+    $this->company->update(['default_inventory_asset_account_id' => null, 'default_cogs_account_id' => null]);
+    app()->instance('current_company', $this->company->fresh());
+    stockLedgerFromOldVersion();
+
+    $bill = stockLedgerBill([[]], ['memo' => 'Corrected'], $bill);
+    stockLedgerInvoice('10', ['memo' => 'Corrected'], $invoice);
+
+    expect($bill->memo)->toBe('Corrected')
+        ->and(stockLedgerBalance($own))->toBe(0)
+        ->and(stockLedgerBalance($this->cogs))->toBe(10000);
+})->with(['weighted_average', 'fifo']);
+
 // ─────────────────────── Costs that move by very little ───────────────────────
 
 it('follows a cost moved between two items of the same bill', function () {
@@ -917,22 +943,52 @@ it('keeps an item with stock on hand an Inventory item', function () {
     expect($this->item->fresh()->track_inventory)->toBeFalse();
 });
 
-it('keeps an item\'s inventory account while it has stock', function () {
+it('keeps an item\'s inventory account once stock is posted to it', function () {
     stockLedgerOrg('weighted_average');
-    stockLedgerBill([[]]);
-    $other = Account::create(['name' => 'Other stock', 'is_active' => true, 'subtype' => AccountSubtype::Inventory, 'type' => AccountSubtype::Inventory->type(), 'normal_balance' => AccountSubtype::Inventory->type()->normalBalance(), 'code' => '1499']);
-
+    $other = stockLedgerAccount('1499', 'Other stock');
     $save = fn (array $data) => app(SaveItem::class)->handle($data + ['name' => 'Widget', 'income_account_id' => $this->income->id], $this->item->fresh());
 
-    expect(fn () => $save(['inventory_asset_account_id' => $other->id]))->toThrow(ValidationException::class, 'another inventory account');
+    // Nothing posted yet.
+    expect($save(['inventory_asset_account_id' => $other->id])->inventory_asset_account_id)->toBe($other->id);
+    $save(['inventory_asset_account_id' => $this->inventory->id]);
 
-    // An update that leaves the accounts out keeps them.
+    $bill = stockLedgerBill([[]]);
+    $invoice = stockLedgerInvoice('10');
+
+    // Nothing left, but voiding the sale would bring the stock back to the old account.
+    expect(fn () => $save(['inventory_asset_account_id' => $other->id]))->toThrow(ValidationException::class, 'another one would split it');
+
+    // An update that leaves the accounts out keeps them, and the cost of goods sold account can change.
+    $expenses = stockLedgerAccount('5099', 'Other cost', AccountSubtype::CostOfGoodsSold);
     expect($save(['default_price_cents' => 1500]))
         ->inventory_asset_account_id->toBe($this->inventory->id)
-        ->cogs_account_id->toBe($this->cogs->id);
+        ->cogs_account_id->toBe($this->cogs->id)
+        ->and($save(['cogs_account_id' => $expenses->id])->cogs_account_id)->toBe($expenses->id);
 
-    stockLedgerInvoice('10');
+    // With every document voided there is nothing to split.
+    app(InvoicePoster::class)->void($invoice);
+    app(BillPoster::class)->void($bill);
     expect($save(['inventory_asset_account_id' => $other->id])->inventory_asset_account_id)->toBe($other->id);
+});
+
+it('keeps the default inventory account while items\' stock is posted to it', function () {
+    stockLedgerOrg('weighted_average');
+    $other = stockLedgerAccount('1499', 'Other stock');
+    $this->item->update(['inventory_asset_account_id' => null]);
+    actAsCompanyOwner($this->company);
+
+    $change = fn () => Livewire::test('pages::settings.inventory', ['company' => $this->company->fresh()])
+        ->set('f_default_inventory_asset_account_id', $other->id)
+        ->call('save');
+
+    stockLedgerBill([[]]);
+    $change()->assertHasErrors('f_default_inventory_asset_account_id')->assertSee('(Widget)');
+    expect($this->company->fresh()->default_inventory_asset_account_id)->toBe($this->inventory->id);
+
+    // Once the item has the account itself, the default is free.
+    app(SaveItem::class)->handle(['name' => 'Widget', 'income_account_id' => $this->income->id, 'inventory_asset_account_id' => $this->inventory->id], $this->item->fresh());
+    $change()->assertHasNoErrors();
+    expect($this->company->fresh()->default_inventory_asset_account_id)->toBe($other->id);
 });
 
 it('still edits an old bill and an old sale of an item that is no longer tracked', function (string $method) {
