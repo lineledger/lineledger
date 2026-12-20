@@ -172,7 +172,11 @@ class LegacyRoleConverter
             return [[(int) $existing], 0];
         }
 
-        return [[$this->createCustomRole($companyId, $key, self::sortedSections($sections))], 1];
+        // Together: a role left without its permissions by an interrupted upgrade
+        // would be found by its key next time, and given to members as it is.
+        $roleId = DB::transaction(fn (): int => $this->createCustomRole($companyId, $key, self::sortedSections($sections)));
+
+        return [[$roleId], 1];
     }
 
     /**

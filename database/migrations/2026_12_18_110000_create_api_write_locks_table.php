@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -18,7 +19,7 @@ return new class extends Migration
         // companies costs that shared lock once, when the row is made.
         //
         // Holds no data: excluded from company backups (BackupTableRegistry).
-        Schema::create('api_write_locks', function (Blueprint $table) {
+        RestartableSchema::create('api_write_locks', function (Blueprint $table) {
             $table->foreignId('company_id')->primary()->constrained()->cascadeOnDelete();
         });
     }

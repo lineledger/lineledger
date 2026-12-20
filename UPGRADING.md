@@ -36,6 +36,9 @@ newest first.
   backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
   steps without writing anything; `--verify` ends with an `integrity:check` that reports
   but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
+  **If an upgrade to 1.6.0 or later is interrupted** (a deploy timeout, a full disk, a
+  restart), fix what stopped it and run `php artisan app:upgrade` again: it goes on from
+  where it stopped.
   The Docker entrypoint runs it on every boot of the `app` container unless
   `MIGRATE_ON_BOOT=false`; the Forge deploy script calls it where `migrate --force`
   used to be. Run it by hand with `--verify` after every upgrade.

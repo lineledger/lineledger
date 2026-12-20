@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -15,7 +16,7 @@ return new class extends Migration
         // connect:prune deletes expired rows.
         //
         // Ephemeral: excluded from company backups (BackupTableRegistry).
-        Schema::create('api_connect_codes', function (Blueprint $table) {
+        RestartableSchema::create('api_connect_codes', function (Blueprint $table) {
             $table->id();
             $table->foreignId('company_id')->constrained()->cascadeOnDelete();
             // Who approved it: the key is theirs, and capped at what they may do.
@@ -38,14 +39,14 @@ return new class extends Migration
         // Where a key made through the connect screen was sent (the host of the
         // app's redirect address), shown beside it under Settings → Security.
         // Null for a key someone created by hand.
-        Schema::table('company_api_keys', function (Blueprint $table) {
+        RestartableSchema::table('company_api_keys', function (Blueprint $table) {
             $table->string('connected_app_host', 255)->nullable()->after('label');
         });
     }
 
     public function down(): void
     {
-        Schema::table('company_api_keys', function (Blueprint $table) {
+        RestartableSchema::table('company_api_keys', function (Blueprint $table) {
             $table->dropColumn('connected_app_host');
         });
 
