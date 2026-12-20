@@ -51,6 +51,9 @@ in these cases only:
   line with no `quantity`; `class_id`, `location_id` and `sales_receipt_id` on a
   deposit line (a line that names a sales receipt is a receipt line, whatever
   `account_id` it also carries); or an `If-Match` or `Idempotency-Key` header.
+- **An invoice line named an item that has no default price, and left out the price.** That is
+  a `422` on `unit_price_cents` now; it used to add a line of 0.00. Send `0` to give the item
+  away (see "A sale can come to 0.00").
 - **It sent an array as `per_page`**, which is refused where it was read as 1 (see
   "A malformed list parameter").
 - **It sent more than 1,000 items in one of three lists that had no limit** (see "A
@@ -277,13 +280,16 @@ The spec also got stricter and more complete. Everything that changed:
   an invoice or a credit memo, they were ignored before: they take effect now. See
   [Recording tax as it was charged](#recording-tax-as-it-was-charged).
 - **A sale can come to 0.00.** An invoice or a sales receipt whose total is exactly 0.00
-  posts, where it was refused: an order a coupon covered in full, a free sample, an order
-  paid with a gift card. Stock leaves the shelf and its cost is recorded, the invoice is
+  posts, where it was refused: an order a coupon covered in full (a discount on its lines), a
+  free sample, an order paid with a gift card. Stock leaves the shelf and its cost is recorded, the invoice is
   `paid` at once, and the sales receipt brings no money to deposit or refund. A total below
   zero is still a `422`, and its message on `lines` now says so ("The invoice total can't
   be below zero. Use a credit memo for a net credit."). The check now counts tax, so a gift
-  card that covers the tax too is accepted. Bills, credit memos and other documents still
-  need a total above zero. See
+  card that covers the tax too is accepted, and a taxed coupon that takes an exempt sale below
+  zero is refused before anything is saved. So that nothing is given away by mistake, a line
+  with an `item_id` needs its price when the item has no default one: send
+  `"unit_price_cents": 0` to give it away. Bills, credit memos and other documents still need a
+  total above zero. See
   [An order that comes to 0.00](#an-order-that-comes-to-000).
 - **Tax codes need an agency (since 1.5.8).** Tax posts to the payable account of its code's tax
   agency. On a code with no agency it used to post to income on a sale, and to one of
@@ -3747,8 +3753,8 @@ received into, here Undeposited Funds. Your `metadata` is on both. Store both `i
 the receipt's for [the card payout](#the-card-payout).
 
 **The whole order at once:** leave `lines` out, and LineLedger gives back exactly what it
-recorded. Do that when the refund's `amount` is the order's `total`. Don't send an empty
-list, which is refused.
+recorded. Do that when the refund's `amount` is the order's `total` and no gift card paid for
+part of it. Don't send an empty list, which is refused.
 
 **A guest's order** needs one thing more. A credit memo is always somebody's, so make one
 customer for all guests, once, and keep its `id` with your other choices:
@@ -3803,7 +3809,8 @@ function lineledgerRefund(array $order, array $refund, array $map): array
     }
 
     // The whole order at once: no lines, so LineLedger gives back what it recorded.
-    if (lineledgerCents($refund['amount']) === lineledgerCents($order['total'])) {
+    // Not when a gift card paid part of it: that would give back the card's part too.
+    if (empty($order['gift_cards']) && lineledgerCents($refund['amount']) === lineledgerCents($order['total'])) {
         return $body;
     }
 
@@ -3831,15 +3838,17 @@ function lineledgerRefund(array $order, array $refund, array $map): array
 
 - **An amount with no lines.** In WooCommerce someone can type in an amount and pick no
   products. Then nobody can tell how much of it was tax, or what it was for. Ask a person,
-  unless it is the whole order.
+  unless it is the whole order and no gift card paid for part of it.
 - **Where the money came from.** Left alone, it leaves the account the sale was received
   into. If the shop paid it back some other way, such as cash for a card sale, name the
   account in `deposit_to_account_id`. `refunded_payment: false` is the hint: the gateway
   didn't send it.
 - **A gift card gets its money back separately.** WooCommerce refunds the card and the
   payment in two steps, and only the second is a refund here. Left without `lines`, a refund
-  takes back the whole sale and puts what the card paid back on the gift card account, so
-  send it that way only when the shop gave back both.
+  takes back the whole sale and puts what the card paid back on the gift card account, so the
+  function never sends it that way for an order with a gift card: it sends the lines, or stops
+  when they don't come to the amount. When the shop gave back both in full, leave `lines` out
+  yourself.
 - **Never more than was paid.** LineLedger adds up what each sale has given back
   (`refunded_cents`) and refuses more than is left with a `422` on `lines`.
 - **Sending it again** works [as for an order](#sending-it-again) for 24 hours. After that no
@@ -4227,6 +4236,8 @@ Common causes:
 - Invoice or sales receipt lines that come to less than zero, tax included (`lines`:
   `"The invoice total can't be below zero. Use a credit memo for a net credit."` or
   `"The sales receipt total can't be below zero."`). Exactly 0.00 is fine.
+- An invoice or sales receipt line with an `item_id` and no `unit_price_cents`, when the
+  item's default price is 0 (`lines.N.unit_price_cents`). Send `0` to give it away.
 - Credit memo lines that net to zero or less (`lines`: `"The credit memo total must
   be greater than zero."`), or a credit memo line with a quantity of zero
   (`lines.N.quantity`).

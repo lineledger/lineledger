@@ -263,6 +263,18 @@ it('gives back what the shop refunded, to the cent', function (array $order, arr
     ],
 ]);
 
+it('never gives back a gift card because the shop refunded the rest of the order', function () {
+    // 53.76, of which a gift card paid 15.00 and a card the 38.76 that is refunded.
+    $order = [...$this->order, 'total' => '38.76', 'gift_cards' => [['id' => 20, 'code' => 'GIFT', 'amount' => 15]]];
+    $mugs = ['name' => 'Mug', 'quantity' => -2, 'subtotal' => '-48.00', 'subtotal_tax' => '-5.76', 'total' => '-48.00', 'total_tax' => '-5.76', 'taxes' => [['id' => 3, 'total' => '-2.40'], ['id' => 4, 'total' => '-3.36']]];
+    $refund = ['id' => 70, 'date_created_gmt' => '2026-03-12T18:00:00', 'amount' => '38.76', 'line_items' => [], 'shipping_lines' => [], 'fee_lines' => []];
+
+    expect(fn () => lineledgerRefund($order, $refund, $this->guideMap))
+        ->toThrow(RuntimeException::class, 'Refund 70 is an amount with no lines.')
+        ->and(fn () => lineledgerRefund($order, [...$refund, 'line_items' => [$mugs]], $this->guideMap))
+        ->toThrow(RuntimeException::class, 'cents away from its total.');
+});
+
 it('stops at a refund that does not say what it was for', function () {
     $refund = ['id' => 70, 'date_created_gmt' => '2026-03-12T18:00:00', 'amount' => '5.00', 'line_items' => [], 'shipping_lines' => [], 'fee_lines' => []];
 

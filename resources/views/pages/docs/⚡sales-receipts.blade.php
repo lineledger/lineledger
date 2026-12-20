@@ -83,7 +83,7 @@ new #[Title('Documentation — Sales receipts')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('A sale that comes to 0.00') }}">
-            {{ __('You can post a sales receipt or an invoice for 0.00: a free sample, or a sale a discount covered in full. Goods you keep in stock still leave it, and their cost is recorded. The sales receipt puts nothing in the Deposit to account and has no money to refund; if the goods come back, void it. The invoice is Paid at once. When the customer pays with a gift card, enter the sale in full and add a line for the gift card with a negative price, no tax, and the liability account where you record what you owe on gift cards.') }}
+            {{ __('You can post a sales receipt or an invoice for 0.00: a free sample, or a sale covered in full by the discounts on its lines. Goods you keep in stock still leave it, and their cost is recorded. The sales receipt puts nothing in the Deposit to account and has no money to refund; if the goods come back, void it. The invoice is Paid at once. When the customer pays with a gift card, enter the sale in full and add a line for the gift card with a negative price, no tax, and the liability account where you record what you owe on gift cards.') }}
         </x-docs.callout>
 
         {{-- ─────────────── When posting is refused ─────────────── --}}
