@@ -13,6 +13,7 @@ use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Livewire\Concerns\ManagesLineContacts;
 use App\Livewire\Concerns\ManagesPayeeCombo;
+use App\Livewire\DocumentSave;
 use App\Models\Account;
 use App\Models\Attachment;
 use App\Models\Cheque;
@@ -36,7 +37,6 @@ use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -644,12 +644,11 @@ new #[Title('Cheque')] class extends Component
             return;
         }
 
-        $data = $this->validatedChequeData();
         $wasPosted = $this->cheque?->journal_entry_id !== null;
 
         try {
-            DB::transaction(function () use ($data, $poster, $wasPosted): void {
-                $this->cheque = app(SaveCheque::class)->handle($data, $this->cheque);
+            DocumentSave::whole($this, function () use ($poster, $wasPosted): void {
+                $this->cheque = app(SaveCheque::class)->handle($this->validatedChequeData(), $this->cheque);
 
                 $wasPosted ? $poster->repost($this->cheque) : $poster->post($this->cheque);
             });
@@ -743,8 +742,7 @@ new #[Title('Cheque')] class extends Component
 
     /**
      * Validate the form and shape it into the cents-based payload
-     * {@see SaveCheque} takes. Runs outside the save transaction so a
-     * validation failure never opens one.
+     * {@see SaveCheque} takes.
      *
      * $requireContacts gates the Accounts Receivable / Accounts Payable rule:
      * on at the post, off for a draft save.

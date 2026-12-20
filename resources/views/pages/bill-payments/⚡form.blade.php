@@ -9,6 +9,7 @@ use App\Livewire\Attributes\LockedRows;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
@@ -259,7 +260,7 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
         // Save and (re)post as ONE unit of work, as the API does: a repost the
         // poster refuses must roll the rewritten applications back too.
         try {
-            $payment = DB::transaction(function () use ($validated, $billType, $totalCents, $applications, $wasPosted, $poster): BillPayment {
+            $payment = DocumentSave::whole($this, function () use ($validated, $billType, $totalCents, $applications, $wasPosted, $poster): BillPayment {
                 $payment = app(SaveBillPayment::class)->handle([
                     'contact_id' => $validated['contact_id'],
                     'payment_type' => $billType->value,
@@ -278,19 +279,14 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
                 $wasPosted ? $poster->repost($payment) : $poster->post($payment);
 
                 return $payment;
-            });
+            }, $this->payment);
         } catch (PeriodLockedException $e) {
-            // The rolled-back save mutated the bound model in memory; put it back.
-            $this->payment?->refresh();
-
             if (! $this->offerPeriodLockOverride($e, 'save')) {
                 $this->addError('applyTable', $e->getMessage());
             }
 
             return;
         } catch (\RuntimeException $e) {
-            // The rolled-back save mutated the bound model in memory; put it back.
-            $this->payment?->refresh();
             $this->addError('applyTable', $e->getMessage());
 
             return;

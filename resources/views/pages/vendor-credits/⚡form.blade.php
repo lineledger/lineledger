@@ -8,6 +8,7 @@ use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Bill;
@@ -359,11 +360,10 @@ new #[Title('Vendor credit')] class extends NumberedDocumentForm
         $wasPosted = $this->vendorCredit?->journal_entry_id !== null;
 
         try {
-            // Inside the try: SaveVendorCredit refuses a rate it can't take
-            // and rolls the whole save back.
-            $this->persist();
-
-            $wasPosted ? $poster->repost($this->vendorCredit) : $poster->post($this->vendorCredit);
+            DocumentSave::andPost($this, $this->vendorCredit,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->vendorCredit) : $poster->post($this->vendorCredit),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postVendorCredit')) {
                 $this->addError('lines', $e->getMessage());

@@ -10,6 +10,7 @@ use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Livewire\Concerns\ManagesPayeeCombo;
+use App\Livewire\DocumentSave;
 use App\Models\Account;
 use App\Models\Attachment;
 use App\Models\Classification;
@@ -29,6 +30,7 @@ use App\Support\Tax\LineTaxOverrides;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -313,10 +315,11 @@ new #[Title('Expense')] class extends Component
             return;
         }
 
-        $this->persist();
-
         try {
-            $poster->post($this->expense);
+            DocumentSave::andPost($this, $this->expense,
+                save: fn () => $this->persist(),
+                post: fn () => $poster->post($this->expense),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postExpense')) {
                 $this->addError('lines', $e->getMessage());
@@ -414,11 +417,14 @@ new #[Title('Expense')] class extends Component
             ], $validated['lines']),
         ], $this->expense);
 
-        if ($this->newAttachments !== []) {
-            app(AttachmentService::class)->upload($this->expense, $this->newAttachments, Auth::id());
-            $this->newAttachments = [];
-            unset($this->attachments);
-        }
+        // Not before the save is committed.
+        DB::afterCommit(function (): void {
+            if ($this->newAttachments !== []) {
+                app(AttachmentService::class)->upload($this->expense, $this->newAttachments, Auth::id());
+                $this->newAttachments = [];
+                unset($this->attachments);
+            }
+        });
     }
 
     /**

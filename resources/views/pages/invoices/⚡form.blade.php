@@ -15,6 +15,7 @@ use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
@@ -42,6 +43,7 @@ use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use App\Support\Access\RecordRedirect;
@@ -116,6 +118,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
     /**
      * @var array<int, array{
      *     item_id: ?int,
+     *     sales_order_line_id?: ?int,
      *     account_id: ?int,
      *     description: string,
      *     service_date: string,
@@ -195,6 +198,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
 
             $this->lines = $invoice->lines->map(fn ($l) => [
                 'item_id' => $l->item_id,
+                // Not shown: the sales order line this line invoices.
+                'sales_order_line_id' => $l->sales_order_line_id,
                 'account_id' => $l->account_id,
                 'description' => $l->description ?? '',
                 'service_date' => $l->service_date?->toDateString() ?? '',
@@ -750,11 +755,10 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
         $wasPosted = $this->invoice?->journal_entry_id !== null;
 
         try {
-            // Inside the try: SaveInvoice refuses an edit that would drop a paid
-            // invoice below its receipts, and rolls the whole save back.
-            $this->persist();
-
-            $wasPosted ? $poster->repost($this->invoice) : $poster->post($this->invoice);
+            DocumentSave::andPost($this, $this->invoice,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->invoice) : $poster->post($this->invoice),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postInvoice')) {
                 $this->addError('lines', $e->getMessage());
@@ -814,9 +818,9 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
         }
 
         if (! $accountColumnVisible && collect($this->lines)->contains(fn (array $l): bool => empty($l['account_id']) && ($l['line_type'] ?? 'standard') !== 'subtotal')) {
-            $this->addError('lines', __('Set a default sales account in invoice settings, or show the Account column to code each line.'));
-
-            return;
+            throw ValidationException::withMessages([
+                'lines' => __('Set a default sales account in invoice settings, or show the Account column to code each line.'),
+            ]);
         }
 
         // Membership-level picks carry a "level:{id}" sentinel in item_id purely to
@@ -848,6 +852,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             'prices_include_tax' => ['boolean'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
+            // SaveInvoice takes only a line of the order this invoice was made from.
+            'lines.*.sales_order_line_id' => ['nullable', 'integer'],
             'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string', 'max:8000'],
             'lines.*.service_date' => ['nullable', 'date'],
@@ -890,6 +896,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn (array $line, int $position): array => [
                 'item_id' => $line['item_id'] ?? null,
+                'sales_order_line_id' => $line['sales_order_line_id'] ?? null,
                 'account_id' => $line['account_id'] ?? null,
                 'description' => $line['description'] ?? '',
                 'service_date' => ($line['service_date'] ?? '') ?: null,

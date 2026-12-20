@@ -10,6 +10,7 @@ use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Attachment;
@@ -35,6 +36,7 @@ use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -142,6 +144,8 @@ new #[Title('Bill')] class extends NumberedDocumentForm
 
             $this->lines = $bill->lines->map(fn ($l) => [
                 'item_id' => $l->item_id,
+                // Not shown: the purchase order line this line bills.
+                'purchase_order_line_id' => $l->purchase_order_line_id,
                 'account_id' => $l->account_id,
                 'description' => $l->description ?? '',
                 'quantity' => Quantity::format($l->quantity),
@@ -487,11 +491,10 @@ new #[Title('Bill')] class extends NumberedDocumentForm
         $wasPosted = $this->bill?->journal_entry_id !== null;
 
         try {
-            // Inside the try: SaveBill refuses a new rate on a bill that
-            // payments clear at its rate, and rolls the whole save back.
-            $this->persist();
-
-            $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill);
+            DocumentSave::andPost($this, $this->bill,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postBill')) {
                 $this->addError('lines', $e->getMessage());
@@ -597,6 +600,8 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             'memo' => ['nullable', 'string'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
+            // SaveBill takes only a line of the order this bill was made from.
+            'lines.*.purchase_order_line_id' => ['nullable', 'integer'],
             'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
             'lines.*.quantity' => ['required', 'numeric', 'min:0'],
@@ -625,6 +630,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn ($line) => [
                 'item_id' => $line['item_id'] ?? null,
+                'purchase_order_line_id' => $line['purchase_order_line_id'] ?? null,
                 'account_id' => $line['account_id'],
                 'description' => $line['description'] ?? '',
                 'quantity' => $line['quantity'],
@@ -639,11 +645,14 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             ], $validated['lines']),
         ], $this->bill);
 
-        if ($this->newAttachments !== []) {
-            app(AttachmentService::class)->upload($this->bill, $this->newAttachments, Auth::id());
-            $this->newAttachments = [];
-            unset($this->attachments);
-        }
+        // Not before the save is committed: a refused repost must leave no file.
+        DB::afterCommit(function (): void {
+            if ($this->newAttachments !== []) {
+                app(AttachmentService::class)->upload($this->bill, $this->newAttachments, Auth::id());
+                $this->newAttachments = [];
+                unset($this->attachments);
+            }
+        });
     }
 
     /**

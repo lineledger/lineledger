@@ -334,6 +334,14 @@ The spec also got stricter and more complete. Everything that changed:
   memos and sales orders: a quantity × unit price above 9,999,999,999.99; a line
   discount, markup or invoice discount that comes to more than 21,474,836.47; and an
   `fx_rate` that gives the document no home value. Each names the field.
+- **Invoices and bills made from an order keep their links.** Updating an invoice made by
+  `POST /sales-orders/{id}/fulfill`, or a bill made from a purchase order in the web app,
+  used to rewrite its lines without their link to the order's lines, so the order showed
+  those quantities as not yet invoiced or billed. The links are now kept. See
+  [What a sales line carries](#what-a-sales-line-carries).
+- **A paid bill can't go below its payments.** Updating a bill to a total below what its
+  payments have applied is a `422`, as it already was for an invoice. Reduce the amount
+  applied on the bill payment first.
 - **Lines keep the order you send them.** On an invoice, bill, credit memo, sales
   order or deposit, a line that left out the first optional field (`description`,
   on the documents with priced lines) was saved after the lines that sent it. With a
@@ -1809,8 +1817,7 @@ and `POST /invoices/{id}/refund`, which return a refund receipt,
 `POST /sales-receipts/{id}/refund`, which returns a credit memo and a refund receipt and
 puts the map on **both**, and `POST /sales-orders/{id}/fulfill`, which returns an invoice.
 The map goes on what comes back, not on the record in the path. Send it then: a refund
-receipt can't be updated afterwards, and updating an invoice made from a sales order
-reopens the order.
+receipt can't be updated afterwards.
 Other actions (`post`, `void` and so on) create nothing and ignore it.
 
 Every response that carries the record has it: a create, an update, a read, a list, an
@@ -2304,14 +2311,18 @@ on every read and accepted on create and update, so a document you read and send
 back with its lines unchanged stays exactly as it was. Leave one out of an update
 and it is cleared, like any other optional field.
 
-> **One exception: an invoice that came from a sales order** (`sales_order_id` is
-> set). Each of its lines is tied to the order line it invoices. The API neither
-> returns nor accepts that tie, and any update of the invoice rewrites its lines
-> without it: the order then shows those quantities as not yet invoiced and can be
-> fulfilled a second time. **Don't update the lines of an invoice made by
-> `POST /sales-orders/{id}/fulfill`.** Post it as it is, or delete it (void it, once
-> posted) and fulfil the order again. (Editing such an invoice in the web app does
-> the same.)
+> **An invoice that came from a sales order** (`sales_order_id` is set). Each of its
+> lines is tied to the order line it invoices, which is how the order knows what is
+> left to invoice. The API neither returns nor accepts that tie; an update keeps it.
+> Each line takes the tie of the line it replaces, the closest match first: the same
+> `item_id`, `description`, `quantity` and `unit_price_cents`, then fewer of these, down
+> to the same `item_id` alone (or, on a line without an item, the same place and
+> account). So lines can be sent in any order. Split a line, say 10 into 6 and 4, and
+> every piece is tied to the same order line, as long as the pieces come to no more than
+> the line had; a piece that goes past that is taken as new and isn't tied. Two lines
+> merged into one keep the tie of only one of them, so the other's quantity is on order
+> again. So is a line you drop, or that now sells another item. A bill made from a
+> purchase order works the same way.
 
 | Field | On | Meaning |
 |---|---|---|

@@ -7,15 +7,13 @@ use App\Enums\ItemType;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
-use App\Exceptions\Posting\ReceiptOnDepositException;
-use App\Exceptions\Posting\SalesReceiptRefundedException;
-use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Enums\SalesDocumentKind;
 use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Company;
@@ -389,27 +387,16 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
     {
         $wasPosted = $this->receipt?->journal_entry_id !== null;
 
-        try {
-            // SaveSalesReceipt refuses a new rate while a deposit holds the
-            // receipt; the form shows that rate read-only, so this is a race.
-            if (! $this->persist()) {
-                return;
-            }
-        } catch (ReceiptOnDepositException|SalesReceiptRefundedException|TaxCodeWithoutAgencyException $e) {
-            // A new total, or another account, for a receipt a deposit holds;
-            // a total below what has been refunded from it; or tax on a code
-            // with no agency to post it to.
-            $this->addError('lines', $e->getMessage());
-
-            return;
-        } catch (PostingValidationException $e) {
-            $this->addError('fx_rate', $e->getMessage());
-
-            return;
-        }
+        $saved = false;
 
         try {
-            $wasPosted ? $poster->repost($this->receipt) : $poster->post($this->receipt);
+            DocumentSave::andPost($this, $this->receipt,
+                save: function () use (&$saved): void {
+                    $this->persist();
+                    $saved = true;
+                },
+                post: fn () => $wasPosted ? $poster->repost($this->receipt) : $poster->post($this->receipt),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'post')) {
                 $this->addError('lines', $e->getMessage());
@@ -417,7 +404,10 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
 
             return;
         } catch (RuntimeException $e) {
-            $this->addError('lines', $e->getMessage());
+            // The one thing SaveSalesReceipt refuses with the plain exception is
+            // a new rate while a deposit holds the receipt (the form shows that
+            // rate read-only, so this is a race).
+            $this->addError(! $saved && $e::class === PostingValidationException::class ? 'fx_rate' : 'lines', $e->getMessage());
 
             return;
         }
@@ -426,7 +416,7 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
         $this->redirectRoute('sales-receipts.show', ['company' => $this->company->slug, 'receipt' => $this->receipt->id], navigate: true);
     }
 
-    protected function persist(): bool
+    protected function persist(): void
     {
         $companyId = $this->company->id;
 
@@ -507,8 +497,6 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
                 'fund_id' => $line['fund_id'] ?? null,
             ], $lines, array_keys($lines)),
         ], $this->receipt);
-
-        return true;
     }
 
     #[Computed]

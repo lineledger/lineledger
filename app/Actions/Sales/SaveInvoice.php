@@ -13,6 +13,7 @@ use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\OrderLineLinks;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -51,6 +52,9 @@ use Illuminate\Support\Facades\DB;
  *     tax_override_cents: ?int, secondary_tax_code_id: ?int,
  *     secondary_tax_override_cents: ?int, class_id: ?int, location_id: ?int
  *   }>
+ *
+ * sales_order_line_id is the order line this line invoices. On an update it can be
+ * left out: the line keeps the link of the one it replaces ({@see OrderLineLinks}).
  *
  * line_discount_pct wins over line_discount_cents; the amount alone is a fixed
  * amount off the line. tax_override_cents / secondary_tax_override_cents, when
@@ -136,13 +140,15 @@ final class SaveInvoice
                 ]);
             }
 
+            $lines = OrderLineLinks::forInvoice($invoice, $data['lines']);
+
             $invoice->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $invoice->wasRecentlyCreated) {
                 $invoice->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::Invoice, true, ['sales_order_line_id'], $pricesIncludeTax) as $row) {
+            foreach ($this->lineBuilder->build($lines, SalesDocumentKind::Invoice, true, ['sales_order_line_id'], $pricesIncludeTax) as $row) {
                 $invoice->lines()->create($row);
             }
 

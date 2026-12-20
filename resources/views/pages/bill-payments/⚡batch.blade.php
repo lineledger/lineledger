@@ -6,6 +6,7 @@ use App\Enums\BillStatus;
 use App\Enums\BillType;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\LockedRows;
+use App\Livewire\DocumentSave;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
@@ -13,7 +14,6 @@ use App\Models\PaymentMethod;
 use App\Services\Posting\BillPaymentPoster;
 use App\Support\Money;
 use Flux\Flux;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -161,7 +161,7 @@ new #[Title('Pay bills')] class extends Component
         $count = 0;
 
         try {
-            DB::transaction(function () use ($validated, $byVendor, $poster, &$count) {
+            DocumentSave::whole($this, function () use ($validated, $byVendor, $poster, &$count) {
                 foreach ($byVendor as $contactId => $applications) {
                     $total = array_sum(array_column($applications, 'amount_cents'));
 

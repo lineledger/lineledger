@@ -230,7 +230,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
             <li>{{ __('Open the Time entries page. It has no sidebar entry: add /time-entries after your organization’s address (for Demo Company Inc., /demo/time-entries).') }}</li>
             <li>{{ __('Select Log time, pick the Employee, the Date, the Hours, and the Pay type, and add a Description or a Class / project if you use them. Turn on Billable to a customer and pick the Customer, a Service item, and a Rate / hour to bill the hours on later.') }}</li>
             <li>{{ __('Entries an employee logs from the portal’s My time page arrive as Pending. Approve or reject each one from its row, or tick several and select Approve selected. Filter the list by status, employee, customer, or pay type.') }}</li>
-            <li>{{ __('Approved, unpaid entries wait for the next pay run covering their dates, where Pull hours from time entries brings them in. An entry shows Paid once a pay run has picked it up and Billed once it is on an invoice; neither can be edited or counted again. With a customer filter set, Create invoice turns that customer’s approved billable time into a draft invoice.') }}</li>
+            <li>{{ __('Approved, unpaid entries wait for the next pay run covering their dates, where Pull hours from time entries brings them in. An entry shows Paid once a pay run has picked it up and Billed once it is on an invoice; neither can be edited or counted again. With a customer filter set, Create invoice turns that customer’s approved billable time into a draft invoice. Void or delete that invoice and its hours can be billed again.') }}</li>
         </ol>
 
         <x-docs.figure

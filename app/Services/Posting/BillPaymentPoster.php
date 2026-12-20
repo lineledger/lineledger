@@ -17,6 +17,7 @@ use App\Models\BillPayment;
 use App\Models\BillPaymentApplication;
 use App\Models\Contact;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Scopes\CompanyScope;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
@@ -419,6 +420,53 @@ class BillPaymentPoster
             ->join('bill_payments as p', 'p.id', '=', 'a.bill_payment_id')
             ->where('p.status', BillPaymentStatus::Posted->value)
             ->whereNull('p.deleted_at');
+    }
+
+    /**
+     * Refuse a bill total below what its payments already apply, as
+     * {@see ReceiptPoster::ensureTotalCoversApplications()} does for an invoice:
+     * by SaveBill before anything is written, and by BillPoster::repost() for
+     * callers that skip the Action. A bill an older version let below its
+     * payments can still be edited, as long as it goes no lower than it is
+     * posted at.
+     */
+    public function ensureTotalCoversApplications(Bill $bill): void
+    {
+        $total = (int) $bill->total_cents;
+        $applied = (int) $this->liveApplications()->where('a.bill_id', $bill->id)->sum('a.amount_cents');
+
+        // A total of zero or less with nothing applied is not about payments:
+        // BillPoster::repost() says what is wrong with it.
+        if ($applied <= 0 || $total >= $applied) {
+            return;
+        }
+
+        $posted = $this->postedTotalCents($bill);
+
+        if ($posted > 0 && $total >= $posted) {
+            return;
+        }
+
+        throw new PostingValidationException(__(
+            'Payments have already applied :amount to this bill, so its total can\'t go below that. Reduce the amount applied on the payment first, or enter a vendor credit for the difference.',
+            ['amount' => Money::fromCents($applied)->toDecimalString()],
+        ));
+    }
+
+    /**
+     * The total a bill's journal entry still carries, in the bill's currency: what
+     * it credits to the account the bill is owed on. 0 when it has no such line.
+     * The contact doesn't tell that line apart: an imported entry has the vendor
+     * on every line.
+     */
+    private function postedTotalCents(Bill $bill): int
+    {
+        return (int) JournalLine::query()
+            ->where('journal_entry_id', $bill->journal_entry_id)
+            ->whereHas('account', fn ($account) => $bill->getAttribute('bill_type') === BillType::Reimbursement
+                ? $account->employeeReimbursementsPayable()
+                : $account->where('subtype', AccountSubtype::AccountsPayable->value))
+            ->sum($bill->isForeignCurrency() ? 'foreign_credit_cents' : 'credit_cents');
     }
 
     /**

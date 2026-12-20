@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Sales\SaveInvoice;
 use App\Enums\AccountSubtype;
 use App\Enums\BillStatus;
 use App\Enums\BillType;
@@ -17,6 +18,7 @@ use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\InvoicePoster;
 use App\Services\Posting\ReceiptPoster;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -336,4 +338,16 @@ it('reposts a bill payment and bills are recomputed from the live application le
 
     $totals = ledgerTotals($this->company);
     expect($totals['dr'])->toBe($totals['cr']);
+});
+
+it('says what is wrong with an unpaid invoice that comes to less than zero', function () {
+    actAsCompanyOwner($this->company);
+    $income = Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->firstOrFail();
+    $customer = Contact::create(['display_name' => 'Unpaid', 'is_customer' => true]);
+    $data = fn (int $cents): array => ['contact_id' => $customer->id, 'invoice_date' => now()->toDateString(), 'lines' => [['account_id' => $income->id, 'description' => 'x', 'quantity' => '1', 'unit_price_cents' => $cents]]];
+    $invoice = app(SaveInvoice::class)->handle($data(5000));
+    app(InvoicePoster::class)->post($invoice);
+
+    expect(fn () => DB::transaction(fn () => app(InvoicePoster::class)->repost(app(SaveInvoice::class)->handle($data(-500), $invoice->fresh()))))
+        ->toThrow(PostingValidationException::class, 'Invoice has no lines or zero total');
 });
