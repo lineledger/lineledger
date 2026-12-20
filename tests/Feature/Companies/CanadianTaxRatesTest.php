@@ -76,6 +76,19 @@ it('collects every HST code on the GST/HST agency', function () {
         ->and($hst->pluck('agency.payable_account_id')->unique()->all())->toBe([$gstPayable->id]);
 });
 
+it('names each HST code after its own province', function () {
+    $company = Company::factory()->forCountry(Country::Canada, 'NB')->create();
+    $provinces = Country::Canada->regions();
+
+    $hst = TaxCode::withoutGlobalScopes()->where('company_id', $company->id)->where('code', 'like', 'HST-%')->pluck('name', 'code');
+
+    expect($hst->keys()->all())->toEqualCanonicalizing(['HST-ON', 'HST-NS', 'HST-NB', 'HST-NL', 'HST-PE']);
+
+    foreach ($hst as $code => $name) {
+        expect($name)->toStartWith('HST '.$provinces[substr($code, 4)].' (');
+    }
+});
+
 it('charges 140.00 HST on a 1,000.00 sale in Nova Scotia', function () {
     $company = Company::factory()->forCountry(Country::Canada, 'NS')->create();
 

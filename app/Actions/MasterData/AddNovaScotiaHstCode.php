@@ -21,16 +21,25 @@ final class AddNovaScotiaHstCode
 
     private const BASIS_POINTS = 1400.0;
 
+    /** HST is still 15% here. Until 1.6.0 these had only the Nova Scotia code for it. */
+    private const STILL_AT_OLD_RATE = ['NB', 'NL', 'PE'];
+
+    /** Those provinces in a code's name: English or French, in full or as initials. */
+    private const NAMES_STILL_AT_OLD_RATE = '/(?i:new brunswick|nouveau[ -]brunswick|newfoundland|labrador|terre[ -]neuve|prince edward|prince[ -][ée]douard)'
+        .'|(?<!\pL)(?:NB|NL|PEI?|N\.[ -]?B\.|(?:T\.[ -]?)?N\.[ -]?L\.|P\.[ -]?E\.[ -]?I\.|[IÎ]\.[ -]?P\.[ -]?[EÉ]\.)(?!\pL)/u';
+
     public function __construct(private readonly SaveTaxCode $saveTaxCode) {}
 
     /**
      * The organization's active Nova Scotia code still at 15%, or null when it
      * has none or already has a 14% code. No other Canadian rate is 14%, so any
-     * code at that rate counts, whatever it is called.
+     * code at that rate counts, whatever it is called. Null too where 15% is
+     * still right: in the other Atlantic provinces, or when the code was renamed
+     * for one of them.
      */
     public function outdatedCode(Company $company): ?TaxCode
     {
-        if ($company->jurisdiction !== Country::Canada) {
+        if ($company->jurisdiction !== Country::Canada || in_array($company->address_region, self::STILL_AT_OLD_RATE, true)) {
             return null;
         }
 
@@ -42,7 +51,8 @@ final class AddNovaScotiaHstCode
 
         return $codes->first(fn (TaxCode $code): bool => $code->is_active
             && (float) $code->rate_basis_points === self::OLD_BASIS_POINTS
-            && ($code->code === 'HST-NS' || preg_match('/nova scotia|nouvelle-[ée]cosse/iu', $code->name) === 1));
+            && ($code->code === 'HST-NS' || preg_match('/nova scotia|nouvelle-[ée]cosse/iu', $code->name) === 1)
+            && preg_match(self::NAMES_STILL_AT_OLD_RATE, $code->name) !== 1);
     }
 
     /**
