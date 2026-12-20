@@ -1939,7 +1939,9 @@ of the fiscal year that contains `end`.
 
 Each report runs the same calculation as the MCP tool of the same name; the agings
 use the same buckets as the web A/R and A/P aging reports (current, 1–30, 31–60,
-61–90 and over 90 days past due). The general ledger keeps its running balance right
+61–90 and over 90 days past due). With an `as_of` in the past, an aging shows what was
+owed that day: an invoice or bill paid since then is still there, aged by its due date.
+The general ledger keeps its running balance right
 across pages, and shows a payroll line's memo as `Payroll` unless the key's creator
 may open pay runs. `/invoice-lines` totals every match per currency in
 `meta.totals`, not just the page.

@@ -6,13 +6,12 @@ use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Enums\AccountSubtype;
 use App\Enums\Activity;
-use App\Enums\BillStatus;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
-use App\Models\Bill;
 use App\Models\Company;
 use App\Services\Posting\BillReconciler;
+use App\Services\Reporting\OpenDocumentHistory;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\XlsxExporter;
 use Carbon\CarbonImmutable;
@@ -72,8 +71,9 @@ new #[Title('Open Bills')] class extends Component
     }
 
     /**
-     * Every posted/partial vendor bill dated on or before the as-of date that still has a
-     * balance owing — the documents behind the company's outstanding AP.
+     * Every vendor bill dated on or before the as-of date that still had a balance owing
+     * at the end of it, with the amount paid by then — the documents behind the company's
+     * outstanding AP.
      *
      * Credit rows net each vendor down to their true GL AP balance (the figure AP Aging
      * reports), surfacing vendor credits AND unapplied bill payments as a single negative
@@ -86,20 +86,12 @@ new #[Title('Open Bills')] class extends Component
     {
         $asOf = CarbonImmutable::parse($this->asOf);
 
-        $bills = Bill::query()
-            ->vendor()
-            ->with('contact')
-            ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
-            ->where('bill_date', '<=', $asOf)
-            ->whereRaw('total_cents - amount_paid_cents - reconciled_cents > 0')
-            ->get();
+        $open = app(OpenDocumentHistory::class)->open($this->company, 'ap', $asOf, fn ($query) => $query->with('contact'));
 
         $rows = [];
         $totals = ['total' => 0, 'paid' => 0, 'balance' => 0, 'count' => 0, 'gross_balance' => 0, 'credits' => 0];
 
-        foreach ($bills as $bill) {
-            $balance = $bill->balanceCents();
-
+        foreach ($open as ['document' => $bill, 'paid' => $paid, 'balance' => $balance]) {
             $dueDate = $bill->due_date ? CarbonImmutable::parse($bill->due_date) : null;
             $daysOverdue = $dueDate ? (int) $dueDate->diffInDays($asOf, false) : 0;
 
@@ -113,12 +105,12 @@ new #[Title('Open Bills')] class extends Component
                 'due_date' => $dueDate?->toDateString(),
                 'days_overdue' => max(0, $daysOverdue),
                 'total' => (int) $bill->total_cents,
-                'paid' => (int) $bill->amount_paid_cents,
+                'paid' => $paid,
                 'balance' => $balance,
             ];
 
             $totals['total'] += (int) $bill->total_cents;
-            $totals['paid'] += (int) $bill->amount_paid_cents;
+            $totals['paid'] += $paid;
             $totals['balance'] += $balance;
             $totals['gross_balance'] += $balance;
             $totals['count']++;

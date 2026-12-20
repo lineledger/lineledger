@@ -6,13 +6,12 @@ use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Enums\AccountSubtype;
 use App\Enums\Activity;
-use App\Enums\InvoiceStatus;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Company;
-use App\Models\Invoice;
 use App\Services\Posting\InvoiceReconciler;
+use App\Services\Reporting\OpenDocumentHistory;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\XlsxExporter;
 use Carbon\CarbonImmutable;
@@ -72,8 +71,9 @@ new #[Title('Open Invoices')] class extends Component
     }
 
     /**
-     * Every posted/partial invoice dated on or before the as-of date that still has a
-     * balance owing — the documents behind the dashboard's "open invoices" count.
+     * Every invoice dated on or before the as-of date that still had a balance owing at
+     * the end of it, with the amount paid by then — for today, the documents behind the
+     * dashboard's "open invoices" count.
      *
      * Credit rows (posted credit memos not yet refunded) carry a negative total/balance
      * so they net the customer's open balance, mirroring QuickBooks' Open Invoices report.
@@ -86,19 +86,12 @@ new #[Title('Open Invoices')] class extends Component
     {
         $asOf = CarbonImmutable::parse($this->asOf);
 
-        $invoices = Invoice::query()
-            ->with('contact')
-            ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
-            ->where('invoice_date', '<=', $asOf)
-            ->whereRaw('total_cents - amount_paid_cents - reconciled_cents > 0')
-            ->get();
+        $open = app(OpenDocumentHistory::class)->open($this->company, 'ar', $asOf, fn ($query) => $query->with('contact'));
 
         $rows = [];
         $totals = ['total' => 0, 'paid' => 0, 'balance' => 0, 'count' => 0, 'gross_balance' => 0, 'credits' => 0];
 
-        foreach ($invoices as $inv) {
-            $balance = $inv->balanceCents();
-
+        foreach ($open as ['document' => $inv, 'paid' => $paid, 'balance' => $balance]) {
             $dueDate = $inv->due_date ? CarbonImmutable::parse($inv->due_date) : null;
             $daysOverdue = $dueDate ? (int) $dueDate->diffInDays($asOf, false) : 0;
 
@@ -112,12 +105,12 @@ new #[Title('Open Invoices')] class extends Component
                 'due_date' => $dueDate?->toDateString(),
                 'days_overdue' => max(0, $daysOverdue),
                 'total' => (int) $inv->total_cents,
-                'paid' => (int) $inv->amount_paid_cents,
+                'paid' => $paid,
                 'balance' => $balance,
             ];
 
             $totals['total'] += (int) $inv->total_cents;
-            $totals['paid'] += (int) $inv->amount_paid_cents;
+            $totals['paid'] += $paid;
             $totals['balance'] += $balance;
             $totals['gross_balance'] += $balance;
             $totals['count']++;
