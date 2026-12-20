@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Enums\SalesDocumentKind;
 use App\Models\Company;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -91,9 +92,12 @@ class UpdateInvoiceRequest extends FormRequest
                     );
                 }
             },
-            fn (Validator $validator) => InvoiceLineRules::validatePositiveTotal(
+            fn (Validator $validator) => InvoiceLineRules::validateTotalNotBelowZero(
                 $validator,
                 (array) $this->input('lines', []),
+                SalesDocumentKind::Invoice,
+                (bool) ($this->input('prices_include_tax') ?? $this->route('invoice')?->prices_include_tax),
+                'The invoice total can\'t be below zero. Use a credit memo for a net credit.',
             ),
         ];
     }

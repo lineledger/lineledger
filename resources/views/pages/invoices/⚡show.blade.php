@@ -120,7 +120,7 @@ new #[Title('Invoice')] class extends Component {
         $settings = $company->invoiceSettingsOrNew();
         $this->sendToEmail = (string) ($this->invoice->contact->email ?? '');
         $this->sendCcSelf = (bool) $settings->email_cc_self;
-        $this->sendMessage = $company->invoiceEmailMessageFor($this->invoice->contact);
+        $this->sendMessage = $company->invoiceEmailMessageFor($this->invoice->contact, nothingToPay: (int) $this->invoice->total_cents === 0);
 
         $this->loadMilestones();
     }

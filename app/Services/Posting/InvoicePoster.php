@@ -9,7 +9,6 @@ use App\Enums\ReceiptStatus;
 use App\Exceptions\Inventory\InsufficientStockException;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PeriodLockedException;
-use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\Company;
@@ -36,10 +35,13 @@ use RuntimeException;
  *   DR  Accounts Receivable                total
  *   CR    Income (per-account, grouped)    line_subtotal
  *   CR    Tax Payable (per-agency, grouped) line_tax
+ *
+ * An invoice that comes to 0.00 posts too ({@see Concerns\PostsNothingOwed}).
  */
 class InvoicePoster
 {
     use Concerns\PlugsForeignRounding;
+    use Concerns\PostsNothingOwed;
     use Concerns\SplitsLineTax;
 
     public function __construct(
@@ -79,9 +81,7 @@ class InvoicePoster
 
             $invoice->recalculateTotals();
 
-            if ($invoice->lines->isEmpty() || $invoice->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Invoice has no lines or zero total; cannot post.');
-            }
+            $this->ensureSomethingSold($invoice);
 
             $this->preflightStockCheck($invoice);
 
@@ -96,12 +96,14 @@ class InvoicePoster
             $order = $this->writeArAndRevenueLines($invoice, $entry, 0);
 
             $order = $this->writeCogsAndIssues($invoice, $entry, $order);
+            $this->dropZeroLines($invoice, $entry);
 
             $entry->refresh();
             $this->journalPoster->post($entry);
 
             $invoice->forceFill([
-                'status' => InvoiceStatus::Posted,
+                // An invoice for 0.00 owes nothing, so it is paid at once.
+                'status' => (int) $invoice->total_cents === 0 ? InvoiceStatus::Paid : InvoiceStatus::Posted,
                 'posted_at' => now(),
                 'posted_by_user_id' => Auth::id(),
                 'journal_entry_id' => $entry->id,
@@ -192,9 +194,7 @@ class InvoicePoster
 
             $invoice->recalculateTotals();
 
-            if ($invoice->lines->isEmpty() || $invoice->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Invoice has no lines or zero total; cannot repost.');
-            }
+            $this->ensureSomethingSold($invoice);
 
             $this->receipts->ensureTotalCoversApplications($invoice);
 
@@ -225,6 +225,7 @@ class InvoicePoster
             $order = $this->writeArAndRevenueLines($invoice, $entry, 0);
 
             $order = $this->writeCogsAndIssues($invoice, $entry, $order);
+            $this->dropZeroLines($invoice, $entry);
 
             $entry->refresh();
 
@@ -489,7 +490,8 @@ class InvoicePoster
 
     protected function recomputeStatus(Invoice $invoice): void
     {
-        if ($invoice->balanceCents() <= 0 && $invoice->settledCents() > 0) {
+        // With nothing settled only a total of 0.00 leaves no balance: paid too.
+        if ($invoice->balanceCents() <= 0) {
             $invoice->status = InvoiceStatus::Paid;
         } elseif ($invoice->settledCents() > 0) {
             $invoice->status = InvoiceStatus::Partial;

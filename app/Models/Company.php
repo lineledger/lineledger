@@ -415,15 +415,18 @@ class Company extends Model
      * The message an invoice email to this customer starts from: the customer's
      * own, else the organization's, else the built-in text in the language the
      * rest of the email is written in. A typed message is never translated.
+     * The built-in text doesn't ask for payment of an invoice for 0.00.
      */
-    public function invoiceEmailMessageFor(?Contact $contact): string
+    public function invoiceEmailMessageFor(?Contact $contact, bool $nothingToPay = false): string
     {
         return $this->firstEmailMessage(
             $contact,
             [$contact?->invoice_email_message, $this->invoiceSettingsOrNew()->email_default_message],
-            fn (): string => $this->invoiceSettingsOrNew()->email_include_link
-                ? __('Please find your invoice attached. You can view and pay it online using the button below.')
-                : __('Please find your invoice attached.'),
+            fn (): string => match (true) {
+                ! $this->invoiceSettingsOrNew()->email_include_link => __('Please find your invoice attached.'),
+                $nothingToPay => __('Please find your invoice attached. You can view it online using the button below.'),
+                default => __('Please find your invoice attached. You can view and pay it online using the button below.'),
+            },
         );
     }
 

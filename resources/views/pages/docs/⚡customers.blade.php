@@ -141,6 +141,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('What posting does to your books') }}">
             {{ __('Posting an invoice debits Accounts Receivable for the total and credits your revenue accounts, with any sales tax broken out to its own account. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold — so your profit is recorded the moment you sell.') }}
+            {{ __('An invoice can also come to 0.00, for a free sample or work done for nothing. It is Paid at once, so it never shows as owing, and any stock on it still goes out at its cost.') }}
         </x-docs.callout>
 
         <p><strong>{{ __('To send or print an invoice:') }}</strong></p>

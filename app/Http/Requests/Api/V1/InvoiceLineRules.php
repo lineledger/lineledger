@@ -2,24 +2,31 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Actions\Sales\SalesLineBuilder;
 use App\Enums\DocumentLineType;
+use App\Enums\SalesDocumentKind;
 use App\Models\Item;
 use App\Services\Posting\TaxCalculator;
 use App\Support\Sales\DocumentLineSequence;
 use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Validation\ValidationException;
 
 /**
- * Shared cross-line validation for invoice lines. A line's unit price may be
- * negative (a discount or credit against the invoice), but the lines as a whole
- * must still net to a positive total — a net credit is a credit memo, and the
- * poster's "zero total" exception would mislead an integrator who sent one.
+ * Shared cross-line validation for invoice and sales receipt lines. A line's
+ * unit price may be negative (a discount, a credit or a gift card), and the
+ * lines as a whole may come to 0.00, but not to less: a net credit is a credit
+ * memo.
  */
 final class InvoiceLineRules
 {
     /**
-     * @param  array<int, array<string, mixed>>  $lines
+     * Refuse lines that come to less than zero with their tax. A gift card
+     * taken off after tax leaves the lines below zero before it, so there the
+     * tax is worked out, as the Action will; otherwise it isn't needed.
+     *
+     * @param  array<int, mixed>  $lines
      */
-    public static function validatePositiveTotal(Validator $validator, array $lines): void
+    public static function validateTotalNotBelowZero(Validator $validator, array $lines, SalesDocumentKind $kind, bool $pricesIncludeTax, string $message): void
     {
         // A malformed line already has a precise field error; don't stack a
         // misleading total error on top of it.
@@ -27,11 +34,20 @@ final class InvoiceLineRules
             return;
         }
 
-        if (self::subtotalCents($lines, withMarkup: true) <= 0) {
-            $validator->errors()->add(
-                'lines',
-                'The invoice total must be greater than zero. Use a credit memo for a net credit.',
-            );
+        $withMarkup = $kind === SalesDocumentKind::Invoice;
+
+        if (self::subtotalCents($lines, $withMarkup) > 0) {
+            return;
+        }
+
+        try {
+            $rows = app(SalesLineBuilder::class)->build($lines, $kind, $withMarkup, pricesIncludeTax: $pricesIncludeTax);
+        } catch (ValidationException) {
+            return; // The Action refuses the same line, naming the field.
+        }
+
+        if ((int) array_sum(array_column($rows, 'line_total_cents')) < 0) {
+            $validator->errors()->add('lines', $message);
         }
     }
 

@@ -7,7 +7,6 @@ use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Inventory\InsufficientStockException;
 use App\Exceptions\Posting\AlreadyPostedException;
 use App\Exceptions\Posting\PeriodLockedException;
-use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
 use App\Models\JournalEntry;
@@ -37,10 +36,13 @@ use RuntimeException;
  * Unlike an invoice there is no Accounts Receivable leg and no payment lifecycle.
  * The sale and the cash settle at the same moment, so a foreign receipt converts
  * every leg at one locked rate — there is no realized exchange gain/loss.
+ *
+ * A sale that comes to 0.00 posts too ({@see Concerns\PostsNothingOwed}).
  */
 class SalesReceiptPoster
 {
     use Concerns\PlugsForeignRounding;
+    use Concerns\PostsNothingOwed;
     use Concerns\SplitsLineTax;
 
     public function __construct(
@@ -80,9 +82,7 @@ class SalesReceiptPoster
 
             $receipt->recalculateTotals();
 
-            if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Sales receipt has no lines or zero total; cannot post.');
-            }
+            $this->ensureSomethingSold($receipt);
 
             $this->preflightStockCheck($receipt);
 
@@ -96,6 +96,7 @@ class SalesReceiptPoster
 
             $order = $this->writeCashAndRevenueLines($receipt, $entry, 0);
             $this->writeCogsAndIssues($receipt, $entry, $order);
+            $this->dropZeroLines($receipt, $entry);
 
             $entry->refresh();
             $this->journalPoster->post($entry);
@@ -175,9 +176,7 @@ class SalesReceiptPoster
 
             $receipt->recalculateTotals();
 
-            if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Sales receipt has no lines or zero total; cannot repost.');
-            }
+            $this->ensureSomethingSold($receipt);
 
             // SaveSalesReceipt refuses this before anything is written; here
             // for a caller that reposts without going through the Action.
@@ -202,6 +201,7 @@ class SalesReceiptPoster
 
             $order = $this->writeCashAndRevenueLines($receipt, $entry, 0);
             $this->writeCogsAndIssues($receipt, $entry, $order);
+            $this->dropZeroLines($receipt, $entry);
 
             $entry->refresh();
 

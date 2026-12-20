@@ -125,13 +125,15 @@ new #[Title('Sales receipt')] class extends Component {
     }
 
     /**
-     * Refund is offered for a posted sale in the home currency that nothing
-     * has been refunded from yet: it gives the whole sale back.
+     * Refund is offered for a posted sale in the home currency that took in
+     * money and that nothing has been refunded from yet: it gives the whole
+     * sale back.
      */
     #[Computed]
     public function canRefund(): bool
     {
         return $this->receipt->status === SalesReceiptStatus::Posted
+            && (int) $this->receipt->total_cents > 0
             && ! $this->receipt->isForeignCurrency()
             && $this->refunds->isEmpty();
     }

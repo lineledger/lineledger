@@ -284,7 +284,7 @@ class RecurringDocumentGenerator
             return;
         }
 
-        $message = $company->invoiceEmailMessageFor($created->contact);
+        $message = $company->invoiceEmailMessageFor($created->contact, nothingToPay: (int) $created->total_cents === 0);
 
         // No sender to fall back on: nobody is behind a scheduled send.
         $cc = $company->invoiceSettingsOrNew()->email_cc_self

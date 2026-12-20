@@ -180,13 +180,19 @@ final class RefundSalesReceipt
     }
 
     /**
-     * Only a posted, home-currency sale can be refunded, and not before it
-     * was made.
+     * Only a posted, home-currency sale that took in money can be refunded, and
+     * not before it was made.
      */
     private function assertRefundable(SalesReceipt $receipt, string $refundDate): void
     {
         if ($receipt->status !== SalesReceiptStatus::Posted) {
             throw new PostingValidationException(__('Only a posted sales receipt can be refunded.'));
+        }
+
+        // Nothing was paid, so there is nothing to pay back, and a refund moves
+        // no stock. Goods that come back are put on the shelf by a void.
+        if ((int) $receipt->total_cents === 0) {
+            throw new PostingValidationException(__('This sales receipt came to 0.00, so there is no money to refund. If the goods came back, void the sales receipt, which returns them to stock, or record a stock adjustment.'));
         }
 
         // The card refund pays back in the home currency only, as it does for

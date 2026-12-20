@@ -42,8 +42,7 @@ final class CreditMemoLineRules
     }
 
     /**
-     * Refuse lines that net to zero or to a debit. Like
-     * {@see InvoiceLineRules::validatePositiveTotal()} this checks the pre-tax
+     * Refuse lines that net to zero or to a debit. This checks the pre-tax
      * subtotal, so it needs no tax-code lookups; a memo whose subtotal is
      * positive but whose tax pulls the total to zero or below is still refused
      * by CreditMemoPoster when it posts.

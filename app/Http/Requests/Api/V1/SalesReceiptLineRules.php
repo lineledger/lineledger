@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Enums\SalesDocumentKind;
 use App\Models\Company;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Validation\Rule;
@@ -9,9 +10,9 @@ use Illuminate\Validation\Rule;
 /**
  * Line validation shared by the sales receipt create and update requests. A
  * sales receipt line has the invoice line's shape: its unit price may be
- * negative (a coupon or a fee taken off the sale as its own line) while the
- * quantity stays positive, and the lines as a whole must still net to money
- * received, because SalesReceiptPoster refuses a total of zero or less.
+ * negative (a coupon, a fee or a gift card taken off the sale as its own line)
+ * while the quantity stays positive, and the lines as a whole may come to 0.00
+ * but not to money owed back, which SalesReceiptPoster refuses.
  */
 final class SalesReceiptLineRules
 {
@@ -39,22 +40,13 @@ final class SalesReceiptLineRules
     }
 
     /**
-     * Refuse lines that net to zero or to money owed back. Like
-     * {@see InvoiceLineRules::validatePositiveTotal()} this checks the pre-tax
-     * subtotal, so it needs no tax-code lookups.
+     * Refuse lines that come to less than zero, tax included. See
+     * {@see InvoiceLineRules::validateTotalNotBelowZero()}.
      *
      * @param  array<int, mixed>  $lines
      */
-    public static function validatePositiveTotal(Validator $validator, array $lines): void
+    public static function validateTotalNotBelowZero(Validator $validator, array $lines, bool $pricesIncludeTax): void
     {
-        // A malformed line already has a precise field error; don't stack a
-        // misleading total error on top of it.
-        if ($validator->errors()->hasAny(['lines', 'lines.*'])) {
-            return;
-        }
-
-        if (InvoiceLineRules::subtotalCents($lines) <= 0) {
-            $validator->errors()->add('lines', 'The sales receipt total must be greater than zero.');
-        }
+        InvoiceLineRules::validateTotalNotBelowZero($validator, $lines, SalesDocumentKind::SalesReceipt, $pricesIncludeTax, 'The sales receipt total can\'t be below zero.');
     }
 }
