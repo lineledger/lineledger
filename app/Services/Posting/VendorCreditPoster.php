@@ -180,7 +180,7 @@ class VendorCreditPoster
                 'memo' => 'Vendor credit '.$credit->vendor_credit_no.' — '.$credit->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->writeExpenseAndApLines($credit, $entry, 0);
 

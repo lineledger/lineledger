@@ -215,7 +215,7 @@ class ReceiptPoster
                 'memo' => 'Receipt '.$receipt->receipt_no.' — '.$receipt->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->buildReceiptLines($entry, $receipt, $ar);
 

@@ -17,6 +17,7 @@ use App\Models\JournalLine;
 use App\Models\OpeningBalanceState;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
+use App\Services\Banking\StatementLineLinks;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
 use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
@@ -45,6 +46,7 @@ class JournalPoster
     public function __construct(
         protected AccountingAuditRecorder $auditRecorder,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected StatementLineLinks $statementLinks,
     ) {}
 
     /**
@@ -310,6 +312,21 @@ class JournalPoster
     }
 
     /**
+     * Take an entry's lines off so they can be written again in place. Whatever
+     * rewrites a posted entry's lines does it through here: bank statement lines
+     * are matched to a line, not to its entry, and would lose it.
+     * ensureLineAccountsInCompany() then gives them the new one.
+     */
+    public function clearLines(JournalEntry $entry): void
+    {
+        if ($entry->isPosted()) {
+            $this->statementLinks->hold($entry);
+        }
+
+        $entry->lines()->delete();
+    }
+
+    /**
      * Refuse an entry with a line on another organization's account, or naming
      * its contact, class, location or fund. A journal line carries no company_id — it belongs to an organization only through
      * its entry — so nothing else stops a line from moving another
@@ -320,7 +337,9 @@ class JournalPoster
      *
      * It reads the saved lines rather than the loaded relation, so a line added
      * after the entry was loaded is checked too. Every in-place rewrite calls
-     * it, so it is also where a repost in a read-only organization is refused.
+     * it, so it is also where a repost in a read-only organization is refused,
+     * and where the bank statement lines that clearLines() took off the entry are
+     * put back on it.
      *
      * @throws PostingValidationException
      * @throws CompanyReadOnlyException
@@ -359,6 +378,8 @@ class JournalPoster
         if ($foreign) {
             throw new PostingValidationException(__('A line uses a record that belongs to another organization.'));
         }
+
+        $this->statementLinks->attach($entry);
     }
 
     /**

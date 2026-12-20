@@ -184,7 +184,7 @@ class CreditMemoPoster
                 'memo' => 'Credit memo '.$memo->credit_memo_no.' — '.$memo->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->writeRevenueAndArLines($memo, $entry, 0);
 

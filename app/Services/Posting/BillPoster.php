@@ -194,7 +194,7 @@ class BillPoster
                 'memo' => $bill->bill_type->label().' '.$bill->bill_no.' — '.$bill->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->writeExpenseAndControlLines($bill, $entry, 0);
 

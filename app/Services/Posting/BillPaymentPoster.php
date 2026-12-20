@@ -190,7 +190,7 @@ class BillPaymentPoster
                 'memo' => 'Payment '.$payment->payment_no.' — '.$payment->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->buildPaymentLines($entry, $payment, $control);
 

@@ -220,7 +220,7 @@ class InvoicePoster
                 'memo' => 'Invoice '.$invoice->invoice_no.' — '.$invoice->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $order = $this->writeArAndRevenueLines($invoice, $entry, 0);
 

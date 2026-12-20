@@ -203,7 +203,7 @@ class ChequePoster
                 'memo' => 'Cheque '.$cheque->cheque_no.' — '.$cheque->payee_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->buildChequeLines($cheque, $entry);
 

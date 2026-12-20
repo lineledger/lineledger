@@ -1,9 +1,11 @@
 <?php
 
+use App\Actions\Accounting\SaveJournalEntry;
 use App\Actions\Banking\BulkCategorizeStatementLines;
 use App\Actions\Banking\PairStatementTransfer;
 use App\Actions\Banking\RecordStatementLine;
 use App\Actions\Banking\ResolvePossibleMatch;
+use App\Actions\Banking\SaveCheque;
 use App\Actions\Banking\SplitStatementLine;
 use App\Enums\AccountSubtype;
 use App\Enums\BankStatementFormat;
@@ -22,10 +24,12 @@ use App\Services\Banking\Import\LateMatchFinder;
 use App\Services\Banking\Import\StatementImportCommitter;
 use App\Services\Banking\Import\StatementImportProcessor;
 use App\Services\Banking\Import\StatementImportUndoer;
+use App\Services\Posting\ChequePoster;
 use App\Services\Posting\JournalPoster;
 use App\Services\Reconciliation\BankReconciliationService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
@@ -436,6 +440,68 @@ it('offers an entry recorded later to the waiting line closest in date', functio
 
     expect(app(LateMatchFinder::class)->run())->toBe(1)
         ->and($import->lines()->orderBy('txn_date')->pluck('matched_journal_line_id')->all())->toBe([null, $booked->id]);
+});
+
+// ---- An entry edited after a statement line was matched to it ----
+
+/** Save an entry again, as the journal form does: every line is written anew. */
+function statementMatchingResave(JournalLine $bankLine, int $cents): JournalLine
+{
+    $entry = $bankLine->journalEntry;
+    app(SaveJournalEntry::class)->handle(['entry_no' => $entry->entry_no, 'entry_date' => $entry->entry_date->toDateString(), 'memo' => 'Corrected', 'lines' => [
+        ['account_id' => test()->expense->id, 'debit_cents' => -$cents],
+        ['account_id' => test()->bank->id, 'credit_cents' => -$cents],
+    ]], $entry->fresh());
+
+    return $entry->lines()->where('account_id', test()->bank->id)->firstOrFail();
+}
+
+it('keeps a match when its entry is edited while the statement waits', function () {
+    $booked = statementMatchingEntry(-5000, '2026-01-10');
+    $import = statementMatchingImport([['2026-01-10', 'RENT', '-50.00']]);
+
+    $edited = statementMatchingResave($booked, -5000);
+
+    expect($edited->id)->not->toBe($booked->id)
+        ->and($import->lines()->first()->matched_journal_line_id)->toBe($edited->id)
+        ->and(statementMatchingCommit($import)->markedLineIds())->toBe([$edited->id]);
+});
+
+it('keeps an imported line’s entry when it is edited, so no other transaction is matched to it', function () {
+    $booked = statementMatchingEntry(-5000, '2026-01-30');
+    $import = statementMatchingImport([['2026-01-30', 'NETFLIX', '-50.00']]);
+    statementMatchingCommit($import);
+    $edited = statementMatchingResave($booked, -5000);
+
+    $spotify = statementMatchingImport([['2026-02-02', 'SPOTIFY', '-50.00']])->lines()->first();
+
+    expect($import->lines()->first()->matched_journal_line_id)->toBe($edited->id)
+        ->and($spotify->match_status)->toBe(StatementLineMatchStatus::Unmatched);
+});
+
+it('keeps the match of a document that is edited in place', function () {
+    $cheque = app(SaveCheque::class)->handle([
+        'bank_account_id' => $this->bank->id, 'cheque_no' => '101', 'cheque_date' => '2026-01-10', 'payee_name' => 'Landlord',
+        'lines' => [['account_id' => $this->expense->id, 'amount_cents' => 5000, 'description' => 'Rent']],
+    ]);
+    app(ChequePoster::class)->post($cheque);
+    $import = statementMatchingImport([['2026-01-10', 'CHEQUE 101', '-50.00']]);
+    expect($import->matched_count)->toBe(1);
+
+    app(ChequePoster::class)->repost($cheque->fresh());
+
+    $line = $import->lines()->first();
+    expect($line->matchedJournalLine?->journal_entry_id)->toBe($cheque->fresh()->journal_entry_id)
+        ->and(statementMatchingCommit($import)->markedLineIds())->toBe([$line->matched_journal_line_id]);
+});
+
+it('rewrites the lines of a posted entry only through the journal poster', function () {
+    $direct = collect(File::allFiles(app_path()))
+        ->reject(fn (SplFileInfo $file): bool => $file->getFilename() === 'JournalPoster.php')
+        ->filter(fn (SplFileInfo $file): bool => str_contains((string) file_get_contents($file->getPathname()), '$entry->lines()->delete()'))
+        ->map(fn (SplFileInfo $file): string => $file->getFilename())->values()->all();
+
+    expect($direct)->toBe([]);
 });
 
 // ---- A statement left waiting while its month was reconciled ----
