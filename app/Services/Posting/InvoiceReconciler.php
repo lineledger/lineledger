@@ -314,6 +314,10 @@ class InvoiceReconciler
             ->tap(fn (Builder $lines) => ContactCurrency::controlLines($lines, $company, 'jl'))
             ->sum(DB::raw($expression));
 
+        // A payment, or a close, an earlier version made across currencies: counted
+        // where the documents count it, so no other document looks settled by it.
+        $balance += ContactCurrency::settledAcross($company, ControlAccountRoles::CUSTOMER, [$contactId], $asOf, closes: true)[$contactId]['cents'] ?? 0;
+
         // An invoice dated ahead is among the documents, so it is counted here too.
         // Closing it would take credit this customer doesn't hold.
         $ahead = ControlAccountBalances::withoutCharges($company, [$contactId]);

@@ -139,7 +139,8 @@ final class ControlAccountBalances
      * is left is the documents' own, less the credit that has settled them. So
      * the documents' total less this is the credit the contact still holds, and a
      * new charge doesn't look as if credit had been used. Only what is in the
-     * contact's own currency counts ({@see ContactCurrency}).
+     * contact's own currency counts ({@see ContactCurrency}), with what payments
+     * applied across currencies did to it ({@see ContactCurrency::settledAcross()}).
      *
      * A charge is whatever adds to the balance and is neither one of DOCUMENTS
      * nor a refund that says which credit it pays back: a manual or recurring
@@ -158,6 +159,13 @@ final class ControlAccountBalances
         $balances = $contactIds === [] ? [] : self::sums((int) $company->id, fn (Builder $lines) => ContactCurrency::controlLines($lines, $company)
             ->where('is_posted', true)
             ->whereIntegerInRaw('contact_id', $contactIds));
+
+        foreach ([ControlAccountRoles::CUSTOMER, ControlAccountRoles::VENDOR] as $role) {
+            foreach (ContactCurrency::settledAcross($company, $role, $contactIds) as $contactId => $across) {
+                $balances[$contactId][$role] ??= ['home' => 0, 'foreign' => 0];
+                $balances[$contactId][$role][$across['unit']] += $across['cents'];
+            }
+        }
 
         foreach (self::charges($company, $contactIds) as $contactId => $roles) {
             foreach ($roles as $role => $charge) {
