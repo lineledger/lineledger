@@ -64,6 +64,11 @@ in these cases only:
   succeed and leave the books wrong (see "A receipt on a deposit").
 - **It moved a refunded credit memo to another customer.** A new `contact_id` is a
   `422` until the refund is removed. It used to leave the refund with the old customer.
+- **It refunded a credit memo in a foreign currency.** The refund now posts in that
+  currency, and out of Undeposited Funds it is a `422`. It used to book the foreign
+  amount as home currency (see "Refunding a foreign-currency credit memo").
+- **It put tax on a tax code that has no tax agency, or saved such a code.** Both are a
+  `422` now (see "Tax codes need an agency").
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
 
@@ -238,6 +243,15 @@ The spec also got stricter and more complete. Everything that changed:
   The key needs `sales-receipts:write` only, though its creator must be allowed to
   create credit memos and receipts. See
   [Refunding a sales receipt](#refunding-a-sales-receipt).
+- **Refunding a foreign-currency credit memo posts the right amounts.**
+  `POST /credit-memos/{id}/refund` takes `amount_cents` in the credit memo's currency
+  and an optional `fx_rate`, the rate the bank used, and the refund receipt reports its
+  `currency_code`, `fx_rate` and `home_amount_cents`. `deposit_to_account_id` must be a
+  bank account in that currency, which used to be refused, or in the home currency;
+  Undeposited Funds and any other currency are a `422`. Before, 1,000.00 USD was booked
+  as 1,000.00 CAD and the USD credit was never cleared. On a home-currency credit memo
+  nothing changes, except that an `fx_rate`, which used to be ignored, is a `422`. See
+  [§5.3](#53-invoice--payment-end-to-end).
 - **Line discounts, and the rest of what a sales line stores.** Lines on invoices,
   credit memos, sales orders and sales receipts accept and return
   `line_discount_pct` / `line_discount_cents`, `service_date`, `class_id` and
@@ -261,6 +275,18 @@ The spec also got stricter and more complete. Everything that changed:
   All three are returned on every read. **If you already send any of these fields** on
   an invoice or a credit memo, they were ignored before: they take effect now. See
   [Recording tax as it was charged](#recording-tax-as-it-was-charged).
+- **Tax codes need an agency.** Tax posts to the payable account of its code's tax
+  agency. On a code with no agency it used to post to income on a sale, and to one of
+  the expense accounts on a purchase, and no tax return showed it. Now posting an invoice,
+  sales receipt or credit memo with such tax, or editing a posted one, is a `422`
+  `posting-rejected` whose `detail` names the code, and so is a purchase whose tax is
+  recoverable. A draft can still be saved. Tax that comes to zero, and purchase tax that
+  isn't recoverable (it is part of the cost), need no agency. So that you don't meet this
+  later, creating or updating an active tax code that charges sales tax, or recoverable
+  tax on purchases, with no `agency_id` is a `422` on that field. **Check this if you
+  create tax codes:** send `agency_id` (`GET /tax-agencies`). On an update, an `agency_id`
+  you leave out is now kept; before, it cleared the agency. `null` still clears it where
+  the code needs none.
 - **A receipt on a deposit is protected.** Customer payments (`/receipts`) and sales
   receipts report a read-only `deposit_id`: the deposit that has moved them from
   Undeposited Funds to the bank. While it is set, voiding the receipt, or changing
@@ -2782,6 +2808,17 @@ rate, and a posted payment is reposted at the new one. On a home-currency paymen
 `fx_rate` is a `422`. Receipts and bill payments report `currency_code`, `fx_rate`
 and `home_amount_cents` (the amount at that rate), all `null` in the home currency.
 
+**So does a refund of a foreign-currency credit memo.** `POST /credit-memos/{id}/refund`
+takes `amount_cents` in the credit memo's currency and the same optional `fx_rate`, for
+`refund_date`. The credit comes off the receivable at the rate the credit memo was
+booked at, the bank posts at the refund's rate, and the difference posts to Exchange
+Gain or Loss. Pay it from a bank account in the credit memo's currency or in the home
+currency: Undeposited Funds is a `422`, because a deposit only takes home-currency
+receipts. With no `fx_rate` and no rate on file it is a `422` on `fx_rate`. A refund
+can't be edited, so to correct its rate void it (`POST /receipts/{id}/void`) and refund
+the credit memo again. Refunding a foreign-currency *payment*
+(`POST /invoices/{id}/refund`) isn't supported yet and is a `422`.
+
 **So does a foreign-currency document.** Invoices, bills and credit memos to a
 customer or vendor in a foreign currency, and cheques and deposits on a foreign bank
 account, take the same optional `fx_rate`, saved on that document alone. Without it
@@ -2791,9 +2828,11 @@ replaces the rate and a posted document is reposted at it. A cheque or deposit m
 to a bank account in another currency drops the old rate. While posted payments are
 applied to an invoice or bill, they clear it at its rate, so a different `fx_rate` is
 a `422` (remove the invoice or bill from those payments first; the same rate again is
-accepted). On a home-currency document `fx_rate` is a `422`. These resources report
-`currency_code`, `fx_rate` and the home value: `home_total_cents` on invoices, bills
-and credit memos, `home_amount_cents` on cheques and deposits.
+accepted). So is a different rate on a credit memo that a posted refund has paid back in
+part or in full, until the refund is voided. On a home-currency document `fx_rate` is a
+`422`. These resources report `currency_code`, `fx_rate` and the home value:
+`home_total_cents` on invoices, bills and credit memos, `home_amount_cents` on cheques
+and deposits.
 
 ### 5.4 Retries and idempotency
 
@@ -4157,7 +4196,7 @@ When validating `*_id` fields you'll see referenced in payloads:
 | Field | Table | Where it comes from |
 |---|---|---|
 | `account_id`, `default_income_account_id`, `default_expense_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
-| `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. |
+| `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. One that charges sales tax, or recoverable tax on purchases, needs its own `agency_id` (`/api/v1/tax-agencies`) before a document with that tax can be posted. |
 | `terms_id`, `default_terms_id` | `payment_terms` | **Settings → Lists → Payment terms**, or `/api/v1/payment-terms`. |
 | `item_id` | `items` | **Settings → Lists → Items**, or `/api/v1/items`. The MCP `items-catalog-tool` reports the id as `API id`. |
 | `payment_method_id` | `payment_methods` | **Settings → Lists → Payment methods**, or `/api/v1/payment-methods`. The MCP `payment-methods-tool` reports the id as `API id`. |

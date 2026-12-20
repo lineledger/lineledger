@@ -2,6 +2,7 @@
 
 namespace App\Services\Posting\Concerns;
 
+use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
 use App\Models\TaxCode;
 
 /**
@@ -14,10 +15,16 @@ use App\Models\TaxCode;
 trait SplitsLineTax
 {
     /**
-     * Accumulate tax cents by payable account across a line's taxes.
+     * Accumulate tax cents by payable account across a line's taxes. Refuses tax
+     * on a code with no agency: it has no payable account, and left out of the
+     * entry it would be added to the largest leg by the rounding plug (income on
+     * a sale).
      *
      * @param  array<int, int>  $grouped  payable_account_id => cents (mutated)
      * @param  list<array{0: ?TaxCode, 1: int}>  $taxes  [taxCode, cents] pairs
+     * @param  bool  $recoverableOnly  a purchase: the rest of the tax is in the cost ({@see nonRecoverableTax()})
+     *
+     * @throws TaxCodeWithoutAgencyException
      */
     protected function addTaxesByPayable(array &$grouped, array $taxes, bool $recoverableOnly = false): void
     {
@@ -33,7 +40,9 @@ trait SplitsLineTax
             $payableAccountId = $code->agency?->payable_account_id;
 
             if (! $payableAccountId) {
-                continue;
+                throw $recoverableOnly
+                    ? TaxCodeWithoutAgencyException::onPurchase($code)
+                    : TaxCodeWithoutAgencyException::onSale($code);
             }
 
             $grouped[$payableAccountId] = ($grouped[$payableAccountId] ?? 0) + $cents;

@@ -977,7 +977,7 @@ paths:
       operationId: refundCreditMemo
       tags: [Sales]
       summary: Refund a posted credit memo
-      description: 'Records and posts a refund (money out) against a posted credit memo as a negative customer receipt (DR Accounts Receivable, CR the deposit account). The amount cannot exceed the memo''s remaining refundable balance; only a posted credit memo can be refunded. Returns the receipt.'
+      description: 'Records and posts a refund (money out) against a posted credit memo as a negative customer receipt (DR Accounts Receivable, CR the deposit account). The amount cannot exceed the memo''s remaining refundable balance; only a posted credit memo can be refunded. A credit memo in a foreign currency is refunded in that currency, out of a bank account in it or in the home currency: its receivable is cleared at the memo''s own fx_rate, the bank posts at the refund''s, and the difference posts to Exchange Gain or Loss. Undeposited Funds, or a bank account in a third currency, is then a 422 on deposit_to_account_id. Returns the receipt.'
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -4117,7 +4117,7 @@ components:
         amount_cents: { type: integer, description: "In the receipt's currency. Negative on a refund receipt created through /credit-memos/{creditMemo}/refund or /invoices/{invoice}/refund." }
         currency_code: { type: [string, "null"], description: "The receipt's currency when it is a foreign one (the customer's); null for the home currency." }
         fx_rate: { type: [string, "null"], description: "On a foreign-currency receipt: the rate it converts at, home units per 1 foreign unit, e.g. \"1.35\". The rate sent as fx_rate, or else the rate on file for receipt_date, locked the first time the receipt posts. Null on a home-currency receipt and on a draft with no rate yet." }
-        home_amount_cents: { type: [integer, "null"], description: "amount_cents at fx_rate, in home-currency cents: what the deposit account receives. Null whenever fx_rate is." }
+        home_amount_cents: { type: [integer, "null"], description: "amount_cents at fx_rate, in home-currency cents: what the deposit account receives, or pays out on a refund receipt, where it is negative. Null whenever fx_rate is." }
         unapplied_cents: { type: integer, description: "The part of amount_cents neither applied to an invoice nor refunded (the customer's credit on this receipt). To apply it, update the receipt with its full header and the complete applications list; to pay it back, POST /invoices/{invoice}/refund. Always 0 on a refund receipt." }
         refunded_cents: { type: integer, description: "Paid back to the customer out of this receipt's unapplied credit, by card refund or refund cheque (drafts included). Always 0 on a refund receipt." }
         credit_memo_id: { type: [integer, "null"], description: "On a refund receipt: the credit memo it refunds." }
@@ -4282,7 +4282,7 @@ components:
         credit_memo_date: { type: string, format: date }
         memo: { type: [string, "null"] }
         prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the credit memo keeps the setting it has, so a client that doesn't know the field can't change it." }
-        fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the credit memo's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this memo alone; it never changes the organization's exchange rates. Left out or null on create, the memo takes the rate on file for credit_memo_date when it first posts. Left out or null on update, the saved rate is kept, even when credit_memo_date changes; sent on update, it replaces the saved rate and a posted memo is reposted at it. 422 on a home-currency memo." }
+        fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the credit memo's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on this memo alone; it never changes the organization's exchange rates. Left out or null on create, the memo takes the rate on file for credit_memo_date when it first posts. Left out or null on update, the saved rate is kept, even when credit_memo_date changes; sent on update, it replaces the saved rate and a posted memo is reposted at it. 422 on a home-currency memo, and 422 for a different rate while a posted refund has paid some of the memo back (it cleared the credit at that rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/CreditMemoLineInput' } }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
     CreditMemoRefundInput:
@@ -4291,8 +4291,9 @@ components:
       properties:
         refund_date: { type: string, format: date }
         receipt_no: { type: [string, "null"], maxLength: 40, description: "Number for the refund receipt that is created; must be unique within the company. Omit for the next number in sequence." }
-        amount_cents: { type: integer, minimum: 1, maximum: 999999999999, description: "Positive amount to refund; may not exceed the memo's remaining refundable balance." }
-        deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account the refund is paid from." }
+        amount_cents: { type: integer, minimum: 1, maximum: 999999999999, description: "Positive amount to refund, in the credit memo's currency; may not exceed the memo's remaining refundable balance." }
+        deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account the refund is paid from. For a credit memo in a foreign currency: a Bank account in that currency or in the home currency, and not Undeposited Funds, which only a home-currency deposit can clear." }
+        fx_rate: { type: [string, number, "null"], description: "Only for a credit memo in a foreign currency: the exchange rate the bank used for the refund, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). Saved on the refund receipt alone; it never changes the organization's exchange rates. Left out or null, the refund takes the rate on file for refund_date (manual rate first, then the fetched rate); with none on file it is a 422 on fx_rate. 422 on a home-currency credit memo." }
         payment_method_id: { type: [integer, "null"] }
         reference: { type: [string, "null"], maxLength: 100 }
         memo: { type: [string, "null"] }
@@ -5022,7 +5023,7 @@ components:
         code: { type: string }
         name: { type: string }
         rate_basis_points: { type: number, description: "Rate in basis points (500 = 5%). Whole rates are integers; fractional rates such as QST's 997.5 keep their decimals." }
-        agency_id: { type: [integer, "null"] }
+        agency_id: { type: [integer, "null"], description: "The tax agency the tax is owed to or claimed from; it posts to that agency's payable account. Null on a code that needs none, and on one saved before 1.6.0 without it: posting tax on such a code is a 422 (posting-rejected) until it has one." }
         applies_to: { type: string, enum: [sale_only, purchase_only, both] }
         is_recoverable: { type: boolean }
         is_active: { type: boolean }
@@ -5037,7 +5038,7 @@ components:
         code: { type: string, maxLength: 20, description: "Unique within the company." }
         name: { type: string, maxLength: 255 }
         rate_basis_points: { type: number, minimum: 0, maximum: 100000, description: "Rate in basis points (500 = 5%); decimals allowed." }
-        agency_id: { type: [integer, "null"] }
+        agency_id: { type: [integer, "null"], description: "The tax agency the tax is owed to or claimed from. Required (422 without it) on an active code with a rate above zero that applies to sales, or that is recoverable: its tax posts to the agency's payable account. A zero rate, or a purchase_only code that is not recoverable, needs none. Omit it on an update to keep the saved agency." }
         applies_to: { type: string, enum: [sale_only, purchase_only, both] }
         is_recoverable: { type: boolean }
         is_active: { type: boolean }

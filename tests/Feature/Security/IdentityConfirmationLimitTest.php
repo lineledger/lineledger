@@ -10,6 +10,7 @@ use App\Models\JournalEntry;
 use App\Models\User;
 use App\Support\Security\IdentityConfirmation;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use Tests\Support\Connect\ConnectLink;
@@ -196,4 +197,35 @@ it('still says what is missing when no password is typed to delete an account', 
     Livewire::test('pages::settings.delete-user-modal')->call('deleteUser')->assertHasErrors(['password' => 'required']);
 
     expect($this->user->fresh())->not->toBeNull();
+});
+
+it('counts tries at the current password on the change-password form with the others', function () {
+    $change = fn (string $current, string $new = 'a-new-password-1') => Livewire::test('pages::settings.security')
+        ->set('current_password', $current)->set('password', $new)->set('password_confirmation', $new)
+        ->call('updatePassword');
+
+    // A guess is told apart from the right password even when the new one is
+    // refused, so that is a try too.
+    for ($i = 0; $i < 3; $i++) {
+        $change("guess-{$i}", 'x')->assertHasErrors(['current_password' => 'The password is incorrect.']);
+        $change("guess-{$i}")->assertHasErrors(['current_password' => 'The password is incorrect.']);
+    }
+
+    expect($change('password')->assertHasErrors('current_password')->errors()->first('current_password'))->toStartWith('Too many attempts.')
+        // The other prompts are out of tries as well.
+        ->and(IdentityConfirmation::passes($this->user, 'password'))->toBeFalse()
+        ->and(Hash::check('password', (string) $this->user->fresh()->password))->toBeTrue();
+
+    $this->travel(IdentityConfirmation::ATTEMPTS_DECAY_SECONDS + 1)->seconds();
+    $change('password')->assertHasNoErrors();
+
+    expect(Hash::check('a-new-password-1', (string) $this->user->fresh()->password))->toBeTrue();
+});
+
+it('asks for the password itself to change it, not a confirmation made elsewhere', function () {
+    session()->put('auth.password_confirmed_at', now()->timestamp);
+
+    expect(IdentityConfirmation::knowsPassword($this->user, ''))->toBeFalse()
+        ->and(IdentityConfirmation::knowsPassword(User::factory()->create(['password' => null]), ''))->toBeFalse()
+        ->and(IdentityConfirmation::knowsPassword($this->user, 'password'))->toBeTrue();
 });

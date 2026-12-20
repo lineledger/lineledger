@@ -18,6 +18,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * @property RecurringAutomationMode|null $automation_mode
+ */
 #[Fillable([
     'company_id', 'document_type', 'automation_mode', 'contact_id', 'bill_type', 'vendor_reference',
     'terms_id', 'memo', 'name', 'frequency', 'start_date', 'day_of_month', 'day_anchor',
@@ -76,6 +79,23 @@ class RecurringDocument extends Model implements RecurringSchedule
     public function isBill(): bool
     {
         return $this->document_type === RecurringDocumentType::Bill;
+    }
+
+    /**
+     * The first tax code, if any, that keeps this schedule's invoices from being
+     * posted automatically: one that charges tax and has no tax agency to post it
+     * to. They are left as drafts instead.
+     */
+    public function taxCodeBlockingAutoPost(): ?TaxCode
+    {
+        if (! $this->isInvoice() || ! $this->automation_mode?->postsAutomatically()) {
+            return null;
+        }
+
+        return $this->lines
+            ->loadMissing(['taxCode', 'secondaryTaxCode'])
+            ->flatMap(fn (RecurringDocumentLine $line): array => [$line->taxCode, $line->secondaryTaxCode])
+            ->first(fn (?TaxCode $code): bool => $code !== null && $code->agency_id === null && (float) $code->rate_basis_points > 0);
     }
 
     /**

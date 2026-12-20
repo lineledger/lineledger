@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
 /**
  * @property CreditMemoStatus|null $status
  * @property string|null $currency_code
+ * @property string|null $fx_rate
  * @property Carbon|null $credit_memo_date
  * @property bool $prices_include_tax
  * @property int|null $sales_receipt_id

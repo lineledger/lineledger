@@ -14,6 +14,7 @@ use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\SalesReceiptRefunds;
+use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\DocumentExchangeRate;
 use Carbon\CarbonImmutable;
@@ -161,6 +162,12 @@ final class SaveSalesReceipt
 
                 if ((int) $receipt->contact_id !== $customerBefore) {
                     $this->salesReceiptRefunds->ensureCustomerKeepsRefunds($receipt);
+                }
+
+                // Nor may a posted one be left with tax that has no agency: it
+                // could not be reposted.
+                if ($receipt->journal_entry_id !== null) {
+                    TaxAgencyGuard::ensureSaleTaxCanPost($receipt->lines);
                 }
             }
 

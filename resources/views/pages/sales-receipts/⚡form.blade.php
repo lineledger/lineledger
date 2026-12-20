@@ -9,6 +9,7 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\ReceiptOnDepositException;
 use App\Exceptions\Posting\SalesReceiptRefundedException;
+use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Enums\SalesDocumentKind;
 use App\Livewire\Concerns\ComputesSalesLines;
@@ -394,9 +395,10 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
             if (! $this->persist()) {
                 return;
             }
-        } catch (ReceiptOnDepositException|SalesReceiptRefundedException $e) {
+        } catch (ReceiptOnDepositException|SalesReceiptRefundedException|TaxCodeWithoutAgencyException $e) {
             // A new total, or another account, for a receipt a deposit holds;
-            // or a total below what has been refunded from it.
+            // a total below what has been refunded from it; or tax on a code
+            // with no agency to post it to.
             $this->addError('lines', $e->getMessage());
 
             return;

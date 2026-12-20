@@ -491,6 +491,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   invoice now keep their tax codes, none included; a line you add yourself still takes
   the customer's default. No migration.
 
+- **Tax on a tax code with no tax agency no longer posts to income.** A tax code could be
+  saved without an agency, and then had no payable account to post its tax to. An invoice,
+  sales receipt or credit memo that used one charged the customer the tax and posted it to
+  the line's income account, so income was too high and no tax return showed the tax. On a
+  bill, expense, cheque or vendor credit, recoverable tax went to whichever line's account
+  had the largest amount instead of being claimed back. On a vendor credit, so did tax you
+  can't claim back; it now comes off its own line's account, as the bill put it there.
+  - **What happens now.** Such a document is refused when you post it, or save it again once
+    it is posted, and the message names the tax code and where to set its agency. That goes
+    for the web app, the REST API (`422`) and the AI assistant. A recurring invoice set to
+    post automatically is left as a draft, the other schedules still run, and the schedule
+    is marked Needs attention. A code whose tax is zero, and purchase tax you can't claim
+    back (part of the cost), still need no agency.
+  - **Saving a tax code** that charges tax on sales, or recoverable tax on purchases, asks
+    for the agency, in Settings and over the API. An integration that creates such codes
+    has to send `agency_id`. An API update that leaves `agency_id` out now keeps the
+    agency; it used to clear it, which is one way a code lost its own.
+  - **See whether this happened to you.** Open Settings → Lists → Tax codes. Any document
+    with tax on a code marked **Needs an agency**, active or not, is affected; if none is
+    marked, no code lacks one now. The codes a new organization starts with all have their
+    agency. Note the marked codes, then choose the agency for each (or deactivate and
+    delete one you never used).
+  - **Correct what is already posted.** Nothing posted is changed for you. Open each
+    invoice, sales receipt and credit memo that used the code and save it again without
+    changing anything: its tax moves from income to the agency's payable account, and onto
+    the Sales Tax report for its date. A document still to be corrected shows tax in its
+    totals but has no "Sales tax" line in its journal entry. Do this before you refund or
+    credit an old sale, or the refund takes tax out of an account it never went into.
+    Bills, cheques and vendor credits with recoverable tax are corrected the same way; a
+    posted expense has to be voided and entered again. If a save is refused because the
+    period is closed, the agency's return for it is filed, or the money is reconciled,
+    leave the document and add the tax to your next return as a Collected adjustment coded
+    to the income account: filing then moves it to the payable account.
+
+  No migration.
+
 - **REST API: two writes at the same moment no longer look like a bad request.** When
   two requests wanted the same records at once and the database stopped one of them (a
   deadlock, or a lock it waited for too long), creating, updating or posting a document
@@ -536,6 +572,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page's plain script tag ran nothing and the reference stayed blank. The page now loads
   a pinned Redoc 3.3.0 as a module, which also renders the spec's new OpenAPI 3.2, and
   turns Redoc's telemetry off. No migration.
+
+- **No more error page after the organization you last used is deleted.** Someone who
+  belonged to another organization too got a server error on every Documentation page and on
+  their own settings until they opened one of their organizations, and was asked to set up a
+  new one when they logged in. They are now taken to another organization they belong to.
+  No migration.
 
 - **Documentation → API describes errors and retries correctly.** The page said a `429`
   carries no `Retry-After` or `X-RateLimit-*` headers (it carries both), that every error
@@ -583,6 +625,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   REST API (a `422` on `contact_id`), until the refund is removed. If you have done this in
   the past, look for two customers whose balances differ by the same amount in opposite
   directions. No migration.
+
+- **Refunding a credit memo in a foreign currency posts the right amounts.** In an
+  organization that keeps its books in CAD, refunding a 1,000.00 USD credit memo, by cheque
+  or by card, on the web or through the REST API, was recorded as 1,000.00 **CAD**: the bank
+  paid out too little, the CAD receivable was charged instead of the USD one, and the USD
+  credit stayed on the books, where every period-end revaluation restated it. A refund is now
+  in the credit memo's own currency. The credit comes off the receivable at the rate the
+  credit memo was booked at, the bank posts at the refund's rate, and the difference goes to
+  Exchange Gain or Loss, as it does when a customer pays a foreign invoice.
+  - **Where the money can come from.** A cheque has to be drawn on a bank account in the
+    credit memo's currency (those used to be refused). A card refund can come from a bank
+    account in that currency or in yours, with an Exchange rate box for the rate your bank
+    used. A cheque on any other account, a card refund out of Undeposited Funds, and a draft
+    refund cheque left from before are refused with a message that says what to do.
+  - **Find the ones booked wrongly.** Run `php artisan integrity:check`. It now names each
+    of these refunds and the credit memo it pays back. The same check runs every night and
+    at the end of `app:upgrade --verify`, so if you have any, expect its email and a failed
+    check there until they are corrected; the upgrade itself is done. On the credit memo's
+    page, the Refunds list shows such a refund in your own currency.
+  - **Correct them.** Void or delete the refund, then refund the credit memo again with
+    **Refund to client**, entering the rate from your bank statement. The customer's balance
+    and the foreign receivable then come to zero. A void is dated the day you do it, so
+    reports for earlier dates still count the wrong refund; a delete takes it out of its own
+    date, but needs that period open. A refund that is on a deposit has to come off it first.
+    If you put one right with a journal entry at the time, reverse that entry too. Earlier
+    revaluations reversed themselves the next day and need nothing.
+  - Refunds in your own currency post exactly as before. No migration.
 
 - **A deposit and a void at the same moment can't both go through.** On MySQL, a payment
   or sales receipt voided, or given another amount, in the instant a deposit took it could
@@ -671,10 +740,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   received through the connect link. Existing keys keep the scopes they have. No migration.
 
 - **Password prompts allow six tries a minute.** Closing the books, changing a closed
-  period, signing out other sessions, deleting your account and approving an app now limit
-  tries the way the Confirm password page does: six a minute for each person, all of these
-  prompts together, then a message that says how long to wait. The right password, or a
-  confirmation from your identity provider, gives the tries back. No migration.
+  period, signing out other sessions, changing your password, deleting your account and
+  approving an app now limit tries the way the Confirm password page does: six a minute for
+  each person, all of these prompts together, then a message that says how long to wait. The
+  right password, or a confirmation from your identity provider, gives the tries back.
+  Changing a password in the employee portal has the same limit of its own. No migration.
 
 - **Guzzle updated to 8.8.1.** `guzzlehttp/guzzle` moves from 8.7.0, with `guzzlehttp/psr7`
   from 3.6.1 to 3.7.0, which it requires. It fixes GHSA-jxpx-53gf-mvvw (published 2026-12-17):

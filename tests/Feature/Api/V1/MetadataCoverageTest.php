@@ -93,7 +93,7 @@ function metadataCoverageBody(string $resource, Company $company): array
             ['account_id' => $account(AccountSubtype::Bank), 'debit_cents' => 0, 'credit_cents' => 5000],
         ]],
         'items' => ['name' => 'Widget', 'income_account_id' => $account(AccountSubtype::Income), 'default_price_cents' => 1500],
-        'tax-codes' => ['code' => 'HST', 'name' => 'Harmonized Sales Tax', 'rate_basis_points' => 1300, 'applies_to' => 'both'],
+        'tax-codes' => ['code' => 'HST', 'name' => 'Harmonized Sales Tax', 'rate_basis_points' => 1300, 'applies_to' => 'both', 'agency_id' => (int) TaxCode::query()->where('code', 'GST')->firstOrFail()->agency_id],
         'tax-agencies' => ['name' => 'Another agency', 'payable_account_id' => $account(AccountSubtype::TaxPayable)],
         'payment-terms' => ['name' => 'Net 45', 'days' => 45],
         'payment-methods' => ['name' => 'Online store card'],

@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\RecurringDocument;
+use App\Models\TaxCode;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -144,4 +145,24 @@ it('schedules a recurring invoice on the last day of the month', function () {
     expect($schedule->day_anchor)->toBe(RecurrenceDayAnchor::LastDay)
         ->and($schedule->day_of_month)->toBeNull()
         ->and($schedule->next_run_date->toDateString())->toBe('2026-02-28');
+});
+
+it('says when a schedule cannot post its invoices because a tax code has no agency', function () {
+    $levy = TaxCode::create(['code' => 'LEVY', 'name' => 'Local levy', 'rate_basis_points' => 300, 'agency_id' => null]);
+    $schedule = buildInvoiceSchedule();
+    $schedule->update(['automation_mode' => 'post']);
+    $schedule->lines()->update(['tax_code_id' => $levy->id]);
+
+    Livewire::test('pages::recurring.index', ['company' => $this->company])->assertSee('Needs attention');
+    Livewire::test('pages::recurring.show', ['company' => $this->company, 'recurring' => $schedule->fresh()])
+        ->assertSee('Tax code LEVY has no tax agency')
+        ->call('generateNow')
+        ->assertRedirect();
+
+    expect(Invoice::query()->where('recurring_document_id', $schedule->id)->sole()->journal_entry_id)->toBeNull();
+
+    // Nothing to say about a schedule that only drafts.
+    $schedule->update(['automation_mode' => 'draft']);
+    Livewire::test('pages::recurring.index', ['company' => $this->company])->assertDontSee('Needs attention');
+    Livewire::test('pages::recurring.show', ['company' => $this->company, 'recurring' => $schedule->fresh()])->assertDontSee('has no tax agency');
 });

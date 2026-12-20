@@ -69,6 +69,10 @@ new #[Title('Recurring schedule')] class extends Component {
         $this->recurring->refresh();
 
         if ($document instanceof Invoice) {
+            if ($document->journal_entry_id === null && $this->autoPostProblem !== null) {
+                Flux::toast(variant: 'warning', text: $this->autoPostProblem);
+            }
+
             $this->redirectRoute(RecordRedirect::route('invoices.edit'), ['company' => $this->company->slug, 'invoice' => $document->id], navigate: true);
 
             return;
@@ -94,6 +98,18 @@ new #[Title('Recurring schedule')] class extends Component {
             : Bill::query()->where('recurring_document_id', $this->recurring->id);
 
         return $query->with('contact')->orderByDesc('id')->limit(50)->get();
+    }
+
+    /**
+     * Why this schedule's invoices are left as drafts although it is set to post
+     * them, or null.
+     */
+    #[Computed]
+    public function autoPostProblem(): ?string
+    {
+        $code = $this->recurring->taxCodeBlockingAutoPost();
+
+        return $code === null ? null : __('Tax code :code has no tax agency, so this schedule\'s invoices are left as drafts instead of being posted. Choose its agency in Settings → Lists → Tax codes, then post those drafts.', ['code' => $code->code]);
     }
 
     #[Computed]
@@ -161,6 +177,10 @@ new #[Title('Recurring schedule')] class extends Component {
         <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Paused — needs attention')">
             {{ $recurring->paused_reason }}
         </flux:callout>
+    @elseif ($recurring->is_active && $this->autoPostProblem)
+        <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Needs attention')" data-test="auto-post-problem">
+            {{ $this->autoPostProblem }}
+        </flux:callout>
     @endif
 
     <div class="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -179,7 +199,7 @@ new #[Title('Recurring schedule')] class extends Component {
         <div>
             <flux:text size="sm" class="text-muted-foreground">{{ __('Status') }}</flux:text>
             <flux:heading>
-                @if ($recurring->paused_reason)
+                @if ($recurring->paused_reason || ($recurring->is_active && $this->autoPostProblem))
                     {{ __('Needs attention') }}
                 @elseif ($recurring->hasEnded())
                     {{ __('Ended') }}
