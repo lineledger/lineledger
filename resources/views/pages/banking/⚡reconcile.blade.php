@@ -398,7 +398,7 @@ new #[Title('Reconcile')] class extends Component {
         }
 
         $meta = app(\App\Services\Banking\Import\StatementMetadataExtractor::class)
-            ->extract($this->statementForFill->getRealPath(), $format);
+            ->extract($this->statementForFill->getRealPath(), $format, Account::query()->find($this->account_id));
 
         $filled = false;
 

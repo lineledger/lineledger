@@ -3,6 +3,7 @@
 namespace App\Services\Banking\Import;
 
 use App\Enums\BankStatementFormat;
+use App\Models\Account;
 use App\Services\Banking\Import\DTO\ParseOptions;
 use Carbon\CarbonImmutable;
 use Throwable;
@@ -32,7 +33,7 @@ class StatementMetadataExtractor
     /**
      * @return array{endBalanceCents: ?int, endDate: ?CarbonImmutable, beginDate: ?CarbonImmutable}
      */
-    public function extract(string $absolutePath, BankStatementFormat $format): array
+    public function extract(string $absolutePath, BankStatementFormat $format, ?Account $account = null): array
     {
         $blank = ['endBalanceCents' => null, 'endDate' => null, 'beginDate' => null];
 
@@ -41,7 +42,7 @@ class StatementMetadataExtractor
         }
 
         try {
-            $parsed = $this->parsers->for($format)->parse($absolutePath, $format, new ParseOptions(useAi: false));
+            $parsed = $this->parsers->for($format)->parse($absolutePath, $format, ParseOptions::forAccount($account));
         } catch (Throwable) {
             // Unreadable / image-only PDF, malformed OFX — fall back to manual entry.
             return $blank;

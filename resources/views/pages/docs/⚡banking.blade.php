@@ -65,7 +65,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             <li>{{ __('Under Amount columns, choose One signed amount or Separate money in / out.') }}</li>
             <li>{{ __('Pick the Date column and the Description column.') }}</li>
             <li>{{ __('Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.') }}</li>
-            <li>{{ __('Set the Date format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.') }}</li>
+            <li>{{ __('Set the Date format and the Number format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.') }}</li>
             <li>{{ __('Optionally tick Remember this mapping, name it (for example “BMO Chequing CSV”), and select Apply mapping.') }}</li>
         </ol>
 
@@ -74,6 +74,14 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             alt="{{ __('The column-mapping step with the Amount columns switch, selectors for the date, description, and amount columns, a Date format picker, and the Remember this mapping checkbox') }}"
             caption="{{ __('Step 2 — map your columns (CSV and Excel only). Save it as a profile and the next file from the same bank skips this step.') }}"
         />
+
+        <x-docs.callout type="note" heading="{{ __('When the app asks although it found the columns') }}">
+            {{ __('Some things a file doesn’t say, so the app asks instead of guessing: whether a credit card file shows charges as positive or negative, whether dates such as 03/04/2026 are day first or month first when no date in the file settles it, and whether 1.250 is 1,250 or 1.25. The answer it starts with comes from your organization’s country and the file’s running balance. Leave Remember this mapping ticked and it asks once per bank format. A PDF has no mapping step: the review screen tells you when its dates could be read both ways.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="note" heading="{{ __('Rows the app can’t read') }}">
+            {{ __('A row whose date or amount can’t be read, such as 31 February or an amount with letters in it, is never imported as a guess. The review screen lists each one with its row number, what the file says and what is wrong. Correct them in the file and import it again, or record them by hand. When none of the rows can be read, you are taken back to the mapping step.') }}
+        </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Your statement stays on your server by default') }}">
             {{ __('Out of the box the importer is fully deterministic — it reads and matches your statement on your own server, and nothing leaves it. The person who runs your server can offer an optional AI assist for statement import; once your organization turns on Use AI to read bank statements on its edit page, parts of your statement go to the AI service. For a CSV or Excel file the app cannot map on its own, only the column headings and a small sample of rows (15 by default) are sent, to work out which column is which; the file itself is still read on your server, and if the AI service is briefly unreachable you simply map the columns by hand. For a PDF your server cannot read — secured, scanned, or in a layout it does not recognise — the whole PDF is sent, so the AI can pull out every transaction. The AI category guess on the review screen has its own switches: it runs only when the server’s receipt-reading AI is on and your organization has turned on Read receipts automatically under Settings → Inbox email (see') }}

@@ -43,6 +43,32 @@ final readonly class ColumnMapping
     }
 
     /**
+     * The column or columns the amount comes from.
+     *
+     * @return list<string>
+     */
+    public function amountColumns(): array
+    {
+        return array_values(array_filter(
+            $this->amountMode === 'debit_credit' ? [$this->debitColumn, $this->creditColumn] : [$this->amountColumn],
+            static fn (?string $column): bool => $column !== null,
+        ));
+    }
+
+    /**
+     * The same columns, read in another date format, number format or sign.
+     */
+    public function withFormats(string $dateFormat, string $decimalSeparator, ?bool $flipSign = null): self
+    {
+        return self::fromArray([
+            ...$this->toArray(),
+            'dateFormat' => $dateFormat,
+            'decimalSeparator' => $decimalSeparator,
+            'flipSign' => $flipSign ?? $this->flipSign,
+        ]);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function toArray(): array

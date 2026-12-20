@@ -23,4 +23,9 @@ final readonly class ParsedTransaction
         public ?int $balanceCents = null,
         public array $raw = [],
     ) {}
+
+    public function withBalance(?int $balanceCents): self
+    {
+        return new self($this->date, $this->amountCents, $this->description, $this->externalId, $this->checkNumber, $balanceCents, $this->raw);
+    }
 }
