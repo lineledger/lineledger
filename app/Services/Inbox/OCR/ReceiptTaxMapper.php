@@ -33,10 +33,15 @@ class ReceiptTaxMapper
             return $extracted;
         }
 
+        // New Brunswick, Newfoundland and Labrador and PEI share one HST rate, so
+        // the code of the organization's own province is tried first.
+        $homeHst = app()->bound('current_company') ? 'HST-'.app('current_company')->address_region : null;
+
         $codes = TaxCode::query()
             ->where('is_active', true)
             ->forPurchases()
-            ->get();
+            ->get()
+            ->sortByDesc(fn (TaxCode $code): bool => $code->code === $homeHst);
 
         $extracted['taxes'] = array_map(function ($tax) use ($codes) {
             if (! is_array($tax)) {

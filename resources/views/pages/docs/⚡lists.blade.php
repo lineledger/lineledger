@@ -162,6 +162,11 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
             <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __('.') }}
         </x-docs.callout>
 
+        <x-docs.callout type="note" heading="{{ __('Nova Scotia HST is 14%') }}">
+            {{ __('Nova Scotia’s HST went from 15% to 14% on April 1, 2025. An organization set up before version 1.6.0 started with a 15% code, and the Tax codes page says so for as long as that code is active and there is no 14% one. Select Add a 14% code to add it. The old code keeps its rate, and the documents that use it don’t change. Then choose the new code on the items, contacts, accounts, and recurring documents that fill in the old one.') }}
+            {{ __('To correct an invoice that was charged 15% by mistake, edit it and choose the new code, or give the difference back with a credit memo.') }}
+        </x-docs.callout>
+
         <x-docs.callout type="tip" heading="{{ __('The id the API wants') }}">
             {{ __('Open an existing tax code, agency, payment term, or payment method for editing and the dialog shows its API id, labelled “Payment Method ID (API)” on a payment method. That is the number the REST API takes as tax_code_id, agency_id, terms_id, or payment_method_id. A tax code’s id is also what the AI assistant’s proposed invoices and bills take as tax_code_id on a line. Codes and names can be renamed; the id never changes. See') }}
             <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API') }}</a>{{ __('.') }}
