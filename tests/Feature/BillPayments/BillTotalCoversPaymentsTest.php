@@ -4,6 +4,7 @@ use App\Actions\Purchasing\SaveBill;
 use App\Actions\Purchasing\SaveBillPayment;
 use App\Enums\AccountSubtype;
 use App\Enums\BillStatus;
+use App\Enums\BillType;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Account;
 use App\Models\Bill;
@@ -110,4 +111,40 @@ it('lets a bill go down once its payment is voided', function () {
 
     expect((int) $this->bill->fresh()->total_cents)->toBe(2000)
         ->and($this->bill->fresh()->status)->toBe(BillStatus::Posted);
+});
+
+it('makes no allowance for a bill whose entry has no line on accounts payable', function () {
+    DB::table('journal_lines')->where('journal_entry_id', $this->bill->fresh()->journal_entry_id)->where('credit_cents', '>', 0)
+        ->update(['account_id' => $this->expense->id]);
+
+    expect(fn () => ($this->edit)(7999))->toThrow(PostingValidationException::class, '80.00');
+});
+
+it('covers employee reimbursements, which are owed on their own account', function () {
+    $employee = Contact::create(['display_name' => 'Paid Employee', 'is_employee' => true]);
+    $data = fn (int $cents): array => ['contact_id' => $employee->id, 'bill_type' => BillType::Reimbursement->value] + ($this->data)($cents);
+    $claim = app(SaveBill::class)->handle($data(10000));
+    app(BillPoster::class)->post($claim);
+    $edit = fn (int $cents) => DB::transaction(fn () => app(BillPoster::class)->repost(app(SaveBill::class)->handle($data($cents), $claim->fresh())));
+
+    $payment = app(SaveBillPayment::class)->handle([
+        'contact_id' => $employee->id, 'payment_type' => BillType::Reimbursement->value, 'payment_date' => '2026-03-10', 'paid_from_account_id' => $this->bank->id, 'amount_cents' => 8000,
+        'applications' => [['bill_id' => $claim->id, 'amount_cents' => 8000]],
+    ]);
+    app(BillPaymentPoster::class)->post($payment);
+
+    expect(fn () => $edit(7999))->toThrow(PostingValidationException::class, '80.00');
+    $edit(9000);
+
+    // Left over-applied by an older version: still edited, but no lower.
+    DB::table('bill_payment_applications')->where('bill_id', $claim->id)->update(['amount_cents' => 9500]);
+    $edit(9000);
+    expect((int) $claim->fresh()->total_cents)->toBe(9000)
+        ->and(fn () => $edit(8999))->toThrow(PostingValidationException::class, '95.00');
+});
+
+it('says what is wrong with an unpaid bill that comes to less than zero', function () {
+    app(BillPaymentPoster::class)->void($this->payment->fresh());
+
+    expect(fn () => ($this->edit)(-500))->toThrow(RuntimeException::class, 'Bill has no lines or zero total');
 });

@@ -435,7 +435,15 @@ class BillPaymentPoster
         $total = (int) $bill->total_cents;
         $applied = (int) $this->liveApplications()->where('a.bill_id', $bill->id)->sum('a.amount_cents');
 
-        if ($total >= $applied || $total >= $this->postedTotalCents($bill)) {
+        // A total of zero or less with nothing applied is not about payments:
+        // BillPoster::repost() says what is wrong with it.
+        if ($applied <= 0 || $total >= $applied) {
+            return;
+        }
+
+        $posted = $this->postedTotalCents($bill);
+
+        if ($posted > 0 && $total >= $posted) {
             return;
         }
 
@@ -446,19 +454,19 @@ class BillPaymentPoster
     }
 
     /**
-     * The total a bill's journal entry still carries, in the bill's currency: its
-     * payable line, the only one with a contact on it.
+     * The total a bill's journal entry still carries, in the bill's currency: what
+     * it credits to the account the bill is owed on. 0 when it has no such line.
+     * The contact doesn't tell that line apart: an imported entry has the vendor
+     * on every line.
      */
     private function postedTotalCents(Bill $bill): int
     {
-        $payable = JournalLine::query()
+        return (int) JournalLine::query()
             ->where('journal_entry_id', $bill->journal_entry_id)
-            ->whereNotNull('contact_id')
-            ->get();
-
-        return $bill->isForeignCurrency()
-            ? (int) $payable->sum('foreign_credit_cents') - (int) $payable->sum('foreign_debit_cents')
-            : (int) $payable->sum('credit_cents') - (int) $payable->sum('debit_cents');
+            ->whereHas('account', fn ($account) => $bill->getAttribute('bill_type') === BillType::Reimbursement
+                ? $account->employeeReimbursementsPayable()
+                : $account->where('subtype', AccountSubtype::AccountsPayable->value))
+            ->sum($bill->isForeignCurrency() ? 'foreign_credit_cents' : 'credit_cents');
     }
 
     /**

@@ -506,7 +506,9 @@ class ReceiptPoster
             ->sum('ra.amount_cents')
             + DocumentLineSequence::paymentTotal($invoice->lines()->get());
 
-        if ((int) $invoice->total_cents < $applied) {
+        // A total below zero with nothing applied is not about receipts:
+        // InvoicePoster::repost() says what is wrong with it.
+        if ($applied > 0 && (int) $invoice->total_cents < $applied) {
             throw new PostingValidationException(__(
                 'Receipts have already applied :amount to this invoice, so its total can\'t go below that. Reduce the amount applied on the receipt first, or issue a credit memo to give the difference back.',
                 ['amount' => Money::fromCents($applied)->toDecimalString()],

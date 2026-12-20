@@ -12,6 +12,7 @@ use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\Cheque;
 use App\Models\Company;
+use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
@@ -24,6 +25,7 @@ use App\Services\Migration\Importers\GeneralLedgerReplayImporter;
 use App\Services\Migration\QuickBooksDocumentReconstructor;
 use App\Services\Migration\QuickBooksMigrationService;
 use Carbon\CarbonImmutable;
+use Livewire\Livewire;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -157,6 +159,38 @@ it('reconstructs a bill and a bill payment applied to it', function () {
         ->and($payment->amount_cents)->toBe(50000)
         ->and($payment->paid_from_account_id)->toBe($this->bank->id)
         ->and($bill->fresh()->amount_paid_cents)->toBe(50000)
+        ->and($bill->fresh()->status)->toBe(BillStatus::Paid);
+});
+
+it('keeps an imported bill from going below the payments applied to it', function () {
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Bill,2024-01-10,B-1,Office Supply,,{$this->expense->name},500.00,\n"
+        .",,,,,,{$this->ap->name},,500.00\n"
+        ."2,Bill Pmt -Check,2024-02-10,101,Office Supply,,{$this->ap->name},400.00,\n"
+        .",,,,,,{$this->bank->name},,400.00\n"
+    );
+    $bill = Bill::query()->sole();
+    expect($bill->amount_paid_cents)->toBe(40000);
+
+    config(['edit_locks.enabled' => false]);
+    Livewire::actingAs(actAsCompanyOwner($this->company))
+        ->test('pages::bills.form', ['company' => $this->company, 'bill' => $bill])
+        ->set('lines.0.unit_price', '100.00')
+        ->call('postBill')
+        ->assertHasErrors('lines');
+
+    ['plaintext' => $key] = CompanyApiKey::mint($this->company, 'Test');
+    $put = fn (int $cents) => $this->putJson("/api/v1/bills/{$bill->id}", [
+        'contact_id' => $bill->contact_id, 'bill_date' => '2024-01-10',
+        'lines' => [['account_id' => $this->expense->id, 'description' => 'Supplies', 'quantity' => '1', 'unit_price_cents' => $cents]],
+    ], ['Authorization' => "Bearer {$key}"]);
+
+    $put(10000)->assertStatus(422)->assertJsonPath('message', fn (string $message) => str_contains($message, 'Payments have already applied 400.00 to this bill'));
+    expect($bill->fresh()->total_cents)->toBe(50000);
+
+    $put(40000)->assertOk();
+    expect($bill->fresh()->total_cents)->toBe(40000)
         ->and($bill->fresh()->status)->toBe(BillStatus::Paid);
 });
 
