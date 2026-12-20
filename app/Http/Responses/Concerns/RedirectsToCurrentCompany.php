@@ -30,6 +30,6 @@ trait RedirectsToCurrentCompany
             return null;
         }
 
-        return $user->currentCompany ?? $user->personalCompany();
+        return $user->currentCompany ?? $user->personalCompany() ?? $user->fallbackCompany();
     }
 }
