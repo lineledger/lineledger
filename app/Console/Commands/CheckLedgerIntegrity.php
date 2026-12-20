@@ -6,6 +6,7 @@ use App\Enums\AccountSubtype;
 use App\Enums\ChequeStatus;
 use App\Enums\DeletableDocumentType;
 use App\Enums\NormalBalance;
+use App\Enums\ReceiptStatus;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
@@ -22,7 +23,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
 /**
- * Nightly proof that the books still reconcile. Six checks per company:
+ * Nightly proof that the books still reconcile. The checks, per company:
  *
  *   1. Audit hash chain — delegated to {@see VerifyAccountingAuditCommand}.
  *   2. Double-entry balance — every posted journal nets to zero across the GL,
@@ -41,6 +42,8 @@ use Illuminate\Support\Facades\Notification;
  *      report-only; see {@see checkDocumentEntryLinks()}. Deleting goes through
  *      TransactionDeleter, which removes both together; either half alone
  *      means something deleted around it.
+ *   9. A refund of a foreign-currency credit memo booked as home currency —
+ *      report-only; see {@see checkCreditMemoRefundCurrency()}.
  *
  * On any failure it logs, emails ops (unless --no-alert), and exits non-zero so
  * a scheduler/CI run surfaces it. The accumulating run history is also exactly
@@ -54,7 +57,7 @@ class CheckLedgerIntegrity extends Command
         {--no-alert : Report failures without emailing}
         {--no-log : Report failures without writing them to the application log (for a caller that reports them itself)}';
 
-    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, and documents and journal entries left without each other.';
+    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency.';
 
     /**
      * Voided entries that check 6 lists one by one; any beyond are counted in
@@ -175,6 +178,61 @@ class CheckLedgerIntegrity extends Command
 
         // 7 + 8. Documents and their journal entries, each missing the other.
         $issues = array_merge($issues, $this->checkDocumentEntryLinks($companyId));
+
+        // 9. Credit memo refunds booked on another currency's receivable.
+        $issues = array_merge($issues, $this->checkCreditMemoRefundCurrency($companyId));
+
+        return $issues;
+    }
+
+    /**
+     * Refunds that clear another currency's receivable than the one their
+     * credit memo credited.
+     *
+     * Before 1.6.0 a refund of a foreign-currency credit memo took its foreign
+     * amount for home currency: 1,000.00 USD left the bank, and came off the
+     * home receivable, as 1,000.00 CAD, while the USD receivable kept the
+     * credit for good and every revaluation restated it. The write path now
+     * refunds in the credit memo's currency or refuses; this finds what was
+     * posted before it did.
+     *
+     * Report-only, with no --fix: how the money left, and at what rate, is for
+     * someone who has the bank statement. Voiding the refund cancels its entry
+     * in full and gives the credit back, ready to be refunded again.
+     *
+     * @return list<string>
+     */
+    protected function checkCreditMemoRefundCurrency(int $companyId): array
+    {
+        $home = mb_strtoupper((string) Company::query()->withoutGlobalScopes()->whereKey($companyId)->value('currency_code'));
+        $issues = [];
+
+        foreach ([['cheques', 'cheque_no', ChequeStatus::Posted->value, 'Refund cheque'], ['customer_receipts', 'receipt_no', ReceiptStatus::Posted->value, 'Card refund']] as [$table, $number, $posted, $label]) {
+            $refunds = DB::table($table.' as r')
+                ->join('credit_memos as m', 'm.id', '=', 'r.credit_memo_id')
+                ->join('journal_lines as l', 'l.journal_entry_id', '=', 'r.journal_entry_id')
+                ->join('accounts as a', 'a.id', '=', 'l.account_id')
+                ->where('r.company_id', $companyId)
+                ->whereNull('r.deleted_at')
+                ->where('r.status', $posted)
+                ->where('a.subtype', AccountSubtype::AccountsReceivable->value)
+                ->whereRaw('COALESCE(a.currency_code, ?) <> COALESCE(m.currency_code, ?)', [$home, $home])
+                ->distinct()
+                ->orderBy('r.id')
+                ->get(['r.id', 'r.'.$number.' as number', 'm.credit_memo_no', 'm.currency_code as credit_currency', 'a.currency_code as booked_currency']);
+
+            foreach ($refunds as $refund) {
+                $issues[] = sprintf(
+                    '%s %s (#%d) pays back credit memo %s, which is in %s, but was booked as %s. Void it and refund the credit memo again.',
+                    $label,
+                    $refund->number,
+                    (int) $refund->id,
+                    $refund->credit_memo_no,
+                    $refund->credit_currency ?? $home,
+                    $refund->booked_currency ?? $home,
+                );
+            }
+        }
 
         return $issues;
     }
