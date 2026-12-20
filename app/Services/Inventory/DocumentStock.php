@@ -287,7 +287,8 @@ class DocumentStock
                 // Only corrections are left: an earlier edit took the item off the document.
                 $used[$itemId] = new StockAccounts($now->inventory, (int) $ofItem->whereNotNull('cogs_account_id')->value('cogs_account_id') ?: $now->cogs);
             } else {
-                $unknown[$itemId] = $now;
+                // First guess: the account the item had when it was given another, if it was.
+                $unknown[$itemId] = new StockAccounts((int) ($moved->first()->item_account_id ?? $now->inventory), $now->cogs);
             }
         }
 
@@ -416,11 +417,10 @@ class DocumentStock
             $posted[$accountId.':0'][$part] = ($posted[$accountId.':0'][$part] ?? 0) - $amount;
         }
 
-        // Only the inventory accounts first, so that another line may change.
+        // Stock is only ever in an inventory account. Leaving the others out lets their lines change.
         $inventory = array_flip($this->inventoryAccounts($entry, $now));
 
-        return $this->match($cents, $now, array_filter($posted, fn (string $account): bool => isset($inventory[(int) $account]), ARRAY_FILTER_USE_KEY))
-            ?? $this->match($cents, $now, $posted);
+        return $this->match($cents, $now, array_filter($posted, fn (string $account): bool => isset($inventory[(int) $account]), ARRAY_FILTER_USE_KEY));
     }
 
     /**
@@ -455,7 +455,7 @@ class DocumentStock
         if (! $this->sold($entry)) {
             $inventoryAccounts = $this->inventoryAccounts($entry, $now);
 
-            foreach ($this->correctionLines($entry) as $line) {
+            foreach (array_filter($this->correctionLines($entry), fn (array $line): bool => in_array($line['account_id'], $inventoryAccounts, true)) as $line) {
                 $posted[$line['account_id'].':0'][''] = ($posted[$line['account_id'].':0'][''] ?? 0) - $line['debit_cents'] + $line['credit_cents'];
             }
         }

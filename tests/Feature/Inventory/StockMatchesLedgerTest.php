@@ -954,6 +954,101 @@ it('leaves the accounts of an old sale alone when another item on it uses the ne
     'both' => [['inventory_asset_account_id', 'cogs_account_id']],
 ]);
 
+it('keeps the stock of an old bill in its inventory account when the bill changes', function (string $method, bool $freight) {
+    stockLedgerOrg($method);
+    $bolt = stockLedgerItem('Bolt');
+    $lines = [['quantity' => '4'], ['item_id' => $bolt->id, 'quantity' => '4']];
+    $bill = OldVersion::run(fn (): Bill => stockLedgerBill($lines));
+    $payable = Account::query()->findOrFail(JournalLine::query()->where('journal_entry_id', $bill->journal_entry_id)->where('credit_cents', '>', 0)->value('account_id'));
+
+    // Another $40.00: the bolts at $20.00 each, or freight charged to the inventory account.
+    stockLedgerBill($freight
+        ? [...$lines, ['item_id' => null, 'account_id' => $this->inventory->id, 'quantity' => '1', 'unit_price_cents' => 4000]]
+        : [$lines[0], ['item_id' => $bolt->id, 'quantity' => '4', 'unit_price_cents' => 2000]], bill: $bill);
+
+    expect([stockLedgerBalance($this->inventory), stockLedgerBalance($payable)])->toBe([12000, -12000])
+        ->and(JournalLine::query()->where('account_id', $payable->id)->where('debit_cents', '>', 0)->exists())->toBeFalse();
+})->with(['weighted_average', 'fifo'])->with(['a price' => false, 'freight' => true]);
+
+it('finds the account of an old bill\'s item that has another account now', function (string $method) {
+    stockLedgerOrg($method);
+    $other = stockLedgerAccount('1499', 'Other stock');
+    $gizmo = stockLedgerItem('Gizmo');
+    $gizmo->update(['inventory_asset_account_id' => $other->id]);
+
+    // Both $40.00: a gizmo in the other account, and a widget in the first, all of them sold.
+    $bill = OldVersion::run(function () use ($gizmo): Bill {
+        $bill = stockLedgerBill([['item_id' => $gizmo->id, 'quantity' => '4'], ['quantity' => '4']]);
+        stockLedgerInvoice('4');
+
+        return $bill;
+    });
+    stockLedgerSaveItem(['inventory_asset_account_id' => $other->id]);
+
+    stockLedgerBill([['item_id' => $gizmo->id, 'quantity' => '4', 'unit_price_cents' => 1250], ['quantity' => '4']], bill: $bill);
+
+    expect([stockLedgerBalance($this->inventory), stockLedgerBalance($other)])->toBe([0, 5000]);
+})->with(['weighted_average', 'fifo']);
+
+it('finds the account of an old bill\'s item beside a line charged to the account it has now', function (string $method) {
+    stockLedgerOrg($method);
+    $other = stockLedgerAccount('1499', 'Other stock');
+    $charge = fn (int $cents): array => ['item_id' => null, 'account_id' => $other->id, 'quantity' => '1', 'unit_price_cents' => $cents];
+
+    $bill = OldVersion::run(function () use ($charge): Bill {
+        $bill = stockLedgerBill([['quantity' => '4'], $charge(6000)]);
+        stockLedgerInvoice('4');
+
+        return $bill;
+    });
+    stockLedgerSaveItem(['inventory_asset_account_id' => $other->id]);
+
+    stockLedgerBill([['quantity' => '4'], $charge(7000)], bill: $bill);
+
+    expect([stockLedgerBalance($this->inventory), stockLedgerBalance($other)])->toBe([0, 7000]);
+})->with(['weighted_average', 'fifo']);
+
+it('finds the accounts of an old sale of two items that cost the same when one has another account now', function (string $method, bool $widgets) {
+    stockLedgerOrg($method);
+    $other = stockLedgerAccount('1499', 'Other stock');
+    $gizmo = stockLedgerItem('Gizmo');
+    $gizmo->update(['inventory_asset_account_id' => $other->id]);
+    $sold = fn (string $widgets, string $gizmos = '4'): array => [['item_id' => $gizmo->id, 'quantity' => $gizmos], ['quantity' => $widgets]];
+
+    $sale = OldVersion::run(function () use ($gizmo, $sold): Invoice {
+        stockLedgerBill([['item_id' => $gizmo->id, 'quantity' => '4'], ['quantity' => '4']]);
+
+        return stockLedgerSale($sold('4'));
+    });
+    stockLedgerSaveItem(['inventory_asset_account_id' => $other->id]);
+
+    // Three of either come back, and both items have the other account now.
+    stockLedgerSale($widgets ? $sold('1') : $sold('4', '1'), $sale);
+
+    expect([stockLedgerBalance($this->inventory), stockLedgerBalance($other)])->toBe([0, 3000]);
+})->with(['weighted_average', 'fifo'])->with(['widgets' => true, 'gizmos' => false]);
+
+it('moves what comes back to the account an item has since it was tracked again', function (string $method) {
+    stockLedgerOrg($method);
+    $other = stockLedgerAccount('1499', 'Other stock');
+
+    // The older version left an item that stopped being tracked without accounts.
+    $sale = OldVersion::run(function (): Invoice {
+        stockLedgerBill([['quantity' => '4']]);
+        $sale = stockLedgerInvoice('4');
+        $this->item->update(['track_inventory' => false, 'inventory_asset_account_id' => null, 'cogs_account_id' => null]);
+
+        return $sale;
+    });
+    stockLedgerSaveItem(['type' => ItemType::Inventory->value, 'inventory_asset_account_id' => $other->id, 'cogs_account_id' => $this->cogs->id]);
+
+    app(InvoicePoster::class)->void($sale);
+    expect([stockLedgerBalance($this->inventory), stockLedgerBalance($other)])->toBe([0, 4000]);
+
+    stockLedgerInvoice('4');
+    expect([stockLedgerBalance($this->inventory), stockLedgerBalance($other)])->toBe([0, 0]);
+})->with(['weighted_average', 'fifo']);
+
 it('keeps an item\'s accounts when it stops being tracked', function (string $method) {
     stockLedgerOrg($method);
     $own = stockLedgerAccount('1499', 'Own stock');

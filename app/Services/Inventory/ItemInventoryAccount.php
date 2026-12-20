@@ -68,6 +68,14 @@ class ItemInventoryAccount
         $this->onDefault($company)->eachById(fn (Item $item) => $this->change($item, $from, $to));
     }
 
+    /** The inventory account the stock an item still has from its documents is in, or 0 without any. */
+    public function postedTo(Item $item): int
+    {
+        $movement = StockMovement::withoutGlobalScopes()->inEffect('item_id', (int) $item->id)->where('qty_change', '!=', 0)->orderByDesc('id')->first();
+
+        return $movement === null ? 0 : (int) ($movement->item_account_id ?? $this->accountOf($movement));
+    }
+
     public function onHand(Item $item): float
     {
         return (float) Item::withoutGlobalScopes()->whereKey($item->id)->value('qty_on_hand_cached');
@@ -111,7 +119,7 @@ class ItemInventoryAccount
 
         $entry = JournalEntry::withoutGlobalScopes()->find($movement->journal_entry_id);
 
-        return $entry === null ? 0 : $this->stock->accountsOf($entry)[(int) $movement->item_id]->inventory;
+        return $entry === null ? 0 : $this->stock->accountsOf($entry)[(int) $movement->item_id]->inventory ?? 0;
     }
 
     /**
