@@ -7,15 +7,15 @@ use App\Models\Company;
 use App\Models\StockLayer;
 use App\Models\StockMovement;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
  * What the stock on hand is worth, to the cent, as it was posted to the
  * ledger. The unit cost cached on an item is rounded, so quantity × unit cost
  * is only near it (3 units bought for $10.00 show $3.33 each).
  *
- * FIFO adds up what is left of each layer. Weighted average adds up the cost
- * of every movement still in effect: what was received, less what was sold at
- * the cost it was sold at.
+ * FIFO adds up what is left of each layer. Weighted average goes through the
+ * item's movements ({@see WeightedAveragePool}).
  */
 final class StockValuation
 {
@@ -30,18 +30,10 @@ final class StockValuation
      */
     public function byItem(Company $company): array
     {
-        $rows = match ($company->costing_method) {
-            CostingMethod::Fifo => $this->layers(StockLayer::withoutGlobalScopes()->where('company_id', $company->id)),
-            default => $this->movements(StockMovement::withoutGlobalScopes()->inEffect('company_id', (int) $company->id)),
+        return match ($company->costing_method) {
+            CostingMethod::Fifo => $this->layersByItem((int) $company->id),
+            default => $this->poolsByItem((int) $company->id),
         };
-
-        $values = [];
-
-        foreach ($rows->addSelect('item_id')->groupBy('item_id')->toBase()->get() as $row) {
-            $values[(int) $row->item_id] = $this->total($row);
-        }
-
-        return $values;
     }
 
     /**
@@ -53,11 +45,48 @@ final class StockValuation
     }
 
     /**
-     * @return array{qty: float, value_cents: int}
+     * A weighted-average item's stock, now or as it was right after a movement.
      */
-    public function ofMovements(int $itemId): array
+    public function pool(int $itemId, ?int $upToMovementId = null): WeightedAveragePool
     {
-        return $this->total($this->movements(StockMovement::withoutGlobalScopes()->inEffect('item_id', $itemId))->toBase()->first());
+        return WeightedAveragePool::of($this->movements()
+            ->where('item_id', $itemId)
+            ->when($upToMovementId !== null, fn (QueryBuilder $query): QueryBuilder => $query->where('id', '<=', $upToMovementId))
+            ->get());
+    }
+
+    /**
+     * @return array<int, array{qty: float, value_cents: int}>
+     */
+    private function layersByItem(int $companyId): array
+    {
+        $values = [];
+
+        $layers = $this->layers(StockLayer::withoutGlobalScopes()->where('company_id', $companyId))->addSelect('item_id')->groupBy('item_id');
+
+        foreach ($layers->toBase()->get() as $row) {
+            $values[(int) $row->item_id] = $this->total($row);
+        }
+
+        return $values;
+    }
+
+    /**
+     * @return array<int, array{qty: float, value_cents: int}>
+     */
+    private function poolsByItem(int $companyId): array
+    {
+        $values = [];
+        $movements = $this->movements()->where('company_id', $companyId)->reorder('item_id')->orderBy('id')->addSelect('item_id')->cursor();
+
+        // One item's movements at a time, so a long history isn't all in memory.
+        foreach ($movements->chunkWhile(static fn ($row, int $key, $ofItem): bool => $row->item_id === $ofItem->last()->item_id) as $ofItem) {
+            $pool = WeightedAveragePool::of($ofItem);
+
+            $values[(int) $ofItem->first()->item_id] = ['qty' => $pool->qty(), 'value_cents' => $pool->valueCents()];
+        }
+
+        return $values;
     }
 
     /**
@@ -69,13 +98,11 @@ final class StockValuation
         return $layers->selectRaw('COALESCE(SUM(qty_remaining), 0) as qty, COALESCE(SUM('.self::LAYER_VALUE.'), 0) as value');
     }
 
-    /**
-     * @param  Builder<StockMovement>  $movements
-     * @return Builder<StockMovement>
-     */
-    private function movements(Builder $movements): Builder
+    private function movements(): QueryBuilder
     {
-        return $movements->selectRaw('COALESCE(SUM(qty_change), 0) as qty, COALESCE(SUM(total_cost_cents), 0) as value');
+        return StockMovement::withoutGlobalScopes()->toBase()
+            ->select(['id', 'qty_change', 'total_cost_cents', 'journal_entry_id', 'reversal_of_movement_id'])
+            ->orderBy('id');
     }
 
     /**

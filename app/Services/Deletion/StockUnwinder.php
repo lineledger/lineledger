@@ -9,6 +9,7 @@ use App\Models\StockMovement;
 use App\Services\Inventory\InventoryCostingFactory;
 use App\Services\Inventory\WeightedAverageCostingService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 /**
  * Takes a deleted transaction's stock movements out of the inventory, as if
@@ -36,7 +37,7 @@ final class StockUnwinder
      */
     public function blockers(Company $company, array $entryIds, string $noun): array
     {
-        $own = $this->movements($company, $entryIds)->get(['id', 'item_id', 'movement_date', 'qty_change']);
+        $own = $this->movements($company, $entryIds)->get(['id', 'item_id', 'movement_date', 'qty_change', 'reversal_of_movement_id']);
 
         $blockers = [];
 
@@ -62,16 +63,32 @@ final class StockUnwinder
                 continue;
             }
 
-            // Only an item an older version let fall below zero: take its
-            // stock out again and it is back below zero.
-            $bringsIn = (float) $moves->sum(fn (StockMovement $m): float => (float) $m->qty_change);
+            // What the document still brings in: nothing once it is voided. On
+            // hand can only fall short of it for an item an older version let
+            // go below zero.
+            $bringsIn = $this->stillBringsIn($moves);
 
-            if ($item !== null && $bringsIn - (float) $item->qty_on_hand_cached > 0.00001) {
+            if ($item !== null && $bringsIn > 0.00001 && $bringsIn - (float) $item->qty_on_hand_cached > 0.00001) {
                 $blockers[] = new DeletionBlocker(StockInUseException::notEnoughLeft($item, $bringsIn, (float) $item->qty_on_hand_cached)->getMessage());
             }
         }
 
         return $blockers;
+    }
+
+    /**
+     * The quantity these movements come to, leaving out the ones that were
+     * undone, whether once or, by an older version, twice.
+     *
+     * @param  Collection<int, StockMovement>  $movements
+     */
+    private function stillBringsIn(Collection $movements): float
+    {
+        $undone = $movements->pluck('reversal_of_movement_id')->filter()->all();
+
+        return (float) $movements
+            ->filter(fn (StockMovement $m): bool => $m->reversal_of_movement_id === null && ! in_array($m->id, $undone, true))
+            ->sum(fn (StockMovement $m): float => (float) $m->qty_change);
     }
 
     /**
@@ -104,8 +121,8 @@ final class StockUnwinder
         $this->movements($company, $entryIds)->delete();
 
         // FIFO caches come from the layers, which removing movement rows leaves
-        // alone. The weighted average adds up the movements, so add them up
-        // now that these are gone.
+        // alone. The weighted average is worked out from the movements, so
+        // do that again now that these are gone.
         if ($costing instanceof WeightedAverageCostingService) {
             foreach (array_keys($work->itemIds) as $itemId) {
                 $item = Item::withoutGlobalScopes()->find($itemId);

@@ -101,10 +101,11 @@ class BillPoster
 
             $lineCosts = $this->writeExpenseAndControlLines($bill, $entry);
 
+            $this->stock->receive($bill->company, $entry, $this->stockReceipts($bill, $entry, $lineCosts));
+            $this->writeCostCorrections($entry);
+
             $entry->refresh();
             $this->journalPoster->post($entry);
-
-            $this->stock->receive($bill->company, $entry, $this->stockReceipts($bill, $entry, $lineCosts));
 
             $bill->forceFill([
                 'status' => BillStatus::Posted,
@@ -190,7 +191,7 @@ class BillPoster
             $oldAccountIds = $entry->lines->pluck('account_id')->all();
 
             // What the bill brought into stock, to compare with what it brings now.
-            $held = $this->stock->held($entry);
+            $held = $this->stock->held($bill->company, $entry);
             $oldLines = $entry->lines;
 
             $entry->forceFill([
@@ -202,14 +203,17 @@ class BillPoster
 
             $lineCosts = $this->writeExpenseAndControlLines($bill, $entry, $held);
             $receipts = $this->stockReceipts($bill, $entry, $lineCosts, $held);
+            $roundingCents = $this->conversionRoundingCents($bill, $entry);
 
-            $this->stock->receive($bill->company, $entry, $receipts, $this->chargesStockTheSame($bill, $oldLines, $receipts, $entry));
-
-            // Units sold before this edit went out at the old cost.
-            $order = $entry->lines()->count();
-            foreach ($this->stock->correctionLines($bill->company, $entry) as $line) {
-                $entry->lines()->create($line + ['line_order' => $order++]);
-            }
+            $this->stock->receive(
+                $bill->company,
+                $entry,
+                $receipts,
+                $held,
+                $this->accountsChargedTheSame($oldLines, $receipts, $entry, $roundingCents),
+                $roundingCents,
+            );
+            $this->writeCostCorrections($entry);
 
             $entry->refresh();
 
@@ -287,7 +291,7 @@ class BillPoster
                 $bill->journalEntry,
                 $voidDate,
                 "Void of {$bill->bill_type->label()} {$bill->bill_no}",
-                $this->stock->correctionLines($bill->company, $bill->journalEntry),
+                $this->stock->correctionLines($bill->journalEntry),
             );
 
             $bill->forceFill([
@@ -405,7 +409,20 @@ class BillPoster
         }
 
         $shares = array_map(static fn (int $cents): int => (int) round($cents * ($homeCents / $total)), $centsByLine);
-        $shares[array_key_last($shares)] += $homeCents - array_sum($shares);
+
+        // What rounding leaves over goes a cent at a time to the largest lines.
+        $over = $homeCents - array_sum($shares);
+        $largestFirst = $centsByLine;
+        uasort($largestFirst, static fn (int $a, int $b): int => abs($b) <=> abs($a));
+
+        foreach (array_keys($largestFirst) as $lineId) {
+            if ($over === 0) {
+                break;
+            }
+
+            $shares[$lineId] += $over <=> 0;
+            $over -= $over <=> 0;
+        }
 
         return $shares;
     }
@@ -444,15 +461,7 @@ class BillPoster
         $grouped = [];
 
         foreach ($bill->lines as $line) {
-            $cents = (int) $line->line_subtotal_cents;
-
-            // Non-recoverable tax is added to the expense (gross-up). Each of the
-            // line's taxes is grossed up only if it is itself non-recoverable.
-            $cents += $this->nonRecoverableTax([
-                [$line->taxCode, (int) $line->line_tax_cents],
-                [$line->secondaryTaxCode, (int) $line->secondary_tax_cents],
-            ]);
-
+            $cents = $this->lineCost($line);
             $accountId = $this->effectiveDebitAccountId($line, $held);
 
             $key = $accountId.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
@@ -473,6 +482,19 @@ class BillPoster
     }
 
     /**
+     * What a line costs, in the bill's currency. Non-recoverable tax is added
+     * to the expense (gross-up). Each of the line's taxes is grossed up only if
+     * it is itself non-recoverable.
+     */
+    protected function lineCost(BillLine $line): int
+    {
+        return (int) $line->line_subtotal_cents + $this->nonRecoverableTax([
+            [$line->taxCode, (int) $line->line_tax_cents],
+            [$line->secondaryTaxCode, (int) $line->secondary_tax_cents],
+        ]);
+    }
+
+    /**
      * For tracked-inventory items, the bill line debits the inventory asset
      * account instead of whatever expense account the user chose. The chosen
      * line.account_id is still stored for reference but bypassed at posting.
@@ -482,8 +504,7 @@ class BillPoster
         $item = $line->item;
 
         if ($item !== null && $held->covers($line)) {
-            $assetId = $item->inventory_asset_account_id
-                ?? $line->bill->company->default_inventory_asset_account_id;
+            $assetId = $held->accounts($item, $line->bill->company)->inventory;
 
             if (! $assetId) {
                 throw new RuntimeException(
@@ -508,6 +529,7 @@ class BillPoster
     protected function stockReceipts(Bill $bill, JournalEntry $entry, array $lineCosts, HeldStock $held = new HeldStock): array
     {
         $receipts = [];
+        $rate = $bill->isForeignCurrency() ? (string) $bill->fx_rate : '1';
 
         foreach ($bill->lines as $line) {
             if ($line->item === null || ! $held->covers($line) || (float) $line->quantity <= 0) {
@@ -521,35 +543,57 @@ class BillPoster
                 $line->id,
                 $entry->id,
                 "Bill {$bill->bill_no}",
-            ));
+                $held->accounts($line->item, $bill->company),
+            ), (int) round(Currency::toHomeCents($this->lineCost($line), $rate) / (float) $line->quantity));
         }
 
         return $receipts;
     }
 
     /**
-     * Whether an edit charges the inventory accounts what they were charged
-     * before: their old lines, less the corrections for units already sold.
+     * The inventory accounts an edit charges what they were charged before:
+     * their old lines, less the corrections for units already sold.
      *
      * @param  Collection<int, JournalLine>  $oldLines
      * @param  list<StockReceipt>  $receipts
+     * @return list<int>
      */
-    protected function chargesStockTheSame(Bill $bill, Collection $oldLines, array $receipts, JournalEntry $entry): bool
+    protected function accountsChargedTheSame(Collection $oldLines, array $receipts, JournalEntry $entry, int $roundingCents): array
     {
-        $accountIds = array_unique(array_map(
-            static fn (StockReceipt $receipt): int => (int) ($receipt->item->inventory_asset_account_id ?? $bill->company->default_inventory_asset_account_id),
-            $receipts,
-        ));
+        $newLines = $entry->lines()->get();
+        $corrections = collect($this->stock->correctionLines($entry));
 
-        $charged = static fn (Collection $lines): int => (int) $lines->whereIn('account_id', $accountIds)
-            ->sum(static fn (JournalLine $line): int => $line->debit_cents - $line->credit_cents);
+        $charged = static fn (Collection $lines, int $accountId): int => (int) $lines->where('account_id', $accountId)->sum('debit_cents')
+            - (int) $lines->where('account_id', $accountId)->sum('credit_cents');
 
-        $corrected = array_sum(array_map(
-            static fn (array $line): int => in_array($line['account_id'], $accountIds, true) ? $line['debit_cents'] - $line['credit_cents'] : 0,
-            $this->stock->correctionLines($bill->company, $entry),
-        ));
+        return collect($receipts)
+            ->map(static fn (StockReceipt $receipt): int => (int) $receipt->context->accounts?->inventory)
+            ->unique()
+            ->filter(static fn (int $accountId): bool => abs($charged($oldLines, $accountId) - $charged($corrections, $accountId) - $charged($newLines, $accountId)) <= $roundingCents)
+            ->values()
+            ->all();
+    }
 
-        return $charged($oldLines) - $corrected === $charged($entry->lines()->get());
+    /**
+     * How far a line's cost can move between two saves of a foreign bill
+     * though nothing about the line changed: the whole bill is converted, and
+     * what rounding leaves over goes to its largest lines.
+     */
+    protected function conversionRoundingCents(Bill $bill, JournalEntry $entry): int
+    {
+        return $bill->isForeignCurrency() ? 2 + $entry->lines()->count() : 0;
+    }
+
+    /**
+     * Book what units sold before this edit turned out to cost.
+     */
+    protected function writeCostCorrections(JournalEntry $entry): void
+    {
+        $order = $entry->lines()->count();
+
+        foreach ($this->stock->correctionLines($entry) as $line) {
+            $entry->lines()->create($line + ['line_order' => $order++]);
+        }
     }
 
     /**

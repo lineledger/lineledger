@@ -36,20 +36,23 @@ interface InventoryCostingService
     public function reverse(StockMovement $movement, ?MovementContext $ctx = null): StockMovement;
 
     /**
-     * Take back what a document received of an item and record what it receives
-     * instead: nothing, when it is voided.
+     * Take back what a document moved of an item and record what it receives
+     * instead: nothing, when it is voided or sells something else now.
      *
-     * Under weighted average, units sold since went out at the old cost. The
-     * difference is written as a movement with a cost and no quantity, which
-     * the caller books to cost of goods sold ({@see DocumentStock::correctionLines()}).
-     * FIFO refuses instead.
+     * Units sold since can turn out to have cost something else. Weighted
+     * average writes that difference as a movement with a cost and no quantity,
+     * which the caller books to cost of goods sold ({@see DocumentStock::correctionLines()}).
+     * FIFO refuses instead, unless the difference is only conversion rounding.
      *
-     * @param  Collection<int, StockMovement>  $received  the document's receipts of the item still in effect, and any cost corrections
+     * @param  Collection<int, StockMovement>  $movements  the document's movements of the item to take back, still in effect
      * @param  list<StockReceipt>  $receipts
+     * @param  MovementContext  $correction  where that difference is written
+     * @param  MovementContext|null  $reversal  how the movements taken back are dated and described, when not like themselves
+     * @param  int  $roundingCents  how far a receipt's cost can move because the document is converted from another currency
      *
      * @throws StockInUseException
      */
-    public function replaceReceipts(Item $item, Collection $received, array $receipts, ?MovementContext $ctx = null): void;
+    public function replace(Item $item, Collection $movements, array $receipts, MovementContext $correction, ?MovementContext $reversal = null, int $roundingCents = 0): void;
 
     /**
      * Predict whether `recordIssue` would succeed for the given qty, without writing.

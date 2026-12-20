@@ -37,19 +37,7 @@ class FifoCostingService implements InventoryCostingService
 
             $totalCost = $totalCostCents ?? (int) round((float) $qty * $unitCostCents);
 
-            $movement = StockMovement::create([
-                'company_id' => $item->company_id,
-                'item_id' => $item->id,
-                'movement_date' => $ctx->movementDate->toDateString(),
-                'qty_change' => $qty,
-                'unit_cost_cents' => $unitCostCents,
-                'total_cost_cents' => $totalCost,
-                'source_type' => $ctx->sourceType,
-                'source_id' => $ctx->sourceId,
-                'source_line_id' => $ctx->sourceLineId,
-                'journal_entry_id' => $ctx->journalEntryId,
-                'notes' => $ctx->notes,
-            ]);
+            $movement = $this->writeReceipt($item, $qty, $unitCostCents, $totalCost, $ctx);
 
             StockLayer::create([
                 'company_id' => $item->company_id,
@@ -138,6 +126,8 @@ class FifoCostingService implements InventoryCostingService
                 'source_id' => $ctx->sourceId,
                 'source_line_id' => $ctx->sourceLineId,
                 'journal_entry_id' => $ctx->journalEntryId,
+                'inventory_account_id' => $ctx->accounts?->inventory ?: null,
+                'cogs_account_id' => $ctx->accounts?->cogs ?: null,
                 'consumed_layers' => $consumed,
                 'notes' => $ctx->notes,
             ]);
@@ -155,10 +145,7 @@ class FifoCostingService implements InventoryCostingService
         }
 
         return DB::transaction(function () use ($movement, $ctx) {
-            // Undoing the same sale twice would put its stock back twice.
-            if (StockMovement::withoutGlobalScopes()->where('item_id', $movement->item_id)->where('reversal_of_movement_id', $movement->id)->exists()) {
-                throw new RuntimeException("Movement {$movement->id} has already been reversed.");
-            }
+            $reversal = $movement->writeReversal($ctx);
 
             $item = Item::withoutGlobalScopes()->findOrFail($movement->item_id);
 
@@ -195,21 +182,6 @@ class FifoCostingService implements InventoryCostingService
                 }
             }
 
-            $reversal = StockMovement::create([
-                'company_id' => $movement->company_id,
-                'item_id' => $movement->item_id,
-                'movement_date' => $ctx?->movementDate?->toDateString() ?? $movement->movement_date->toDateString(),
-                'qty_change' => bcmul((string) $movement->qty_change, '-1', 4),
-                'unit_cost_cents' => $movement->unit_cost_cents,
-                'total_cost_cents' => -$movement->total_cost_cents,
-                'source_type' => $ctx?->sourceType ?? $movement->source_type,
-                'source_id' => $ctx?->sourceId ?? $movement->source_id,
-                'source_line_id' => $ctx?->sourceLineId ?? $movement->source_line_id,
-                'journal_entry_id' => $ctx?->journalEntryId ?? $movement->journal_entry_id,
-                'reversal_of_movement_id' => $movement->id,
-                'notes' => $ctx?->notes ?? "Reversal of movement {$movement->id}",
-            ]);
-
             $this->refreshItemCaches($item);
 
             return $reversal;
@@ -220,20 +192,31 @@ class FifoCostingService implements InventoryCostingService
      * Each receipt is a layer of its own, so one that has been sold from can't
      * change: the document is refused, and the sales that used it come first.
      */
-    public function replaceReceipts(Item $item, Collection $received, array $receipts, ?MovementContext $ctx = null): void
+    public function replace(Item $item, Collection $movements, array $receipts, MovementContext $correction, ?MovementContext $reversal = null, int $roundingCents = 0): void
     {
-        DB::transaction(function () use ($item, $received, $receipts, $ctx): void {
+        DB::transaction(function () use ($item, $movements, $receipts, $correction, $reversal, $roundingCents): void {
+            // A sale's stock goes back to the layers it came from.
+            [$received, $issued] = $movements->partition(fn (StockMovement $m): bool => (float) $m->qty_change >= 0);
+
+            foreach ($issued as $movement) {
+                $this->reverse($movement, $reversal);
+            }
+
             // Counted over the whole document first, so the message says how much of it is gone.
             $layers = StockLayer::query()->whereIn('stock_movement_id', $received->pluck('id'))->lockForUpdate()->get();
             $brought = (float) $received->whereIn('id', $layers->pluck('stock_movement_id'))->sum(fn (StockMovement $m): float => (float) $m->qty_change);
             $used = $brought - (float) $layers->sum(fn (StockLayer $layer): float => (float) $layer->qty_remaining);
 
             if ($used > 0.00001) {
-                throw StockInUseException::consumed($item, $used, $brought);
+                if (! $this->followRounding($item, $received, $receipts, $correction, $roundingCents)) {
+                    throw StockInUseException::consumed($item, $used, $brought);
+                }
+
+                return;
             }
 
             foreach ($received as $movement) {
-                $this->reverse($movement, $ctx);
+                $this->reverse($movement, $reversal);
             }
 
             foreach ($receipts as $receipt) {
@@ -242,9 +225,77 @@ class FifoCostingService implements InventoryCostingService
         });
     }
 
+    /**
+     * A bill in another currency is converted as a whole, so adding a fee can
+     * move the cost of a stock line by a cent or two though nothing about the
+     * line changed. Its layer keeps its value; the receipt is written anew at
+     * the new cost, and the cents go to cost of goods sold.
+     *
+     * @param  Collection<int, StockMovement>  $received
+     * @param  list<StockReceipt>  $receipts
+     * @return bool false when the receipts differ by more than that
+     */
+    private function followRounding(Item $item, Collection $received, array $receipts, MovementContext $correction, int $roundingCents): bool
+    {
+        $held = $received->filter(fn (StockMovement $m): bool => (float) $m->qty_change > 0)->keyBy('id');
+        $pairs = [];
+
+        foreach ($receipts as $receipt) {
+            $same = $held->last(fn (StockMovement $m): bool => (float) $m->qty_change === (float) $receipt->qty
+                && abs($m->total_cost_cents - $receipt->totalCostCents) <= $roundingCents);
+
+            if ($same === null) {
+                return false;
+            }
+
+            $held->forget($same->id);
+            $pairs[] = [$same, $receipt];
+        }
+
+        if ($held->isNotEmpty()) {
+            return false;
+        }
+
+        $cents = 0;
+
+        foreach ($pairs as [$movement, $receipt]) {
+            $movement->writeReversal();
+            $new = $this->writeReceipt($item, $receipt->qty, $receipt->unitCostCents(), $receipt->totalCostCents, $receipt->context);
+
+            StockLayer::query()->where('stock_movement_id', $movement->id)->update(['stock_movement_id' => $new->id]);
+
+            $cents += $receipt->totalCostCents - $movement->total_cost_cents;
+        }
+
+        if ($cents !== 0) {
+            $this->writeReceipt($item, '0', 0, -$cents, $correction);
+        }
+
+        return true;
+    }
+
     public function projectedOnHandAfterIssues(Item $item, string $totalIssueQty): string
     {
         return bcsub((string) $item->qty_on_hand_cached, $totalIssueQty, 4);
+    }
+
+    private function writeReceipt(Item $item, string $qty, int $unitCostCents, int $totalCostCents, MovementContext $ctx): StockMovement
+    {
+        return StockMovement::create([
+            'company_id' => $item->company_id,
+            'item_id' => $item->id,
+            'movement_date' => $ctx->movementDate->toDateString(),
+            'qty_change' => $qty,
+            'unit_cost_cents' => $unitCostCents,
+            'total_cost_cents' => $totalCostCents,
+            'source_type' => $ctx->sourceType,
+            'source_id' => $ctx->sourceId,
+            'source_line_id' => $ctx->sourceLineId,
+            'journal_entry_id' => $ctx->journalEntryId,
+            'inventory_account_id' => $ctx->accounts?->inventory ?: null,
+            'cogs_account_id' => $ctx->accounts?->cogs ?: null,
+            'notes' => $ctx->notes,
+        ]);
     }
 
     protected function refreshItemCaches(Item $item): void

@@ -272,7 +272,12 @@ class SalesReceiptPoster
 
             $this->stock->undo($receipt->company, $receipt->journalEntry);
 
-            $this->journalPoster->void($receipt->journalEntry, $voidDate, "Void of sales receipt {$receipt->sales_receipt_no}");
+            $this->journalPoster->void(
+                $receipt->journalEntry,
+                $voidDate,
+                "Void of sales receipt {$receipt->sales_receipt_no}",
+                $this->stock->correctionLines($receipt->journalEntry),
+            );
 
             $receipt->forceFill([
                 'status' => SalesReceiptStatus::Void,
@@ -486,10 +491,9 @@ class SalesReceiptPoster
                 continue;
             }
 
-            $cogsAccountId = (int) ($item->cogs_account_id ?? $receipt->company->default_cogs_account_id ?? 0);
-            $invAccountId = (int) ($item->inventory_asset_account_id ?? $receipt->company->default_inventory_asset_account_id ?? 0);
+            $accounts = $held->accounts($item, $receipt->company);
 
-            if (! $cogsAccountId || ! $invAccountId) {
+            if (! $accounts->cogs || ! $accounts->inventory) {
                 throw new RuntimeException("Item '{$item->name}' is tracked but missing COGS or Inventory account configuration.");
             }
 
@@ -500,12 +504,13 @@ class SalesReceiptPoster
                 $line->id,
                 $entry->id,
                 "Sales receipt {$receipt->sales_receipt_no}",
+                $accounts,
             );
 
             $cost = $held->cost($line) ?? $costing->recordIssue($item, (string) $line->quantity, $ctx)['cost_cents'];
 
-            $key = $cogsAccountId.':'.$invAccountId.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
-            $byPair[$key] ??= ['cogs' => $cogsAccountId, 'inv' => $invAccountId, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'cost' => 0];
+            $key = $accounts->cogs.':'.$accounts->inventory.':'.($line->class_id ?? '').':'.($line->location_id ?? '');
+            $byPair[$key] ??= ['cogs' => $accounts->cogs, 'inv' => $accounts->inventory, 'class_id' => $line->class_id, 'location_id' => $line->location_id, 'cost' => 0];
             $byPair[$key]['cost'] += $cost;
         }
 
@@ -516,8 +521,8 @@ class SalesReceiptPoster
 
             $entry->lines()->create([
                 'account_id' => $pair['cogs'],
-                'debit_cents' => $pair['cost'],
-                'credit_cents' => 0,
+                'debit_cents' => max(0, $pair['cost']),
+                'credit_cents' => max(0, -$pair['cost']),
                 'memo' => 'COGS',
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
@@ -525,13 +530,18 @@ class SalesReceiptPoster
             ]);
             $entry->lines()->create([
                 'account_id' => $pair['inv'],
-                'debit_cents' => 0,
-                'credit_cents' => $pair['cost'],
+                'debit_cents' => max(0, -$pair['cost']),
+                'credit_cents' => max(0, $pair['cost']),
                 'memo' => 'Inventory consumed',
                 'line_order' => $order++,
                 'class_id' => $pair['class_id'],
                 'location_id' => $pair['location_id'],
             ]);
+        }
+
+        // What an edit changes the cost of units sold since by.
+        foreach ($this->stock->correctionLines($entry) as $line) {
+            $entry->lines()->create($line + ['line_order' => $order++]);
         }
 
         return $order;

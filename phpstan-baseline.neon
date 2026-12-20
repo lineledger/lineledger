@@ -1166,82 +1166,10 @@ parameters:
 			path: app/Services/Inventory/FifoCostingService.php
 
 		-
-			message: '#^Cannot call method toDateString\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
 			message: '#^Empty array passed to foreach\.$#'
 			identifier: foreach.emptyArray
 			count: 1
 			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>journalEntryId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>notes" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceLineId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceType" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Cannot call method toDateString\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>journalEntryId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>notes" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceLineId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceType" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
 
 		-
 			message: '#^Strict comparison using \!\=\= between string and null will always evaluate to true\.$#'
@@ -1492,7 +1420,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
 			identifier: property.notFound
-			count: 1
+			count: 2
 			path: app/Services/Posting/BillPoster.php
 
 		-

@@ -6,21 +6,27 @@ use App\Exceptions\Inventory\InsufficientStockException;
 use App\Exceptions\Inventory\StockInUseException;
 use App\Models\Item;
 use App\Models\StockMovement;
+use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Weighted-average costing. The stock of an item is one pool with a quantity
- * and a value, both the sum of its movements still in effect:
- *   On receipt:  the pool grows by the quantity and by exactly what it cost.
- *   On issue:    cost = value × quantity sold ÷ quantity on hand. Selling
- *                everything takes everything, so nothing is left behind.
+ * Weighted-average costing: everything on hand of an item is one pool, and a
+ * unit sold costs the pool's average. {@see WeightedAveragePool} works out the
+ * quantity and the value from the item's movements; this writes them.
  *
- * The average (value ÷ quantity) is only shown, rounded to a cent, in
- * `unit_cost_cents_cached`; costs are never computed from it. The cached
- * quantity and average are derived from the movements after every write, so a
- * reversal or a delete leaves them as if the movement had never been there.
+ * Every write keeps one rule: the ledger moves by exactly what the value of the
+ * pool moves by. A purchase or a sale does so by itself. An edit or a void can
+ * change what units sold since should have cost; their sales stay as posted,
+ * and the difference is written as a movement with a cost and no quantity,
+ * which the document books to cost of goods sold.
+ *
+ * Receive 10 at $10, sell 5, correct the price to $12: the 5 left are worth
+ * $60, and the $10 the sold ones cost more goes to cost of goods sold.
+ *
+ * The average is only shown, rounded to a cent, in `unit_cost_cents_cached`;
+ * costs are never computed from it.
  */
 class WeightedAverageCostingService implements InventoryCostingService
 {
@@ -35,15 +41,9 @@ class WeightedAverageCostingService implements InventoryCostingService
             throw new RuntimeException('Receipt qty must be positive.');
         }
 
-        return DB::transaction(function () use ($item, $qty, $unitCostCents, $ctx, $totalCostCents) {
-            $item->refresh();
-
-            $movement = $this->write($item, $qty, $unitCostCents, $totalCostCents ?? (int) round((float) $qty * $unitCostCents), $ctx);
-
-            $this->recomputeItemFromMovements($item);
-
-            return $movement;
-        });
+        return $this->write($item, $ctx, fn (): array => [
+            $this->movement($item, $qty, $unitCostCents, $totalCostCents ?? (int) round((float) $qty * $unitCostCents), $ctx),
+        ])[0];
     }
 
     public function recordIssue(Item $item, string $qty, MovementContext $ctx): array
@@ -53,22 +53,18 @@ class WeightedAverageCostingService implements InventoryCostingService
         }
 
         return DB::transaction(function () use ($item, $qty, $ctx) {
-            $item->refresh();
-
-            ['qty' => $available, 'value_cents' => $value] = $this->valuation->ofMovements((int) $item->id);
+            $pool = $this->valuation->pool((int) $item->id);
             $issueQty = (float) $qty;
 
-            if ($issueQty - $available > self::EPSILON) {
-                throw InsufficientStockException::for($item, $qty, (string) $item->qty_on_hand_cached);
+            if ($issueQty - $pool->qty() > self::EPSILON) {
+                throw InsufficientStockException::for($item, $qty, (string) $item->fresh()->qty_on_hand_cached);
             }
 
-            // Never below zero: an older organization's stock can be worth less
-            // than nothing on paper, and a sale must not credit its cost.
-            $costCents = max(0, $available - $issueQty <= self::EPSILON ? $value : (int) round($value * $issueQty / $available));
+            $costCents = $pool->costOf($issueQty);
 
-            $movement = $this->write($item, '-'.ltrim($qty, '-'), (int) round($costCents / $issueQty), -$costCents, $ctx);
-
-            $this->recomputeItemFromMovements($item);
+            [$movement] = $this->write($item, $ctx, fn (): array => [
+                $this->movement($item, '-'.ltrim($qty, '-'), (int) round($costCents / $issueQty), -$costCents, $ctx),
+            ]);
 
             return ['movement' => $movement, 'cost_cents' => $costCents];
         });
@@ -85,62 +81,26 @@ class WeightedAverageCostingService implements InventoryCostingService
 
             $this->ensureEnoughLeft($item, (float) $movement->qty_change);
 
-            $reversal = $this->writeReversal($movement, $ctx);
-
-            $this->recomputeItemFromMovements($item);
-
-            return $reversal;
+            return $this->write($item, $ctx ?? $this->contextOf($movement), fn (): array => [$movement->writeReversal($ctx)], $this->oldMiscost([$movement]))[0];
         });
     }
 
     /**
      * The units on hand are all alike, so a document can take its own back as
-     * long as enough are left. What it changes is the cost of those that were
-     * sold meanwhile, and their sales stay posted as they are: the units still
-     * on hand are revalued at what they cost now, and the rest of the
-     * difference is written off to cost of goods sold.
-     *
-     * Receive 10 at $10, sell 5, correct the price to $12: the 5 left are worth
-     * $60, and the $10 the sold ones cost more goes to cost of goods sold.
+     * long as enough are left, whoever bought them.
      */
-    public function replaceReceipts(Item $item, Collection $received, array $receipts, ?MovementContext $ctx = null): void
+    public function replace(Item $item, Collection $movements, array $receipts, MovementContext $correction, ?MovementContext $reversal = null, int $roundingCents = 0): void
     {
-        DB::transaction(function () use ($item, $received, $receipts, $ctx): void {
-            $item->refresh();
+        DB::transaction(function () use ($item, $movements, $receipts, $correction, $reversal): void {
+            $takenBack = $movements->sum(fn (StockMovement $m): float => (float) $m->qty_change)
+                - array_sum(array_map(static fn (StockReceipt $receipt): float => (float) $receipt->qty, $receipts));
 
-            $oldQty = 0.0;
-            $oldCost = 0;
-            foreach ($received as $movement) {
-                if ((float) $movement->qty_change > 0) {
-                    $oldQty += (float) $movement->qty_change;
-                    $oldCost += (int) $movement->total_cost_cents;
-                }
-            }
+            $this->ensureEnoughLeft($item, $takenBack);
 
-            $newQty = array_sum(array_map(static fn (StockReceipt $receipt): float => (float) $receipt->qty, $receipts));
-            $newCost = array_sum(array_map(static fn (StockReceipt $receipt): int => $receipt->totalCostCents, $receipts));
-
-            $this->ensureEnoughLeft($item, $oldQty - $newQty);
-
-            $before = $this->valuation->ofMovements((int) $item->id);
-            $left = $oldQty > 0 ? $this->unitsLeft($received) : 0.0;
-
-            foreach ($received as $movement) {
-                $this->writeReversal($movement, $ctx);
-            }
-
-            foreach ($receipts as $receipt) {
-                $this->write($item, $receipt->qty, $receipt->unitCostCents(), $receipt->totalCostCents, $receipt->context);
-            }
-
-            $target = $this->valueAfter($before, $left, $oldQty, $oldCost, $newQty, $newCost);
-            $correction = $target === null ? 0 : $target - $this->valuation->ofMovements((int) $item->id)['value_cents'];
-
-            if ($correction !== 0) {
-                $this->write($item, '0', 0, $correction, $this->correctionContext($received, $receipts, $ctx));
-            }
-
-            $this->recomputeItemFromMovements($item);
+            $this->write($item, $correction, fn (): array => [
+                ...$movements->map(fn (StockMovement $m): StockMovement => $m->writeReversal($reversal))->values()->all(),
+                ...array_map(fn (StockReceipt $receipt): StockMovement => $this->movement($item, $receipt->qty, $receipt->unitCostCents(), $receipt->totalCostCents, $receipt->context), $receipts),
+            ], $this->oldMiscost($movements));
         });
     }
 
@@ -150,130 +110,80 @@ class WeightedAverageCostingService implements InventoryCostingService
     }
 
     /**
-     * Derive the cached quantity and average from the movements still in
-     * effect. With nothing on hand, the average stays at the last cost.
+     * Show the quantity and average the movements come to. With nothing on
+     * hand, the average stays at the last cost.
      */
     public function recomputeItemFromMovements(Item $item): void
     {
-        ['qty' => $qty, 'value_cents' => $value] = $this->valuation->ofMovements((int) $item->id);
-
-        $item->forceFill([
-            'qty_on_hand_cached' => $qty,
-            'unit_cost_cents_cached' => $qty > self::EPSILON
-                ? max(0, (int) round($value / $qty))
-                : (int) StockMovement::withoutGlobalScopes()->inEffect('item_id', (int) $item->id)->where('qty_change', '!=', 0)->orderByDesc('id')->value('unit_cost_cents'),
-        ])->save();
+        $this->showPool($item, $this->valuation->pool((int) $item->id));
     }
 
     /**
-     * What the stock on hand should be worth once a document's receipts are
-     * replaced, or null when the replacement alone gets it right because none
-     * of the units have been sold.
+     * Write movements, and beside them what they change the cost of units
+     * already sold by: the difference between what the pool's value moved by
+     * and what the movements themselves cost.
      *
-     * What was on hand is split into the document's own units, at what they
-     * cost, and everybody else's. The units sold meanwhile come out of what
-     * the document brings in now, and out of the others' once that runs out.
-     *
-     * @param  array{qty: float, value_cents: int}  $before  on hand before the replacement
-     * @param  float  $left  units of the old receipts still on hand
+     * @param  Closure(): non-empty-list<StockMovement>  $movements
+     * @param  int  $miscost  {@see oldMiscost()} of the movements taken back
+     * @return non-empty-list<StockMovement>
      */
-    private function valueAfter(array $before, float $left, float $oldQty, int $oldCost, float $newQty, int $newCost): ?int
+    private function write(Item $item, MovementContext $correction, Closure $movements, int $miscost = 0): array
     {
-        // Nothing of its own to take back, only a correction left by an earlier
-        // edit that dropped the item: that cost stands.
-        if ($oldQty <= self::EPSILON) {
-            return $before['value_cents'] + $newCost;
-        }
+        return DB::transaction(function () use ($item, $correction, $movements, $miscost): array {
+            $before = $this->valuation->pool((int) $item->id)->valueCents();
 
-        $sold = $oldQty - $left;
+            $written = $movements();
 
-        if ($sold <= self::EPSILON) {
-            return null;
-        }
+            $pool = $this->valuation->pool((int) $item->id);
+            $cost = $pool->valueCents() - $before - array_sum(array_map(static fn (StockMovement $m): int => $m->total_cost_cents, $written)) + $miscost;
 
-        $qty = $before['qty'] - $oldQty + $newQty;
+            if ($cost !== 0) {
+                $this->movement($item, '0', 0, $cost, new MovementContext(
+                    $correction->movementDate,
+                    $correction->sourceType,
+                    $correction->sourceId,
+                    null,
+                    $correction->journalEntryId,
+                    trim($correction->notes.' (cost of units already sold)'),
+                    $correction->accounts,
+                ));
+            }
 
-        if ($qty <= self::EPSILON) {
-            return 0;
-        }
+            $this->showPool($item, $pool);
 
-        $ownQty = max(0.0, $newQty - $sold);
-        $value = $ownQty > self::EPSILON ? $ownQty * $newCost / $newQty : 0.0;
-
-        $othersQty = $before['qty'] - $left;
-
-        if ($othersQty > self::EPSILON) {
-            $value += ($before['value_cents'] - $left * $oldCost / $oldQty) * max(0.0, $qty - $ownQty) / $othersQty;
-        }
-
-        return (int) round($value);
+            return $written;
+        });
     }
 
     /**
-     * How many of the units these receipts brought in are still on hand. Each
-     * sale since took its units from the whole pool, so from these in
-     * proportion. Walks the item's movements in the order they were posted,
-     * which is the order they were costed in, from the document's first receipt:
-     * after an edit, that is the one its units were first sold from.
+     * What older versions posted too much for these sales: they went by an
+     * average rounded to a cent, or distorted by an edit. Taking such a sale
+     * back takes that back with it, so it is no cost of other units sold.
      *
-     * @param  Collection<int, StockMovement>  $received
+     * @param  iterable<StockMovement>  $movements
      */
-    private function unitsLeft(Collection $received): float
+    private function oldMiscost(iterable $movements): int
     {
-        $entryId = $received->first()?->journal_entry_id;
-        $itemId = (int) $received->first()?->item_id;
-
-        $pool = 0.0;
-        $left = 0.0;
-        /** @var array<int, true> $own */
-        $own = [];
-        /** @var array<int, float> $taken units of ours each sale took */
-        $taken = [];
-        /** @var array<int, true> $undone */
-        $undone = [];
-
-        $movements = StockMovement::withoutGlobalScopes()
-            ->where('item_id', $itemId)
-            ->orderBy('id')
-            ->toBase()
-            ->get(['id', 'qty_change', 'journal_entry_id', 'reversal_of_movement_id']);
+        $cents = 0;
 
         foreach ($movements as $movement) {
-            $id = (int) $movement->id;
-            $qty = (float) $movement->qty_change;
-            $undoes = $movement->reversal_of_movement_id !== null ? (int) $movement->reversal_of_movement_id : null;
-
-            // Older versions could undo the same sale twice; only one counts.
-            if ($undoes !== null && isset($undone[$undoes])) {
-                continue;
+            if ((float) $movement->qty_change < 0 && $movement->accounts() === null) {
+                $then = $this->valuation->pool((int) $movement->item_id, (int) $movement->id);
+                $cents += -$movement->total_cost_cents - $then->costOfSale((int) $movement->id);
             }
-
-            if ($undoes !== null) {
-                $undone[$undoes] = true;
-            }
-
-            if ($undoes === null && $qty > 0 && $movement->journal_entry_id !== null && (int) $movement->journal_entry_id === (int) $entryId) {
-                $own[$id] = true;
-                $left += $qty;
-            } elseif ($undoes !== null && isset($own[$undoes])) {
-                // An edit takes its receipt back and records it again right
-                // after, so this can be below zero until the next line.
-                $left += $qty;
-            } else {
-                $left = max(0.0, min($left, $pool));
-
-                if ($undoes === null && $qty < 0) {
-                    $taken[$id] = $pool > self::EPSILON ? $left * min(1.0, -$qty / $pool) : $left;
-                    $left -= $taken[$id];
-                } elseif ($undoes !== null) {
-                    $left += $taken[$undoes] ?? 0.0;
-                }
-            }
-
-            $pool += $qty;
         }
 
-        return max(0.0, min($left, $pool));
+        return $cents;
+    }
+
+    private function showPool(Item $item, WeightedAveragePool $pool): void
+    {
+        $item->refresh()->forceFill([
+            'qty_on_hand_cached' => $pool->qty(),
+            'unit_cost_cents_cached' => $pool->qty() > self::EPSILON
+                ? max(0, (int) round($pool->valueCents() / $pool->qty()))
+                : (int) StockMovement::withoutGlobalScopes()->inEffect('item_id', (int) $item->id)->where('qty_change', '!=', 0)->orderByDesc('id')->value('unit_cost_cents'),
+        ])->save();
     }
 
     /**
@@ -287,14 +197,14 @@ class WeightedAverageCostingService implements InventoryCostingService
             return;
         }
 
-        $onHand = $this->valuation->ofMovements((int) $item->id)['qty'];
+        $onHand = $this->valuation->pool((int) $item->id)->qty();
 
         if ($takenBack - $onHand > self::EPSILON) {
             throw StockInUseException::notEnoughLeft($item, $takenBack, $onHand);
         }
     }
 
-    private function write(Item $item, string $qty, int $unitCostCents, int $totalCostCents, MovementContext $ctx): StockMovement
+    private function movement(Item $item, string $qty, int $unitCostCents, int $totalCostCents, MovementContext $ctx): StockMovement
     {
         return StockMovement::create([
             'company_id' => $item->company_id,
@@ -307,51 +217,14 @@ class WeightedAverageCostingService implements InventoryCostingService
             'source_id' => $ctx->sourceId,
             'source_line_id' => $ctx->sourceLineId,
             'journal_entry_id' => $ctx->journalEntryId,
+            'inventory_account_id' => $ctx->accounts?->inventory ?: null,
+            'cogs_account_id' => $ctx->accounts?->cogs ?: null,
             'notes' => $ctx->notes,
         ]);
     }
 
-    private function writeReversal(StockMovement $movement, ?MovementContext $ctx): StockMovement
+    private function contextOf(StockMovement $movement): MovementContext
     {
-        // Undoing the same movement twice would count its stock twice.
-        if (StockMovement::withoutGlobalScopes()->where('item_id', $movement->item_id)->where('reversal_of_movement_id', $movement->id)->exists()) {
-            throw new RuntimeException("Movement {$movement->id} has already been reversed.");
-        }
-
-        return StockMovement::create([
-            'company_id' => $movement->company_id,
-            'item_id' => $movement->item_id,
-            'movement_date' => $ctx?->movementDate?->toDateString() ?? $movement->movement_date->toDateString(),
-            'qty_change' => bcmul((string) $movement->qty_change, '-1', 4),
-            'unit_cost_cents' => $movement->unit_cost_cents,
-            'total_cost_cents' => -$movement->total_cost_cents,
-            'source_type' => $ctx?->sourceType ?? $movement->source_type,
-            'source_id' => $ctx?->sourceId ?? $movement->source_id,
-            'source_line_id' => $ctx?->sourceLineId ?? $movement->source_line_id,
-            'journal_entry_id' => $ctx?->journalEntryId ?? $movement->journal_entry_id,
-            'reversal_of_movement_id' => $movement->id,
-            'notes' => $ctx?->notes ?? "Reversal of movement {$movement->id}",
-        ]);
-    }
-
-    /**
-     * Where the cost of units already sold is booked: on the document's entry,
-     * dated like what replaces the receipt, or like the void that took it back.
-     *
-     * @param  Collection<int, StockMovement>  $received
-     * @param  list<StockReceipt>  $receipts
-     */
-    private function correctionContext(Collection $received, array $receipts, ?MovementContext $ctx): MovementContext
-    {
-        $first = $received->first();
-        $from = $receipts[0]->context ?? $ctx;
-
-        return new MovementContext(
-            movementDate: $from->movementDate ?? $first->movement_date,
-            sourceType: $first->source_type,
-            sourceId: $first->source_id,
-            journalEntryId: $first->journal_entry_id,
-            notes: trim(($from->notes ?? $first->notes ?? '').' (cost of units already sold)'),
-        );
+        return new MovementContext($movement->movement_date, $movement->source_type, $movement->source_id, null, $movement->journal_entry_id, $movement->notes, $movement->accounts());
     }
 }

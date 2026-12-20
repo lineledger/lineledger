@@ -14,9 +14,10 @@ final class MovementContext
         public readonly ?int $sourceLineId = null,
         public readonly ?int $journalEntryId = null,
         public readonly ?string $notes = null,
+        public readonly ?StockAccounts $accounts = null,
     ) {}
 
-    public static function for(CarbonInterface|string $date, ?string $sourceType = null, ?int $sourceId = null, ?int $sourceLineId = null, ?int $journalEntryId = null, ?string $notes = null): self
+    public static function for(CarbonInterface|string $date, ?string $sourceType = null, ?int $sourceId = null, ?int $sourceLineId = null, ?int $journalEntryId = null, ?string $notes = null, ?StockAccounts $accounts = null): self
     {
         return new self(
             movementDate: $date instanceof CarbonInterface ? $date : CarbonImmutable::parse($date),
@@ -25,6 +26,7 @@ final class MovementContext
             sourceLineId: $sourceLineId,
             journalEntryId: $journalEntryId,
             notes: $notes,
+            accounts: $accounts,
         );
     }
 }

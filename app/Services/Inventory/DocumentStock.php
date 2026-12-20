@@ -2,11 +2,14 @@
 
 namespace App\Services\Inventory;
 
+use App\Enums\AccountSubtype;
 use App\Exceptions\Inventory\StockInUseException;
+use App\Models\Account;
 use App\Models\Company;
 use App\Models\InvoiceLine;
 use App\Models\Item;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Models\SalesReceiptLine;
 use App\Models\StockMovement;
 use Carbon\CarbonInterface;
@@ -28,26 +31,27 @@ class DocumentStock
     public function __construct(protected InventoryCostingFactory $costingFactory) {}
 
     /**
-     * The stock a document holds before it is edited.
+     * The stock a document holds before it is edited. Ask before its journal
+     * lines are rewritten: they can be the only record of the accounts used.
      */
-    public function held(JournalEntry $entry): HeldStock
+    public function held(Company $company, JournalEntry $entry): HeldStock
     {
-        return new HeldStock($this->itemIds($this->inEffect($entry)));
+        $movements = $this->inEffect($entry);
+
+        return new HeldStock($this->itemIds($movements), $this->accountsUsed($company, $entry, $movements));
     }
 
     /**
      * Record what a purchase brings in. On an edit, an item whose receipts are
      * the same as before is left alone and the rest are replaced.
      *
-     * $sameCost: the ledger is charged the same for the stock as before. A
-     * receipt recorded by an older version, which rounded the cost of each
-     * unit, then counts as unchanged although its total is a little off.
-     *
      * @param  list<StockReceipt>  $receipts
+     * @param  list<int>  $chargedTheSame  inventory accounts the edit charges what they were charged before
+     * @param  int  $roundingCents  how far converting the document can move the cost of one line
      *
      * @throws StockInUseException
      */
-    public function receive(Company $company, JournalEntry $entry, array $receipts, bool $sameCost = false): void
+    public function receive(Company $company, JournalEntry $entry, array $receipts, HeldStock $stock = new HeldStock, array $chargedTheSame = [], int $roundingCents = 0): void
     {
         $held = $this->inEffect($entry)->groupBy('item_id');
         $wanted = collect($receipts)->groupBy(fn (StockReceipt $receipt): int => (int) $receipt->item->id);
@@ -57,13 +61,14 @@ class DocumentStock
             $received = $held->get($itemId) ?? new Collection;
             $new = array_values($wanted->get($itemId)?->all() ?? []);
 
-            if ($this->keepSameReceipts($received, $new, $sameCost)) {
+            if ($this->keepSameReceipts($received, $new, $chargedTheSame)) {
                 continue;
             }
 
             $item = $new[0]->item ?? Item::withoutGlobalScopes()->findOrFail($itemId);
+            $correction = $this->correctionContext($entry, $received->first()->notes ?? $new[0]->context->notes ?? null, $stock->accounts($item, $company));
 
-            $costing->replaceReceipts($item, $received, $new);
+            $costing->replace($item, $received, $new, $correction, roundingCents: $roundingCents);
         }
     }
 
@@ -77,15 +82,12 @@ class DocumentStock
     {
         $costing = $this->costingFactory->for($company);
         $movements = $this->inEffect($entry);
+        $accounts = $this->accountsUsed($company, $entry, $movements);
 
-        foreach ($movements->filter(fn (StockMovement $m): bool => (float) $m->qty_change < 0) as $issue) {
-            $costing->reverse($issue, $ctx);
-        }
+        foreach ($movements->groupBy('item_id') as $itemId => $ofItem) {
+            $correction = $this->correctionContext($entry, $ctx->notes ?? $ofItem->first()->notes, $accounts[$itemId], $ctx?->movementDate);
 
-        $received = $movements->filter(fn (StockMovement $m): bool => (float) $m->qty_change >= 0)->groupBy('item_id');
-
-        foreach ($received as $itemId => $receipts) {
-            $costing->replaceReceipts(Item::withoutGlobalScopes()->findOrFail($itemId), $receipts, [], $ctx);
+            $costing->replace(Item::withoutGlobalScopes()->findOrFail($itemId), $ofItem, [], $correction, $ctx);
         }
     }
 
@@ -98,8 +100,9 @@ class DocumentStock
      */
     public function releaseChanged(Company $company, JournalEntry $entry, Collection $lines, CarbonInterface $date): HeldStock
     {
-        $held = $this->inEffect($entry)->keyBy('id');
-        $itemIds = $this->itemIds($held);
+        $movements = $this->inEffect($entry);
+        $accounts = $this->accountsUsed($company, $entry, $movements);
+        $held = $movements->filter(fn (StockMovement $m): bool => (float) $m->qty_change < 0)->keyBy('id');
         $kept = [];
 
         foreach ($lines as $line) {
@@ -115,44 +118,47 @@ class DocumentStock
 
         $costing = $this->costingFactory->for($company);
 
-        foreach ($held as $movement) {
-            $costing->reverse($movement);
+        foreach ($held->groupBy('item_id') as $itemId => $changed) {
+            $correction = $this->correctionContext($entry, $changed->first()->notes, $accounts[$itemId], $date);
+
+            $costing->replace(Item::withoutGlobalScopes()->findOrFail($itemId), $changed, [], $correction);
         }
 
-        return new HeldStock($itemIds, $kept);
+        return new HeldStock($this->itemIds($movements), $accounts, $kept);
     }
 
     /**
-     * Journal lines for the cost of units that were sold before their receipt
-     * was changed or taken back: what it adds goes from the inventory account
-     * to cost of goods sold, and what it saves the other way.
+     * Journal lines for what units already sold turned out to cost: more goes
+     * from the inventory account to cost of goods sold, and less the other way.
      *
      * @return list<array{account_id: int, debit_cents: int, credit_cents: int, memo: string}>
      */
-    public function correctionLines(Company $company, JournalEntry $entry): array
+    public function correctionLines(JournalEntry $entry): array
     {
         $lines = [];
 
-        $corrections = $this->inEffect($entry)->filter(fn (StockMovement $m): bool => (float) $m->qty_change === 0.0)->groupBy('item_id');
+        $corrections = $this->inEffect($entry)
+            ->filter(fn (StockMovement $m): bool => (float) $m->qty_change === 0.0)
+            ->groupBy(fn (StockMovement $m): string => $m->item_id.':'.$m->inventory_account_id.':'.$m->cogs_account_id);
 
-        foreach ($corrections as $itemId => $movements) {
+        foreach ($corrections as $movements) {
             $cost = -(int) $movements->sum('total_cost_cents');
 
             if ($cost === 0) {
                 continue;
             }
 
-            $item = Item::withoutGlobalScopes()->findOrFail($itemId);
-            $cogs = (int) ($item->cogs_account_id ?? $company->default_cogs_account_id ?? 0);
-            $inventory = (int) ($item->inventory_asset_account_id ?? $company->default_inventory_asset_account_id ?? 0);
+            $first = $movements->first();
 
-            if (! $cogs || ! $inventory) {
+            if (! $first->inventory_account_id || ! $first->cogs_account_id) {
+                $item = Item::withoutGlobalScopes()->findOrFail($first->item_id);
+
                 throw new RuntimeException("Item '{$item->name}' is tracked but missing COGS or Inventory account configuration.");
             }
 
-            foreach ([[$cogs, $cost], [$inventory, -$cost]] as [$accountId, $cents]) {
+            foreach ([[$first->cogs_account_id, $cost], [$first->inventory_account_id, -$cost]] as [$accountId, $cents]) {
                 $lines[] = [
-                    'account_id' => $accountId,
+                    'account_id' => (int) $accountId,
                     'debit_cents' => max(0, $cents),
                     'credit_cents' => max(0, -$cents),
                     'memo' => 'Cost of units already sold',
@@ -170,8 +176,9 @@ class DocumentStock
      *
      * @param  Collection<int, StockMovement>  $received
      * @param  list<StockReceipt>  $receipts
+     * @param  list<int>  $chargedTheSame
      */
-    private function keepSameReceipts(Collection $received, array $receipts, bool $sameCost): bool
+    private function keepSameReceipts(Collection $received, array $receipts, array $chargedTheSame): bool
     {
         $held = $received->filter(fn (StockMovement $m): bool => (float) $m->qty_change > 0)->keyBy('id');
 
@@ -182,7 +189,7 @@ class DocumentStock
         $pairs = [];
 
         foreach ($receipts as $receipt) {
-            $same = $held->last(fn (StockMovement $m): bool => $this->isSameReceipt($m, $receipt, $sameCost));
+            $same = $held->last(fn (StockMovement $m): bool => $this->isSameReceipt($m, $receipt, $chargedTheSame));
 
             if ($same === null) {
                 return false;
@@ -199,21 +206,112 @@ class DocumentStock
         return true;
     }
 
-    private function isSameReceipt(StockMovement $movement, StockReceipt $receipt, bool $sameCost): bool
+    /**
+     * A receipt written before 1.6.0 cost quantity × a rounded unit cost, so
+     * its total is a little off what the line costs. It is the same one when
+     * that version would have written it again, and the ledger is charged the same.
+     *
+     * @param  list<int>  $chargedTheSame
+     */
+    private function isSameReceipt(StockMovement $movement, StockReceipt $receipt, array $chargedTheSame): bool
     {
-        $qty = (float) $movement->qty_change;
-
-        if ($qty !== (float) $receipt->qty) {
+        if ((float) $movement->qty_change !== (float) $receipt->qty) {
             return false;
         }
 
-        $cost = (int) $movement->total_cost_cents;
+        return $movement->total_cost_cents === $receipt->totalCostCents
+            || ($movement->accounts() === null
+                && $movement->unit_cost_cents === $receipt->roundedUnitCostCents
+                && in_array($receipt->context->accounts?->inventory, $chargedTheSame, true));
+    }
 
-        // Older versions stored quantity × a unit cost rounded to the cent.
-        return $cost === $receipt->totalCostCents
-            || ($sameCost
-                && $cost === (int) round($qty * $movement->unit_cost_cents)
-                && abs($cost - $receipt->totalCostCents) <= $qty / 2 + 1);
+    /**
+     * The accounts an entry posted each of its items to. The movements keep
+     * them since 1.6.0. For older ones the entry's lines are the record: the
+     * accounts an item has now if the entry used them, or else the ones on the
+     * entry that no other item accounts for and that come closest in amount.
+     *
+     * @param  Collection<int, StockMovement>  $movements  the entry's, in effect
+     * @return array<int, StockAccounts> by item id
+     */
+    private function accountsUsed(Company $company, JournalEntry $entry, Collection $movements): array
+    {
+        $used = [];
+        $unknown = [];
+
+        foreach ($movements->groupBy('item_id') as $itemId => $ofItem) {
+            $now = StockAccounts::of(Item::withoutGlobalScopes()->findOrFail($itemId), $company);
+            $kept = $ofItem->map(fn (StockMovement $m): ?StockAccounts => $m->accounts())->filter()->first();
+
+            if ($kept !== null) {
+                $used[$itemId] = new StockAccounts($kept->inventory, $kept->cogs ?: $now->cogs);
+            } else {
+                $unknown[$itemId] = $now;
+            }
+        }
+
+        $posted = $unknown === [] ? [] : $this->accountsOnLines($entry);
+
+        foreach ($unknown as $itemId => $now) {
+            $same = fn (array $candidate, StockAccounts $accounts): bool => $candidate['inventory'] === $accounts->inventory
+                && in_array($candidate['cogs'], [0, $accounts->cogs], true);
+
+            if ($posted === [] || array_any($posted, fn (array $candidate): bool => $same($candidate, $now))) {
+                $used[$itemId] = $now;
+
+                continue;
+            }
+
+            $free = array_filter($posted, fn (array $candidate): bool => ! array_any($unknown, fn (StockAccounts $accounts): bool => $same($candidate, $accounts)));
+            $cost = abs((int) $movements->where('item_id', $itemId)->sum('total_cost_cents'));
+
+            $closest = collect($free ?: $posted)->sortBy(fn (array $candidate): int => abs($candidate['cents'] - $cost))->first();
+
+            $used[$itemId] = new StockAccounts($closest['inventory'], $closest['cogs'] ?: $now->cogs);
+        }
+
+        return $used;
+    }
+
+    /**
+     * The inventory accounts an entry posted to. A sale's lines name the cost
+     * of goods sold account too, in the line before.
+     *
+     * @return list<array{inventory: int, cogs: int, cents: int}>
+     */
+    private function accountsOnLines(JournalEntry $entry): array
+    {
+        $lines = $entry->lines->sortBy('line_order')->values();
+        $posted = [];
+
+        foreach ($lines as $i => $line) {
+            $before = $i > 0 ? $lines[$i - 1] : null;
+
+            if ($line->memo === 'Inventory consumed' && $before?->memo === 'COGS') {
+                $posted[] = ['inventory' => (int) $line->account_id, 'cogs' => (int) $before->account_id, 'cents' => abs($line->credit_cents - $line->debit_cents)];
+            }
+        }
+
+        if ($posted !== []) {
+            return $posted;
+        }
+
+        $inventoryAccounts = Account::withoutGlobalScopes()
+            ->whereIn('id', $lines->pluck('account_id')->unique()->all())
+            ->where('subtype', AccountSubtype::Inventory)
+            ->pluck('id');
+
+        return array_values($lines->whereIn('account_id', $inventoryAccounts)->groupBy('account_id')
+            ->map(fn (Collection $ofAccount, int $accountId): array => [
+                'inventory' => $accountId,
+                'cogs' => 0,
+                'cents' => abs((int) $ofAccount->sum(fn (JournalLine $line): int => $line->debit_cents - $line->credit_cents)),
+            ])->all());
+    }
+
+    private function correctionContext(JournalEntry $entry, ?string $notes, StockAccounts $accounts, ?CarbonInterface $date = null): MovementContext
+    {
+        return MovementContext::for($date ?? $entry->entry_date, $entry->source_type, $entry->source_id, null, (int) $entry->id, $notes, $accounts);
     }
 
     private function moveToLine(StockMovement $movement, ?int $lineId, CarbonInterface $date): void

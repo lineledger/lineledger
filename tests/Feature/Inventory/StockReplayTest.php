@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Actions\Purchasing\SaveBill;
 use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SaveSalesReceipt;
@@ -36,8 +37,12 @@ use Random\Randomizer;
 /**
  * Random but repeatable sequences of purchases, sales, edits, voids, deletes
  * and adjustments of two items, through the Actions and posters the app uses.
- * After every step: nothing on hand is below zero, the stock is worth exactly
- * what the inventory account holds, and an item with none left is worth nothing.
+ * After every step: nothing on hand is below zero, the stock in each inventory
+ * account is worth exactly what the account holds, an item with none left is
+ * worth nothing, and what is left is worth no more or less than what was paid.
+ *
+ * STOCK_REPLAY_SEEDS=200 vendor/bin/pest tests/Feature/Inventory/StockReplayTest.php
+ * goes through many more sequences than the suite does.
  */
 final class StockReplay
 {
@@ -57,22 +62,24 @@ final class StockReplay
         /** @var list<Item> */
         private array $items,
         private TaxCode $pst,
+        private Contact $foreignVendor,
     ) {}
 
     public function step(): void
     {
         $step = $this->pick([
             'buy', 'buy', 'buy', 'sell', 'sell', 'sell', 'receipt', 'adjustIn', 'adjustOut',
-            'editBill', 'editBill', 'rewordBill', 'editSale', 'rewordSale', 'editReceipt',
+            'editBill', 'editBill', 'rewordBill', 'feeOnBill', 'editSale', 'rewordSale', 'editReceipt',
             'voidBill', 'voidSale', 'voidReceipt', 'voidAdjustment',
-            'deleteBill', 'deleteSale', 'deleteAdjustment',
+            'deleteBill', 'deleteSale', 'deleteAdjustment', 'deleteVoided',
         ]);
 
         $document = match ($step) {
-            'editBill', 'rewordBill', 'voidBill', 'deleteBill' => $this->any(Bill::class),
+            'editBill', 'rewordBill', 'feeOnBill', 'voidBill', 'deleteBill' => $this->any(Bill::class),
             'editSale', 'rewordSale', 'voidSale', 'deleteSale' => $this->any(Invoice::class),
             'editReceipt', 'voidReceipt' => $this->any(SalesReceipt::class),
             'voidAdjustment', 'deleteAdjustment' => $this->any(StockAdjustment::class),
+            'deleteVoided' => $this->any($this->pick([Bill::class, Invoice::class, SalesReceipt::class, StockAdjustment::class]), voided: true),
             default => null,
         };
 
@@ -81,7 +88,7 @@ final class StockReplay
         }
 
         // A reworded document may never be refused, whatever happened to its stock.
-        $mayRefuse = ! in_array($step, ['buy', 'adjustIn', 'rewordBill', 'rewordSale', 'voidSale', 'voidReceipt'], true);
+        $mayRefuse = ! in_array($step, ['buy', 'adjustIn', 'rewordBill', 'feeOnBill', 'rewordSale', 'voidSale', 'voidReceipt'], true);
 
         try {
             // Saved and posted together, so a refusal leaves the document as it was.
@@ -89,6 +96,7 @@ final class StockReplay
                 'buy' => $this->bill(),
                 'editBill' => $this->bill($document, $this->random->getInt(0, 2) === 0),
                 'rewordBill' => $this->bill($document, true, 'Reworded'),
+                'feeOnBill' => $this->bill($document, true, fee: true),
                 'sell' => $this->sale(),
                 'editSale' => $this->sale($document),
                 'rewordSale' => $this->sale($document, true),
@@ -107,7 +115,8 @@ final class StockReplay
 
             $outcome = $step;
         } catch (InsufficientStockException|StockInUseException|DeletionBlockedException $e) {
-            if (! $mayRefuse) {
+            // A voided document holds no stock, so only later movements keep it.
+            if (! $mayRefuse || ($step === 'deleteVoided' && str_contains($e->getMessage(), 'back out of stock'))) {
                 throw $e;
             }
 
@@ -133,26 +142,34 @@ final class StockReplay
     public function problem(): ?string
     {
         $values = app(StockValuation::class)->byItem($this->company);
-        $ledger = JournalLine::query()->where('account_id', $this->accounts['inventory']->id)->where('is_posted', true)
-            ->get()->sum(fn (JournalLine $line): int => $line->debit_cents - $line->credit_cents);
-
-        if (array_sum(array_column($values, 'value_cents')) !== $ledger) {
-            return 'stock is worth '.json_encode($values)." but the ledger holds {$ledger}";
-        }
+        $worth = [];
 
         foreach ($this->items as $item) {
             $stock = $values[$item->id] ?? ['qty' => 0.0, 'value_cents' => 0];
             $item = $item->fresh();
+            $worth[$item->inventory_asset_account_id] = ($worth[$item->inventory_asset_account_id] ?? 0) + $stock['value_cents'];
 
             if ($stock['qty'] < 0 || $stock['value_cents'] < 0 || (float) $item->qty_on_hand_cached !== $stock['qty']) {
                 return "{$item->name} on hand: ".json_encode($stock)." cached {$item->qty_on_hand_cached}";
             }
 
-            // Every price paid is between $5.00 and $30.00, PST aside.
-            $unit = $stock['qty'] > 0 ? $stock['value_cents'] / $stock['qty'] : 1000;
+            // Between the lowest and the highest price paid, give or take the rounding of each sale.
+            $paid = StockMovement::query()->inEffect('item_id', $item->id)->where('qty_change', '>', 0)->get()
+                ->map(fn (StockMovement $m): float => $m->total_cost_cents / (float) $m->qty_change);
 
-            if (($stock['qty'] === 0.0 && $stock['value_cents'] !== 0) || $unit < 480 || $unit > 3250) {
-                return "{$item->name} carries ".json_encode($stock);
+            if (($stock['qty'] === 0.0 && $stock['value_cents'] !== 0)
+                || $stock['value_cents'] < $stock['qty'] * $paid->min() - 15
+                || $stock['value_cents'] > $stock['qty'] * $paid->max() + 15) {
+                return "{$item->name} carries ".json_encode($stock)." though it cost between {$paid->min()} and {$paid->max()} each";
+            }
+        }
+
+        foreach ($worth as $accountId => $cents) {
+            $ledger = JournalLine::query()->where('account_id', $accountId)->where('is_posted', true)
+                ->get()->sum(fn (JournalLine $line): int => $line->debit_cents - $line->credit_cents);
+
+            if ($cents !== $ledger) {
+                return "the stock in account {$accountId} is worth {$cents} but the ledger holds {$ledger}: ".json_encode($values);
             }
         }
 
@@ -161,15 +178,16 @@ final class StockReplay
         return $twice->isEmpty() ? null : 'movements reversed twice: '.$twice->implode(', ');
     }
 
-    private function bill(?Bill $bill = null, bool $sameLines = false, ?string $memo = null): void
+    private function bill(?Bill $bill = null, bool $sameLines = false, ?string $memo = null, bool $fee = false): void
     {
         $posted = $bill !== null;
 
         $lines = $posted && $sameLines
             ? $bill->lines->map(fn ($line): array => [...$line->only(['item_id', 'account_id', 'quantity', 'unit_price_cents', 'line_discount_cents', 'tax_code_id'])])->all()
             : collect(range(1, $this->random->getInt(1, 3)))->map(function (): array {
-                $qty = (string) $this->random->getInt(1, 24);
-                $price = $this->random->getInt(500, 2900);
+                $qty = $this->pick(['1', '3', '7', '10', '24', '2.5', '12.75']);
+                // One in ten is typed ten times too high.
+                $price = $this->random->getInt(500, 2900) * ($this->random->getInt(1, 10) === 1 ? 10 : 1);
 
                 return $this->line($this->pick($this->items), $qty, $price, 'expense') + [
                     'line_discount_cents' => $this->random->getInt(0, 12),
@@ -177,7 +195,18 @@ final class StockReplay
                 ];
             })->all();
 
-        $bill = app(SaveBill::class)->handle(['contact_id' => $this->vendor->id, 'bill_date' => '2026-03-0'.$this->random->getInt(1, 9), 'memo' => $memo, 'lines' => $lines], $bill);
+        if ($fee) {
+            $lines[] = ['item_id' => null, 'account_id' => $this->accounts['expense']->id, 'quantity' => '1', 'unit_price_cents' => $this->random->getInt(1, 900)];
+        }
+
+        // One bill in three is in US dollars.
+        $header = match (true) {
+            $posted => ['contact_id' => $bill->contact_id] + ($bill->fx_rate === null ? [] : ['fx_rate' => (string) $bill->fx_rate]),
+            $this->random->getInt(1, 3) === 1 => ['contact_id' => $this->foreignVendor->id, 'fx_rate' => '1.'.$this->random->getInt(2100, 4999)],
+            default => ['contact_id' => $this->vendor->id],
+        };
+
+        $bill = app(SaveBill::class)->handle($header + ['bill_date' => '2026-03-0'.$this->random->getInt(1, 9), 'memo' => $memo, 'lines' => $lines], $bill);
 
         $posted ? app(BillPoster::class)->repost($bill->fresh()) : app(BillPoster::class)->post($bill->fresh());
     }
@@ -221,12 +250,14 @@ final class StockReplay
             'reason' => StockAdjustmentReason::Recount,
         ]);
 
+        $item = $this->pick($this->items);
+
         // Sometimes out and back in of the same item at once.
         foreach ($this->random->getInt(0, 3) === 0 ? [$sign, -$sign] : [$sign] as $i => $direction) {
             $adjustment->lines()->create([
-                'item_id' => $this->items[0]->id,
+                'item_id' => $item->id,
                 'qty_change' => $direction * ($direction > 0 ? $this->random->getInt(5, 15) : $this->random->getInt(1, 4)),
-                'unit_cost_cents' => $direction > 0 ? $this->random->getInt(500, 2900) : 0,
+                'unit_cost_cents' => $direction > 0 ? $this->pick([0, 700, $this->random->getInt(500, 2900)]) : 0,
                 'line_order' => $i,
             ]);
         }
@@ -246,10 +277,10 @@ final class StockReplay
     }
 
     /** @param  class-string<Model>  $class */
-    private function any(string $class): ?Model
+    private function any(string $class, bool $voided = false): ?Model
     {
         /** @var Collection<int, int> $ids */
-        $ids = $class::query()->whereNotNull('journal_entry_id')->whereNull('voided_at')->orderBy('id')->pluck('id');
+        $ids = $class::query()->whereNotNull('journal_entry_id')->whereNull('voided_at', not: $voided)->orderBy('id')->pluck('id');
 
         return $ids->isEmpty() ? null : $class::query()->with('lines')->find($this->pick($ids->all()));
     }
@@ -273,6 +304,9 @@ it('keeps stock and ledger equal through any sequence of edits, voids and delete
         'undeposited' => $account(AccountSubtype::UndepositedFunds),
     ];
 
+    app(EnableCompanyCurrency::class)->handle($company, 'USD');
+    $otherStock = Account::create(['code' => '1499', 'name' => 'Other stock', 'is_active' => true, 'subtype' => AccountSubtype::Inventory, 'type' => AccountSubtype::Inventory->type(), 'normal_balance' => AccountSubtype::Inventory->type()->normalBalance()]);
+
     $replay = new StockReplay(
         new Randomizer(new Mt19937($seed)),
         $company,
@@ -282,10 +316,11 @@ it('keeps stock and ledger equal through any sequence of edits, voids and delete
         array_map(fn (string $name): Item => Item::factory()->tracked()->create([
             'name' => $name,
             'income_account_id' => $accounts['income']->id,
-            'inventory_asset_account_id' => $accounts['inventory']->id,
+            'inventory_asset_account_id' => $name === 'Gizmo' ? $otherStock->id : $accounts['inventory']->id,
             'cogs_account_id' => $accounts['cogs']->id,
-        ]), ['Widget', 'Gadget']),
+        ]), ['Widget', 'Gadget', 'Gizmo']),
         TaxCode::query()->where('code', 'PST-BC')->firstOrFail(),
+        Contact::create(['display_name' => 'US supplier', 'is_vendor' => true, 'currency_code' => 'USD']),
     );
 
     foreach (range(1, 90) as $_) {
@@ -299,6 +334,7 @@ it('keeps stock and ledger equal through any sequence of edits, voids and delete
 
     expect($replay->problem())->toBeNull()
         ->and((int) $accounts['inventory']->fresh()->balance_cents)->toBe(0)
+        ->and((int) $otherStock->fresh()->balance_cents)->toBe(0)
         ->and(Artisan::call('integrity:check', ['company' => $company->id, '--no-alert' => true]))->toBe(0)
         ->and(Artisan::output())->not->toContain('Warning');
-})->with(['weighted_average', 'fifo'])->with([7, 1812, 40961]);
+})->with(['weighted_average', 'fifo'])->with(range(1, (int) (getenv('STOCK_REPLAY_SEEDS') ?: 10)));

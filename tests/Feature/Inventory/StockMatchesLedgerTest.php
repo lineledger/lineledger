@@ -18,14 +18,18 @@ use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\Item;
+use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Models\StockAdjustment;
 use App\Models\StockLayer;
 use App\Models\StockMovement;
 use App\Models\TaxCode;
+use App\Services\Deletion\TransactionDeleter;
 use App\Services\Inventory\StockValuation;
+use App\Services\Inventory\WeightedAverageCostingService;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\InvoicePoster;
+use App\Services\Posting\JournalPoster;
 use App\Services\Posting\SalesReceiptPoster;
 use App\Services\Posting\StockAdjustmentPoster;
 use App\Services\Reporting\InventoryReportBuilder;
@@ -148,6 +152,83 @@ function stockLedgerState(): array
     expect((float) $item->qty_on_hand_cached)->toBe($own['qty']);
 
     return [$own['qty'], $own['value_cents']];
+}
+
+/**
+ * Make the movements there are look like an older version wrote them: without
+ * the accounts they were posted to.
+ */
+function stockLedgerFromOldVersion(): void
+{
+    StockMovement::query()->update(['inventory_account_id' => null, 'cogs_account_id' => null]);
+}
+
+function stockLedgerAccount(string $code, string $name, AccountSubtype $subtype = AccountSubtype::Inventory): Account
+{
+    return Account::create(['code' => $code, 'name' => $name, 'is_active' => true, 'subtype' => $subtype, 'type' => $subtype->type(), 'normal_balance' => $subtype->type()->normalBalance()]);
+}
+
+/** Move an amount between two accounts with a journal entry. */
+function stockLedgerJournal(Account $debit, Account $credit, int $cents): void
+{
+    $entry = JournalEntry::create(['entry_no' => 'JE-9'.JournalEntry::query()->max('id'), 'entry_date' => '2026-03-31', 'memo' => 'Correct inventory']);
+    $entry->lines()->create(['account_id' => $debit->id, 'debit_cents' => $cents, 'credit_cents' => 0, 'line_order' => 0]);
+    $entry->lines()->create(['account_id' => $credit->id, 'debit_cents' => 0, 'credit_cents' => $cents, 'line_order' => 1]);
+    app(JournalPoster::class)->post($entry->fresh());
+}
+
+/** What integrity:check says about the stock, and that it passes. */
+function stockLedgerCheck(): string
+{
+    expect(Artisan::call('integrity:check', ['company' => test()->company->id, '--no-alert' => true]))->toBe(0);
+    app()->instance('current_company', test()->company);
+
+    return Artisan::output();
+}
+
+/**
+ * The books of an older version that sold at an average nobody paid: 10 bought
+ * at $10.00, 5 sold, the bill's memo corrected, and then $qty more sold at
+ * the $20.00 each that left behind.
+ */
+function stockLedgerDistorted(string $qty): void
+{
+    $bill = stockLedgerBill([[]]);
+    stockLedgerInvoice('5');
+    $first = StockMovement::query()->where('journal_entry_id', $bill->journal_entry_id)->sole();
+    $first->writeReversal();
+    StockMovement::create($first->only(['company_id', 'item_id', 'movement_date', 'qty_change', 'unit_cost_cents', 'total_cost_cents', 'source_type', 'source_id', 'journal_entry_id']));
+
+    $sale = stockLedgerInvoice($qty);
+    $cents = (int) $qty * 2000;
+    StockMovement::query()->where('journal_entry_id', $sale->journal_entry_id)->update(['unit_cost_cents' => 2000, 'total_cost_cents' => -$cents]);
+    JournalLine::query()->where('journal_entry_id', $sale->journal_entry_id)->where('memo', 'COGS')->update(['debit_cents' => $cents]);
+    JournalLine::query()->where('journal_entry_id', $sale->journal_entry_id)->where('memo', 'Inventory consumed')->update(['credit_cents' => $cents]);
+    Account::query()->whereIn('id', [test()->inventory->id, test()->cogs->id])->get()->each->recomputeBalance();
+    stockLedgerFromOldVersion();
+}
+
+/**
+ * The books of an older version that voided a bill whose stock was sold: 10
+ * bought at $10.00, 5 sold, the bill voided, and -5 on hand.
+ */
+function stockLedgerBelowZero(): void
+{
+    $bill = stockLedgerBill([[]]);
+    stockLedgerInvoice('5');
+    stockLedgerVoidAnyway($bill);
+
+    expect(stockLedgerState())->toBe([-5.0, -5000]);
+}
+
+/** Void a bill like an older version did, whatever is left of its stock. */
+function stockLedgerVoidAnyway(Bill $bill): void
+{
+    app(JournalPoster::class)->void($bill->journalEntry);
+    StockMovement::query()->where('journal_entry_id', $bill->journal_entry_id)->sole()->writeReversal();
+    $bill->forceFill(['status' => BillStatus::Void, 'voided_at' => now()])->save();
+    app(WeightedAverageCostingService::class)->recomputeItemFromMovements(test()->item->fresh());
+    stockLedgerFromOldVersion();
 }
 
 afterEach(fn () => app()->forgetInstance('current_company'));
@@ -320,6 +401,7 @@ it('leaves the stock of a bill an older version rounded alone when only its memo
     StockMovement::query()->update(['total_cost_cents' => 999]);
     StockLayer::query()->update(['value_remaining_cents' => null]);
     stockLedgerInvoice('1');
+    stockLedgerFromOldVersion();
     $count = StockMovement::query()->count();
 
     $bill = stockLedgerBill([['quantity' => '3', 'unit_price_cents' => 400, 'line_discount_cents' => 200]], ['memo' => 'Corrected'], $bill);
@@ -465,6 +547,357 @@ it('keeps the cost a sale went out at when an edit doesn\'t change what was sold
 
     expect(stockLedgerBalance($this->cogs))->toBe(5000)
         ->and(stockLedgerState())->toBe([15.0, 35000]);
+})->with(['weighted_average', 'fifo']);
+
+// ─────────────── Several corrections of the same stock, one after another ───────────────
+
+it('is right after a bill is voided and the price of another corrected', function () {
+    stockLedgerOrg('weighted_average');
+
+    $first = stockLedgerBill([[]]);
+    stockLedgerInvoice('5');
+    $typo = stockLedgerBill([['unit_price_cents' => 10000]]);
+    stockLedgerBill([[]]);
+
+    app(BillPoster::class)->void($first);
+    stockLedgerBill([[]], bill: $typo);
+
+    // Everything there ever was cost $10.00.
+    expect(stockLedgerState())->toBe([15.0, 15000])
+        ->and(stockLedgerBalance($this->cogs))->toBe(5000);
+});
+
+it('leaves nothing behind when several bills are voided', function () {
+    stockLedgerOrg('weighted_average');
+
+    stockLedgerBill([[]]);
+    $second = stockLedgerBill([['unit_price_cents' => 3000]]);
+    stockLedgerInvoice('10');
+    $third = stockLedgerBill([['unit_price_cents' => 1500]]);
+
+    app(BillPoster::class)->void($second);
+    expect(stockLedgerState())->toBe([10.0, 15000]);
+
+    app(BillPoster::class)->void($third);
+    expect(stockLedgerState())->toBe([0.0, 0])
+        ->and(stockLedgerBalance($this->cogs))->toBe(10000);
+});
+
+it('brings a voided sale\'s stock back at what it cost, not at a price corrected since', function () {
+    stockLedgerOrg('weighted_average');
+
+    $typo = stockLedgerBill([['unit_price_cents' => 10000]]);
+    $invoice = stockLedgerInvoice('5');
+    stockLedgerBill([[]], bill: $typo);
+    expect(stockLedgerState())->toBe([5.0, 5000]);
+
+    app(InvoicePoster::class)->void($invoice);
+
+    expect(stockLedgerState())->toBe([10.0, 10000])
+        ->and(stockLedgerBalance($this->cogs))->toBe(0)
+        ->and($invoice->fresh()->journalEntry->reversedBy->isBalanced())->toBeTrue();
+});
+
+it('returns a sale\'s stock to what is left when the bill it came from was voided', function () {
+    stockLedgerOrg('weighted_average');
+
+    $first = stockLedgerBill([[]]);
+    $invoice = stockLedgerInvoice('5');
+    $second = stockLedgerBill([[]]);
+    app(BillPoster::class)->void($first);
+    app(InvoicePoster::class)->void($invoice);
+    expect(stockLedgerState())->toBe([10.0, 10000]);
+
+    // Nothing is sold now, so a new price is all in the stock.
+    stockLedgerBill([['unit_price_cents' => 2000]], bill: $second);
+    expect(stockLedgerState())->toBe([10.0, 20000])
+        ->and(stockLedgerBalance($this->cogs))->toBe(0);
+});
+
+it('corrects the cost of an edited sale whose bill was corrected since', function () {
+    stockLedgerOrg('weighted_average');
+
+    $typo = stockLedgerBill([['unit_price_cents' => 10000]]);
+    $invoice = stockLedgerInvoice('5');
+    stockLedgerBill([[]], bill: $typo);
+
+    $invoice = stockLedgerInvoice('3', invoice: $invoice);
+    expect(stockLedgerState())->toBe([7.0, 7000])
+        ->and(stockLedgerBalance($this->cogs))->toBe(3000);
+
+    // The correction stays on the sale when only its memo changes, and goes with it.
+    $invoice = stockLedgerInvoice('3', ['memo' => 'Corrected'], $invoice);
+    expect(stockLedgerState())->toBe([7.0, 7000])
+        ->and(stockLedgerBalance($this->cogs))->toBe(3000);
+
+    app(InvoicePoster::class)->void($invoice);
+    expect(stockLedgerState())->toBe([10.0, 10000])
+        ->and(stockLedgerBalance($this->cogs))->toBe(0);
+});
+
+// ─────────────────────── Books from an older version ───────────────────────
+
+it('doesn\'t bring back a difference that a journal entry already corrected', function () {
+    stockLedgerOrg('weighted_average');
+    stockLedgerDistorted('5');
+    expect(stockLedgerBalance($this->inventory))->toBe(-5000)
+        ->and(stockLedgerCheck())->toContain('holds -50.00 but the stock in it is worth 0.00');
+
+    stockLedgerJournal($this->inventory, $this->cogs, 5000);
+    expect(stockLedgerCheck())->not->toContain('Warning');
+
+    // Nothing on hand was worth nothing, so the next purchase costs what it costs.
+    stockLedgerBill([[]], ['bill_date' => '2026-04-01']);
+    expect(stockLedgerState())->toBe([10.0, 10000])
+        ->and($this->item->fresh()->unit_cost_cents_cached)->toBe(1000);
+
+    stockLedgerInvoice('10', ['invoice_date' => '2026-04-02']);
+    expect(stockLedgerState())->toBe([0.0, 0])
+        ->and(stockLedgerCheck())->not->toContain('Warning');
+});
+
+it('values old stock at what was paid for it, not at what was posted', function () {
+    stockLedgerOrg('weighted_average');
+    stockLedgerDistorted('4');
+
+    // 10 bought at $10.00 and 9 sold: the one left is worth $10.00, though the account holds -$30.00.
+    expect(app(StockValuation::class)->byItem($this->company)[$this->item->id])->toBe(['qty' => 1.0, 'value_cents' => 1000])
+        ->and(stockLedgerCheck())->toContain('holds -30.00 but the stock in it is worth 10.00, a difference of -40.00');
+
+    // So a recount can take it out, and the difference stays what it was.
+    stockLedgerAdjust('-1');
+    expect((float) $this->item->fresh()->qty_on_hand_cached)->toBe(0.0)
+        ->and(stockLedgerBalance($this->inventory))->toBe(-4000);
+
+    stockLedgerJournal($this->inventory, $this->cogs, 4000);
+    expect(stockLedgerCheck())->not->toContain('Warning');
+});
+
+it('voids an old sale by reversing what it posted, and nothing else', function () {
+    stockLedgerOrg('weighted_average');
+    stockLedgerDistorted('5');
+    $sale = Invoice::query()->latest('id')->first();
+
+    app(InvoicePoster::class)->void($sale);
+
+    // The $20.00 each it was sold at goes back with it, and with it the difference.
+    expect($sale->fresh()->journalEntry->reversedBy->lines()->count())->toBe($sale->journalEntry->lines()->count())
+        ->and(stockLedgerState())->toBe([5.0, 5000])
+        ->and(stockLedgerBalance($this->cogs))->toBe(5000);
+});
+
+it('brings an item an older version let go below zero back to zero', function (string $how) {
+    stockLedgerOrg('weighted_average');
+    stockLedgerBelowZero();
+
+    // 5 sold at $10.00 turn out to have cost $12.00.
+    $how === 'bill'
+        ? stockLedgerBill([['quantity' => '5', 'unit_price_cents' => 1200]])
+        : stockLedgerAdjust('5', 1200);
+
+    expect(stockLedgerState())->toBe([0.0, 0])
+        ->and(stockLedgerBalance($this->cogs))->toBe($how === 'bill' ? 6000 : 0);
+})->with(['bill', 'recount']);
+
+it('deletes a voided bill though the item is below zero', function () {
+    stockLedgerOrg('weighted_average');
+    stockLedgerBelowZero();
+    $bill = stockLedgerBill([[]], ['bill_date' => '2026-03-10']);
+    stockLedgerVoidAnyway($bill);
+
+    // Voided, it holds no stock: deleting it takes none away.
+    app(TransactionDeleter::class)->delete($bill->fresh());
+
+    expect(Bill::withTrashed()->whereKey($bill->id)->exists())->toBeFalse()
+        ->and(stockLedgerState())->toBe([-5.0, -5000]);
+});
+
+it('deletes a voided sale whose stock an older version returned more than once', function (string $method) {
+    stockLedgerOrg($method);
+    stockLedgerBill([[]]);
+    $invoice = stockLedgerInvoice('8');
+    $first = StockMovement::query()->where('qty_change', '<', 0)->sole();
+    $invoice = stockLedgerInvoice('7', invoice: $invoice);
+    $invoice = stockLedgerInvoice('6', invoice: $invoice);
+    app(InvoicePoster::class)->void($invoice);
+
+    // Every void and edit undid the first version again.
+    foreach (range(1, 2) as $_) {
+        StockMovement::create(['movement_date' => '2026-03-06', 'qty_change' => 8, 'unit_cost_cents' => 1000, 'total_cost_cents' => 8000, 'reversal_of_movement_id' => $first->id] + $first->only(['company_id', 'item_id', 'source_type', 'source_id', 'journal_entry_id']));
+    }
+    stockLedgerFromOldVersion();
+
+    app(TransactionDeleter::class)->delete($invoice->fresh());
+
+    expect(Invoice::withTrashed()->whereKey($invoice->id)->exists())->toBeFalse()
+        ->and(stockLedgerState())->toBe([10.0, 10000]);
+})->with(['weighted_average', 'fifo']);
+
+it('posts and voids an adjustment of stock that is worth nothing', function (string $method) {
+    stockLedgerOrg($method);
+
+    // Free samples in, and one of them broken.
+    $samples = stockLedgerAdjust('3');
+    $broken = stockLedgerAdjust('-1');
+    expect(stockLedgerState())->toBe([2.0, 0])
+        ->and($broken->journalEntry->is_posted)->toBeTrue();
+
+    app(StockAdjustmentPoster::class)->void($broken);
+    app(StockAdjustmentPoster::class)->void($samples->fresh());
+    expect(stockLedgerState())->toBe([0.0, 0]);
+})->with(['weighted_average', 'fifo']);
+
+// ─────────────────────────── The accounts of an edit ───────────────────────────
+
+it('keeps the accounts a document was posted to when the item\'s accounts changed', function (string $method, bool $old) {
+    stockLedgerOrg($method);
+    $bill = stockLedgerBill([[]]);
+    $invoice = stockLedgerInvoice('4');
+    $receipt = stockLedgerAdjust('1', 1000);
+    $before = stockLedgerState();
+
+    // An older version let the inventory account change at any time.
+    $otherStock = stockLedgerAccount('1499', 'Other stock');
+    $otherCost = stockLedgerAccount('5099', 'Other cost', AccountSubtype::CostOfGoodsSold);
+    $this->item->update(['inventory_asset_account_id' => $otherStock->id, 'cogs_account_id' => $otherCost->id]);
+    if ($old) {
+        stockLedgerFromOldVersion();
+    }
+
+    stockLedgerBill([[]], ['memo' => 'Corrected'], $bill);
+    $invoice = stockLedgerInvoice('4', ['memo' => 'Corrected'], $invoice);
+
+    expect(stockLedgerState())->toBe($before)
+        ->and(stockLedgerBalance($otherStock))->toBe(0)
+        ->and(stockLedgerBalance($otherCost))->toBe(0)
+        ->and(stockLedgerBalance($this->cogs))->toBe(3000);
+
+    // Nor does voiding use the new ones.
+    app(InvoicePoster::class)->void($invoice);
+    app(StockAdjustmentPoster::class)->void($receipt);
+    expect(stockLedgerState())->toBe([10.0, 10000])
+        ->and(stockLedgerBalance($otherCost))->toBe(0);
+})->with(['weighted_average', 'fifo'])->with(['posted now' => false, 'posted by an older version' => true]);
+
+it('keeps the accounts of several items on an old bill and an old sale apart', function () {
+    stockLedgerOrg('weighted_average');
+    $otherStock = stockLedgerAccount('1499', 'Other stock');
+    $otherCost = stockLedgerAccount('5099', 'Other cost', AccountSubtype::CostOfGoodsSold);
+    $bolt = stockLedgerItem('Bolt');
+    $bolt->update(['inventory_asset_account_id' => $otherStock->id, 'cogs_account_id' => $otherCost->id]);
+
+    $lines = [[], ['item_id' => $bolt->id, 'quantity' => '4']];
+    $bill = stockLedgerBill($lines);
+    $receipt = app(SaveSalesReceipt::class);
+    $sell = fn ($existing = null) => $receipt->handle([
+        'contact_id' => $this->customer->id,
+        'receipt_date' => '2026-03-05',
+        'memo' => $existing === null ? null : 'Corrected',
+        'deposit_to_account_id' => Account::query()->where('subtype', AccountSubtype::UndepositedFunds->value)->value('id'),
+        'lines' => array_map(fn (Item $item): array => ['item_id' => $item->id, 'account_id' => $this->income->id, 'quantity' => $item->is($bolt) ? '1' : '2', 'unit_price_cents' => 900], [$this->item, $bolt]),
+    ], $existing);
+    $sale = $sell();
+    app(SalesReceiptPoster::class)->post($sale->fresh());
+    stockLedgerFromOldVersion();
+
+    // The widget is moved to the accounts the bolt already uses.
+    $this->item->update(['inventory_asset_account_id' => $otherStock->id, 'cogs_account_id' => $otherCost->id]);
+    $moved = stockLedgerAccount('1599', 'Third stock');
+    $bolt->update(['inventory_asset_account_id' => $moved->id]);
+    $balances = fn (): array => array_map(stockLedgerBalance(...), [$this->inventory, $otherStock, $moved, $this->cogs, $otherCost]);
+    $before = $balances();
+
+    stockLedgerBill($lines, ['memo' => 'Corrected'], $bill);
+    $sale = $sell($sale->fresh());
+    app(SalesReceiptPoster::class)->repost($sale->fresh());
+
+    expect(array_sum($balances()))->toBe(array_sum($before))
+        ->and($balances()[2])->toBe(0);
+});
+
+// ─────────────────────── Costs that move by very little ───────────────────────
+
+it('follows a cost moved between two items of the same bill', function () {
+    stockLedgerOrg('weighted_average');
+    $bolt = stockLedgerItem('Bolt');
+
+    $lines = fn (int $widget, int $bolts): array => [
+        ['quantity' => '1000', 'unit_price_cents' => 100, 'line_discount_cents' => $widget],
+        ['item_id' => $bolt->id, 'quantity' => '1000', 'unit_price_cents' => 101, 'line_discount_cents' => $bolts],
+    ];
+    $bill = stockLedgerBill($lines(0, 1000));
+    stockLedgerInvoice('500');
+
+    // $5.00 from the widgets to the bolts; the bill still comes to the same.
+    $bill = stockLedgerBill($lines(500, 500), bill: $bill);
+
+    expect((int) $bill->total_cents)->toBe(200000)
+        ->and(stockLedgerState())->toBe([500.0, 49750])
+        ->and(app(StockValuation::class)->byItem($this->company)[$bolt->id]['value_cents'])->toBe(100500);
+});
+
+it('lets a fee be added to a foreign bill whose stock was sold', function (string $method) {
+    stockLedgerOrg($method);
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    $this->vendor->update(['currency_code' => 'USD']);
+    $stock = ['quantity' => '7', 'unit_price_cents' => 333];
+    $bill = stockLedgerBill([$stock], ['fx_rate' => '1.3579']);
+    stockLedgerInvoice('2');
+
+    // The bill is converted as a whole, so the fee can move the stock's cost by a cent.
+    foreach (range(150, 160) as $fee) {
+        $bill = stockLedgerBill([$stock, ['item_id' => null, 'quantity' => '1', 'unit_price_cents' => $fee]], ['fx_rate' => '1.3579'], $bill);
+        expect(stockLedgerState()[0])->toBe(5.0);
+    }
+
+    stockLedgerInvoice('5');
+    expect(stockLedgerState())->toBe([0.0, 0]);
+
+    // A real change of price is still refused under FIFO.
+    if ($method === 'fifo') {
+        expect(fn () => stockLedgerBill([['unit_price_cents' => 340] + $stock], ['fx_rate' => '1.3579'], $bill))->toThrow(StockInUseException::class);
+    }
+})->with(['weighted_average', 'fifo']);
+
+it('edits an old foreign bill whose stock was sold', function (string $method) {
+    stockLedgerOrg($method);
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    $this->vendor->update(['currency_code' => 'USD']);
+
+    $items = array_map(fn (int $n): Item => stockLedgerItem("Part {$n}"), range(1, 10));
+    $lines = array_map(fn (Item $item): array => ['item_id' => $item->id, 'quantity' => '1', 'unit_price_cents' => 1009], $items);
+    $bill = stockLedgerBill($lines, ['fx_rate' => '1.3721']);
+
+    // Each line was converted by itself: 10.09 × 1.3721 = 13.84.
+    StockMovement::query()->update(['unit_cost_cents' => 1384, 'total_cost_cents' => 1384]);
+    StockLayer::query()->update(['unit_cost_cents' => 1384, 'value_remaining_cents' => null]);
+    foreach ($items as $item) {
+        stockLedgerInvoice('1', line: ['item_id' => $item->id]);
+    }
+    stockLedgerFromOldVersion();
+    $before = [StockMovement::query()->count(), stockLedgerBalance($this->inventory)];
+
+    $bill = stockLedgerBill($lines, ['fx_rate' => '1.3721', 'memo' => 'Corrected'], $bill);
+
+    expect($bill->memo)->toBe('Corrected')
+        ->and([StockMovement::query()->count(), stockLedgerBalance($this->inventory)])->toBe($before);
+})->with(['weighted_average', 'fifo']);
+
+it('edits an old rounded bill after the item\'s account changed', function (string $method) {
+    stockLedgerOrg($method);
+    $line = ['quantity' => '3', 'unit_price_cents' => 400, 'line_discount_cents' => 200];
+    $bill = stockLedgerBill([$line]);
+    StockMovement::query()->update(['total_cost_cents' => 999]);
+    StockLayer::query()->update(['value_remaining_cents' => null]);
+    stockLedgerInvoice('1');
+    stockLedgerFromOldVersion();
+    $this->item->update(['inventory_asset_account_id' => stockLedgerAccount('1499', 'Other stock')->id]);
+    $before = stockLedgerBalance($this->inventory);
+
+    $bill = stockLedgerBill([$line], ['memo' => 'Corrected'], $bill);
+
+    expect($bill->memo)->toBe('Corrected')
+        ->and(stockLedgerBalance($this->inventory))->toBe($before);
 })->with(['weighted_average', 'fifo']);
 
 // ─────────────────────── Items with stock on hand ───────────────────────
