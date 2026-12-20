@@ -149,6 +149,7 @@ trait ComputesSalesLines
                 'line_discount_pct' => $line['discount_pct'] ?? null,
                 'line_discount_cents' => $type === DocumentLineType::Standard && ($line['discount_pct'] ?? '') === '' ? max(0, (int) ($line['discount_cents'] ?? 0)) : 0,
                 'line_markup_pct' => $line['markup_pct'] ?? null,
+                'order_line_id' => $line['sales_order_line_id'] ?? null,
                 'tax_override_cents' => null,
                 'secondary_tax_override_cents' => null,
             ];

@@ -96,6 +96,7 @@ final class SalesLineBuilder
                 'line_markup_cents' => $withMarkup ? (int) ($line['line_markup_cents'] ?? 0) : 0,
                 'line_markup_pct' => $withMarkup ? ($line['line_markup_pct'] ?? null) : null,
                 'account_id' => $line['account_id'] ?? null,
+                'order_line_id' => $line['sales_order_line_id'] ?? null,
                 'tax_override_cents' => $asCharged ? self::intOrNull($line['tax_override_cents'] ?? null) : null,
                 'secondary_tax_override_cents' => $asCharged ? self::intOrNull($line['secondary_tax_override_cents'] ?? null) : null,
             ];

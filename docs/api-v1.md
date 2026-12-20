@@ -72,6 +72,10 @@ in these cases only:
   `422` now (see "Tax codes need an agency"). Already so in 1.5.8.
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
+- **It invoiced a sales order that has discounts or a second tax code.** The invoice has
+  them now (see "An invoice made from a sales order").
+- **It discounted a whole invoice, or sent a quantity and a price that come to a fraction
+  of a cent** (see "An invoice's discount lowers its tax" and "Quantity × unit price").
 
 The spec also got stricter and more complete. Everything that changed:
 
@@ -273,6 +277,15 @@ The spec also got stricter and more complete. Everything that changed:
   or a typed tax amount changed its total, and was posted again at it, when a client read
   it and sent it back. **If you already send any of these fields**, they were ignored
   before: they take effect now. See [Bill lines](#bill-lines).
+- **An invoice made from a sales order says what the order says.**
+  `POST /sales-orders/{id}/fulfill` left out each line's `line_discount_pct`, second tax
+  code, `service_date`, `class_id` and `location_id`, so an order with a discount or two
+  taxes was invoiced at another amount. The invoice has them all now, and the order's
+  customer message. An order invoiced in parts comes to exactly its `total_cents`: each
+  invoice is worked out on its own quantities, and a line's amount or tax can be a cent or
+  two off what its quantity, price and rate round to, to make the parts add up.
+  **If you added the discount or the tax yourself** by updating the invoice, stop: it is
+  already there. Invoices already made are not changed.
 - **An invoice's discount lowers its tax.** `document_discount_pct` came off an invoice's
   total but not its tax: 1,000.00 less 10% with 13% HST was charged 130.00 of HST
   instead of 117.00. The discount is now shared over the lines and each line's tax worked

@@ -108,7 +108,9 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="warning" heading="{{ __('Check the draft bill before you post it') }}">
-            {{ __('The draft bill copies each line’s item, account, description, quantity, unit price, first tax code, class, and location, plus the order’s terms and memo. It does not carry over a Disc % or a second tax code — if the vendor’s invoice shows either, add it on the bill before posting.') }}
+            {{ __('The draft bill copies each line’s item, account, description, quantity, unit price, Disc %, tax codes, class, and location, plus the order’s terms and memo. Compare it with the vendor’s bill, and correct what differs.') }}
+            {{ __('If you bill an order in parts, each bill is worked out on its own quantities. Rounding can leave the parts a cent or two off the order, so the app evens those cents out: together the bills come to exactly the order’s total. Edit, void or delete one of them, and the next bill takes what is left.') }}
+            {{ __('Versions before 1.6.0 left the Disc % and the second tax code off the bill. The app does not change a bill that already exists, so compare an older draft with its order before you post it.') }}
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Saving the bill resets the order’s billed quantities') }}">
