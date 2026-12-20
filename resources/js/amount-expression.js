@@ -17,9 +17,8 @@
  * zero — to `decimals` places, so the committed value is the plain literal
  * App\Support\Money::tryFromString expects. Intermediates are never rounded
  * (10/3*3 must be 10.00, not 9.99). Division by zero yields a non-finite
- * total, and a total past MAX_AMOUNT is one the server refuses and doubles no
- * longer hold to the cent: either is flagged `ok: false` and the caller must
- * not commit it.
+ * total, and the server refuses a total past MAX_AMOUNT: either is flagged
+ * `ok: false` and the caller must not commit it.
  */
 
 /** App\Support\Money::MAX_CENTS, in dollars. */

@@ -13,10 +13,12 @@ use Stringable;
 final readonly class Money implements Stringable
 {
     /**
-     * The largest amount parsed, either sign: 9,999,999,999,999.99. Well inside
-     * what an integer holds, so adding up a document of them still is too, and
-     * exact in the doubles the browser's amount cells work in
-     * (resources/js/amount-expression.js has the same limit).
+     * The largest amount parsed, either sign: 9,999,999,999,999.99. A document
+     * of them still adds up inside what an integer holds, and each is exact to
+     * the cent in the doubles the browser's amount cells work in
+     * (resources/js/amount-expression.js has the same limit). It is not small
+     * enough to multiply: a quantity and a price are held to the lower limit of
+     * a line before they are (App\Rules\LineAmountFits).
      */
     public const int MAX_CENTS = 999_999_999_999_999;
 

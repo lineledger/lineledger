@@ -3,6 +3,8 @@
 namespace App\Services\Posting;
 
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Computes line subtotal/tax/total cents from raw decimal-string quantity,
@@ -30,6 +32,13 @@ class TaxCalculator
     private const int FULL_RATE = 10_000_000;
 
     /**
+     * The most a line's quantity times price can come to and still be worked
+     * out here: ten thousand times it (quantities have four decimals) has to
+     * fit an integer. The forms and the API stop a line long before that.
+     */
+    private const int MAX_WORKABLE_CENTS = 900_000_000_000_000;
+
+    /**
      * Resolve and apply a per-line markup then discount before tax.
      *
      * Markup ($markupPct e.g. "10", or fixed $markupCents) is added to the gross first;
@@ -49,6 +58,8 @@ class TaxCalculator
      * after markup and discount, and subtotal_cents is that less the two taxes.
      *
      * @return array{subtotal_cents: int, tax_cents: int, secondary_tax_cents: int, total_cents: int, discount_cents: int, markup_cents: int}
+     *
+     * @throws ValidationException a line too large to work out
      */
     public function line(
         string $quantity,
@@ -63,6 +74,10 @@ class TaxCalculator
         ?int $taxOverrideCents = null,
         ?int $secondaryTaxOverrideCents = null,
     ): array {
+        if (($problem = LineAmountFits::problem($quantity, $unitPriceCents, self::MAX_WORKABLE_CENTS)) !== null) {
+            throw ValidationException::withMessages(['lines' => $problem]);
+        }
+
         // Quantity supports up to 4 decimals — scale to int math
         $qtyScaled = (int) round(((float) $quantity) * 10000);
         $gross = (int) intdiv($qtyScaled * $unitPriceCents, 10000);

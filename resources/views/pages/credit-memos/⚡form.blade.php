@@ -22,6 +22,7 @@ use App\Models\InvoiceSetting;
 use App\Models\Item;
 use App\Models\Location;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\CreditMemoPoster;
 use App\Services\Posting\DocumentNumberGenerator;
@@ -277,6 +278,11 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
         $discount = (int) ($line['invoice_discount_cents'] ?? 0);
 
         if ($invoiced <= 0 || $discount <= 0 || ($line['discount_pct'] ?? '') !== '' || ($line['line_type'] ?? 'standard') !== DocumentLineType::Standard->value) {
+            return;
+        }
+
+        // Too large for any line: recalcSalesLines() says so on it.
+        if (LineAmountFits::problem((string) ($line['quantity'] ?? ''), 0) !== null) {
             return;
         }
 
@@ -572,7 +578,7 @@ new #[Title('Credit memo')] class extends NumberedDocumentForm
             // A negative quantity re-charges the customer for that line inside
             // the credit (it posts as a credit to the line's account, and Sales by
             // Item counts it as sold).
-            'lines.*.quantity' => ['required', 'numeric', 'min:-1000000', 'max:1000000'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:-1000000', 'max:1000000', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.line_type' => ['nullable', 'string'],
             'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
