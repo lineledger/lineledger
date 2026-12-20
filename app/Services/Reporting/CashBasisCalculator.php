@@ -2,6 +2,7 @@
 
 namespace App\Services\Reporting;
 
+use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\BillPaymentStatus;
 use App\Enums\NormalBalance;
@@ -104,10 +105,17 @@ class CashBasisCalculator
                     AccountType::Income->value, Invoice::class,
                 ])
                 // An invoice for 0.00 is settled as it is issued and never gets
-                // a payment to recognize it by, so its own date stands.
-                ->orWhereExists(fn ($invoice) => $invoice->from('invoices as i')
-                    ->whereRaw('i.id = COALESCE(je.source_id, rev.source_id)')
-                    ->where('i.total_cents', 0)))
+                // a payment to recognize it by, so its own date stands. Its entry
+                // has no receivable. One that does was posted for an amount, and
+                // an edit to 0.00 that never reposted is not cash.
+                ->orWhere(fn ($q) => $q
+                    ->whereExists(fn ($invoice) => $invoice->from('invoices as i')
+                        ->whereRaw('i.id = COALESCE(je.source_id, rev.source_id)')
+                        ->where('i.total_cents', 0))
+                    ->whereNotExists(fn ($owed) => $owed->from('journal_lines as ar')
+                        ->join('accounts as ara', 'ara.id', '=', 'ar.account_id')
+                        ->whereColumn('ar.journal_entry_id', 'je.id')
+                        ->where('ara.subtype', AccountSubtype::AccountsReceivable->value))))
             ->whereRaw("NOT (a.type = ? AND COALESCE(je.source_type, rev.source_type, '') = ?)", [
                 AccountType::Expense->value, Bill::class,
             ])
