@@ -18,6 +18,7 @@ use App\Models\JournalLine;
 use App\Models\OpeningBalanceState;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
+use App\Services\Banking\StatementLineLinks;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
 use App\Services\Tax\TaxPeriodLockGuard;
 use App\Support\Database\OrganizationTurn;
@@ -53,6 +54,7 @@ class JournalPoster
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected TaxPeriodLockGuard $taxLockGuard,
         protected ContactBalances $contactBalances,
+        protected StatementLineLinks $statementLinks,
     ) {}
 
     /**
@@ -403,12 +405,17 @@ class JournalPoster
      * Take an entry's lines off so they can be written again in place. Whatever
      * rewrites a posted entry's lines does it through here: the customers and
      * vendors the old lines named may not be on the new ones, and their balances
-     * change just the same. ensureLineAccountsInCompany() then sees to those the
-     * new lines name.
+     * change just the same; and bank statement lines are matched to a line, not
+     * to its entry, and would lose it. ensureLineAccountsInCompany() then sees to
+     * the contacts the new lines name, and gives statement lines their new one.
      */
     public function clearLines(JournalEntry $entry): void
     {
         $before = $entry->isPosted() ? $this->contactBalances->on($entry) : [];
+
+        if ($entry->isPosted()) {
+            $this->statementLinks->hold($entry);
+        }
 
         $entry->lines()->delete();
 
@@ -431,7 +438,8 @@ class JournalPoster
      * it, so it is also where a repost in a read-only organization is refused,
      * and one that leaves a posted entry touching a filed tax return. The
      * balances of the customers and vendors a posted entry's new lines name are
-     * brought up to date here too.
+     * brought up to date here too, and the bank statement lines that
+     * clearLines() took off the entry are put back on it.
      *
      * @throws PostingValidationException
      * @throws CompanyReadOnlyException
@@ -480,6 +488,8 @@ class JournalPoster
         if ($entry->isPosted()) {
             $this->contactBalances->rewritten($entry);
         }
+
+        $this->statementLinks->attach($entry);
     }
 
     /**

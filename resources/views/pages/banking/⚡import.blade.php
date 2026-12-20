@@ -35,7 +35,6 @@ use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Classification\CategorySuggester;
 use App\Services\EditLocks\EditLockManager;
 use App\Support\Banking\LastBankAccount;
-use App\Support\Database\OrganizationTurn;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -1168,6 +1167,26 @@ new #[Title('Import statement')] class extends Component {
         }
     }
 
+    /**
+     * Someone says the line is not that entry: it can be added like any other.
+     */
+    public function rejectMatch(int $lineId): void
+    {
+        $line = $this->lineFor($lineId);
+
+        if ($line === null || ! $line->isPossibleMatch()) {
+            return;
+        }
+
+        try {
+            app(ResolvePossibleMatch::class)->reject($line);
+        } catch (PostingValidationException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+        }
+
+        unset($this->import);
+    }
+
     public function ignore(int $lineId): void
     {
         $line = $this->lineFor($lineId);
@@ -1271,7 +1290,7 @@ new #[Title('Import statement')] class extends Component {
         $duplicates = (int) $import->duplicate_count;
 
         try {
-            OrganizationTurn::aside(fn () => app(StatementImportCommitter::class)->commit($import, Auth::id(), $leaveUnconfirmed));
+            app(StatementImportCommitter::class)->commit($import, Auth::id(), $leaveUnconfirmed);
         } catch (\Throwable $e) {
             // The import may have sent lines back to be looked at.
             unset($this->import);
@@ -1695,6 +1714,7 @@ new #[Title('Import statement')] class extends Component {
                                 @elseif ($state === 'possible-match')
                                     <div class="flex items-center gap-1">
                                         <flux:button size="xs" variant="primary" wire:click="confirm({{ $line->id }})">{{ __('Confirm') }}</flux:button>
+                                        <flux:button size="xs" variant="ghost" wire:click="rejectMatch({{ $line->id }})" data-test="line-reject-match-{{ $line->id }}">{{ __('Not a match') }}</flux:button>
                                         <flux:button size="xs" variant="ghost" wire:click="ignore({{ $line->id }})">{{ __('Skip') }}</flux:button>
                                     </div>
                                 @elseif ($state === 'matched')

@@ -8,6 +8,8 @@ use App\Enums\StatementLineMatchStatus;
 use App\Models\Account;
 use App\Models\BankStatementImport;
 use App\Models\BankStatementLine;
+use App\Models\JournalLine;
+use App\Services\Banking\StatementLineLinks;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -35,6 +37,10 @@ final class BookLineClaims
     public const string SUGGESTED = 'suggested';
 
     public const string CLAIMED = 'claimed';
+
+    public function __construct(
+        private readonly UnclearedBookLines $bookLines,
+    ) {}
 
     /**
      * Leave out the entries other statement lines have for good, and note the
@@ -137,6 +143,60 @@ final class BookLineClaims
             ->exists();
 
         return $sameImport || $this->settledLinesOf([(int) $line->matched_journal_line_id])->whereKeyNot($line->id)->exists();
+    }
+
+    /**
+     * An entry on a line's own date and for its amount that no statement line
+     * has, for a line that lost the one it was matched to.
+     */
+    public function freeEntryFor(BankStatementLine $line, Account $account): ?int
+    {
+        $date = CarbonImmutable::parse($line->txn_date);
+        $here = BankStatementLine::query()
+            ->whereKeyNot($line->id)
+            ->where('bank_statement_import_id', $line->bank_statement_import_id)
+            ->whereIn('match_status', [StatementLineMatchStatus::Matched->value, StatementLineMatchStatus::Created->value])
+            ->whereNotNull('matched_journal_line_id')
+            ->pluck('matched_journal_line_id')
+            ->flip();
+
+        foreach ($this->withoutTaken($this->bookLines->byAmount($account, $date, $date), $account)[(int) $line->amount_cents] ?? [] as $entry) {
+            if (! isset($here[$entry['id']]) && self::standing($entry, $date->toDateString()) !== self::CLAIMED) {
+                return $entry['id'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Find the entries again of lines that were matched or added but no longer
+     * point at one. Editing an entry writes its lines anew; they keep their
+     * statement lines now ({@see StatementLineLinks}), but until 1.6.0 they lost
+     * them, and the entry then looked free for another transaction to take.
+     */
+    public function relink(Account $account): void
+    {
+        $lost = BankStatementLine::query()
+            ->where('account_id', $account->id)
+            ->whereNull('matched_journal_line_id')
+            ->where(fn (Builder $q) => $q
+                ->where('match_status', StatementLineMatchStatus::Matched->value)
+                ->orWhere(fn (Builder $q) => $q
+                    ->where('match_status', StatementLineMatchStatus::Created->value)
+                    ->whereNotNull('created_journal_entry_id')))
+            ->orderBy('id')
+            ->get();
+
+        foreach ($lost as $line) {
+            $entry = $line->created_journal_entry_id !== null
+                ? JournalLine::query()->where('journal_entry_id', $line->created_journal_entry_id)->where('account_id', $account->id)->orderBy('line_order')->value('id')
+                : $this->freeEntryFor($line, $account);
+
+            if ($entry !== null) {
+                BankStatementLine::query()->whereKey($line->id)->whereNull('matched_journal_line_id')->update(['matched_journal_line_id' => $entry]);
+            }
+        }
     }
 
     /**
