@@ -13,10 +13,12 @@ use App\Models\Company;
 use App\Models\Invoice;
 use App\Notifications\LedgerIntegrityAlert;
 use App\Services\Audit\AuditMute;
+use App\Services\Inventory\StockValuation;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\ReceiptPoster;
 use App\Support\Accounting\ControlAccountRoles;
 use App\Support\AlertRecipients;
+use App\Support\Money;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -44,6 +46,8 @@ use Illuminate\Support\Facades\Notification;
  *      means something deleted around it.
  *   9. A refund of a foreign-currency credit memo booked as home currency —
  *      report-only; see {@see checkCreditMemoRefundCurrency()}.
+ *  10. Stock against its inventory account — a warning only, which neither
+ *      fails the run nor sends the alert; see {@see stockWarnings()}.
  *
  * On any failure it logs, emails ops (unless --no-alert), and exits non-zero so
  * a scheduler/CI run surfaces it. The accumulating run history is also exactly
@@ -57,7 +61,7 @@ class CheckLedgerIntegrity extends Command
         {--no-alert : Report failures without emailing}
         {--no-log : Report failures without writing them to the application log (for a caller that reports them itself)}';
 
-    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency.';
+    protected $description = 'Verify ledger integrity: audit hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, foreign-currency units left behind by voids, documents and journal entries left without each other, and credit memo refunds booked in the wrong currency. Warns when stock on hand is not worth what its inventory account holds.';
 
     /**
      * Voided entries that check 6 lists one by one; any beyond are counted in
@@ -92,6 +96,7 @@ class CheckLedgerIntegrity extends Command
         }
 
         $issuesByCompany = [];
+        $warningsByCompany = [];
 
         foreach ($companyIds as $companyId) {
             $issues = $this->checkCompany((int) $companyId, $companyArg !== null);
@@ -105,6 +110,20 @@ class CheckLedgerIntegrity extends Command
             if ($issues !== []) {
                 $issuesByCompany[$companyId] = $issues;
             }
+
+            $warnings = $this->stockWarnings((int) $companyId);
+
+            foreach ($warnings as $warning) {
+                $this->warn('  Warning: '.$warning);
+            }
+
+            if ($warnings !== []) {
+                $warningsByCompany[$companyId] = $warnings;
+            }
+        }
+
+        if ($warningsByCompany !== [] && ! $this->option('no-log')) {
+            Log::warning('Stock on hand is not worth what its inventory account holds.', $warningsByCompany);
         }
 
         if ($issuesByCompany === []) {
@@ -183,6 +202,68 @@ class CheckLedgerIntegrity extends Command
         $issues = array_merge($issues, $this->checkCreditMemoRefundCurrency($companyId));
 
         return $issues;
+    }
+
+    /**
+     * Inventory accounts whose balance is not what the stock in them is worth.
+     *
+     * Every document that moves stock charges the account exactly what it
+     * changes the stock's value by, so for an account only items use the two
+     * are equal. Reports still read the ledger: a difference means the stock
+     * lists and the cost of later sales are off by it.
+     *
+     * A warning, not a failure: before 1.6.0 a bill's stock was valued at a
+     * unit cost rounded to the cent, and editing or voiding could count stock
+     * twice, so an organization from before then can carry a difference that
+     * upgrading must not trip over. Nothing here repairs it, either. A journal
+     * entry posted to the account by hand shows up too, and only somebody who
+     * has counted the stock can say which side is right.
+     *
+     * @return list<string>
+     */
+    protected function stockWarnings(int $companyId): array
+    {
+        $company = Company::query()->withoutGlobalScopes()->find($companyId);
+        $stock = $company !== null ? app(StockValuation::class)->byItem($company) : [];
+
+        if ($stock === []) {
+            return [];
+        }
+
+        $accountByItem = DB::table('items')->where('company_id', $companyId)->pluck('inventory_asset_account_id', 'id');
+        $valueByAccount = [];
+
+        foreach ($stock as $itemId => ['value_cents' => $value]) {
+            $accountId = (int) ($accountByItem[$itemId] ?? $company->default_inventory_asset_account_id);
+            $valueByAccount[$accountId] = ($valueByAccount[$accountId] ?? 0) + $value;
+        }
+
+        $balances = DB::table('journal_lines')
+            ->whereIn('account_id', array_keys($valueByAccount))
+            ->where('is_posted', true)
+            ->groupBy('account_id')
+            ->selectRaw('account_id, SUM(debit_cents - credit_cents) as net')
+            ->pluck('net', 'account_id');
+
+        $warnings = [];
+
+        foreach (Account::query()->withoutGlobalScopes()->whereIn('id', array_keys($valueByAccount))->orderBy('code')->get(['id', 'code', 'name']) as $account) {
+            $value = $valueByAccount[$account->id];
+            $balance = (int) ($balances[$account->id] ?? 0);
+
+            if ($value !== $balance) {
+                $warnings[] = sprintf(
+                    'Account %s (%s) holds %s but the stock in it is worth %s, a difference of %s. Check the count, then correct the account with a journal entry.',
+                    $account->code,
+                    $account->name,
+                    Money::fromCents($balance)->toDecimalString(),
+                    Money::fromCents($value)->toDecimalString(),
+                    Money::fromCents($balance - $value)->toDecimalString(),
+                );
+            }
+        }
+
+        return $warnings;
     }
 
     /**
