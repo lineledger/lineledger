@@ -266,3 +266,31 @@ it('reports the sale and the purchase on the first day, net of the discount, wha
     ReportBooks::receive($this->invoice, '2026-06-10', 79862, $this->paidAt);
     expect($cash('2026-03-01', '2026-06-30'))->toBe(135781);
 });
+
+it('ties to the ledger on every day, whatever order the payments were entered in', function (int $seed) {
+    mt_srand($seed);
+    $usd = fn (): array => ['currency_code' => 'USD', 'fx_rate' => '1.'.mt_rand(20000, 49999)];
+
+    // Four payments entered out of date order, some of them voided in September.
+    foreach (['ar' => $this->invoice, 'ap' => $this->bill] as $kind => $document) {
+        $dates = ['2026-04-10', '2026-05-10', '2026-06-10', '2026-07-10'];
+        shuffle($dates);
+
+        foreach ($dates as $date) {
+            $cents = mt_rand(1, 5000);
+            $payment = $kind === 'ar'
+                ? ReportBooks::receive($document->fresh(), $date, $cents, $usd())
+                : ReportBooks::pay($document->fresh(), $date, $cents, $usd());
+
+            if (mt_rand(0, 2) === 0) {
+                app($kind === 'ar' ? ReceiptPoster::class : BillPaymentPoster::class)->void($payment, CarbonImmutable::parse('2026-09-15'));
+            }
+        }
+
+        foreach (['2026-03-15', '2026-04-10', '2026-05-15', '2026-06-20', '2026-08-20', '2026-09-14', '2026-09-15'] as $asOf) {
+            $detail = app(OpenDocumentAgingBuilder::class)->detail($this->company, $kind, CarbonImmutable::parse($asOf), owingOnly: false);
+
+            expect([$asOf, $detail['adjustments'], $detail['grand_total']])->toBe([$asOf, [], reportDatesControl($kind, $asOf)]);
+        }
+    }
+})->with([1, 2, 3, 4, 5, 6]);
