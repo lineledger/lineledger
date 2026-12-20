@@ -13,6 +13,7 @@ use App\Enums\DepositStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\PermissionAction;
 use App\Enums\ReceiptStatus;
+use App\Enums\ScheduledWork;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Bill;
@@ -77,6 +78,20 @@ new #[Title('Dashboard')] class extends Component {
         $this->company->forceFill(['settings' => $settings])->save();
 
         unset($this->resumableImport);
+    }
+
+    /**
+     * What a restored copy has on hold, of the pages this viewer can open.
+     *
+     * @return list<ScheduledWork>
+     */
+    #[Computed]
+    public function pausedScheduledWork(): array
+    {
+        return array_values(array_filter(
+            $this->company->pausedScheduledWork(),
+            fn (ScheduledWork $work): bool => CurrentViewer::reaches($work->routeName()),
+        ));
     }
 
     /**
@@ -484,6 +499,21 @@ new #[Title('Dashboard')] class extends Component {
             />
             @endcallable
         </div>
+    @endif
+
+    {{-- A restored copy next to its original starts with its schedules on hold --}}
+    @if ($this->pausedScheduledWork !== [])
+        <flux:callout variant="warning" icon="pause-circle" class="mb-5" data-test="paused-scheduled-work">
+            <flux:callout.heading>{{ __('Paused in this copy') }}</flux:callout.heading>
+            <flux:callout.text>
+                {{ __('This organization is a copy restored from a backup. These don’t run on their own until you turn them on:') }}
+                <ul class="mt-1 list-disc ps-5">
+                    @foreach ($this->pausedScheduledWork as $work)
+                        <li><flux:link :href="route($work->routeName(), ['company' => $company->slug])" wire:navigate>{{ $work->label() }}</flux:link></li>
+                    @endforeach
+                </ul>
+            </flux:callout.text>
+        </flux:callout>
     @endif
 
     {{-- Getting-started tips for newly created companies (self-hides when done/dismissed) --}}

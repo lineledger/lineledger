@@ -54,6 +54,8 @@ use Throwable;
  *     the shell was created.
  *  7. Imports attachment blobs onto the target disk, then the company logo.
  *  8. Verifies inserted counts against the manifest.
+ *     Then pauses the copy's schedules if its original is on this
+ *     installation too ({@see CopiedSchedules}).
  *  9. Inserts the importing user's Owner Membership LAST — a half-built
  *     restore must never leave a user with an Owner card.
  * 10. Once that has committed, makes the corrections to the new organization
@@ -97,6 +99,7 @@ final class CompanyImporter
         private readonly BundleExtractor $extractor,
         private readonly BundleRowGuard $guard,
         private readonly OlderBundleCorrections $corrections,
+        private readonly CopiedSchedules $schedules,
     ) {}
 
     /**
@@ -281,6 +284,7 @@ final class CompanyImporter
                 $oldCompanyId,
                 $userIdMap,
                 $idMapper,
+                $manifest,
                 $manifestTables,
                 $rawCompanyRow,
                 $restore,
@@ -587,6 +591,14 @@ final class CompanyImporter
                     $extractedDir,
                 );
                 $stepResults['_document_logo'] = ['path' => $newDocumentLogoPath];
+
+                // ---- Schedules: a copy next to its original starts with them
+                //      paused. Before the commit, so none runs in between. ----
+                $stepResults['_schedules'] = $this->schedules->settle($newCompany->refresh(), $manifest, $rawCompanyRow, $restore->requestedBy);
+
+                if ($stepResults['_schedules']['already_here'] && $stepResults['_schedules']['paused'] !== []) {
+                    $trace->pausedScheduledWork = $newCompany->pausedScheduledWork();
+                }
 
                 // ---- Roles: a bundle made before roles existed carries none.
                 //      Give the copy its predefined roles and convert its

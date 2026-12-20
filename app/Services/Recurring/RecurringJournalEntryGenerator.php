@@ -4,6 +4,7 @@ namespace App\Services\Recurring;
 
 use App\Actions\Accounting\SaveJournalEntry;
 use App\Enums\RecurrenceEndType;
+use App\Enums\ScheduledWork;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\JournalEntry;
@@ -43,6 +44,7 @@ class RecurringJournalEntryGenerator
     /**
      * Generate every occurrence due on or before $today (catching up if the
      * scheduler missed days), advancing the schedule and applying its end rule.
+     * Nothing in a restored copy that has them paused ({@see ScheduledWork}).
      *
      * @return Collection<int, JournalEntry>
      */
@@ -50,9 +52,15 @@ class RecurringJournalEntryGenerator
     {
         $created = collect();
 
+        $organization = Company::query()->findOrFail($schedule->company_id);
+
+        if ($organization->pausesScheduledWork(ScheduledWork::RecurringJournalEntries)) {
+            return $created;
+        }
+
         // Bound as the transaction begins, not only while a draft is built: that
         // is when it takes its turn with the saves people make (OrganizationTurn).
-        $this->withCompany(Company::query()->findOrFail($schedule->company_id), fn () => DB::transaction(function () use ($schedule, $today, $created): void {
+        $this->withCompany($organization, fn () => DB::transaction(function () use ($schedule, $today, $created): void {
             $row = $this->lockFresh($schedule);
             $company = Company::query()->findOrFail($row->company_id);
 

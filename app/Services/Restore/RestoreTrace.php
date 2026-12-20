@@ -2,6 +2,8 @@
 
 namespace App\Services\Restore;
 
+use App\Enums\ScheduledWork;
+
 /**
  * What a restore did, kept for whoever needs to check its work: the backup
  * verifier pairs every bundle row with its copy through it.
@@ -32,6 +34,14 @@ final class RestoreTrace
     public int $importingUserId = 0;
 
     public int $companyId = 0;
+
+    /**
+     * The scheduled work on hold in the copy because its original is here too
+     * ({@see CopiedSchedules}), or null when the restore changed nothing about it.
+     *
+     * @var list<ScheduledWork>|null
+     */
+    public ?array $pausedScheduledWork = null;
 
     /**
      * Bundle rows left out on purpose, per table (old ids).

@@ -1296,6 +1296,15 @@ organization owned by you, with every row then compared with the backup:
 php artisan backup:restore /var/backups/lineledger/acme/acme-20261120-020000Z.zip --owner=you@example.com --verify
 ```
 
+If the original organization is on the same install, the copy starts with its
+recurring documents, recurring journal entries, automatic payment reminders and
+scheduled report emails paused, so customers don't hear from both. Turn each one
+on from its own page when the copy takes over. On an install without the original
+they stay as they were and run from the copy at once. The command and the restore
+page say which of the two happened. The original counts as present when the new
+owner is a member of it, or when the backup was made by 1.6 or later on this same
+install (under the same `APP_KEY`, or one in `APP_PREVIOUS_KEYS`).
+
 A restore onto another install matches people by email. Only an account whose
 address is verified counts, so a stranger can't register a colleague's address
 and join the copy. Work by someone with no account there, or with an unverified

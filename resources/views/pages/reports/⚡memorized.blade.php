@@ -4,8 +4,10 @@ use App\Enums\PermissionAction;
 use App\Enums\RecurrenceDayAnchor;
 use App\Enums\RecurrenceEndType;
 use App\Enums\RecurrenceFrequency;
+use App\Enums\ScheduledWork;
 use App\Livewire\Attributes\PermissionExempt;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\TurnsOnScheduledWork;
 use App\Models\Company;
 use App\Models\MemorizedReport;
 use App\Models\MemorizedReportGroup;
@@ -24,6 +26,8 @@ use Livewire\Component;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 new #[Title('Memorized Reports')] class extends Component {
+    use TurnsOnScheduledWork;
+
     public Company $company;
 
     // --- Email schedule modal state (one modal reused for report + group) ---
@@ -55,6 +59,17 @@ new #[Title('Memorized Reports')] class extends Component {
     public function mount(Company $company): void
     {
         $this->company = $company;
+    }
+
+    protected function scheduledWork(): ScheduledWork
+    {
+        return ScheduledWork::ReportEmails;
+    }
+
+    /** Whether the schedule sends: not paused itself, nor with the rest of a restored copy's. */
+    public function sends(ReportEmailSchedule $schedule): bool
+    {
+        return $schedule->is_active && ! $this->company->pausesScheduledWork(ScheduledWork::ReportEmails);
     }
 
     /**
@@ -364,6 +379,12 @@ new #[Title('Memorized Reports')] class extends Component {
         <flux:button :href="route('reports.index', ['company' => $company->slug])" wire:navigate variant="ghost" icon="arrow-left">{{ __('Report Center') }}</flux:button>
     </div>
 
+    <x-paused-scheduled-work :company="$company" :work="ScheduledWork::ReportEmails">
+        @callable($this, 'turnOnScheduledWork')
+        <flux:button size="sm" variant="primary" wire:click="turnOnScheduledWork" data-test="turn-on-scheduled-work">{{ __('Turn on') }}</flux:button>
+        @endcallable
+    </x-paused-scheduled-work>
+
     @php $hasAny = $this->groups->contains(fn ($g) => $g->memorizedReports->isNotEmpty()) || $this->ungrouped->isNotEmpty(); @endphp
 
     @if (! $hasAny)
@@ -381,8 +402,8 @@ new #[Title('Memorized Reports')] class extends Component {
                     <div class="flex items-center gap-2">
                         @php $groupSchedule = $this->scheduleForGroup($group->id); @endphp
                         @if ($groupSchedule)
-                            <flux:badge :color="$groupSchedule->is_active ? 'sky' : 'amber'" size="sm" data-test="group-schedule-badge">
-                                {{ $groupSchedule->is_active ? __('Scheduled').' · '.mb_strtolower($groupSchedule->frequency->label()) : __('Schedule paused') }}
+                            <flux:badge :color="$this->sends($groupSchedule) ? 'sky' : 'amber'" size="sm" data-test="group-schedule-badge">
+                                {{ $this->sends($groupSchedule) ? __('Scheduled').' · '.mb_strtolower($groupSchedule->frequency->label()) : __('Schedule paused') }}
                             </flux:badge>
                             <flux:button size="xs" variant="ghost" icon="x-mark" wire:click="deleteSchedule({{ $groupSchedule->id }})" wire:confirm="{{ __('Remove this email schedule?') }}" data-test="group-schedule-delete" />
                         @endif

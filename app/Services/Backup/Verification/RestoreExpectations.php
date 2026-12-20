@@ -2,8 +2,10 @@
 
 namespace App\Services\Backup\Verification;
 
+use App\Enums\ScheduledWork;
 use App\Services\Backup\JsonlTableWriter;
 use App\Services\Restore\CompanyImporter;
+use App\Services\Restore\RestoreTrace;
 use App\Services\Restore\RowTransformer;
 
 /**
@@ -91,6 +93,23 @@ final class RestoreExpectations
             'path' => self::IGNORE,               // the file's path inside the bundle
         ],
     ];
+
+    /**
+     * The bundle's `companies` row as the copy should hold it: next to its
+     * original, its settings also say which scheduled work is on hold.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    public static function withPausedSchedules(array $row, RestoreTrace $trace): array
+    {
+        if ($trace->pausedScheduledWork !== null) {
+            $settings = $row['settings'] ?? null;
+            $row['settings'] = ScheduledWork::pausedIn(is_array($settings) ? $settings : null, $trace->pausedScheduledWork);
+        }
+
+        return $row;
+    }
 
     /**
      * Whether the exporter deliberately leaves `$table.$column` out of a bundle.

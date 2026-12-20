@@ -7,6 +7,7 @@ use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SendInvoiceToCustomer;
 use App\Enums\RecurrenceEndType;
 use App\Enums\RecurringAutomationMode;
+use App\Enums\ScheduledWork;
 use App\Enums\SensitiveFeature;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
@@ -57,6 +58,7 @@ class RecurringDocumentGenerator
     /**
      * Generate every occurrence due on or before $today (catching up if the
      * scheduler missed days), advancing the schedule and applying its end rule.
+     * Nothing in a restored copy that has them paused ({@see ScheduledWork}).
      *
      * @return Collection<int, Invoice|Bill>
      */
@@ -64,9 +66,15 @@ class RecurringDocumentGenerator
     {
         $created = collect();
 
+        $organization = Company::query()->findOrFail($document->company_id);
+
+        if ($organization->pausesScheduledWork(ScheduledWork::RecurringDocuments)) {
+            return $created;
+        }
+
         // Bound as the transaction begins, not only while a draft is built: that
         // is when it takes its turn with the saves people make (OrganizationTurn).
-        $this->withCompany(Company::query()->findOrFail($document->company_id), fn () => DB::transaction(function () use ($document, $today, $created): void {
+        $this->withCompany($organization, fn () => DB::transaction(function () use ($document, $today, $created): void {
             $doc = $this->lockFresh($document);
             $company = Company::query()->findOrFail($doc->company_id);
 

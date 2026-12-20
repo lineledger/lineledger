@@ -59,6 +59,8 @@ final class ManifestBuilder
                 'name' => $company->name,
                 'slug' => $company->slug,
             ],
+            // Lets a restore on this installation know the original is here.
+            'origin' => OriginSeal::of($company),
             'tables' => $context['tables'],
             'files' => [
                 'count' => (int) $files['count'],

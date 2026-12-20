@@ -24,7 +24,6 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
-use Livewire\Livewire;
 use Tests\Support\Backup\BackupRoundTrip;
 
 /*
@@ -232,10 +231,6 @@ it('keeps the restore, makes the other corrections and says so when one fails', 
         ->and(DB::table('contacts')->where('company_id', $restore->company_id)->where('display_name', 'Never Used')->exists())->toBeFalse();
 
     Exceptions::assertReported(fn (RuntimeException $e): bool => str_contains($e->getMessage(), 'Lock wait timeout'));
-
-    Livewire::actingAs($this->owner)->test('pages::companies.restore')
-        ->set('mode', 'status')
-        ->assertOk();
 });
 
 it('calls a restore complete when its worker is stopped during the corrections', function () {

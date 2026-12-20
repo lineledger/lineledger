@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Console\Concerns\RendersBackupVerification;
 use App\Enums\CompanyRestoreStatus;
+use App\Enums\ScheduledWork;
 use App\Jobs\RestoreCompanyDataJob;
 use App\Models\CompanyRestore;
 use App\Models\User;
@@ -179,9 +180,28 @@ class ImportCompanyCommand extends Command
             $passed = $report->passed();
         }
 
+        $this->renderSchedules($restore);
         $this->renderCorrections($restore, $companySlug);
 
         return $passed ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * What the new organization does on its own from now on, and what it doesn't.
+     */
+    private function renderSchedules(CompanyRestore $restore): void
+    {
+        $names = static fn (array $works): string => implode(', ', array_map(static fn (ScheduledWork $work): string => $work->label(), $works));
+
+        if (($paused = $restore->pausedScheduledWork()) !== []) {
+            $this->warn(sprintf('Paused in the copy: %s.', $names($paused)));
+            $this->line('Its original would run them too. Turn each one on from its own page when the copy takes over.');
+        }
+
+        if (($live = $restore->liveScheduledWork()) !== []) {
+            $this->warn(sprintf('Live from now on: %s.', $names($live)));
+            $this->line('If the original is still in use anywhere, turn them off in one of the two.');
+        }
     }
 
     /**

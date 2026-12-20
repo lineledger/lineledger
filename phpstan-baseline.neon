@@ -187,12 +187,6 @@ parameters:
 			path: app/Concerns/Memorizable.php
 
 		-
-			message: '#^Argument of an invalid type string supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 1
-			path: app/Console/Commands/ImportCompanyCommand.php
-
-		-
 			message: '#^Match expression does not handle remaining value\: string$#'
 			identifier: match.unhandled
 			count: 1
@@ -557,6 +551,12 @@ parameters:
 			identifier: trait.unused
 			count: 1
 			path: app/Livewire/Concerns/TracksKeyedArrayUpdates.php
+
+		-
+			message: '#^Trait App\\Livewire\\Concerns\\TurnsOnScheduledWork is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/TurnsOnScheduledWork.php
 
 		-
 			message: '#^Cannot call method label\(\) on string\.$#'

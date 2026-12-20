@@ -155,7 +155,7 @@ it('does not call a finished restore failed because its upload could not be dele
     {
         protected $table = 'company_restores';
 
-        public function discardUpload(): void
+        public function discardUpload(): bool
         {
             throw new RuntimeException('The storage service is down.');
         }
