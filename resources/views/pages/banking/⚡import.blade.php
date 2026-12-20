@@ -33,7 +33,6 @@ use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Classification\CategorySuggester;
 use App\Services\EditLocks\EditLockManager;
 use App\Support\Banking\LastBankAccount;
-use App\Support\Database\OrganizationTurn;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Support\Collection;
@@ -1139,7 +1138,7 @@ new #[Title('Import statement')] class extends Component {
         $duplicates = (int) $import->duplicate_count;
 
         try {
-            OrganizationTurn::aside(fn () => app(StatementImportCommitter::class)->commit($import, Auth::id(), $leaveUnconfirmed));
+            app(StatementImportCommitter::class)->commit($import, Auth::id(), $leaveUnconfirmed);
         } catch (\Throwable $e) {
             // The import may have sent lines back to be looked at.
             unset($this->import);

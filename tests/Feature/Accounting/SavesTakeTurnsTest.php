@@ -16,8 +16,10 @@ use App\Actions\Sales\SaveReceipt;
 use App\Actions\Sales\SaveSalesOrder;
 use App\Actions\Tax\SaveTaxReturnPayment;
 use App\Enums\AccountSubtype;
+use App\Enums\BankStatementImportStatus;
 use App\Enums\EstimateStatus;
 use App\Enums\SalesOrderStatus;
+use App\Enums\StatementLineMatchStatus;
 use App\Enums\TaxReturnStatus;
 use App\Enums\TimeEntryStatus;
 use App\Exceptions\Posting\AlreadyPostedException;
@@ -215,6 +217,28 @@ it('takes no turn for work that stands aside, and takes one again after it', fun
     expect($turns->getArrayCopy())->toBe([$this->company->id]);
 });
 
+it('takes a turn to import a bank statement, before it locks the bank account', function () {
+    $import = BankStatementImport::factory()->create(['account_id' => $this->bank, 'status' => BankStatementImportStatus::Ready->value]);
+    BankStatementLine::factory()->create([
+        'bank_statement_import_id' => $import->id, 'account_id' => $this->bank, 'txn_date' => '2026-05-20', 'amount_cents' => -450,
+        'match_status' => StatementLineMatchStatus::Created->value, 'suggested_account_id' => $this->expense,
+    ]);
+    $page = Livewire::test('pages::banking.import', ['company' => $this->company])->assertSet('importId', $import->id);
+
+    // A post locks journal_entries, and then the accounts its lines are on. An
+    // import holding the bank account while it waits for journal_entries would
+    // deadlock with it, unless one waits for the other before either begins.
+    ShowsLocks::inQueryLog();
+    DB::enableQueryLog();
+    $page->call('commitImport');
+    $locked = collect(DB::getRawQueryLog())->pluck('raw_query')->filter(fn (string $sql): bool => str_contains($sql, 'for update'))
+        ->map(fn (string $sql): string => preg_match('/from ["`](\w+)["`]/', $sql, $m) === 1 ? $m[1] : '')->values();
+
+    expect($import->fresh()->isCommitted())->toBeTrue()
+        ->and($locked->take(2)->all())->toBe(['api_write_locks', 'accounts'])
+        ->and($locked)->toContain('journal_entries');
+});
+
 it('takes no turn while files are uploaded, which can take as long as the network does', function () {
     Storage::fake(StorageDisks::attachments());
     $invoice = ($this->draftInvoice)();
@@ -236,7 +260,6 @@ it('marks every long piece of work that opens a transaction as standing aside', 
     'full history' => 'app/Jobs/ReplayGeneralLedgerImport.php',
     'uploads' => 'app/Services/AttachmentService.php',
     'undoing it' => 'app/Services/Migration/QuickBooksMigrationService.php',
-    'bank statement' => 'resources/views/pages/banking/⚡import.blade.php',
     'backup' => 'app/Services/Backup/CompanyExporter.php',
     'pay run' => 'app/Services/Payroll/CalculatePayRun.php',
     'upgrade step' => 'app/Services/Currency/ReversalForeignMemoBackfiller.php',
