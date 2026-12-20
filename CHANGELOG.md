@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.8] - 2026-12-19
+
+**Highlights.** Customers, vendors and membership levels can have a second default tax, such
+as QST beside GST. Invoices can be emailed as a PDF with no links, and customer emails show
+your logo. A filed sales tax return now protects the second tax on a line as well as the
+first, and a document that two people void at once is reversed once. API keys and bank
+reconciliations keep payroll details to people who can open pay runs. Two migrations, no
+backfills and no new settings. See `UPGRADING.md`.
+
 ### Added
 
 - **A second default tax for customers, vendors and membership levels.** Each takes up to two
@@ -3064,7 +3073,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.7...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.8...HEAD
+[1.5.8]: https://github.com/lineledger/lineledger/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/lineledger/lineledger/compare/v1.5.5...v1.5.6
 [1.5.5]: https://github.com/lineledger/lineledger/compare/v1.5.4...v1.5.5
