@@ -21,6 +21,7 @@ use App\Rules\MoneyString;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -216,7 +217,7 @@ new #[Title('Reimbursement')] class extends NumberedDocumentForm {
         // is set indirectly.
         $this->lines[$i]['tax_code_ids'] = array_values(array_filter([$line['tax_code_id'], $line['secondary_tax_code_id'] ?? null]));
 
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, null, 0, null, $secondaryTaxCode);
+        $totals = $calc->line($qty, $unitCents, $taxCode, 0, null, 0, null, $secondaryTaxCode, kept: KeptLineAmounts::of($this->bill));
 
         // A typed amount per selected tax code wins over that code's calculated
         // tax, mirroring the bill/expense flow. Blank falls back to the

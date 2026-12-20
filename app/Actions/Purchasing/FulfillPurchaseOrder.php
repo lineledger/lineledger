@@ -79,7 +79,7 @@ final class FulfillPurchaseOrder
                 'terms_id' => $purchaseOrder->terms_id,
                 'memo' => $purchaseOrder->memo,
                 'lines' => $billLines,
-            ]);
+            ], madeFrom: $purchaseOrder);
         });
     }
 }

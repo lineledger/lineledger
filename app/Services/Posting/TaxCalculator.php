@@ -4,13 +4,18 @@ namespace App\Services\Posting;
 
 use App\Models\TaxCode;
 use App\Rules\LineAmountFits;
+use App\Support\Accounting\KeptLineAmounts;
+use App\Support\Accounting\LineAmount;
+use App\Support\Sales\DocumentDiscount;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Computes line subtotal/tax/total cents from raw decimal-string quantity,
  * cent-integer unit price, an optional per-line discount, and an optional tax code.
- * Quantity * unit price is done in cents; the discount is subtracted before tax, so
- * the returned subtotal is net of discount and tax applies to the discounted amount.
+ * Quantity * unit price is done in cents ({@see LineAmount}: rounded half up); the
+ * discount is subtracted before tax, so the returned subtotal is net of discount and
+ * tax applies to the discounted amount. An invoice's discount on the whole document
+ * is worked out afterwards, over all its lines ({@see DocumentDiscount}).
  *
  * Two things are opt-in, for the sales documents that record tax as another
  * system already charged it (invoices, sales receipts, credit memos). Purchase
@@ -57,6 +62,8 @@ class TaxCalculator
      * With $pricesIncludeTax the returned total_cents is exactly the amount
      * after markup and discount, and subtotal_cents is that less the two taxes.
      *
+     * $kept is what a document being saved again keeps of its old amounts.
+     *
      * @return array{subtotal_cents: int, tax_cents: int, secondary_tax_cents: int, total_cents: int, discount_cents: int, markup_cents: int}
      *
      * @throws ValidationException a line too large to work out
@@ -73,14 +80,13 @@ class TaxCalculator
         bool $pricesIncludeTax = false,
         ?int $taxOverrideCents = null,
         ?int $secondaryTaxOverrideCents = null,
+        ?KeptLineAmounts $kept = null,
     ): array {
         if (($problem = LineAmountFits::problem($quantity, $unitPriceCents, self::MAX_WORKABLE_CENTS)) !== null) {
             throw ValidationException::withMessages(['lines' => $problem]);
         }
 
-        // Quantity supports up to 4 decimals — scale to int math
-        $qtyScaled = (int) round(((float) $quantity) * 10000);
-        $gross = (int) intdiv($qtyScaled * $unitPriceCents, 10000);
+        $gross = $kept?->cents($quantity, $unitPriceCents) ?? LineAmount::cents($quantity, $unitPriceCents);
 
         $markup = $markupPct !== null && $markupPct !== ''
             ? (int) round($gross * ((float) $markupPct) / 100)
@@ -96,33 +102,45 @@ class TaxCalculator
 
         $subtotal = $base - $discount;
 
-        if ($pricesIncludeTax) {
-            // The amount is the gross: the tax comes out of it, and what is
-            // left is the net, so the three always add back up to the gross.
-            $within = $this->taxWithin($subtotal, $taxCode, $secondaryTaxCode);
-            $tax = $taxCode ? ($taxOverrideCents ?? $within['tax_cents']) : 0;
-            $secondaryTax = $secondaryTaxCode ? ($secondaryTaxOverrideCents ?? $within['secondary_tax_cents']) : 0;
-
-            return [
-                'subtotal_cents' => $subtotal - $tax - $secondaryTax,
-                'tax_cents' => $tax,
-                'secondary_tax_cents' => $secondaryTax,
-                'total_cents' => $subtotal,
-                'discount_cents' => $discount,
-                'markup_cents' => $markup,
-            ];
-        }
-
-        $tax = $taxCode ? ($taxOverrideCents ?? $taxCode->taxFor($subtotal)) : 0;
-        $secondaryTax = $secondaryTaxCode ? ($secondaryTaxOverrideCents ?? $secondaryTaxCode->taxFor($subtotal)) : 0;
+        $tax = $this->taxOn($subtotal, $taxCode, $secondaryTaxCode, $pricesIncludeTax, $taxOverrideCents, $secondaryTaxOverrideCents);
 
         return [
-            'subtotal_cents' => $subtotal,
-            'tax_cents' => $tax,
-            'secondary_tax_cents' => $secondaryTax,
-            'total_cents' => $subtotal + $tax + $secondaryTax,
+            'subtotal_cents' => $tax['net_cents'],
+            'tax_cents' => $tax['tax_cents'],
+            'secondary_tax_cents' => $tax['secondary_tax_cents'],
+            'total_cents' => $tax['net_cents'] + $tax['tax_cents'] + $tax['secondary_tax_cents'],
             'discount_cents' => $discount,
             'markup_cents' => $markup,
+        ];
+    }
+
+    /**
+     * The two taxes on an amount, and the net they leave. Added on top, the net is
+     * the amount itself. With $pricesIncludeTax the amount is the gross: the tax
+     * comes out of it and what is left is the net, so the three always add back up
+     * to the gross. A stated tax is used for its tax code in place of the computed one.
+     *
+     * @return array{net_cents: int, tax_cents: int, secondary_tax_cents: int}
+     */
+    public function taxOn(
+        int $amountCents,
+        ?TaxCode $taxCode,
+        ?TaxCode $secondaryTaxCode = null,
+        bool $pricesIncludeTax = false,
+        ?int $taxOverrideCents = null,
+        ?int $secondaryTaxOverrideCents = null,
+    ): array {
+        $computed = $pricesIncludeTax
+            ? $this->taxWithin($amountCents, $taxCode, $secondaryTaxCode)
+            : ['tax_cents' => $taxCode?->taxFor($amountCents) ?? 0, 'secondary_tax_cents' => $secondaryTaxCode?->taxFor($amountCents) ?? 0];
+
+        $tax = $taxCode ? ($taxOverrideCents ?? $computed['tax_cents']) : 0;
+        $secondaryTax = $secondaryTaxCode ? ($secondaryTaxOverrideCents ?? $computed['secondary_tax_cents']) : 0;
+
+        return [
+            'net_cents' => $pricesIncludeTax ? $amountCents - $tax - $secondaryTax : $amountCents,
+            'tax_cents' => $tax,
+            'secondary_tax_cents' => $secondaryTax,
         ];
     }
 

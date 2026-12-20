@@ -13,7 +13,9 @@ use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -47,10 +49,11 @@ final class SaveVendorCredit
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  ?Model  $madeFrom  the document a new one is made from, whose line amounts it keeps ({@see KeptLineAmounts})
      */
-    public function handle(array $data, ?VendorCredit $credit = null): VendorCredit
+    public function handle(array $data, ?VendorCredit $credit = null, ?Model $madeFrom = null): VendorCredit
     {
-        return DB::transaction(function () use ($data, $credit): VendorCredit {
+        return DB::transaction(function () use ($data, $credit, $madeFrom): VendorCredit {
             $company = app('current_company');
 
             $header = [
@@ -100,6 +103,7 @@ final class SaveVendorCredit
             app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
 
             $credit->rememberTaxCodesBeingReplaced();
+            $kept = KeptLineAmounts::of($existing ?? $madeFrom);
             $credit->lines()->delete();
 
             foreach (array_values($data['lines']) as $index => $line) {
@@ -120,6 +124,7 @@ final class SaveVendorCredit
                     0,
                     null,
                     $secondaryTaxCode,
+                    kept: $kept,
                 );
 
                 $credit->lines()->create([

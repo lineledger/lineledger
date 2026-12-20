@@ -39,6 +39,7 @@ use App\Support\Accounting\HomeCurrency;
 use App\Support\Currency;
 use App\Support\Money;
 use App\Support\Quantity;
+use App\Support\Sales\DocumentDiscount;
 use App\Support\Tax\LineTaxBreakdown;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -46,6 +47,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use App\Support\Access\RecordRedirect;
 
@@ -100,6 +102,19 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
     public string $document_discount_pct = '';
 
     /**
+     * A discount saved as an amount with no percentage, in the prices' terms. The
+     * form has no input for one, so it carries it; a percentage typed replaces it.
+     */
+    #[Locked]
+    public int $document_discount_amount = 0;
+
+    /**
+     * Ticked to work the tax out after the discount on an invoice saved before
+     * 1.6.0, which charged it on the price before the discount (DocumentDiscount).
+     */
+    public bool $document_discount_reduces_tax = false;
+
+    /**
      * The lines' prices are gross: the tax is taken out of each line's amount
      * rather than added to it (see ComputesSalesLines).
      */
@@ -143,6 +158,35 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
      * @var array<string, bool>
      */
     public array $fieldVisibility = [];
+
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->invoice;
+    }
+
+    protected function documentDiscount(): DocumentDiscount
+    {
+        $typed = trim($this->document_discount_pct);
+
+        return DocumentDiscount::forInvoice(
+            $this->invoice,
+            is_numeric($typed) ? $typed : null,
+            $typed === '' ? $this->document_discount_amount : 0,
+            $this->document_discount_reduces_tax,
+        );
+    }
+
+    /**
+     * The invoice still charges tax on the price before its discount, and would
+     * be saved that way: the form offers to change it.
+     */
+    #[Computed]
+    public function taxesBeforeDiscount(): bool
+    {
+        return $this->invoice !== null
+            && DocumentDiscount::isOldWay($this->invoice)
+            && ($this->document_discount_reduces_tax || ! $this->documentDiscount()->reducesTax);
+    }
 
     protected function editLockRecord(): ?Model
     {
@@ -195,6 +239,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             $this->memo = $invoice->memo ?? '';
             $this->customer_message = $invoice->customer_message ?? '';
             $this->document_discount_pct = $invoice->document_discount_pct !== null ? rtrim(rtrim((string) $invoice->document_discount_pct, '0'), '.') : '';
+            $this->document_discount_amount = $invoice->document_discount_pct === null ? array_sum($invoice->documentDiscountShares()) : 0;
             $this->prices_include_tax = (bool) $invoice->prices_include_tax;
 
             $this->lines = $invoice->lines->map(fn ($l) => [
@@ -329,6 +374,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal, a percentage discount or the invoice's own discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     /**
@@ -564,6 +611,19 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
      * it is what the shop charged whichever way the prices are meant.
      */
     public function updatedPricesIncludeTax(): void
+    {
+        $this->recalcSalesLines();
+    }
+
+    /**
+     * The discount changes every line's share of it, and so every line's tax.
+     */
+    public function updatedDocumentDiscountPct(): void
+    {
+        $this->recalcSalesLines();
+    }
+
+    public function updatedDocumentDiscountReducesTax(): void
     {
         $this->recalcSalesLines();
     }
@@ -851,6 +911,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             'memo' => ['nullable', 'string'],
             'customer_message' => ['nullable', 'string'],
             'document_discount_pct' => ['nullable', 'numeric', 'between:0,100'],
+            'document_discount_reduces_tax' => ['boolean'],
             'prices_include_tax' => ['boolean'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
@@ -894,6 +955,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             'memo' => $validated['memo'] ?: null,
             'customer_message' => $validated['customer_message'] ?: null,
             'document_discount_pct' => ($validated['document_discount_pct'] ?? '') !== '' ? $validated['document_discount_pct'] : null,
+            'document_discount_cents' => $this->document_discount_amount,
+            'document_discount_reduces_tax' => (bool) $validated['document_discount_reduces_tax'],
             'prices_include_tax' => (bool) $validated['prices_include_tax'],
             'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn (array $line, int $position): array => [
@@ -1111,13 +1174,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
         $sub = array_sum(array_column($this->lines, 'subtotal'));
         $tax = array_sum(array_column($this->lines, 'tax')) + array_sum(array_column($this->lines, 'secondary_tax'));
 
-        // As SaveInvoice works it out: a percentage of the pre-tax subtotal, or
-        // of the gross amounts the lines show where prices include tax.
-        $base = $this->prices_include_tax ? $sub + $tax : $sub;
-
-        $discount = $this->document_discount_pct !== '' && is_numeric($this->document_discount_pct)
-            ? max(0, min((int) round($base * (float) $this->document_discount_pct / 100), $base))
-            : 0;
+        // As SaveInvoice works it out; each line's tax already takes it into account.
+        $discount = $this->documentDiscount()->cents($sub, $tax, array_sum(array_column($this->lines, 'total')), $this->prices_include_tax);
 
         $total = $sub + $tax - $discount;
         $payments = $this->paymentLinesTotal();
@@ -1553,6 +1611,19 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                         <td class="px-2 py-2 text-right font-mono" data-test="invoice-subtotal">{{ number_format($this->totals['subtotal'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
+                    @if ($fieldVisibility['document_discount'] || $this->totals['discount'] !== 0)
+                        <tr>
+                            <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-medium">
+                                <span class="inline-flex items-center justify-end gap-2">
+                                    {{ __('Document discount') }}
+                                    <flux:input wire:model.live="document_discount_pct" class="w-20 text-right" placeholder="0" data-test="invoice-document-discount-pct" />
+                                    <span>%</span>
+                                </span>
+                            </td>
+                            <td class="px-2 py-2 text-right font-mono" data-test="invoice-document-discount">{{ DocumentDiscount::shown($this->totals['discount']) }}</td>
+                            <td></td>
+                        </tr>
+                    @endif
                     @forelse ($this->taxBreakdown as $taxRow)
                         <tr data-test="invoice-tax-row">
                             <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
@@ -1566,19 +1637,6 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                             <td></td>
                         </tr>
                     @endforelse
-                    @if ($fieldVisibility['document_discount'])
-                        <tr>
-                            <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-medium">
-                                <span class="inline-flex items-center justify-end gap-2">
-                                    {{ __('Document discount') }}
-                                    <flux:input wire:model.live="document_discount_pct" class="w-20 text-right" placeholder="0" data-test="invoice-document-discount-pct" />
-                                    <span>%</span>
-                                </span>
-                            </td>
-                            <td class="px-2 py-2 text-right font-mono" data-test="invoice-document-discount">@if ($this->totals['discount'] > 0)({{ number_format($this->totals['discount'] / 100, 2) }})@else{{ number_format(0, 2) }}@endif</td>
-                            <td></td>
-                        </tr>
-                    @endif
                     <tr class="text-base">
                         <td colspan="{{ $this->lineLeadingColspan }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
                         <td class="px-2 py-2 text-right font-mono font-semibold" data-test="invoice-total">{{ number_format($this->totals['total'] / 100, 2) }}</td>
@@ -1602,15 +1660,18 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             {{-- Mobile totals (tfoot is desktop-only) --}}
             <div class="space-y-1 border-t border-border bg-muted px-3 py-3 text-sm lg:hidden">
                 <div class="flex justify-between"><span class="font-medium">{{ __('Subtotal') }}</span><span class="font-mono">{{ number_format($this->totals['subtotal'] / 100, 2) }}</span></div>
+                <div class="flex items-center justify-between gap-2">
+                    <span class="font-medium">{{ __('Document discount %') }}</span>
+                    <flux:input wire:model.live="document_discount_pct" class="w-24 text-right" placeholder="0" />
+                </div>
+                @if ($this->totals['discount'] !== 0)
+                    <div class="flex justify-between"><span class="font-medium">{{ __('Discount') }}</span><span class="font-mono">{{ DocumentDiscount::shown($this->totals['discount']) }}</span></div>
+                @endif
                 @forelse ($this->taxBreakdown as $taxRow)
                     <div class="flex justify-between"><span class="font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</span><span class="font-mono">{{ number_format($taxRow['tax_cents'] / 100, 2) }}</span></div>
                 @empty
                     <div class="flex justify-between"><span class="font-medium">{{ __('Tax') }}</span><span class="font-mono">{{ number_format($this->totals['tax'] / 100, 2) }}</span></div>
                 @endforelse
-                <div class="flex items-center justify-between gap-2">
-                    <span class="font-medium">{{ __('Document discount %') }}</span>
-                    <flux:input wire:model.live="document_discount_pct" class="w-24 text-right" placeholder="0" />
-                </div>
                 <div class="flex justify-between text-base"><span class="font-semibold">{{ __('Total') }}</span><span class="font-mono font-semibold">{{ number_format($this->totals['total'] / 100, 2) }}</span></div>
                 @if ($this->totals['payments'] > 0)
                     <div class="flex justify-between"><span class="font-medium">{{ __('Payments received') }}</span><span class="font-mono">({{ number_format($this->totals['payments'] / 100, 2) }})</span></div>
@@ -1618,6 +1679,10 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                 @endif
             </div>
         </div>
+
+        @if ($this->taxesBeforeDiscount)
+            <flux:checkbox wire:model.live="document_discount_reduces_tax" :label="__('Work out tax after the discount')" :description="__('This invoice was saved before version 1.6.0, when tax was charged on the price before the document discount. It keeps that tax until you tick this or change the discount.')" data-test="tax-after-discount" />
+        @endif
 
         @if ($this->exchangeRateCurrency() !== null)
             <x-exchange-rate-field

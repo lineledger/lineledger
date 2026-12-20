@@ -33,6 +33,7 @@ use App\Support\Access\CurrentViewer;
 use App\Support\Accounting\RealizedExchange;
 use App\Support\Currency;
 use App\Support\Money;
+use App\Support\Sales\DocumentDiscount;
 use App\Support\Tax\LineTaxBreakdown;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -755,6 +756,12 @@ new #[Title('Invoice')] class extends Component {
                     <td colspan="{{ $this->lineLeadingColspan }}" class="px-4 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
                     <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->subtotal_cents / 100, 2) }}</td>
                 </tr>
+                @if ((int) $invoice->document_discount_cents !== 0)
+                    <tr data-test="invoice-document-discount">
+                        <td colspan="{{ $this->lineLeadingColspan }}" class="px-4 py-2 text-right font-medium">{{ __('Discount') }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ DocumentDiscount::shown((int) $invoice->document_discount_cents) }}</td>
+                    </tr>
+                @endif
                 @php
                     $taxRows = LineTaxBreakdown::forLines($invoice->lines);
                 @endphp

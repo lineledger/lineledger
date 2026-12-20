@@ -45,6 +45,9 @@ class InvoiceResource extends JsonResource
             // where prices include tax).
             'document_discount_cents' => (int) $this->document_discount_cents,
             'document_discount_pct' => $this->document_discount_pct !== null ? (string) $this->document_discount_pct : null,
+            // Whether the lines' tax was worked out after that discount. False
+            // on an invoice from before 1.6.0 that still charges it before.
+            'document_discount_reduces_tax' => (bool) $this->document_discount_reduces_tax,
             // The lines' prices are gross and the tax was taken out of them:
             // unit_price_cents and amount_cents then include tax, while
             // line_subtotal_cents stays the net.

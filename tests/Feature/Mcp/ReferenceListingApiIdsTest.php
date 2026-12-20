@@ -173,14 +173,14 @@ it('ApiIds: the listed contact id is the one the propose-* tools resolve by', fu
     {
         use ProposesWrites;
 
-        public function resolve(mixed $ref): ?Contact
+        public function resolve(string $ref): Contact|string
         {
-            return $this->resolveContact($ref);
+            return $this->resolveContact($ref, 'customer');
         }
     };
 
     expect($m[1] ?? null)->not->toBeNull()
-        ->and($resolver->resolve($m[1])?->id)->toBe($contact->id);
+        ->and($resolver->resolve($m[1])->id)->toBe($contact->id);
 });
 
 it('ApiIds: only the ids the write tools actually accept are advertised to them', function () {

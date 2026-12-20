@@ -9,8 +9,11 @@ use App\Models\Item;
 use App\Models\TaxCode;
 use App\Rules\LineAmountFits;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
+use App\Support\Sales\DocumentDiscount;
 use App\Support\Sales\DocumentLineSequence;
+use Illuminate\Database\Eloquent\Model;
 use Throwable;
 
 /**
@@ -75,7 +78,7 @@ trait ComputesSalesLines
         }
 
         $inputs = $this->salesLineInputs($this->lines);
-        $computed = DocumentLineSequence::compute($inputs, app(TaxCalculator::class), $this->salesPricesIncludeTax());
+        $computed = DocumentLineSequence::compute($inputs, app(TaxCalculator::class), $this->salesPricesIncludeTax(), KeptLineAmounts::of($this->amountsComeFrom()), $this->documentDiscount());
 
         // A stated tax that no longer stands is dropped from the line for good.
         foreach (array_keys($this->lines) as $position => $i) {
@@ -169,7 +172,7 @@ trait ComputesSalesLines
             return $inputs;
         }
 
-        $plain = DocumentLineSequence::compute($inputs, app(TaxCalculator::class), $includeTax);
+        $plain = DocumentLineSequence::compute($inputs, app(TaxCalculator::class), $includeTax, KeptLineAmounts::of($this->amountsComeFrom()));
 
         foreach ($stated as $position) {
             $line = $lines[$position];
@@ -189,6 +192,25 @@ trait ComputesSalesLines
         }
 
         return $inputs;
+    }
+
+    /**
+     * The saved document whose line amounts the form keeps where nothing about
+     * them changed, as its Save action does ({@see KeptLineAmounts}): the one
+     * being edited, or the one a new document is made from.
+     */
+    protected function amountsComeFrom(): ?Model
+    {
+        return null;
+    }
+
+    /**
+     * The discount on the whole document, which the lines' tax is worked out
+     * after. Only an invoice has one.
+     */
+    protected function documentDiscount(): ?DocumentDiscount
+    {
+        return null;
     }
 
     /**

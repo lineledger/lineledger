@@ -399,25 +399,26 @@ it('takes an invoice\'s own discount off the gross amounts when prices include t
     $invoice = chargedInvoice($lines, ['prices_include_tax' => true, 'document_discount_pct' => '10']);
     $invoice->refresh();
 
-    // 126.00 of gross amounts; 10% of that, not of the 104.99 before tax.
-    expect(chargedLines($invoice))->toBe([[10000, 2000, 0, 12000], [499, 101, 0, 600]])
-        ->and([$invoice->subtotal_cents, $invoice->tax_cents, $invoice->document_discount_cents, $invoice->total_cents])->toBe([10499, 2101, 1260, 11340]);
+    // 10% of the 126.00 of gross amounts, not of the 104.99 before tax: 113.40 is
+    // left, and the 20% of it that was not stated is taken out of 108.00.
+    expect(chargedLines($invoice))->toBe([[10000, 1800, 0, 12000], [499, 101, 0, 600]])
+        ->and([$invoice->subtotal_cents, $invoice->tax_cents, $invoice->document_discount_cents, $invoice->total_cents])->toBe([10499, 1901, 1060, 11340]);
 
     app(InvoicePoster::class)->post($invoice);
 
-    // The discount posts on its own; no line's tax moves, stated or not.
+    // The part of the discount that isn't tax posts on its own. Stated tax never moves.
     expect(chargedJournal($invoice))->toBe([
         ['1100', 11340, 0],
-        ['4990', 1260, 0],
+        ['4990', 1060, 0],
         ['4000', 0, 10000],
         ['4100', 0, 499],
-        ['2210', 0, 2101],
+        ['2210', 0, 1901],
     ]);
 
     // The same invoice with tax added on top takes 10% of the pre-tax subtotal.
     $net = chargedInvoice($lines, ['document_discount_pct' => '10'])->refresh();
 
-    expect([$net->subtotal_cents, $net->tax_cents, $net->document_discount_cents, $net->total_cents])->toBe([12600, 2501, 1260, 13841]);
+    expect([$net->subtotal_cents, $net->tax_cents, $net->document_discount_cents, $net->total_cents])->toBe([12600, 2261, 1260, 13601]);
 });
 
 it('works a credit memo out from gross prices, re-charge included', function () {

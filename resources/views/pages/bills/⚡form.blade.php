@@ -29,6 +29,7 @@ use App\Services\AttachmentService;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -443,7 +444,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
 
         $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
 
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode);
+        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode, kept: KeptLineAmounts::of($this->bill));
 
         // A typed amount per selected tax code wins over that code's calculated
         // tax. Keyed by code, so pruning drops the amount of a code just unticked

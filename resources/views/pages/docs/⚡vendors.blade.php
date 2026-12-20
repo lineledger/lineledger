@@ -347,7 +347,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         </flux:text>
 
         <x-docs.callout type="note">
-            {{ __('Posting a vendor credit debits Accounts Payable and credits the original expense account on each line, reversing any recoverable tax. The credit nets against the vendor’s balance through the AP control account rather than being applied to one specific bill — so it lowers what the AP Aging and Open Bills reports show that vendor is owed, and the Pay bills form shows it as available credit the next time you pay them.') }}
+            {{ __('Posting a vendor credit debits Accounts Payable and credits the original expense account on each line. It undoes the bill’s tax too: tax you claimed back is taken out of the tax account, and tax you can’t claim back, such as BC provincial sales tax, comes off the expense it was part of. The credit nets against the vendor’s balance through the AP control account rather than being applied to one specific bill — so it lowers what the AP Aging and Open Bills reports show that vendor is owed, and the Pay bills form shows it as available credit the next time you pay them.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Purchase orders ───────────────────────── --}}

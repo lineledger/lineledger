@@ -5,8 +5,12 @@ namespace App\Mcp\Tools\Write;
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
 use App\Mcp\Concerns\ProposesWrites;
+use App\Models\Account;
+use App\Models\TaxCode;
+use App\Services\Posting\TaxCalculator;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Arr;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -37,9 +41,9 @@ class ProposeBillTool extends Tool
             return $denied;
         }
 
-        $contact = $this->resolveContact($request->get('contact_id') ?? $request->get('vendor'));
-        if ($contact === null) {
-            return Response::error('No matching vendor was found. Provide an existing vendor name or id.');
+        $contact = $this->resolveContact((string) ($request->get('contact_id') ?? $request->get('vendor')), 'vendor');
+        if (is_string($contact)) {
+            return Response::error($contact);
         }
 
         $billDate = $request->get('bill_date');
@@ -53,39 +57,43 @@ class ProposeBillTool extends Tool
         }
 
         $accounts = [];
+        $taxCodes = [];
         $dataLines = [];
-        $subtotal = 0;
-        $previewRows = [];
 
         foreach (array_values($rawLines) as $i => $line) {
             $lineNo = $i + 1;
             $account = $this->resolveAccount($line['account'] ?? $line['account_id'] ?? null);
             $accounts[$lineNo] = $account;
 
-            $qty = (string) ($line['quantity'] ?? 1);
             $unitCents = $this->toCents($line['unit_price'] ?? null, $line['unit_price_cents'] ?? null);
             if ($unitCents === null) {
                 return Response::error("Line {$lineNo}: a numeric \"unit_price\" is required.");
             }
 
+            $taxCode = $this->resolveTaxCode($line['tax_code_id'] ?? null, $lineNo);
+            if (is_string($taxCode)) {
+                return Response::error($taxCode);
+            }
+            $taxCodes[] = $taxCode;
+
             $dataLines[] = [
                 'account_id' => $account?->id,
                 'description' => $line['description'] ?? null,
-                'quantity' => $qty,
+                'quantity' => (string) ($line['quantity'] ?? 1),
                 'unit_price_cents' => $unitCents,
-                'tax_code_id' => $line['tax_code_id'] ?? null,
+                'tax_code_id' => $taxCode?->id,
             ];
-
-            $lineSubtotal = (int) round((float) $qty * $unitCents);
-            $subtotal += $lineSubtotal;
-            $desc = $line['description'] ?? 'Line item';
-            $previewRows[] = "  - {$desc}: {$qty} x ".$this->money($unitCents).' = '.$this->money($lineSubtotal)
-                .($account !== null ? " [{$account->code} {$account->name}]" : '');
         }
 
         if ($denied = $this->rejectSystemAccounts($accounts)) {
             return $denied;
         }
+
+        // The same calculation SaveBill makes on confirm.
+        $amounts = array_map(fn (array $line, ?TaxCode $taxCode): array => Arr::only(
+            app(TaxCalculator::class)->line($line['quantity'], $line['unit_price_cents'], $taxCode),
+            ['subtotal_cents', 'tax_cents'],
+        ), $dataLines, $taxCodes);
 
         $post = $request->get('post', true) !== false;
 
@@ -98,16 +106,18 @@ class ProposeBillTool extends Tool
             'memo' => $request->get('memo') ?: null,
             'lines' => $dataLines,
             '_post' => $post,
+            '_total_cents' => array_sum(array_column($amounts, 'subtotal_cents')) + array_sum(array_column($amounts, 'tax_cents')),
+            '_currency' => $this->currencyCode($contact->currency_code),
         ];
 
         $preview = [
             'PROPOSED BILL'.($post ? ' (will be posted on confirm)' : ' (draft only)'),
             "Vendor: {$contact->display_name}",
             "Bill date: {$payload['bill_date']}",
-            'Lines:',
-            ...$previewRows,
-            'Subtotal (before tax): '.$this->money($subtotal),
-            'Taxes and the final total are computed exactly when you confirm.',
+            ...$this->previewAmounts(array_map(
+                fn (array $line, array $amount, ?Account $account): array => [...$line, ...$amount, 'account' => $account],
+                $dataLines, $amounts, $accounts,
+            ), $contact->currency_code),
         ];
 
         if ($post && ($warning = $this->lockWarning(CarbonImmutable::parse($billDate)))) {

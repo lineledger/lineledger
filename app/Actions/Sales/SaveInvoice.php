@@ -13,8 +13,11 @@ use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptPoster;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Accounting\OrderLineLinks;
+use App\Support\Sales\DocumentDiscount;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,6 +48,12 @@ use Illuminate\Support\Facades\DB;
  *   prices_include_tax: ?bool  (the lines' prices are gross and the tax is taken out of
  *                              them; absent or null → false on a new invoice, unchanged
  *                              on an existing one)
+ *   document_discount_pct:   ?string (a discount on the whole invoice; wins over the amount)
+ *   document_discount_cents: ?int    (the same as a fixed amount)
+ *   document_discount_reduces_tax: ?bool (true moves an invoice saved before 1.6.0, whose tax was
+ *                              worked out before its discount, to tax after the discount; it moves
+ *                              by itself when its discount changes. A new invoice always has its
+ *                              tax worked out after the discount: {@see DocumentDiscount})
  *   lines: array<int, array{
  *     item_id: ?int, sales_order_line_id: ?int, account_id: int, description: ?string,
  *     service_date: ?string, quantity: string|int|float, unit_price_cents: int,
@@ -71,10 +80,11 @@ final class SaveInvoice
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  ?Model  $madeFrom  the estimate or sales order a new invoice is made from: it comes to what that quoted
      */
-    public function handle(array $data, ?Invoice $invoice = null): Invoice
+    public function handle(array $data, ?Invoice $invoice = null, ?Model $madeFrom = null): Invoice
     {
-        return DB::transaction(function () use ($data, $invoice): Invoice {
+        return DB::transaction(function () use ($data, $invoice, $madeFrom): Invoice {
             $company = app('current_company');
             $invoiceDate = CarbonImmutable::parse($data['invoice_date']);
             $dueDate = $this->resolveDueDate($data, $invoiceDate);
@@ -120,8 +130,18 @@ final class SaveInvoice
                 fixedReason: $this->fixedRates->reason($existing),
             );
 
+            // Read before the header and the lines they depend on are rewritten.
+            $kept = KeptLineAmounts::of($existing ?? $madeFrom);
+            $discount = DocumentDiscount::forInvoice(
+                $existing,
+                $data['document_discount_pct'] ?? null,
+                (int) ($data['document_discount_cents'] ?? 0),
+                (bool) ($data['document_discount_reduces_tax'] ?? false),
+            );
+
             $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
             $header['prices_include_tax'] = $pricesIncludeTax;
+            $header['document_discount_reduces_tax'] = $discount->reducesTax;
 
             if ($existing) {
                 $invoice = $existing;
@@ -149,27 +169,22 @@ final class SaveInvoice
                 $invoice->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($lines, SalesDocumentKind::Invoice, true, ['sales_order_line_id'], $pricesIncludeTax) as $row) {
+            foreach ($this->lineBuilder->build($lines, SalesDocumentKind::Invoice, true, ['sales_order_line_id'], $pricesIncludeTax, $kept, $discount) as $row) {
                 $invoice->lines()->create($row);
             }
 
             $invoice->refresh();
 
-            // Document-level discount: a percent of the pre-discount subtotal, or a
-            // fixed amount. Clamped to the subtotal so it can never invert the total.
-            // Where prices include tax it works on the gross amounts the lines show,
-            // like everything else on such an invoice. Either way it comes off the
-            // total and posts to Sales Discounts; no line's tax changes.
-            $subtotal = (int) $invoice->lines->sum($pricesIncludeTax ? 'line_total_cents' : 'line_subtotal_cents');
-            $docPct = $data['document_discount_pct'] ?? null;
-            $docDiscount = $docPct !== null && $docPct !== ''
-                ? (int) round($subtotal * (float) $docPct / 100)
-                : (int) ($data['document_discount_cents'] ?? 0);
-            $docDiscount = max(0, min($docDiscount, $subtotal));
-
+            // A discount on the whole invoice comes off the total and posts to Sales
+            // Discounts; the lines' tax was worked out after it, above.
             $invoice->forceFill([
-                'document_discount_pct' => $docPct !== null && $docPct !== '' ? $docPct : null,
-                'document_discount_cents' => $docDiscount,
+                'document_discount_pct' => $discount->percent,
+                'document_discount_cents' => $discount->cents(
+                    (int) $invoice->lines->sum('line_subtotal_cents'),
+                    (int) $invoice->lines->sum('line_tax_cents') + (int) $invoice->lines->sum('secondary_tax_cents'),
+                    (int) $invoice->lines->sum('line_total_cents'),
+                    $pricesIncludeTax,
+                ),
             ])->save();
 
             $invoice->recalculateTotals();

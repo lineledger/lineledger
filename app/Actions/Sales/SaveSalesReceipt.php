@@ -17,6 +17,7 @@ use App\Services\Posting\SalesReceiptRefunds;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
 
@@ -119,6 +120,8 @@ final class SaveSalesReceipt
                 fixedReason: $this->fixedRates->reason($existing),
             );
 
+            // Read before the header and the lines they depend on are rewritten.
+            $kept = KeptLineAmounts::of($existing);
             $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
             $header['prices_include_tax'] = $pricesIncludeTax;
 
@@ -143,7 +146,7 @@ final class SaveSalesReceipt
                 $receipt->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id'], $pricesIncludeTax) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id'], $pricesIncludeTax, $kept) as $row) {
                 $receipt->lines()->create($row);
             }
 

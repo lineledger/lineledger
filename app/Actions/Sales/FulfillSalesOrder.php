@@ -110,7 +110,7 @@ final class FulfillSalesOrder
                 'contract_contact' => $salesOrder->contract_contact,
                 'memo' => $salesOrder->memo,
                 'lines' => $invoiceLines,
-            ]);
+            ], madeFrom: $salesOrder);
         });
     }
 }

@@ -1357,18 +1357,6 @@ parameters:
 			path: app/Services/Posting/BillPoster.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\BillLine\:\:\$class_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/BillPoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\BillLine\:\:\$location_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/BillPoster.php
-
-		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
 			count: 2
@@ -1378,12 +1366,6 @@ parameters:
 			message: '#^Cannot call method label\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 4
-			path: app/Services/Posting/BillPoster.php
-
-		-
-			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
 			path: app/Services/Posting/BillPoster.php
 
 		-

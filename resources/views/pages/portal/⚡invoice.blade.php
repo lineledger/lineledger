@@ -4,6 +4,7 @@ use App\Enums\InvoiceStatus;
 use App\Models\Company;
 use App\Models\Invoice;
 use App\Services\Sales\CustomerAmountDue;
+use App\Support\Sales\DocumentDiscount;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -101,6 +102,12 @@ new #[Layout('layouts.portal')] #[Title('Invoice')] class extends Component
                     <td colspan="3" class="px-4 py-2 text-right text-muted-foreground">{{ __('Subtotal') }}</td>
                     <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->subtotal_cents / 100, 2) }}</td>
                 </tr>
+                @if ((int) $invoice->document_discount_cents !== 0)
+                    <tr data-test="portal-invoice-discount">
+                        <td colspan="3" class="px-4 py-2 text-right text-muted-foreground">{{ __('Discount') }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ DocumentDiscount::shown((int) $invoice->document_discount_cents) }}</td>
+                    </tr>
+                @endif
                 <tr>
                     <td colspan="3" class="px-4 py-2 text-right text-muted-foreground">{{ __('Tax') }}</td>
                     <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->tax_cents / 100, 2) }}</td>

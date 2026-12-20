@@ -16,9 +16,11 @@ use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Accounting\OrderLineLinks;
 use App\Support\Tax\BusinessUseShare;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -69,10 +71,11 @@ final class SaveBill
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  ?Model  $madeFrom  the document a new one is made from, whose line amounts it keeps ({@see KeptLineAmounts})
      */
-    public function handle(array $data, ?Bill $bill = null): Bill
+    public function handle(array $data, ?Bill $bill = null, ?Model $madeFrom = null): Bill
     {
-        return DB::transaction(function () use ($data, $bill): Bill {
+        return DB::transaction(function () use ($data, $bill, $madeFrom): Bill {
             $company = app('current_company');
             $billType = isset($data['bill_type'])
                 ? BillType::from($data['bill_type'])
@@ -139,6 +142,7 @@ final class SaveBill
             $lines = OrderLineLinks::forBill($bill, $data['lines']);
 
             $bill->rememberTaxCodesBeingReplaced();
+            $kept = KeptLineAmounts::of($existing ?? $madeFrom);
             $bill->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $bill->wasRecentlyCreated) {
@@ -163,6 +167,7 @@ final class SaveBill
                     0,
                     null,
                     $secondaryTaxCode,
+                    kept: $kept,
                 );
 
                 // A tax amount only means something against a tax code: with no

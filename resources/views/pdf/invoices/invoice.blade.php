@@ -236,7 +236,7 @@
         @if ((int) $invoice->document_discount_cents !== 0)
             <tr>
                 <td>{{ __('Discount') }}</td>
-                <td class="num">-{{ \App\Support\DocumentNumbers::number($invoice->document_discount_cents / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number(-$invoice->document_discount_cents / 100, 2) }}</td>
             </tr>
         @endif
         @foreach ($taxSummary as $tax)

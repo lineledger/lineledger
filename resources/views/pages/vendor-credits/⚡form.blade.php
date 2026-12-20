@@ -25,6 +25,7 @@ use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Posting\VendorCreditPoster;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -32,6 +33,7 @@ use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use App\Support\Access\RecordRedirect;
 
@@ -66,6 +68,18 @@ new #[Title('Vendor credit')] class extends NumberedDocumentForm
      * @var array<int, array{item_id: ?int, account_id: ?int, description: string, service_date: string, quantity: string, unit_price: string, discount_pct: string, tax_code_id: ?int, secondary_tax_code_id: ?int, class_id: ?int, location_id: ?int, subtotal: int, tax: int, secondary_tax: int, total: int}>
      */
     public array $lines = [];
+
+    /**
+     * The bill this new credit was started from, whose line amounts it gives back.
+     */
+    #[Locked]
+    public ?int $source_bill_id = null;
+
+    #[Computed]
+    public function sourceBill(): ?Bill
+    {
+        return $this->source_bill_id !== null ? Bill::query()->with('lines')->find($this->source_bill_id) : null;
+    }
 
     protected function editLockRecord(): ?Model
     {
@@ -147,6 +161,7 @@ new #[Title('Vendor credit')] class extends NumberedDocumentForm
             return;
         }
 
+        $this->source_bill_id = $bill->id;
         $this->contact_id = $bill->contact_id;
         $this->memo = __('Credit for bill :number', ['number' => $bill->bill_no]);
 
@@ -170,6 +185,12 @@ new #[Title('Vendor credit')] class extends NumberedDocumentForm
         ])->all();
 
         $this->lines = $lines ?: [$this->emptyLine()];
+
+        // What the form shows is what it would save: a credit has no typed tax
+        // amount or business share, which the bill's lines may carry.
+        foreach (array_keys($this->lines) as $i) {
+            $this->recalcLine($i);
+        }
     }
 
     /**
@@ -340,7 +361,7 @@ new #[Title('Vendor credit')] class extends NumberedDocumentForm
 
         $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
 
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode);
+        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode, kept: KeptLineAmounts::of($this->vendorCredit ?? $this->sourceBill));
 
         $this->lines[$i]['subtotal'] = $totals['subtotal_cents'];
         $this->lines[$i]['tax'] = $totals['tax_cents'];
@@ -452,7 +473,7 @@ new #[Title('Vendor credit')] class extends NumberedDocumentForm
                 'class_id' => $line['class_id'] ?? null,
                 'location_id' => $line['location_id'] ?? null,
             ], $validated['lines']),
-        ], $this->vendorCredit);
+        ], $this->vendorCredit, $this->sourceBill);
     }
 
     #[Computed]

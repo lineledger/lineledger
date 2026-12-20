@@ -186,25 +186,38 @@ trait AnswersBusinessQuestions
      */
     protected function resolveCustomer(string $needle): Contact|string
     {
+        return $this->resolveContact($needle, 'customer');
+    }
+
+    /**
+     * {@see resolveCustomer()}, for a customer or a vendor. A contact that is
+     * not one is never returned: naming it by its API id says so.
+     *
+     * @param  'customer'|'vendor'  $role
+     */
+    protected function resolveContact(string $needle, string $role): Contact|string
+    {
         $needle = trim($needle);
 
         if ($needle === '') {
-            return 'Please name the customer (a name, a fragment of one, or its API id).';
+            return "Please name the {$role} (a name, a fragment of one, or its API id).";
         }
 
-        $customers = fn (): Builder => Contact::query()->where('is_customer', true);
+        $contacts = fn (): Builder => Contact::query()->where("is_{$role}", true);
 
-        if (ctype_digit($needle) && ($byId = $customers()->find((int) $needle)) instanceof Contact) {
-            return $byId;
+        if (ctype_digit($needle) && ($byId = Contact::query()->find((int) $needle)) instanceof Contact) {
+            return $byId->getAttribute("is_{$role}")
+                ? $byId
+                : "\"{$byId->display_name}\" (API id {$byId->id}) is not a {$role}.";
         }
 
-        $exact = $customers()->whereRaw('LOWER(display_name) = ?', [mb_strtolower($needle)])->get();
+        $exact = $contacts()->whereRaw('LOWER(display_name) = ?', [mb_strtolower($needle)])->get();
 
         if ($exact->count() === 1) {
             return $exact->first();
         }
 
-        $matches = $customers()
+        $matches = $contacts()
             ->where(fn (Builder $q) => $this->whereContains($this->whereContains($q, 'display_name', $needle), 'company_name', $needle, 'or'))
             ->orderBy('display_name')
             ->limit(11)
@@ -215,7 +228,7 @@ trait AnswersBusinessQuestions
         }
 
         if ($matches->isEmpty()) {
-            return "No customer matched \"{$needle}\".";
+            return "No {$role} matched \"{$needle}\".";
         }
 
         $list = $matches->take(10)
@@ -224,7 +237,7 @@ trait AnswersBusinessQuestions
 
         $more = $matches->count() > 10 ? "\n…and more. Narrow the name, or pass the API id." : '';
 
-        return "Several customers match \"{$needle}\". Pass one of these API ids, or a more specific name:\n{$list}{$more}";
+        return "Several {$role}s match \"{$needle}\". Pass one of these API ids, or a more specific name:\n{$list}{$more}";
     }
 
     /**

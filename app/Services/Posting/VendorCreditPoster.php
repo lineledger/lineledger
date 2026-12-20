@@ -28,8 +28,12 @@ use RuntimeException;
  * Posts a vendor credit to the GL — the reverse of a bill (and the AP mirror of a
  * customer credit memo).
  *   DR  Accounts Payable                       total
- *   CR    Expense (per-account, grouped)        line_subtotal
+ *   CR    Expense (per-account, grouped)        line_subtotal + non-recoverable tax
  *   CR    Tax Payable (per-agency, recoverable) line_tax     (reverses input tax credit)
+ *
+ * Tax that can't be claimed back (BC, SK or MB provincial sales tax, US sales tax) was
+ * part of the bill's cost, so it comes back off the expense, exactly as BillPoster put
+ * it there; nothing was ever owed to or claimed from its agency.
  *
  * GL-netted: no per-bill application is recorded. Because the credit debits the AP
  * control account tagged to the vendor, the GL-driven AP aging and the BillReconciler
@@ -279,7 +283,7 @@ class VendorCreditPoster
             $legs[] = ['account_id' => $expense['account_id'], 'class_id' => $expense['class_id'], 'location_id' => $expense['location_id'], 'foreign' => $expense['cents'], 'home' => Currency::toHomeCents($expense['cents'], $rate), 'memo' => $this->descriptionMemo($expense['descriptions'])];
         }
 
-        foreach ($this->taxByAgencyPayableAccount($credit) as $payableAccountId => $foreignCents) {
+        foreach ($this->recoverableTaxByPayableAccount($credit) as $payableAccountId => $foreignCents) {
             if ($foreignCents === 0) {
                 continue;
             }
@@ -361,10 +365,9 @@ class VendorCreditPoster
                 'cents' => 0,
                 'descriptions' => [],
             ];
-            // Tax that can't be claimed back, on a code with no agency, was part
-            // of this line's cost on the bill, so it comes off the same account.
-            $grouped[$key]['cents'] += (int) $line->line_subtotal_cents
-                + $this->nonRecoverableTax($this->taxesOn($line, withAgency: false));
+            // Tax that can't be claimed back was part of this line's cost on the
+            // bill, so it comes off the same account.
+            $grouped[$key]['cents'] += (int) $line->line_subtotal_cents + $this->nonRecoverableTax($this->taxesOn($line));
             $grouped[$key]['descriptions'][] = $line->description;
         }
 
@@ -374,32 +377,27 @@ class VendorCreditPoster
     /**
      * @return array<int, int>
      */
-    protected function taxByAgencyPayableAccount(VendorCredit $credit): array
+    protected function recoverableTaxByPayableAccount(VendorCredit $credit): array
     {
         $grouped = [];
 
         foreach ($credit->lines as $line) {
-            $this->addTaxesByPayable($grouped, $this->taxesOn($line, withAgency: true));
-
-            // Adds nothing: recoverable tax with no agency to claim it from is
-            // refused, and the rest is in expenseByAccount().
-            $this->addTaxesByPayable($grouped, $this->taxesOn($line, withAgency: false), recoverableOnly: true);
+            $this->addTaxesByPayable($grouped, $this->taxesOn($line), recoverableOnly: true);
         }
 
         return $grouped;
     }
 
     /**
-     * A line's taxes as [code, cents] pairs: those on a code with a tax agency,
-     * or the others.
+     * A line's two taxes as [code, cents] pairs.
      *
      * @return list<array{0: ?TaxCode, 1: int}>
      */
-    private function taxesOn(VendorCreditLine $line, bool $withAgency): array
+    private function taxesOn(VendorCreditLine $line): array
     {
-        return array_values(array_filter([
+        return [
             [$line->taxCode, (int) $line->line_tax_cents],
             [$line->secondaryTaxCode, (int) $line->secondary_tax_cents],
-        ], fn (array $tax): bool => ($tax[0]?->agency_id !== null) === $withAgency));
+        ];
     }
 }
