@@ -379,3 +379,31 @@ it('on catch-up posts every occurrence but emails only the most recent', functio
     // Posted all three, but only the latest is emailed.
     Notification::assertSentOnDemandTimes(InvoiceSharedNotification::class, 1);
 });
+
+it('leaves an invoice whose tax has no agency as a draft, and goes on to the next schedule', function () {
+    Notification::fake();
+    $this->customer->update(['email' => 'buyer@acme.test', 'invoice_emails_enabled' => true]);
+    $levy = TaxCode::create(['code' => 'LEVY', 'name' => 'Local levy', 'rate_basis_points' => 300, 'agency_id' => null]);
+    $line = ['item_id' => null, 'account_id' => $this->incomeAccount->id, 'description' => 'Service', 'quantity' => '1', 'unit_price_cents' => 10000, 'tax_code_id' => $levy->id];
+
+    $blocked = makeInvoiceSchedule(['automation_mode' => 'post_and_email', 'lines' => [$line]]);
+    $next = makeInvoiceSchedule(['automation_mode' => 'post']);
+    runGenerate();
+
+    $draft = Invoice::query()->where('recurring_document_id', $blocked->id)->sole();
+    expect($draft->status)->toBe(InvoiceStatus::Draft)
+        ->and($draft->journal_entry_id)->toBeNull()
+        ->and((int) $draft->total_cents)->toBe(10300)
+        ->and($blocked->fresh()->occurrences_generated)->toBe(1)
+        ->and(Invoice::query()->where('recurring_document_id', $next->id)->sole()->status)->toBe(InvoiceStatus::Posted)
+        ->and(JournalEntry::count())->toBe(1);
+
+    Notification::assertNothingSent();
+
+    // The schedule says what is wrong until the code has its agency.
+    expect($blocked->fresh()->taxCodeBlockingAutoPost()?->code)->toBe('LEVY')
+        ->and($next->fresh()->taxCodeBlockingAutoPost())->toBeNull();
+
+    $levy->update(['agency_id' => $this->gst->agency_id]);
+    expect($blocked->fresh()->taxCodeBlockingAutoPost())->toBeNull();
+});

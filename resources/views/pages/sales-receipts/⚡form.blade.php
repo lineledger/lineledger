@@ -7,6 +7,7 @@ use App\Enums\ItemType;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
+use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
@@ -364,6 +365,11 @@ new #[Title('Sales receipt')] class extends Component {
             if (! $this->persist()) {
                 return;
             }
+        } catch (TaxCodeWithoutAgencyException $e) {
+            // Tax on a code with no agency to post it to.
+            $this->addError('lines', $e->getMessage());
+
+            return;
         } catch (PostingValidationException $e) {
             $this->addError('fx_rate', $e->getMessage());
 

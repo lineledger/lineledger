@@ -355,6 +355,15 @@ always requiring `{resource}:write`:
 `GET /api/v1/vendors/{id}` for a contact that isn't a vendor returns `404` — each
 endpoint only sees its own role.
 
+**Tax codes need an agency.** Tax posts to the payable account of its code's tax agency.
+Creating or updating an active tax code that charges sales tax, or recoverable tax on
+purchases, with no `agency_id` (`GET /tax-agencies`) is a `422` on that field. A zero rate,
+and purchase tax that isn't recoverable (it is part of the cost), need none. On an update,
+an `agency_id` you leave out is kept; before 1.5.8 it cleared the agency. A code saved
+without one by an older version can still be put on a draft, but posting an invoice or
+credit memo with tax on it, or a purchase whose tax is recoverable, or editing a posted
+one, is a `422` that names the code.
+
 ---
 
 ## 4. Document lifecycle
@@ -823,6 +832,7 @@ Triggers:
 
 - Document date on or before the company's lock date.
 - A tax return covering this date for a referenced tax code has already been filed.
+- There is tax on a tax code that has no tax agency to post it to ([§3](#3-the-resource-map)).
 - The document total is 0 (every line is `quantity * unit_price = 0`).
 - The entry doesn't balance (journal entries).
 
@@ -917,7 +927,7 @@ When validating `*_id` fields you'll see referenced in payloads:
 | Field | Table | Where it comes from |
 |---|---|---|
 | `account_id`, `default_income_account_id`, `deposit_to_account_id` | `accounts` | Chart of Accounts. Seeded per-company at creation. Manageable under **Accounts**, or via `/api/v1/accounts`. To read the ids off the web UI, enable **Columns → Account ID (API)** on the Accounts page; the MCP `chart-of-accounts-tool` reports the same id as `API id`. |
-| `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. |
+| `tax_code_id`, `default_tax_code_id`, `default_secondary_tax_code_id` | `tax_codes` | Seeded per-company. **Settings → Lists → Tax codes**, or `/api/v1/tax-codes`. The MCP `tax-codes-tool` reports the id as `API id`. One that charges sales tax, or recoverable tax on purchases, needs its own `agency_id` (`/api/v1/tax-agencies`) before a document with that tax can be posted. |
 | `terms_id`, `default_terms_id` | `payment_terms` | **Settings → Lists → Payment terms**, or `/api/v1/payment-terms`. |
 | `item_id` | `items` | **Settings → Lists → Items**, or `/api/v1/items`. The MCP `items-catalog-tool` reports the id as `API id`. |
 | `payment_method_id` | `payment_methods` | **Settings → Lists → Payment methods**, or `/api/v1/payment-methods`. The MCP `payment-methods-tool` reports the id as `API id`. |
