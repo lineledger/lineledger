@@ -50,6 +50,7 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
         </flux:text>
         <flux:text>
             {{ __('Amounts follow the organization’s Money format, set on the same page. Left on Automatic, each document uses the format of its own language: 1 234,56 $ in French and $1,234.56 in English, so a French invoice and an English one from the same organization each read the way their reader expects. Pick a format to use it on every document, whatever its language. It covers invoices and the other forms, statements, report PDFs and the amounts in customer emails. Screens keep 1,234.56, and cheques and slips printed on the official CRA and Revenu Québec forms keep those forms’ layout.') }}
+            {{ __('You can type an amount either way: 1,234.56, 1234,56 and 1 234,56 are all the same amount. A comma followed by three digits is a thousands separator, so 1,234 is one thousand two hundred thirty-four.') }}
         </flux:text>
 
         {{-- ───────────────────────── Customer language ───────────────────────── --}}

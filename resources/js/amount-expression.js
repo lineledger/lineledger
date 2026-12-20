@@ -30,10 +30,28 @@ const TOKEN = /\d+\.?\d*|\.\d+|[+\-*\/]/y;
 
 const SYNTAX = Symbol('amount-expression:syntax');
 
-function normalize(text) {
+/**
+ * A number in a text without spaces whose decimals follow a comma: "50,00",
+ * "1234,56", "1.234,56". Thousands always come in threes, so one comma with one
+ * or two digits after it can't be anything else.
+ */
+const DECIMAL_COMMA = /(^|[^\d.,])(\d{1,3}(?:\.\d{3})+|\d*),(\d{1,2})(?![\d.,])/g;
+
+/**
+ * Amounts without spaces or thousands separators, their decimals after a point.
+ * App\Support\Money::tryFromString reads them the same way. A comma that is
+ * neither ("1,234,56") is left in, so the text is not a number.
+ */
+export function withDecimalPoints(text) {
     return (text ?? '')
         .toString()
-        .replace(/[\s,]/g, '')
+        .replace(/\s/g, '')
+        .replace(DECIMAL_COMMA, (_, before, whole, cents) => `${before}${whole.replace(/\./g, '')}.${cents}`)
+        .replace(/,(?=\d{3}(?!\d))/g, '');
+}
+
+function normalize(text) {
+    return withDecimalPoints(text)
         .replace(/[×xX]/g, '*')
         .replace(/÷/g, '/')
         .replace(/−/g, '-');
