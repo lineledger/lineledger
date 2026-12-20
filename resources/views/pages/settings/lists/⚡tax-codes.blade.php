@@ -562,8 +562,8 @@ new #[Title('Tax codes')] class extends Component {
                 <flux:callout icon="information-circle" data-test="nova-scotia-hst-notice">
                     <flux:callout.heading>{{ __('Nova Scotia HST has been 14% since April 1, 2025') }}</flux:callout.heading>
                     <flux:callout.text>
-                        {{ __('Your code :code still charges 15%. Add a 14% code for new documents: the old code, and the documents that use it, stay as they are. Items, contacts, accounts and recurring documents that fill in the old code keep it until you change them.', ['code' => $this->outdatedNovaScotiaCode->label()]) }}
-                        {{ __('If you have no sales or purchases in Nova Scotia, make the old code inactive instead.') }}
+                        {{ __('Your code :code still charges 15%. Add a 14% code for Nova Scotia: the old code, and the documents that use it, stay as they are. Items, contacts, accounts and recurring documents that fill in the old code keep it until you change them.', ['code' => $this->outdatedNovaScotiaCode->label()]) }}
+                        {{ __('HST is still 15% in New Brunswick, Newfoundland and Labrador, and Prince Edward Island, so keep the old code if you use it there. If you use it nowhere, make it inactive instead.') }}
                     </flux:callout.text>
                     <flux:error name="agency_id" />
                     @callable($this, 'addNovaScotiaHstCode')

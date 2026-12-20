@@ -118,6 +118,41 @@ it('shows no notice when there is nothing to fix', function (Closure $change) {
     'the organization has no such code' => [fn (TaxCode $old) => $old->delete()],
 ]);
 
+it('shows no notice where HST is still 15%, and adds nothing', function (string $region) {
+    // Organizations here were given only the Nova Scotia code, at their own rate.
+    $this->company->update(['address_region' => $region]);
+
+    ($this->page)()->assertDontSeeHtml($this->notice)->call('addNovaScotiaHstCode')->assertHasNoErrors();
+
+    expect(TaxCode::query()->where('rate_basis_points', 1400)->exists())->toBeFalse()
+        ->and($this->old->fresh()->is_active)->toBeTrue();
+})->with(['NB', 'NL', 'PE']);
+
+it('shows no notice for a code renamed to a province where HST is still 15%', function (string $name) {
+    $this->old->update(['name' => $name]);
+
+    ($this->page)()->assertDontSeeHtml($this->notice);
+})->with([
+    'HST New Brunswick (15%)', 'TVH Nouveau-Brunswick (15 %)', 'HST NB',
+    'HST Newfoundland and Labrador (15%)', 'HST Newfoundland', 'TVH Terre-Neuve-et-Labrador (15 %)', 'HST 15% NL',
+    'HST Prince Edward Island (15%)', 'TVH Île-du-Prince-Édouard (15 %)', 'HST P.E.I. (15%)', 'HST PEI', 'HST PE',
+    'HST Nova Scotia, New Brunswick and PEI (15%)',
+]);
+
+it('still shows the notice for a code whose name says no province', function (string $name) {
+    $this->old->update(['name' => $name]);
+
+    ($this->page)()->assertSeeHtml($this->notice);
+})->with(['HST (15%)', 'HST on open orders', 'HST (nb: sales only)']);
+
+it('says the old code is still right where HST is 15%', function () {
+    $this->company->update(['address_region' => 'ON']);
+
+    ($this->page)()
+        ->assertSee('HST is still 15% in New Brunswick, Newfoundland and Labrador, and Prince Edward Island, so keep the old code if you use it there.')
+        ->assertDontSee('If you have no sales or purchases in Nova Scotia');
+});
+
 it('shows no notice to a new organization or outside Canada', function (Country $country) {
     $company = Company::factory()->forCountry($country)->create();
     app()->instance('current_company', $company);

@@ -163,7 +163,8 @@ new #[Title('Documentation — Lists')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Nova Scotia HST is 14%') }}">
-            {{ __('Nova Scotia’s HST went from 15% to 14% on April 1, 2025. An organization set up before version 1.6.0 started with a 15% code, and the Tax codes page says so for as long as that code is active and there is no 14% one. Select Add a 14% code to add it. The old code keeps its rate, and the documents that use it don’t change. Then choose the new code on the items, contacts, accounts, and recurring documents that fill in the old one.') }}
+            {{ __('Nova Scotia’s HST went from 15% to 14% on April 1, 2025. An organization set up before version 1.6.0 started with a 15% code, and the Tax codes page says so for as long as that code is active and there is no 14% one. Select Add a 14% code to add it. The old code keeps its rate, and the documents that use it don’t change. Then choose the new code on the items, contacts, accounts, and recurring documents that fill in the old one for Nova Scotia.') }}
+            {{ __('HST is still 15% in New Brunswick, Newfoundland and Labrador, and Prince Edward Island. Keep the old code if you use it for those provinces. An organization in one of them doesn’t see the notice, nor does one whose code’s name says one of them.') }}
             {{ __('To correct an invoice that was charged 15% by mistake, edit it and choose the new code, or give the difference back with a credit memo.') }}
         </x-docs.callout>
 
