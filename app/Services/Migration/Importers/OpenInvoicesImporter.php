@@ -437,10 +437,7 @@ class OpenInvoicesImporter implements Importer
      */
     protected function valueAt(array $cells, int $index): ?string
     {
-        $value = $cells[$index] ?? null;
-        $value = $value === null ? '' : trim(CsvParser::toUtf8((string) $value));
-
-        return $value === '' ? null : $value;
+        return CsvParser::cell($cells[$index] ?? null);
     }
 
     protected function openingBalanceEquityAccount(int $companyId): ?Account

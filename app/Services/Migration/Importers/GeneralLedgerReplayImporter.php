@@ -4,6 +4,7 @@ namespace App\Services\Migration\Importers;
 
 use App\Enums\AccountSubtype;
 use App\Enums\BillStatus;
+use App\Enums\Country;
 use App\Enums\InvoiceStatus;
 use App\Models\Account;
 use App\Models\Bill;
@@ -15,13 +16,13 @@ use App\Services\Migration\Csv\CsvDates;
 use App\Services\Migration\Csv\CsvParser;
 use App\Services\Migration\Csv\StreamingGeneralLedgerReader;
 use App\Services\Migration\ImportContext;
+use App\Services\Migration\ImportedHistory;
 use App\Services\Migration\ImportResult;
 use App\Services\Migration\QuickBooksDocumentReconstructor;
 use App\Services\Posting\JournalPoster;
 use Carbon\CarbonImmutable;
 use Generator;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -33,7 +34,8 @@ use Throwable;
  *
  * This reproduces every financial statement faithfully without reconstructing
  * native invoice/bill documents. Idempotent: each entry is tagged with a
- * deterministic source_external_id so re-running a file skips what's already in.
+ * deterministic source_external_id so re-running a file skips what's already in
+ * ({@see ImportedHistory}).
  */
 class GeneralLedgerReplayImporter implements Importer
 {
@@ -77,8 +79,9 @@ class GeneralLedgerReplayImporter implements Importer
         $paths = array_values((array) $csvPaths);
 
         // Preview only the first file — enough to validate the format without a slow
-        // full pass over a large multi-file set inside the request cycle.
-        return $this->run($paths === [] ? [] : [$paths[0]], $ctx, dryRun: true);
+        // full pass over a large multi-file set inside the request cycle. Its dates
+        // are still read the way the whole set will be.
+        return $this->run(array_slice($paths, 0, 1), $ctx, dryRun: true, datePaths: $paths);
     }
 
     /**
@@ -95,8 +98,9 @@ class GeneralLedgerReplayImporter implements Importer
      * shared idempotency hashes dedupe across overlapping files.
      *
      * @param  list<string>  $paths
+     * @param  ?list<string>  $datePaths  The files that settle day or month first, when not just $paths.
      */
-    protected function run(array $paths, ImportContext $ctx, bool $dryRun, ?callable $onProgress = null): ImportResult
+    protected function run(array $paths, ImportContext $ctx, bool $dryRun, ?callable $onProgress = null, ?array $datePaths = null): ImportResult
     {
         // A full-history replay posts hundreds of thousands of entries; an enabled query
         // log would retain every statement and exhaust memory. Keep it off.
@@ -109,6 +113,18 @@ class GeneralLedgerReplayImporter implements Importer
         // Full history reconstructs entries in the past, so the company must be unlocked.
         if (! $dryRun && $ctx->company->lock_date !== null) {
             return $this->result($dryRun, [], [['row' => 0, 'message' => "Company is locked at {$ctx->company->lock_date->toDateString()}. Full transaction history can only be replayed into an unlocked company."]]);
+        }
+
+        $datePaths ??= $paths;
+        $history = new ImportedHistory($ctx->company->id);
+
+        // Compare the whole set with the books before anything is posted.
+        if (! $dryRun && ! $ctx->importOverConflict) {
+            $conflict = $this->conflictWith($history, $paths, $format, $ctx->company->jurisdiction);
+
+            if ($conflict !== null) {
+                return $this->result($dryRun, [], [], conflict: $conflict);
+            }
         }
 
         // Give auto-created accounts a real type instead of defaulting everything to
@@ -130,7 +146,6 @@ class GeneralLedgerReplayImporter implements Importer
 
         $resolver = new AccountResolver($ctx->company->id, autoCreate: $ctx->autoCreateAccounts && ! $dryRun, typeHints: $typeHints, typeHintsByCode: $typeHintsByCode);
         $contacts = $this->contactMap($ctx->company->id);
-        $existingHashes = $dryRun ? collect() : $this->existingHashes($ctx->company->id);
         $seenHashes = [];
 
         $nextSeq = $dryRun ? 0 : $this->startingSequence($ctx->company->id);
@@ -155,9 +170,7 @@ class GeneralLedgerReplayImporter implements Importer
 
         try {
             foreach ($paths as $path) {
-                // A file whose own dates don't settle day or month first goes by the
-                // others, which came from the same QuickBooks.
-                $dates = new CsvDates($ctx->company->jurisdiction, $this->writtenDates([$path, ...array_diff($paths, [$path])], $format));
+                $dates = $this->datesOf($path, $datePaths, $format, $ctx->company->jurisdiction);
 
                 foreach ($this->reader->read($path, $format) as $block) {
                     $stats['transactions']++;
@@ -186,9 +199,10 @@ class GeneralLedgerReplayImporter implements Importer
                     $stats['date_max'] = $stats['date_max'] === null ? $entryDate : max($stats['date_max'], $entryDate);
 
                     // Idempotency.
-                    $hash = $this->hash($ctx->company->id, $block);
-                    if ($existingHashes->has($hash) || isset($seenHashes[$hash])) {
+                    $hash = $history->key($block, $entryDate);
+                    if ($history->holds($block, $entryDate, $path) || isset($seenHashes[$hash])) {
                         $stats['skipped_duplicate']++;
+                        $this->addPreviewRow($preview, $block, $entryDate, count($block['lines']), array_sum(array_column($block['lines'], 'debit_cents')), __('skipped (already imported)'));
 
                         continue;
                     }
@@ -263,18 +277,7 @@ class GeneralLedgerReplayImporter implements Importer
                         $unmatchedNames++;
                     }
 
-                    if (count($preview) < self::PREVIEW_LIMIT) {
-                        $preview[] = [
-                            'trans' => $block['key'],
-                            'date' => CsvDates::label($entryDate),
-                            'type' => $block['type'],
-                            'num' => $block['num'],
-                            'name' => $block['name'],
-                            'lines' => count($resolved),
-                            'debit' => CsvParser::centsLabel($debitTotal),
-                            'status' => $diff !== 0 ? 'rounding adjusted' : 'ok',
-                        ];
-                    }
+                    $this->addPreviewRow($preview, $block, $entryDate, count($resolved), $debitTotal, $diff !== 0 ? 'rounding adjusted' : 'ok');
 
                     if ($dryRun) {
                         continue;
@@ -298,7 +301,15 @@ class GeneralLedgerReplayImporter implements Importer
                     }
                 }
 
-                $warnings = [...$warnings, ...$dates->warnings()];
+                // Files not read here may hold dates that need a warning too.
+                if (count($datePaths) > count($paths)) {
+                    $dates->settle();
+                }
+
+                // Every file is read by the dates of all of them, so one warns for all.
+                $warnings = $warnings !== [] ? $warnings : $dates->warnings($dryRun
+                    ? null
+                    : __('If that is wrong, abandon this migration first, then import the file with its dates written as YYYY-MM-DD.'));
             }
         } catch (Throwable $e) {
             // A malformed file (e.g. no recognisable header) surfaces as a single error
@@ -327,7 +338,7 @@ class GeneralLedgerReplayImporter implements Importer
         $stats['unresolved_account_names'] = array_values($unresolvedNames);
         $stats['unmatched_names'] = $unmatchedNames;
 
-        return $this->result($dryRun, $preview, $errors, $createdIds, $stats, $warnings);
+        return $this->result($dryRun, $preview, $errors, $createdIds, $stats, $warnings, $dryRun ? $history->conflict() : null);
     }
 
     /**
@@ -568,27 +579,46 @@ class GeneralLedgerReplayImporter implements Importer
     }
 
     /**
-     * Deterministic per-transaction key. Independent of account resolution so it is
-     * stable across re-exports and across runs.
+     * Read the files for transactions the books seem to hold with other dates or
+     * amounts ({@see ImportedHistory::conflict()}).
      *
-     * @param  array<string, mixed>  $block
+     * @param  list<string>  $paths
      */
-    protected function hash(int $companyId, array $block): string
+    protected function conflictWith(ImportedHistory $history, array $paths, string $format, Country $country): ?string
     {
-        $lines = array_map(
-            fn (array $l): string => mb_strtolower($l['account']).':'.$l['debit_cents'].':'.$l['credit_cents'],
-            $block['lines'],
-        );
-        sort($lines);
+        if ($history->isEmpty()) {
+            return null;
+        }
 
-        return hash('sha256', implode('|', [
-            $companyId,
-            $block['key'],
-            $block['type'] ?? '',
-            $block['num'] ?? '',
-            $block['date'] ?? '',
-            implode(';', $lines),
-        ]));
+        try {
+            foreach ($paths as $path) {
+                $dates = $this->datesOf($path, $paths, $format, $country);
+
+                foreach ($this->reader->read($path, $format) as $block) {
+                    $date = $block['lines'] === [] || $block['unreadable'] !== [] ? null : $dates->read($block['date']);
+
+                    if ($date !== null) {
+                        $history->holds($block, $date, $path);
+                    }
+                }
+            }
+        } catch (Throwable) {
+            // The import stops at this file too, and reports it. What was read
+            // before it still has to be compared.
+        }
+
+        return $history->conflict();
+    }
+
+    /**
+     * What reads a file's dates. A file whose own dates don't settle day or month
+     * first goes by the others, which came from the same QuickBooks.
+     *
+     * @param  list<string>  $paths
+     */
+    protected function datesOf(string $path, array $paths, string $format, Country $country): CsvDates
+    {
+        return new CsvDates($country, $this->writtenDates([$path, ...array_diff($paths, [$path])], $format));
     }
 
     /**
@@ -625,18 +655,6 @@ class GeneralLedgerReplayImporter implements Importer
         return $map;
     }
 
-    /**
-     * @return Collection<string, bool>
-     */
-    protected function existingHashes(int $companyId)
-    {
-        return JournalEntry::withoutGlobalScopes()
-            ->where('company_id', $companyId)
-            ->whereNotNull('source_external_id')
-            ->pluck('source_external_id')
-            ->flip();
-    }
-
     protected function startingSequence(int $companyId): int
     {
         $last = JournalEntry::withoutGlobalScopes()
@@ -650,6 +668,26 @@ class GeneralLedgerReplayImporter implements Importer
         }
 
         return 0;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $preview
+     * @param  array<string, mixed>  $block
+     */
+    protected function addPreviewRow(array &$preview, array $block, CarbonImmutable $date, int $lines, int $debitCents, string $status): void
+    {
+        if (count($preview) < self::PREVIEW_LIMIT) {
+            $preview[] = [
+                'trans' => $block['key'],
+                'date' => CsvDates::label($date),
+                'type' => $block['type'],
+                'num' => $block['num'],
+                'name' => $block['name'],
+                'lines' => $lines,
+                'debit' => CsvParser::centsLabel($debitCents),
+                'status' => $status,
+            ];
+        }
     }
 
     /**
@@ -670,7 +708,7 @@ class GeneralLedgerReplayImporter implements Importer
      * @param  array<string, mixed>  $summary
      * @param  list<string>  $warnings
      */
-    protected function result(bool $dryRun, array $preview, array $errors, array $createdIds = [], array $summary = [], array $warnings = []): ImportResult
+    protected function result(bool $dryRun, array $preview, array $errors, array $createdIds = [], array $summary = [], array $warnings = [], ?string $conflict = null): ImportResult
     {
         return new ImportResult(
             isDryRun: $dryRun,
@@ -679,6 +717,7 @@ class GeneralLedgerReplayImporter implements Importer
             createdIds: $createdIds,
             summary: $summary,
             warnings: $warnings,
+            conflict: $conflict,
         );
     }
 }

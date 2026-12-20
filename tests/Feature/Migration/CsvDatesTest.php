@@ -25,7 +25,7 @@ it('reads a date that can only mean one day', function (string $written, ?string
     'no such day, slashes' => ['2/30/2026', null],
     'no such month' => ['2026-13-05', null],
     'no such month, slashes' => ['13/14/2026', null],
-    'a short year that may come first' => ['24/05/03', null],
+    'no such date, short year' => ['45/03/05', null],
     'a spreadsheet serial number' => ['46086', null],
     'words' => ['next tuesday', null],
     'blank' => ['', null],
@@ -84,4 +84,37 @@ it('writes a date out in the reader’s language', function () {
 
     app()->setLocale('fr');
     expect(CsvDates::label($date))->toBe('5 mars 2026');
+});
+
+it('reads a short-year date with a day over 12 as proof that the month is not first', function (array $written, array $expected, bool $warns) {
+    $dates = new CsvDates(Country::Canada, $written);
+
+    expect(array_map(fn (string $date): ?string => $dates->read($date)?->toDateString(), $written))->toBe($expected)
+        ->and($dates->warnings())->toHaveCount($warns ? 1 : 0);
+})->with([
+    'everything fits day first' => [['05/03/24', '25/03/24'], ['2024-03-05', '2024-03-25'], true],
+    'in whatever order they come' => [['25/03/24', '05/03/24', '05/04/2024'], ['2024-03-25', '2024-03-05', '2024-04-05'], true],
+    'a full year settles it for good' => [['05/03/24', '25/03/24', '26/03/2024'], ['2024-03-05', '2024-03-25', '2024-03-26'], false],
+    'the month is first in another date' => [['25/03/24', '05/03/24', '03/26/24'], [null, null, '2024-03-26'], false],
+    'the first part is no day' => [['45/03/05', '05/03/24', '25/03/24'], [null, null, null], false],
+    'the year is first' => [['24/05/03', '24/05/28', '24/06/11'], [null, null, null], false],
+]);
+
+it('reads dashes and points day first when nothing settles the order', function (string $written) {
+    $dates = new CsvDates(Country::Canada, [$written]);
+
+    expect($dates->read($written)->toDateString())->toBe('2026-03-05')
+        ->and($dates->warnings())->toHaveCount(1)
+        ->and($dates->warnings()[0])->toContain("{$written} can be read two ways. They were read day first: Mar 5, 2026.");
+})->with(['05-03-2026', '05.03.2026']);
+
+it('lets the file settle dashes too, and warns for each way it assumed', function () {
+    $settled = new CsvDates(Country::Canada, ['05-03-2026', '03-25-2026']);
+    $mixed = new CsvDates(Country::Canada, ['05-03-2026', '05/03/2026']);
+
+    expect($settled->read('05-03-2026')->toDateString())->toBe('2026-05-03')
+        ->and($settled->warnings())->toBe([])
+        ->and($mixed->read('05-03-2026')->toDateString())->toBe('2026-03-05')
+        ->and($mixed->read('05/03/2026')->toDateString())->toBe('2026-05-03')
+        ->and($mixed->warnings())->toHaveCount(2);
 });

@@ -158,8 +158,11 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
             <li>{{ __('On the Transaction history step, choose the Source format — Journal CSV or IIF file.') }}</li>
             <li>{{ __('If you turned on Auto-create accounts and chose Journal CSV, an Account types (optional) box appears. Attach a QuickBooks Account Listing there (Reports → Lists → Account Listing, include inactive, export to CSV) so auto-created accounts are typed from it by number, then name, instead of defaulting to Other Asset. IIF files already carry account types.') }}</li>
             <li>{{ __('Drag every exported file into the drop zone, or click it to choose them — select them all at once and they import together, in date order. Up to 100 MB each.') }}</li>
-            <li>{{ __('Select Preview to check the transaction counts, then Import history. Each historical journal entry posts on its original date. A transaction that is already in the books (from an earlier file or a re-run) is skipped, and a difference of a cent or two within a transaction is absorbed into a Conversion Rounding Variance account so every entry balances. If Reconstruct documents is on, recognised transaction types become real documents.') }}</li>
+            <li>{{ __('Select Preview to check the transaction counts, then Import history. Each historical journal entry posts on its original date. A transaction that is already in the books (from an earlier file or a re-run) is skipped, also when the file now writes its date or amounts another way, and a difference of a cent or two within a transaction is absorbed into a Conversion Rounding Variance account so every entry balances. If Reconstruct documents is on, recognised transaction types become real documents.') }}</li>
         </ol>
+        <flux:text>
+            {{ __('A transaction is recognized by its date, amounts and accounts. If an earlier import read the dates or amounts of a file wrongly, the corrected file does not match it and would add everything a second time. When a file covers history you already imported but few of its transactions are found there, nothing is imported and the step says why. Select Abandon migration first, which removes the imported history, then import the corrected file. If they really are different transactions, tick These are different transactions and import again.') }}
+        </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/migration/gl-bulk-upload.png') }}"
@@ -235,7 +238,7 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
             {{ __('Amounts and quantities can be written 1,234.56, 1234,56, 1.234,56 or 1 234,56, with a dollar, pound or euro sign, and a negative one as -1,234.56, 1,234.56- or (1,234.56). When a figure such as 1,234 could mean two things, the other figures in the file settle it; if they do not, it is read the English way, as 1234. A cell that is not a number is reported on its row and never read as zero; a lone dash is zero.') }}
         </flux:text>
         <flux:text>
-            {{ __('Dates are safest written YYYY-MM-DD. A date such as 05/03/2026 follows the other dates in the file: next to 25/03/2026, the day comes first. If no date settles it, it is read the way your organization’s country writes dates: month first in Canada and the United States, day first in the United Kingdom. The preview then warns you, and always writes each date out (Mar 5, 2026) so you can check it; if you select Commit without a preview, it shows you the dates first. A date that does not exist is reported on its row.') }}
+            {{ __('Dates are safest written YYYY-MM-DD. A date such as 05/03/2026 follows the other dates in the file: next to 25/03/2026, the day comes first. If no date settles it, one with slashes is read the way your organization’s country writes dates: month first in Canada and the United States, day first in the United Kingdom. One with dashes or points, such as 05-03-2026, is read day first. The preview then warns you, and always writes each date out (Mar 5, 2026) so you can check it; if you import without a preview, it shows you the dates first. A date that does not exist is reported on its row.') }}
         </flux:text>
 
         {{-- ───────────── Finishing ───────────── --}}

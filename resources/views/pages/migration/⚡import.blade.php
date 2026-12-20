@@ -26,6 +26,7 @@ use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -80,8 +81,14 @@ new #[Title('Import from QuickBooks')] class extends Component {
     /** @var array<int, array{row:int,message:string}> */
     public array $previewErrors = [];
 
-    /** @var list<string> How the file's dates were read, when they could mean two things. */
+    /** @var list<string> What to look at before the file is committed, such as how ambiguous dates were read. */
     public array $previewWarnings = [];
+
+    /** Why the history looks like one the books already hold. It is only imported once the person confirms. */
+    #[Locked]
+    public ?string $historyConflict = null;
+
+    public bool $importOverConflict = false;
 
     /** @var array<string, mixed> */
     public array $previewSummary = [];
@@ -310,6 +317,16 @@ new #[Title('Import from QuickBooks')] class extends Component {
         $this->clearPreview();
     }
 
+    public function updatedGlFiles(): void
+    {
+        $this->clearPreview();
+    }
+
+    public function updatedSourceFormat(): void
+    {
+        $this->clearPreview();
+    }
+
     public function previewUpload(): void
     {
         if (! $this->hasFilesForStep()) {
@@ -321,10 +338,9 @@ new #[Title('Import from QuickBooks')] class extends Component {
         try {
             $result = $this->runImporter(dryRun: true);
         } catch (\Throwable $e) {
+            $this->clearPreview();
             $this->previewRows = [];
             $this->previewErrors = [['row' => 0, 'message' => $e->getMessage()]];
-            $this->previewWarnings = [];
-            $this->previewSummary = [];
 
             return;
         }
@@ -340,6 +356,7 @@ new #[Title('Import from QuickBooks')] class extends Component {
         $this->previewErrors = array_slice($result->errors, 0, 100);
         $this->previewWarnings = $result->warnings;
         $this->previewSummary = $result->summary;
+        $this->historyConflict = $result->conflict;
     }
 
     public function commitUpload(): void
@@ -366,7 +383,7 @@ new #[Title('Import from QuickBooks')] class extends Component {
             if (! $result->hasErrors()) {
                 if ($result->warnings !== [] && ! $previewed) {
                     $this->showResult($result);
-                    Flux::toast(variant: 'warning', text: __('Check how the dates were read, then select Commit again.'));
+                    Flux::toast(variant: 'warning', text: __('Check the notes about this file, then select Commit again.'));
 
                     return;
                 }
@@ -421,6 +438,24 @@ new #[Title('Import from QuickBooks')] class extends Component {
             return;
         }
 
+        // Nothing is asked once the job runs, so the notes about the file come first.
+        // The job compares all the files with the books; this only sees the first.
+        if ($this->previewRows === null && $this->historyConflict === null && ! $this->importOverConflict) {
+            $this->previewUpload();
+
+            if ($this->previewWarnings !== [] && $this->historyConflict === null) {
+                Flux::toast(variant: 'warning', text: __('Check the notes about this file, then select Import history again.'));
+
+                return;
+            }
+        }
+
+        if ($this->historyConflict !== null && ! $this->importOverConflict) {
+            Flux::toast(variant: 'warning', text: __('Nothing was imported. This history may already be in your books.'));
+
+            return;
+        }
+
         // Persist each upload for the queued job, which reads then deletes them.
         // The backups disk, not this server's local one: the worker may run on
         // another machine (DigitalOcean App Platform does).
@@ -454,12 +489,13 @@ new #[Title('Import from QuickBooks')] class extends Component {
             reconstructDocuments: (bool) $this->reconstructDocuments,
             accountTypesPath: $accountTypesPath,
             disk: $disk,
+            importOverConflict: $this->importOverConflict,
         );
 
+        // The chosen files stay until the import is done: if it stops, they can be
+        // imported from here without choosing them again.
         $this->generalLedgerRunning = true;
-        $this->glFiles = [];
-        $this->accountTypesFile = null;
-        $this->resetPreview();
+        $this->clearPreview();
 
         Flux::toast(text: trans_choice('Replaying transaction history from :count file…|Replaying transaction history from :count files…', count($storedPaths), ['count' => count($storedPaths)]));
     }
@@ -478,6 +514,7 @@ new #[Title('Import from QuickBooks')] class extends Component {
 
         if ($this->run->isStepComplete('general_ledger')) {
             $this->generalLedgerRunning = false;
+            $this->accountTypesFile = null;
             $this->previewSummary = $this->run->step_results['general_ledger'] ?? [];
             $this->goToStep((int) $this->run->current_step + 1);
             Flux::toast(variant: 'success', text: __('Transaction history imported.'));
@@ -489,6 +526,7 @@ new #[Title('Import from QuickBooks')] class extends Component {
 
         if ($status === 'failed') {
             $this->generalLedgerRunning = false;
+            $this->historyConflict = $this->run->step_results['general_ledger']['conflict'] ?? null;
             $this->previewErrors = $this->run->step_results['general_ledger']['errors'] ?? [['row' => 0, 'message' => $this->run->step_results['general_ledger']['message'] ?? __('Import failed.')]];
         }
     }
@@ -590,6 +628,8 @@ new #[Title('Import from QuickBooks')] class extends Component {
         $this->previewErrors = [];
         $this->previewWarnings = [];
         $this->previewSummary = [];
+        $this->historyConflict = null;
+        $this->importOverConflict = false;
     }
 
     #[Computed]
@@ -773,14 +813,20 @@ new #[Title('Import from QuickBooks')] class extends Component {
                                 </flux:text>
                             </div>
 
+                            @foreach ($gl['date_warnings'] ?? [] as $warning)
+                                <flux:callout variant="warning" icon="exclamation-triangle" data-test="history-date-warning">
+                                    <flux:callout.text>{{ $warning }}</flux:callout.text>
+                                </flux:callout>
+                            @endforeach
+
                             @if (($gl['warnings'] ?? []) !== [])
-                                <flux:callout variant="warning" icon="exclamation-triangle" data-test="history-warnings">
-                                    <flux:callout.heading>{{ __('Check the imported history') }}</flux:callout.heading>
+                                <flux:callout variant="warning" icon="exclamation-triangle" data-test="history-left-out">
+                                    <flux:callout.heading>{{ __('Some transactions were left out') }}</flux:callout.heading>
                                     <flux:callout.text>
-                                        {{ __('A transaction with a problem was left out. Fix it in the file and import the file again: transactions already imported are skipped.') }}
+                                        {{ __('Correct them in the file and import it again: the transactions already in your books are skipped if their dates and amounts are the same. If one that was imported has a wrong date or amount, abandon this migration first, then import the corrected file.') }}
                                         <ul class="list-disc pl-5">
                                             @foreach ($gl['warnings'] as $warning)
-                                                <li>{{ $warning['row'] > 0 ? __('Row :n: ', ['n' => $warning['row']]) : '' }}{{ $warning['message'] }}</li>
+                                                <li>{{ $warning['row'] > 0 ? __('Transaction :n: ', ['n' => $warning['row']]) : '' }}{{ $warning['message'] }}</li>
                                             @endforeach
                                         </ul>
                                     </flux:callout.text>
@@ -886,17 +932,18 @@ new #[Title('Import from QuickBooks')] class extends Component {
 
                         <div class="rounded-md border border-border p-4">
                             @if ($this->stepKey === 'general_ledger')
+                                {{-- A new choice replaces the last one (the false at the end), so a corrected file isn't imported next to the one it corrects. --}}
                                 <div
                                     x-data="{ dragging: false }"
                                     x-on:dragover.prevent="dragging = true"
                                     x-on:dragleave.prevent="dragging = false"
-                                    x-on:drop.prevent="dragging = false; $wire.uploadMultiple('glFiles', $event.dataTransfer.files, () => {}, () => {})"
+                                    x-on:drop.prevent="dragging = false; $wire.uploadMultiple('glFiles', $event.dataTransfer.files, () => {}, () => {}, () => {}, () => {}, false)"
                                     x-on:click="$refs.glInput.click()"
                                     :class="dragging ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40' : 'border-border'"
                                     class="cursor-pointer rounded-lg border-2 border-dashed p-8 text-center transition"
                                 >
                                     <input type="file" multiple accept=".csv,.iif,.txt" x-ref="glInput" class="hidden"
-                                        x-on:change="$wire.uploadMultiple('glFiles', $event.target.files, () => {}, () => {})" />
+                                        x-on:change="$wire.uploadMultiple('glFiles', $event.target.files, () => {}, () => {}, () => {}, () => {}, false)" />
                                     <flux:icon.arrow-up-tray class="mx-auto mb-2 size-6 text-muted-foreground" />
                                     <p class="text-sm">{{ __('Drag & drop your Journal CSV / IIF files here, or click to choose.') }}</p>
                                     <p class="text-xs text-muted-foreground mt-1">{{ __('Select all of them at once — they import together, in date order. Up to 100 MB each.') }}</p>
@@ -906,6 +953,7 @@ new #[Title('Import from QuickBooks')] class extends Component {
 
                                 @if (count($glFiles) > 0)
                                     <p class="mt-2 text-sm text-emerald-600">{{ trans_choice(':count file ready to import.|:count files ready to import.', count($glFiles), ['count' => count($glFiles)]) }}</p>
+                                    <p class="text-xs text-muted-foreground">{{ implode(', ', array_map(fn ($file) => $file->getClientOriginalName(), $glFiles)) }}</p>
                                 @endif
 
                                 @error('glFiles.*')
@@ -941,9 +989,20 @@ new #[Title('Import from QuickBooks')] class extends Component {
                                 <flux:callout.text>
                                     <ul class="list-disc pl-5">
                                         @foreach ($previewErrors as $err)
-                                            <li>{{ __('Row ') }}{{ $err['row'] }}: {{ $err['message'] }}</li>
+                                            <li>{{ $this->stepKey !== 'general_ledger' ? __('Row :n: ', ['n' => $err['row']]) : ($err['row'] > 0 ? __('Transaction :n: ', ['n' => $err['row']]) : '') }}{{ $err['message'] }}</li>
                                         @endforeach
                                     </ul>
+                                </flux:callout.text>
+                            </flux:callout>
+                        @endif
+
+                        @if ($historyConflict !== null)
+                            <flux:callout variant="danger" icon="exclamation-triangle" data-test="history-conflict">
+                                <flux:callout.heading>{{ __('This history may already be in your books') }}</flux:callout.heading>
+                                <flux:callout.text>
+                                    <p>{{ $historyConflict }}</p>
+                                    <p>{{ __('Importing this file now would add the same transactions a second time. If the earlier import was wrong, abandon this migration first, then import the corrected file.') }}</p>
+                                    <flux:checkbox wire:model="importOverConflict" :label="__('These are different transactions. Import them too.')" class="mt-2" data-test="import-over-conflict" />
                                 </flux:callout.text>
                             </flux:callout>
                         @endif
