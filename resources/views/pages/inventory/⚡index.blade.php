@@ -2,6 +2,7 @@
 
 use App\Models\Company;
 use App\Models\Item;
+use App\Services\Inventory\StockValuation;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -43,13 +44,24 @@ new #[Title('Inventory')] class extends Component {
             ->paginate(25);
     }
 
+    /**
+     * What each item's stock is worth, as posted: the unit cost shown is rounded.
+     *
+     * @return array<int, array{qty: float, value_cents: int}>
+     */
+    #[Computed]
+    public function stockValues(): array
+    {
+        return app(StockValuation::class)->byItem($this->company);
+    }
+
     #[Computed]
     public function totalValueCents(): int
     {
-        return (int) Item::query()
+        return Item::query()
             ->where('track_inventory', true)
-            ->get()
-            ->sum(fn ($i) => (int) round((float) $i->qty_on_hand_cached * (int) $i->unit_cost_cents_cached));
+            ->pluck('id')
+            ->sum(fn ($id) => $this->stockValues[$id]['value_cents'] ?? 0);
     }
 }; ?>
 
@@ -81,7 +93,7 @@ new #[Title('Inventory')] class extends Component {
     <div class="space-y-3 lg:hidden">
         @forelse ($this->items as $item)
             @php($qty = (float) $item->qty_on_hand_cached)
-            @php($value = (int) round($qty * (int) $item->unit_cost_cents_cached))
+            @php($value = $this->stockValues[$item->id]['value_cents'] ?? 0)
             <a href="{{ route('inventory.item-history', [$company, $item]) }}" class="block rounded-lg border border-border p-4" data-test="inventory-card">
                 <div class="flex items-center justify-between gap-2">
                     <span class="font-medium">{{ $item->name }}</span>
@@ -116,7 +128,7 @@ new #[Title('Inventory')] class extends Component {
             <tbody class="divide-y divide-border">
                 @forelse ($this->items as $item)
                     @php($qty = (float) $item->qty_on_hand_cached)
-                    @php($value = (int) round($qty * (int) $item->unit_cost_cents_cached))
+                    @php($value = $this->stockValues[$item->id]['value_cents'] ?? 0)
                     <tr>
                         <td class="px-4 py-2">
                             <a href="{{ route('inventory.item-history', [$company, $item]) }}" class="text-foreground hover:underline">

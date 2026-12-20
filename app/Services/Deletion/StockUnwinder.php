@@ -2,6 +2,7 @@
 
 namespace App\Services\Deletion;
 
+use App\Exceptions\Inventory\StockInUseException;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\StockMovement;
@@ -18,12 +19,12 @@ use Illuminate\Database\Eloquent\Builder;
  * entries are all of its stock.
  *
  * A movement can only come out when nothing has happened to the item since:
- * a later sale consumed FIFO layers in order, and a later purchase blended the
- * weighted average from what was on hand. Removing an earlier movement would
+ * a later sale consumed FIFO layers in order, and took its cost from everything
+ * on hand under the weighted average. Removing an earlier movement would
  * change what those later transactions cost, but their cost of goods is
  * already posted. So {@see blockers()} refuses while another transaction moved
- * the same item later (by id, the FIFO order, or by date, the weighted-average
- * replay order), and the user voids instead.
+ * the same item later (by id, the order stock is costed in, or by date), and
+ * the user voids instead.
  */
 final class StockUnwinder
 {
@@ -35,7 +36,7 @@ final class StockUnwinder
      */
     public function blockers(Company $company, array $entryIds, string $noun): array
     {
-        $own = $this->movements($company, $entryIds)->get(['id', 'item_id', 'movement_date']);
+        $own = $this->movements($company, $entryIds)->get(['id', 'item_id', 'movement_date', 'qty_change']);
 
         $blockers = [];
 
@@ -50,13 +51,23 @@ final class StockUnwinder
                 ->where(fn (Builder $q) => $q->where('id', '>', $firstId)->orWhere('movement_date', '>', $firstDate))
                 ->exists();
 
-            if ($movedSince) {
-                $item = Item::withoutGlobalScopes()->find($itemId);
+            $item = Item::withoutGlobalScopes()->find($itemId);
 
+            if ($movedSince) {
                 $blockers[] = new DeletionBlocker(__('Stock of :item has moved since this :document (a later sale, purchase or adjustment). Deleting it would change what those transactions cost, so void it instead.', [
                     'item' => (string) ($item->name ?? '#'.$itemId),
                     'document' => $noun,
                 ]));
+
+                continue;
+            }
+
+            // Only an item an older version let fall below zero: take its
+            // stock out again and it is back below zero.
+            $bringsIn = (float) $moves->sum(fn (StockMovement $m): float => (float) $m->qty_change);
+
+            if ($item !== null && $bringsIn - (float) $item->qty_on_hand_cached > 0.00001) {
+                $blockers[] = new DeletionBlocker(StockInUseException::notEnoughLeft($item, $bringsIn, (float) $item->qty_on_hand_cached)->getMessage());
             }
         }
 
@@ -93,8 +104,8 @@ final class StockUnwinder
         $this->movements($company, $entryIds)->delete();
 
         // FIFO caches come from the layers, which removing movement rows leaves
-        // alone. The weighted average replays the movements, so replay it now
-        // that these are gone.
+        // alone. The weighted average adds up the movements, so add them up
+        // now that these are gone.
         if ($costing instanceof WeightedAverageCostingService) {
             foreach (array_keys($work->itemIds) as $itemId) {
                 $item = Item::withoutGlobalScopes()->find($itemId);

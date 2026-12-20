@@ -49,6 +49,7 @@ use Illuminate\Support\Facades\Storage;
  *
  * @property OrganizationType|null $organization_type
  * @property PeriodLockMode|null $lock_mode
+ * @property CostingMethod|null $costing_method
  * @property array<string, mixed>|null $settings
  * @property string|null $inbound_email_token
  * @property bool $inbound_email_enabled

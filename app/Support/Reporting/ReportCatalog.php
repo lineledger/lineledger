@@ -207,7 +207,7 @@ class ReportCatalog
                 'label' => __('Inventory'),
                 'reports' => [
                     ['key' => 'reports.inventory-stock-status', 'label' => __('Stock Status'), 'description' => __('On-hand quantities and reorder flags for inventory items.'), 'icon' => 'archive-box', 'route' => 'reports.inventory-stock-status', 'companyScoped' => true],
-                    ['key' => 'reports.inventory-valuation', 'label' => __('Inventory Valuation'), 'description' => __('Current inventory value from remaining FIFO cost layers.'), 'icon' => 'cube', 'route' => 'reports.inventory-valuation', 'companyScoped' => true],
+                    ['key' => 'reports.inventory-valuation', 'label' => __('Inventory Valuation'), 'description' => __('Quantity and value of the stock you still hold, at what it cost.'), 'icon' => 'cube', 'route' => 'reports.inventory-valuation', 'companyScoped' => true],
                 ],
             ],
             [

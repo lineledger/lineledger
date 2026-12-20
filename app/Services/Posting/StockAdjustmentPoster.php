@@ -15,6 +15,7 @@ use App\Models\StockMovement;
 use App\Services\Accounting\OpeningBalanceAccountResolver;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
+use App\Services\Inventory\DocumentStock;
 use App\Services\Inventory\InventoryCostingFactory;
 use App\Services\Inventory\MovementContext;
 use Carbon\CarbonImmutable;
@@ -44,6 +45,7 @@ class StockAdjustmentPoster
         protected EntryNumberGenerator $entryNumbers,
         protected AccountingAuditRecorder $auditRecorder,
         protected InventoryCostingFactory $costingFactory,
+        protected DocumentStock $stock,
     ) {}
 
     public function post(StockAdjustment $adjustment): JournalEntry
@@ -203,15 +205,6 @@ class StockAdjustmentPoster
                 throw new RuntimeException('Stock adjustment is already voided.');
             }
 
-            $costing = $this->costingFactory->for($adjustment->company);
-
-            $movements = StockMovement::query()
-                ->where('source_type', StockAdjustment::class)
-                ->where('source_id', $adjustment->id)
-                ->whereNull('reversal_of_movement_id')
-                ->orderByDesc('id')
-                ->get();
-
             $reverseCtx = MovementContext::for(
                 $voidDate ?? now(),
                 StockAdjustment::class,
@@ -221,14 +214,13 @@ class StockAdjustmentPoster
                 "Void of adjustment {$adjustment->adjustment_no}",
             );
 
-            foreach ($movements as $movement) {
-                $costing->reverse($movement, $reverseCtx);
-            }
+            $this->stock->undo($adjustment->company, $adjustment->journalEntry, $reverseCtx);
 
             $this->journalPoster->void(
                 $adjustment->journalEntry,
                 $voidDate,
                 "Void of stock adjustment {$adjustment->adjustment_no}",
+                $this->stock->correctionLines($adjustment->company, $adjustment->journalEntry),
             );
 
             $adjustment->forceFill([
