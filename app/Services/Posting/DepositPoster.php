@@ -148,11 +148,11 @@ class DepositPoster
             $deposit->loadMissing('lines.customerReceipt', 'lines.salesReceipt', 'bankAccount', 'company', 'journalEntry.lines');
 
             if (! $deposit->journal_entry_id) {
-                throw new RuntimeException('Deposit has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Deposit has not been posted yet — call post() instead.'));
             }
 
             if ($deposit->status === DepositStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided deposit.');
+                throw new RuntimeException(__('Cannot repost a voided deposit.'));
             }
 
             $entry = $deposit->journalEntry;
@@ -406,11 +406,11 @@ class DepositPoster
             $deposit->loadMissing('journalEntry');
 
             if (! $deposit->journal_entry_id) {
-                throw new RuntimeException('Deposit is not posted.');
+                throw new RuntimeException(__('Deposit is not posted.'));
             }
 
             if ($deposit->status === DepositStatus::Void) {
-                throw new RuntimeException('Deposit is already voided.');
+                throw new RuntimeException(__('Deposit is already voided.'));
             }
 
             $this->journalPoster->void($deposit->journalEntry, $voidDate, "Void of deposit {$deposit->deposit_no}");
@@ -462,7 +462,7 @@ class DepositPoster
 
         foreach ($deposit->lines as $line) {
             if ($line->isReceiptSource() && $isForeign) {
-                throw new RuntimeException('A foreign-currency deposit cannot batch Undeposited Funds receipts; deposit foreign receipts directly to the bank.');
+                throw new RuntimeException(__('A foreign-currency deposit cannot batch Undeposited Funds receipts; deposit foreign receipts directly to the bank.'));
             }
 
             $creditAccountId = $line->isReceiptSource()
@@ -470,7 +470,7 @@ class DepositPoster
                 : $line->account_id;
 
             if (! $creditAccountId) {
-                throw new RuntimeException('Deposit line is missing an account.');
+                throw new RuntimeException(__('Deposit line is missing an account.'));
             }
 
             $foreign = (int) $line->amount_cents;
@@ -544,7 +544,7 @@ class DepositPoster
             ->first();
 
         if (! $account) {
-            throw new RuntimeException('Missing system Undeposited Funds account.');
+            throw new RuntimeException(__('Missing system Undeposited Funds account.'));
         }
 
         return $account;

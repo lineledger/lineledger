@@ -186,7 +186,7 @@ class JournalPoster
             }
 
             if (! $entry->isPosted()) {
-                throw new \RuntimeException('Cannot void a draft entry. Delete it instead.');
+                throw new \RuntimeException(__('Cannot void a draft entry. Delete it instead.'));
             }
 
             if ($entry->isVoided() || $current->isVoided()) {

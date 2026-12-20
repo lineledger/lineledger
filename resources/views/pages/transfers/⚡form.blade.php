@@ -56,7 +56,7 @@ new #[Title('Transfer')] class extends Component
 
         if ($transfer && $transfer->exists) {
             abort_if($transfer->status === TransferStatus::Void, 403);
-            abort_if($transfer->journal_entry_id, 403, 'Posted transfers cannot be edited. Void and re-create.');
+            abort_if($transfer->journal_entry_id, 403, __('Posted transfers cannot be edited. Void and re-create.'));
 
             $this->transfer = $transfer;
             $this->from_account_id = $transfer->from_account_id;

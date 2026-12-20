@@ -161,19 +161,19 @@ new #[Title('Import from QuickBooks')] class extends Component {
     public function steps(): array
     {
         $labels = [
-            'setup' => ['label' => 'Setup', 'desc' => $this->isFullHistory ? __('Choose how accounts and names are matched.') : __('Set the conversion date and date strategy.')],
-            'chart_of_accounts' => ['label' => 'Chart of accounts', 'desc' => __('Optional — add custom accounts on top of the seeded chart.')],
-            'confirm_control_accounts' => ['label' => 'Control accounts', 'desc' => __('Confirm which accounts power invoices, bills, tax, and reports.')],
-            'customers' => ['label' => 'Customers', 'desc' => __('Import your QuickBooks customer list.')],
-            'vendors' => ['label' => 'Vendors', 'desc' => __('Import your vendor list.')],
-            'items' => ['label' => 'Items', 'desc' => __('Optional — import service & inventory items.')],
-            'general_ledger' => ['label' => 'Transaction history', 'desc' => __('Replay every QuickBooks transaction into the general ledger.')],
-            'open_invoices' => ['label' => 'Open invoices', 'desc' => __('One row per unpaid customer invoice — gives you live AR aging.')],
-            'open_bills' => ['label' => 'Open bills', 'desc' => __('One row per unpaid vendor bill — gives you live AP aging.')],
-            'inventory_opening_balance' => ['label' => 'Inventory on hand', 'desc' => __('Quantities and costs per tracked item.')],
-            'fixed_assets' => ['label' => 'Fixed assets', 'desc' => __('Asset register with cost & accumulated depreciation.')],
-            'trial_balance' => ['label' => 'Trial balance', 'desc' => __('Final GL trial balance for remaining accounts.')],
-            'review' => ['label' => 'Review & finish', 'desc' => __('Confirm totals and finish.')],
+            'setup' => ['label' => __('Setup'), 'desc' => $this->isFullHistory ? __('Choose how accounts and names are matched.') : __('Set the conversion date and date strategy.')],
+            'chart_of_accounts' => ['label' => __('Chart of accounts'), 'desc' => __('Optional — add custom accounts on top of the seeded chart.')],
+            'confirm_control_accounts' => ['label' => __('Control accounts'), 'desc' => __('Confirm which accounts power invoices, bills, tax, and reports.')],
+            'customers' => ['label' => __('Customers'), 'desc' => __('Import your QuickBooks customer list.')],
+            'vendors' => ['label' => __('Vendors'), 'desc' => __('Import your vendor list.')],
+            'items' => ['label' => __('Items'), 'desc' => __('Optional — import service & inventory items.')],
+            'general_ledger' => ['label' => __('Transaction history'), 'desc' => __('Replay every QuickBooks transaction into the general ledger.')],
+            'open_invoices' => ['label' => __('Open invoices'), 'desc' => __('One row per unpaid customer invoice — gives you live AR aging.')],
+            'open_bills' => ['label' => __('Open bills'), 'desc' => __('One row per unpaid vendor bill — gives you live AP aging.')],
+            'inventory_opening_balance' => ['label' => __('Inventory on hand'), 'desc' => __('Quantities and costs per tracked item.')],
+            'fixed_assets' => ['label' => __('Fixed assets'), 'desc' => __('Asset register with cost & accumulated depreciation.')],
+            'trial_balance' => ['label' => __('Trial balance'), 'desc' => __('Final GL trial balance for remaining accounts.')],
+            'review' => ['label' => __('Review & finish'), 'desc' => __('Confirm totals and finish.')],
         ];
 
         $steps = [];
@@ -253,7 +253,7 @@ new #[Title('Import from QuickBooks')] class extends Component {
         foreach ($mapper->roles() as $role) {
             $choices[] = [
                 'key' => $role->key,
-                'label' => $role->label,
+                'label' => \App\Support\Locales::name($role->label),
                 'description' => $role->description,
                 'options' => ($candidates[$role->key] ?? collect())
                     ->map(fn ($a) => ['id' => $a->id, 'code' => $a->code, 'name' => $a->name])
@@ -512,7 +512,7 @@ new #[Title('Import from QuickBooks')] class extends Component {
             'inventory_opening_balance' => app(InventoryOpeningBalanceImporter::class),
             'fixed_assets' => app(FixedAssetsImporter::class),
             'trial_balance' => app(TrialBalanceImporter::class),
-            default => throw new \RuntimeException("No importer for step '{$this->stepKey}'."),
+            default => throw new \RuntimeException(__("No importer for step ':step'.", ['step' => $this->stepKey])),
         };
     }
 

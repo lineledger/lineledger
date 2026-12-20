@@ -105,7 +105,7 @@ class GeneralLedgerReplayImporter implements Importer
 
         // Full history reconstructs entries in the past, so the company must be unlocked.
         if (! $dryRun && $ctx->company->lock_date !== null) {
-            return $this->result($dryRun, [], [['row' => 0, 'message' => "Company is locked at {$ctx->company->lock_date->toDateString()}. Full transaction history can only be replayed into an unlocked company."]]);
+            return $this->result($dryRun, [], [['row' => 0, 'message' => __('Company is locked at :date. Full transaction history can only be replayed into an unlocked company.', ['date' => $ctx->company->lock_date->toDateString()])]]);
         }
 
         // Give auto-created accounts a real type instead of defaulting everything to
@@ -156,7 +156,7 @@ class GeneralLedgerReplayImporter implements Importer
                     $rowRef = $stats['transactions'];
 
                     if ($block['lines'] === []) {
-                        $this->addError($errors, $rowRef, 'Transaction has no postable lines.');
+                        $this->addError($errors, $rowRef, __('Transaction has no postable lines.'));
 
                         continue;
                     }
@@ -164,7 +164,7 @@ class GeneralLedgerReplayImporter implements Importer
                     // Date.
                     $entryDate = $this->parseDate($block['date']);
                     if ($entryDate === null) {
-                        $this->addError($errors, $rowRef, "Could not parse transaction date '".($block['date'] ?? '')."'.");
+                        $this->addError($errors, $rowRef, __('Could not parse transaction date \':date\'.', ['date' => $block['date'] ?? '']));
 
                         continue;
                     }
@@ -202,7 +202,7 @@ class GeneralLedgerReplayImporter implements Importer
                             } else {
                                 $missing = true;
                                 $unresolvedNames[mb_strtolower($line['account'])] = $line['account'];
-                                $this->addError($errors, $rowRef, "Account '{$line['account']}' not found. Import it in the Chart of Accounts step, or enable auto-create.");
+                                $this->addError($errors, $rowRef, __('Account \':account\' not found. Import it in the Chart of Accounts step, or enable auto-create.', ['account' => $line['account']]));
 
                                 continue;
                             }
@@ -236,7 +236,7 @@ class GeneralLedgerReplayImporter implements Importer
                     if ($diff !== 0) {
                         if (abs($diff) > self::ROUNDING_TOLERANCE_CENTS) {
                             $stats['unbalanced']++;
-                            $this->addError($errors, $rowRef, 'Transaction does not balance: debits '.CsvParser::centsLabel($debitTotal).' vs credits '.CsvParser::centsLabel($creditTotal).'.');
+                            $this->addError($errors, $rowRef, __('Transaction does not balance: debits :debits vs credits :credits.', ['debits' => CsvParser::centsLabel($debitTotal), 'credits' => CsvParser::centsLabel($creditTotal)]));
 
                             continue;
                         }
@@ -274,7 +274,7 @@ class GeneralLedgerReplayImporter implements Importer
                         $stats['committed']++;
                     } catch (Throwable $e) {
                         $nextSeq--; // reclaim the unused number
-                        $this->addError($errors, $rowRef, 'Failed to post transaction: '.$e->getMessage());
+                        $this->addError($errors, $rowRef, __('Failed to post transaction: :error', ['error' => $e->getMessage()]));
 
                         continue;
                     }

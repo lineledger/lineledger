@@ -61,7 +61,7 @@ class TaxReturnFiler
             $return->load('taxAgency', 'adjustments');
 
             if ($return->status !== TaxReturnStatus::Draft) {
-                throw new RuntimeException('Only draft tax returns can be filed.');
+                throw new RuntimeException(__('Only draft tax returns can be filed.'));
             }
 
             $this->guardAgainstOverlap($return);
@@ -176,7 +176,7 @@ class TaxReturnFiler
             $locked = TaxReturn::query()->lockForUpdate()->findOrFail($return->id);
 
             if ($locked->status !== TaxReturnStatus::Filed) {
-                throw new RuntimeException('Only filed tax returns can be voided.');
+                throw new RuntimeException(__('Only filed tax returns can be voided.'));
             }
 
             // Reverse the filing's own adjustment entry before the period is
@@ -243,7 +243,7 @@ class TaxReturnFiler
             ->exists();
 
         if ($exists) {
-            throw new RuntimeException('A filed tax return already covers part of this period for this agency.');
+            throw new RuntimeException(__('A filed tax return already covers part of this period for this agency.'));
         }
     }
 }

@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 enum TaxReturnStatus: string
 {
     case Draft = 'draft';
@@ -10,7 +12,11 @@ enum TaxReturnStatus: string
 
     public function label(): string
     {
-        return ucfirst($this->value);
+        return match ($this) {
+            self::Draft => __('Draft'),
+            self::Filed => __('Filed'),
+            self::Void => StatusCopy::void(feminine: true),
+        };
     }
 
     public function isOpen(): bool

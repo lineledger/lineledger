@@ -1253,7 +1253,7 @@ new #[Title('Import statement')] class extends Component {
         <div class="max-w-2xl space-y-4 rounded-lg border border-rose-300 bg-card p-6">
             <flux:callout variant="danger" icon="exclamation-triangle">
                 <flux:callout.heading>{{ __('We could not read this statement') }}</flux:callout.heading>
-                <flux:callout.text>{{ $import->error_message }}</flux:callout.text>
+                <flux:callout.text>{{ \App\Support\Locales::name($import->error_message) }}</flux:callout.text>
             </flux:callout>
             <flux:button variant="ghost" wire:click="discard">{{ __('Start over') }}</flux:button>
         </div>
@@ -1525,7 +1525,7 @@ new #[Title('Import statement')] class extends Component {
                                                         {{ __('Pay bill :no (:amount · due :date)', [
                                                             'no' => $bill->bill_no ?: '#'.$bill->id,
                                                             'amount' => $this->money($bill->balanceCents()),
-                                                            'date' => $bill->due_date ? \Carbon\CarbonImmutable::parse($bill->due_date)->isoFormat('MMM D') : '—',
+                                                            'date' => $bill->due_date ? \App\Support\Deadlines\DeadlineDates::short(\Carbon\CarbonImmutable::parse($bill->due_date)) : '—',
                                                         ]) }}
                                                     </flux:select.option>
                                                 @endforeach

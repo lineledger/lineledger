@@ -66,7 +66,7 @@ class BankReconciliationService
                 ->first();
 
             if ($existing) {
-                throw new RuntimeException("Account {$account->code} already has an in-progress reconciliation (#{$existing->id}). Finish or cancel it first.");
+                throw new RuntimeException(__('Account :code already has an in-progress reconciliation (#:id). Finish or cancel it first.', ['code' => $account->code, 'id' => $existing->id]));
             }
 
             $beginningBalanceCents = $this->lastEndingBalanceCents($account);
@@ -132,7 +132,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
             }
 
             $difference = $this->differenceCents($rec);
@@ -205,7 +205,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
             }
 
             /** @var Account $account */
@@ -238,7 +238,7 @@ class BankReconciliationService
             $rec->loadMissing('serviceChargeEntry', 'interestEarnedEntry');
 
             if (! $rec->isCompleted()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not completed.");
+                throw new RuntimeException(__('Reconciliation #:id is not completed.', ['id' => $rec->id]));
             }
 
             $latest = BankReconciliation::query()
@@ -249,7 +249,7 @@ class BankReconciliationService
                 ->first();
 
             if (! $latest || $latest->id !== $rec->id) {
-                throw new RuntimeException('Only the most recent reconciliation for this account can be undone.');
+                throw new RuntimeException(__('Only the most recent reconciliation for this account can be undone.'));
             }
 
             if ($rec->serviceChargeEntry && ! $rec->serviceChargeEntry->isVoided()) {
@@ -285,7 +285,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
             }
 
             $line = JournalLine::query()
@@ -320,7 +320,7 @@ class BankReconciliationService
             $rec->refresh();
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
             }
 
             $lineIds = array_values(array_unique(array_map('intval', $lineIds)));
@@ -354,7 +354,7 @@ class BankReconciliationService
             $rec->loadMissing('serviceChargeEntry', 'interestEarnedEntry');
 
             if (! $rec->isInProgress()) {
-                throw new RuntimeException("Reconciliation #{$rec->id} is not in progress.");
+                throw new RuntimeException(__('Reconciliation #:id is not in progress.', ['id' => $rec->id]));
             }
 
             if ($rec->serviceChargeEntry && ! $rec->serviceChargeEntry->isVoided()) {

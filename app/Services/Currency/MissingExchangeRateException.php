@@ -13,6 +13,6 @@ class MissingExchangeRateException extends RuntimeException
 {
     public static function for(string $base, string $quote, string $date): self
     {
-        return new self("No exchange rate available for {$base}→{$quote} on or before {$date}.");
+        return new self(__('No exchange rate available for :base→:quote on or before :date.', ['base' => $base, 'quote' => $quote, 'date' => $date]));
     }
 }

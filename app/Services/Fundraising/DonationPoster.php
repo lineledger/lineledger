@@ -61,11 +61,11 @@ class DonationPoster
             }
 
             if ($donation->amount_cents <= 0) {
-                throw new RuntimeException('A donation must have an amount greater than zero.');
+                throw new RuntimeException(__('A donation must have an amount greater than zero.'));
             }
 
             if ($donation->deposit_to_account_id === null) {
-                throw new RuntimeException('A deposit-to account is required to post a donation.');
+                throw new RuntimeException(__('A deposit-to account is required to post a donation.'));
             }
 
             [$creditAccountId, $fundId] = $this->resolveCreditLeg($donation, $company);
@@ -134,11 +134,11 @@ class DonationPoster
             $donation->loadMissing('journalEntry');
 
             if (! $donation->journal_entry_id) {
-                throw new RuntimeException('Donation is not posted.');
+                throw new RuntimeException(__('Donation is not posted.'));
             }
 
             if ($donation->status === DonationStatus::Void) {
-                throw new RuntimeException('Donation is already voided.');
+                throw new RuntimeException(__('Donation is already voided.'));
             }
 
             $this->journalPoster->void($donation->journalEntry, $voidDate, "Void of donation {$donation->donation_no}");
@@ -203,7 +203,7 @@ class DonationPoster
                 ->first();
 
         if ($account === null) {
-            throw new RuntimeException('No donation revenue account is available to post the donation.');
+            throw new RuntimeException(__('No donation revenue account is available to post the donation.'));
         }
 
         return $account->id;
@@ -221,7 +221,7 @@ class DonationPoster
             ->first();
 
         if ($account === null) {
-            throw new RuntimeException('No deferred-contribution liability account is available; set one or run fundraising account setup.');
+            throw new RuntimeException(__('No deferred-contribution liability account is available; set one or run fundraising account setup.'));
         }
 
         return $account->id;

@@ -91,7 +91,7 @@ class FixedAssetsImporter implements Importer
             return new ImportResult(
                 isDryRun: $dryRun,
                 previewRows: [],
-                errors: [['row' => 0, 'message' => "Missing 'Opening Balance Equity' account."]],
+                errors: [['row' => 0, 'message' => __('Missing \'Opening Balance Equity\' account.')]],
             );
         }
 
@@ -109,7 +109,7 @@ class FixedAssetsImporter implements Importer
             $name = $row['name'];
 
             if (! $assetNo || ! $name || ! $row['asset_account_code'] || ! $row['acquired_date']) {
-                $errors[] = ['row' => $rowNum, 'message' => 'asset_no, name, asset_account_code and acquired_date are required.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('asset_no, name, asset_account_code and acquired_date are required.')];
 
                 continue;
             }
@@ -131,7 +131,7 @@ class FixedAssetsImporter implements Importer
                 }
 
                 if ($inServiceDate->lessThan($acquiredDate)) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'in_service_date cannot be before acquired_date.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('in_service_date cannot be before acquired_date.')];
 
                     continue;
                 }
@@ -142,20 +142,20 @@ class FixedAssetsImporter implements Importer
             $accumDepCents = CsvParser::parseCents($row['accumulated_depreciation_to_date']) ?? 0;
 
             if ($costCents <= 0) {
-                $errors[] = ['row' => $rowNum, 'message' => 'cost must be greater than zero.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('cost must be greater than zero.')];
 
                 continue;
             }
 
             if ($accumDepCents < 0 || $accumDepCents > max(0, $costCents - $salvageCents)) {
-                $errors[] = ['row' => $rowNum, 'message' => 'accumulated_depreciation_to_date must be between zero and cost less salvage_value.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('accumulated_depreciation_to_date must be between zero and cost less salvage_value.')];
 
                 continue;
             }
 
             $assetAccountId = $accountByCode[$row['asset_account_code']] ?? null;
             if (! $assetAccountId) {
-                $errors[] = ['row' => $rowNum, 'message' => "Asset account code '{$row['asset_account_code']}' not found."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Asset account code \':code\' not found.', ['code' => $row['asset_account_code']])];
 
                 continue;
             }
@@ -165,7 +165,7 @@ class FixedAssetsImporter implements Importer
                 : null;
 
             if ($accumDepCents > 0 && ! $accumAccountId) {
-                $errors[] = ['row' => $rowNum, 'message' => 'accumulated_depreciation > 0 but accum_depreciation_account_code is missing or unknown.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('accumulated_depreciation > 0 but accum_depreciation_account_code is missing or unknown.')];
 
                 continue;
             }
@@ -298,7 +298,7 @@ class FixedAssetsImporter implements Importer
                 $this->journalPoster->post($entry);
             });
         } catch (Throwable $e) {
-            $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+            $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
         }
 
         return new ImportResult(
@@ -352,7 +352,7 @@ class FixedAssetsImporter implements Importer
 
     protected static function dateError(string $column, ?string $value): string
     {
-        return "Use YYYY-MM-DD for {$column} (got '".trim((string) $value)."').";
+        return __('Use YYYY-MM-DD for :column (got \':value\').', ['column' => $column, 'value' => trim((string) $value)]);
     }
 
     protected function resolveCategory(int $companyId, ?string $name, int $assetAccountId, ?int $accumAccountId, ?int $depExpenseId, ?string $usefulLifeMonths): ?AssetCategory

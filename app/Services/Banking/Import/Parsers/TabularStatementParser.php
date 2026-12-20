@@ -60,7 +60,7 @@ final class TabularStatementParser implements StatementParser
             ?? ($headers === [] ? null : $this->detector->detect($headers, $rows));
 
         if ($mapping === null || ! $mapping->isComplete()) {
-            throw new \RuntimeException('A column mapping is required to parse this statement.');
+            throw new \RuntimeException(__('A column mapping is required to parse this statement.'));
         }
 
         $transactions = [];

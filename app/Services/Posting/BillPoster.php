@@ -85,7 +85,7 @@ class BillPoster
             $bill->recalculateTotals();
 
             if ($bill->lines->isEmpty() || $bill->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Bill has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal(__('Bill has no lines or zero total; cannot post.'));
             }
 
             $entry = JournalEntry::create([
@@ -145,11 +145,11 @@ class BillPoster
             $bill->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'lines.item', 'contact', 'company', 'journalEntry.lines');
 
             if (! $bill->journal_entry_id) {
-                throw new RuntimeException('Bill has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Bill has not been posted yet — call post() instead.'));
             }
 
             if ($bill->status === BillStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided bill.');
+                throw new RuntimeException(__('Cannot repost a voided bill.'));
             }
 
             $entry = $bill->journalEntry;
@@ -177,7 +177,7 @@ class BillPoster
             $bill->recalculateTotals();
 
             if ($bill->lines->isEmpty() || $bill->total_cents <= 0) {
-                throw new RuntimeException('Bill has no lines or zero total; cannot repost.');
+                throw new RuntimeException(__('Bill has no lines or zero total; cannot repost.'));
             }
 
             // The rebuild deletes and rewrites every line, so refuse it if a
@@ -259,15 +259,15 @@ class BillPoster
             $bill->loadMissing('journalEntry', 'contact', 'company');
 
             if (! $bill->journal_entry_id) {
-                throw new RuntimeException('Bill is not posted.');
+                throw new RuntimeException(__('Bill is not posted.'));
             }
 
             if ($bill->status === BillStatus::Void) {
-                throw new RuntimeException('Bill is already voided.');
+                throw new RuntimeException(__('Bill is already voided.'));
             }
 
             if ((int) $bill->amount_paid_cents > 0) {
-                throw new RuntimeException('Cannot void a bill with applied payments. Void those first.');
+                throw new RuntimeException(__('Cannot void a bill with applied payments. Void those first.'));
             }
 
             $this->reverseStockMovementsForBill($bill, $bill->journalEntry);
@@ -435,7 +435,7 @@ class BillPoster
 
             if (! $assetId) {
                 throw new RuntimeException(
-                    "Item '{$item->name}' is tracked but has no inventory asset account configured."
+                    __('Item \':name\' is tracked but has no inventory asset account configured.', ['name' => $item->name])
                 );
             }
 
@@ -542,7 +542,7 @@ class BillPoster
             ->first();
 
         if (! $account) {
-            throw new RuntimeException("Missing system control account for bill type [{$bill->bill_type->value}].");
+            throw new RuntimeException(__('Missing system control account for bill type [:type].', ['type' => $bill->bill_type->value]));
         }
 
         return $account;

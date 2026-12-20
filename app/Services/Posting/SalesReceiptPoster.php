@@ -81,7 +81,7 @@ class SalesReceiptPoster
             $receipt->recalculateTotals();
 
             if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Sales receipt has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal(__('Sales receipt has no lines or zero total; cannot post.'));
             }
 
             $this->preflightStockCheck($receipt);
@@ -144,11 +144,11 @@ class SalesReceiptPoster
             $receipt->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'lines.item', 'company', 'journalEntry.lines', 'contact');
 
             if (! $receipt->journal_entry_id) {
-                throw new RuntimeException('Sales receipt has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Sales receipt has not been posted yet — call post() instead.'));
             }
 
             if ($receipt->status === SalesReceiptStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided sales receipt.');
+                throw new RuntimeException(__('Cannot repost a voided sales receipt.'));
             }
 
             $entry = $receipt->journalEntry;
@@ -176,7 +176,7 @@ class SalesReceiptPoster
             $receipt->recalculateTotals();
 
             if ($receipt->lines->isEmpty() || $receipt->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Sales receipt has no lines or zero total; cannot repost.');
+                throw PostingValidationException::zeroTotal(__('Sales receipt has no lines or zero total; cannot repost.'));
             }
 
             // SaveSalesReceipt refuses this before anything is written; here
@@ -249,11 +249,11 @@ class SalesReceiptPoster
             $receipt->loadMissing('journalEntry', 'company');
 
             if (! $receipt->journal_entry_id) {
-                throw new RuntimeException('Sales receipt is not posted.');
+                throw new RuntimeException(__('Sales receipt is not posted.'));
             }
 
             if ($receipt->status === SalesReceiptStatus::Void) {
-                throw new RuntimeException('Sales receipt is already voided.');
+                throw new RuntimeException(__('Sales receipt is already voided.'));
             }
 
             // A deposit that holds the receipt has already moved its money from
@@ -486,7 +486,7 @@ class SalesReceiptPoster
             $invAccountId = (int) ($item->inventory_asset_account_id ?? $receipt->company->default_inventory_asset_account_id ?? 0);
 
             if (! $cogsAccountId || ! $invAccountId) {
-                throw new RuntimeException("Item '{$item->name}' is tracked but missing COGS or Inventory account configuration.");
+                throw new RuntimeException(__('Item \':name\' is tracked but missing COGS or Inventory account configuration.', ['name' => $item->name]));
             }
 
             $ctx = MovementContext::for(

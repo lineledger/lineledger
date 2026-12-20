@@ -186,7 +186,7 @@ final class RawTabularReader
         $handle = @fopen($path, 'r');
 
         if ($handle === false) {
-            throw new RuntimeException("Cannot open file at: {$path}");
+            throw new RuntimeException(__('Cannot open file at: :path', ['path' => $path]));
         }
 
         $line = '';

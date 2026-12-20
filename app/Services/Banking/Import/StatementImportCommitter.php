@@ -49,7 +49,7 @@ class StatementImportCommitter
     public function commit(BankStatementImport $import, ?int $userId = null, bool $leaveUnconfirmed = false): BankReconciliation
     {
         if ($import->isCommitted()) {
-            throw new RuntimeException('This statement has already been committed.');
+            throw new RuntimeException(__('This statement has already been committed.'));
         }
 
         if (! $leaveUnconfirmed) {
@@ -111,7 +111,7 @@ class StatementImportCommitter
         $invoiceAllocations = $line->suggestedInvoiceAllocations();
 
         if ($line->suggested_account_id === null && $line->suggested_bill_id === null && $allocations === [] && $invoiceAllocations === []) {
-            throw new RuntimeException("Choose a category for the added line dated {$line->txn_date?->toDateString()} before committing.");
+            throw new RuntimeException(__('Choose a category for the added line dated :date before committing.', ['date' => $line->txn_date?->toDateString()]));
         }
 
         [$taxCodeId, $secondaryTaxCodeId] = $line->suggestedTaxCodeIds();

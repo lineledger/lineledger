@@ -79,17 +79,17 @@ final class PdfStatementParser implements StatementParser
             }
 
             if ($this->intelligence->lastError() !== null) {
-                throw new RuntimeException('AI extraction is temporarily unavailable. Please try again in a few minutes, or upload a CSV or OFX export instead.');
+                throw new RuntimeException(__('AI extraction is temporarily unavailable. Please try again in a few minutes, or upload a CSV or OFX export instead.'));
             }
         }
 
         if (! $hasUsableText) {
             throw new RuntimeException($options->useAi
-                ? 'We could not read this PDF — it may be a scanned image or password-protected, and AI extraction could not read it either. Upload a CSV or OFX export instead.'
-                : 'We could not read this PDF — it may be a scanned image or password-protected. Enable AI extraction, or upload a CSV or OFX export instead.');
+                ? __('We could not read this PDF — it may be a scanned image or password-protected, and AI extraction could not read it either. Upload a CSV or OFX export instead.')
+                : __('We could not read this PDF — it may be a scanned image or password-protected. Enable AI extraction, or upload a CSV or OFX export instead.'));
         }
 
-        throw new RuntimeException("We could not pick out transactions from this PDF's layout. Try a CSV or OFX export instead.");
+        throw new RuntimeException(__('We could not pick out transactions from this PDF\'s layout. Try a CSV or OFX export instead.'));
     }
 
     /**

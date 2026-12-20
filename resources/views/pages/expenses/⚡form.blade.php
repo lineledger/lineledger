@@ -110,7 +110,7 @@ new #[Title('Expense')] class extends Component
 
         if ($expense && $expense->exists) {
             abort_if($expense->status === ExpenseStatus::Void, 403);
-            abort_if($expense->journal_entry_id, 403, 'Posted expenses cannot be edited. Void and re-create.');
+            abort_if($expense->journal_entry_id, 403, __('Posted expenses cannot be edited. Void and re-create.'));
 
             $this->expense = $expense->load('lines');
             $this->payment_account_id = $expense->payment_account_id;

@@ -757,7 +757,7 @@ new #[Title('Employee payroll setup')] class extends Component {
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <flux:select wire:model.live="province_of_employment" :label="__('Province of employment')" :description="$province_of_employment === 'QC' ? __('Quebec uses QPP, QPIP and Revenu Québec tax.') : null">
                     @foreach ($this->provinceOptions as $code => $name)
-                        <flux:select.option value="{{ $code }}">{{ $name }}</flux:select.option>
+                        <flux:select.option value="{{ $code }}">{{ \App\Support\Locales::name($name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
 

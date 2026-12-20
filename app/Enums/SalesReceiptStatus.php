@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 /**
  * A Sales Receipt is a pay-now sale: there is no Accounts-Receivable lifecycle,
  * so unlike an invoice it has no partial/paid states — just draft, posted, void.
@@ -14,6 +16,10 @@ enum SalesReceiptStatus: string
 
     public function label(): string
     {
-        return ucfirst($this->value);
+        return match ($this) {
+            self::Draft => __('Draft'),
+            self::Posted => __('Posted'),
+            self::Void => StatusCopy::void(),
+        };
     }
 }

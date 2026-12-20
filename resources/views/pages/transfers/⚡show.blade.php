@@ -63,13 +63,13 @@ new #[Title('Transfer')] class extends Component {
             <flux:heading size="xl" level="1">{{ __('Transfer') }} {{ $transfer->transfer_no }}</flux:heading>
             <flux:subheading>
                 {{ $transfer->transfer_date->toDateString() }} &middot;
-                {{ optional($transfer->fromAccount)->name }} → {{ optional($transfer->toAccount)->name }}
+                {{ optional($transfer->fromAccount)->displayName() }} → {{ optional($transfer->toAccount)->displayName() }}
             </flux:subheading>
             <div class="mt-2 flex items-center gap-2">
                 @switch($transfer->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\TransferStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($transfer->journal_entry_id)
@@ -112,12 +112,12 @@ new #[Title('Transfer')] class extends Component {
             <tbody class="divide-y divide-border">
                 <tr>
                     <td class="px-4 py-3 text-muted-foreground">{{ __('From') }}</td>
-                    <td class="px-4 py-3 text-right">{{ optional($transfer->fromAccount)->code }} — {{ optional($transfer->fromAccount)->name }}</td>
+                    <td class="px-4 py-3 text-right">{{ optional($transfer->fromAccount)->code }} — {{ optional($transfer->fromAccount)->displayName() }}</td>
                     <td class="px-4 py-3 text-right font-mono">{{ number_format($transfer->from_amount_cents / 100, 2) }} {{ $transfer->from_currency_code ?? $company->currency_code }}</td>
                 </tr>
                 <tr>
                     <td class="px-4 py-3 text-muted-foreground">{{ __('To') }}</td>
-                    <td class="px-4 py-3 text-right">{{ optional($transfer->toAccount)->code }} — {{ optional($transfer->toAccount)->name }}</td>
+                    <td class="px-4 py-3 text-right">{{ optional($transfer->toAccount)->code }} — {{ optional($transfer->toAccount)->displayName() }}</td>
                     <td class="px-4 py-3 text-right font-mono">{{ number_format($transfer->to_amount_cents / 100, 2) }} {{ $transfer->to_currency_code ?? $company->currency_code }}</td>
                 </tr>
                 @if ($this->isCrossCurrency() && $transfer->home_amount_cents !== null)

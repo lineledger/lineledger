@@ -465,10 +465,10 @@ new #[Title('Webhooks')] class extends Component {
                                     @endif
                                 </p>
                                 @if ($endpoint->status === WebhookEndpointStatus::Paused && $endpoint->paused_reason)
-                                    <p class="text-xs text-amber-700 dark:text-amber-400" data-test="webhook-paused-reason">{{ __('Paused by LineLedger: :reason Turn it back on if it should keep running; it is then yours to answer for.', ['reason' => $endpoint->paused_reason]) }}</p>
+                                    <p class="text-xs text-amber-700 dark:text-amber-400" data-test="webhook-paused-reason">{{ __('Paused by LineLedger: :reason Turn it back on if it should keep running; it is then yours to answer for.', ['reason' => \App\Support\Locales::name($endpoint->paused_reason)]) }}</p>
                                 @endif
                                 @if ($endpoint->consecutive_failures > 0 && $endpoint->last_failure_reason)
-                                    <p class="text-xs text-red-600 dark:text-red-400" data-test="webhook-last-error">{{ $endpoint->last_failure_reason }}</p>
+                                    <p class="text-xs text-red-600 dark:text-red-400" data-test="webhook-last-error">{{ \App\Support\Locales::name($endpoint->last_failure_reason) }}</p>
                                 @endif
                                 @if ($endpoint->status === WebhookEndpointStatus::Disabled)
                                     <p class="text-xs text-muted-foreground">{{ __('Switched off after failing for too long. Turn it back on once the receiving system is working; changes made in the meantime are not sent later.') }}</p>

@@ -47,7 +47,7 @@ class Form1099Calculator
     public function rows(Company $company, CarbonImmutable $start, CarbonImmutable $end): array
     {
         if ($start->year !== $end->year) {
-            throw new InvalidArgumentException('A 1099 Summary covers one calendar year; the period must start and end in the same year.');
+            throw new InvalidArgumentException(__('A 1099 Summary covers one calendar year; the period must start and end in the same year.'));
         }
 
         $threshold = Form1099Threshold::centsFor($start->year);

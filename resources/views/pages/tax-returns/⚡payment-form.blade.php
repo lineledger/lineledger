@@ -62,7 +62,7 @@ new #[Title('Record tax payment')] class extends NumberedDocumentForm {
     {
         $this->company = $company;
 
-        abort_if($tax_return->status !== TaxReturnStatus::Filed, 403, 'Payments can only be recorded against filed tax returns.');
+        abort_if($tax_return->status !== TaxReturnStatus::Filed, 403, __('Payments can only be recorded against filed tax returns.'));
 
         $this->taxReturn = $tax_return->load('taxAgency.payableAccount');
 

@@ -42,7 +42,7 @@ final class MatchInboxItemToStatementLine
             LockedRecord::reload($line);
 
             if ($line->created_journal_entry_id !== null) {
-                throw new RuntimeException('That bank transaction has already been recorded.');
+                throw new RuntimeException(__('That bank transaction has already been recorded.'));
             }
 
             $line->ensureNotPossibleMatch();

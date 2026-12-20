@@ -124,8 +124,8 @@ final class ExpenseCategoryShiftDetector implements InsightDetector
         // Supplies"), not personal data. Contact names and transaction
         // descriptions/memos remain banned from facts.
         $label = $winner['label'];
-        $monthLabel = $lastStart->format('F');
-        $priorMonthLabel = $priorStart->format('F');
+        $monthLabel = $lastStart->isoFormat('MMMM');
+        $priorMonthLabel = $priorStart->isoFormat('MMMM');
         $amountDisplay = $this->formatWhole($winner['last']);
         $priorDisplay = $this->formatWhole($winner['prior']);
 

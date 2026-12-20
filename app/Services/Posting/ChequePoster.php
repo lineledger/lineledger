@@ -82,7 +82,7 @@ class ChequePoster
             $cheque->recalculateAmount();
 
             if ($cheque->lines->isEmpty() || $cheque->amount_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Cheque has no lines or zero amount; cannot post.');
+                throw PostingValidationException::zeroTotal(__('Cheque has no lines or zero amount; cannot post.'));
             }
 
             $this->refundGuard->assertWithinSource($cheque);
@@ -153,11 +153,11 @@ class ChequePoster
             $cheque->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'bankAccount', 'company', 'journalEntry.lines');
 
             if (! $cheque->journal_entry_id) {
-                throw new RuntimeException('Cheque has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Cheque has not been posted yet — call post() instead.'));
             }
 
             if ($cheque->status === ChequeStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided cheque.');
+                throw new RuntimeException(__('Cannot repost a voided cheque.'));
             }
 
             $entry = $cheque->journalEntry;
@@ -182,7 +182,7 @@ class ChequePoster
             $cheque->recalculateAmount();
 
             if ($cheque->lines->isEmpty() || $cheque->amount_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Cheque has no lines or zero amount; cannot post.');
+                throw PostingValidationException::zeroTotal(__('Cheque has no lines or zero amount; cannot post.'));
             }
 
             $this->refundGuard->assertWithinSource($cheque);
@@ -266,11 +266,11 @@ class ChequePoster
             $cheque->loadMissing('journalEntry.lines');
 
             if (! $cheque->journal_entry_id) {
-                throw new RuntimeException('Cheque is not posted.');
+                throw new RuntimeException(__('Cheque is not posted.'));
             }
 
             if ($cheque->status === ChequeStatus::Void) {
-                throw new RuntimeException('Cheque is already voided.');
+                throw new RuntimeException(__('Cheque is already voided.'));
             }
 
             $this->journalPoster->void($cheque->journalEntry, $voidDate, "Void of cheque {$cheque->cheque_no}");
@@ -422,7 +422,7 @@ class ChequePoster
         $accountId = $cheque->company->exchange_gain_loss_account_id;
 
         if ($accountId === null) {
-            throw new RuntimeException("Company {$cheque->company_id} has no Exchange Gain/Loss account; enable a foreign currency first.");
+            throw new RuntimeException(__('Company :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $cheque->company_id]));
         }
 
         return (int) $accountId;

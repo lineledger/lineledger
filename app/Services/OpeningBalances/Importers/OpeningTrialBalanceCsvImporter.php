@@ -62,7 +62,7 @@ class OpeningTrialBalanceCsvImporter implements CompanyCsvImporter
         $state = OpeningBalanceState::for($company);
 
         if (! $state) {
-            return new ImportResult($dryRun, [], [['row' => 0, 'message' => 'Open the Opening Balances workspace first.']]);
+            return new ImportResult($dryRun, [], [['row' => 0, 'message' => __('Open the Opening Balances workspace first.')]]);
         }
 
         try {
@@ -91,7 +91,7 @@ class OpeningTrialBalanceCsvImporter implements CompanyCsvImporter
             $credit = CsvParser::parseCents($row['credit']) ?? 0;
 
             if (! $code) {
-                $errors[] = ['row' => $rowNum, 'message' => 'account_code is required.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('account_code is required.')];
 
                 continue;
             }
@@ -102,13 +102,13 @@ class OpeningTrialBalanceCsvImporter implements CompanyCsvImporter
             }
 
             if ($debit !== 0 && $credit !== 0) {
-                $errors[] = ['row' => $rowNum, 'message' => 'a row cannot have both debit and credit values.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('a row cannot have both debit and credit values.')];
 
                 continue;
             }
 
             if ($debit < 0 || $credit < 0) {
-                $errors[] = ['row' => $rowNum, 'message' => 'negative amounts are not allowed — put the value in the other column.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('negative amounts are not allowed — put the value in the other column.')];
 
                 continue;
             }
@@ -116,13 +116,13 @@ class OpeningTrialBalanceCsvImporter implements CompanyCsvImporter
             $account = $accounts->get($code);
 
             if (! $account) {
-                $errors[] = ['row' => $rowNum, 'message' => "Account code '{$code}' not found."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Account code \':code\' not found.', ['code' => $code])];
 
                 continue;
             }
 
             if (isset($accepted[$account->id])) {
-                $errors[] = ['row' => $rowNum, 'message' => "Account code '{$code}' appears more than once."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Account code \':code\' appears more than once.', ['code' => $code])];
 
                 continue;
             }
@@ -196,7 +196,7 @@ class OpeningTrialBalanceCsvImporter implements CompanyCsvImporter
             // One apply for the whole file — auto-apply-on-save, import edition.
             $this->synchronizer->applyQuietly($state->refresh());
         } catch (Throwable $e) {
-            $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+            $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
         }
 
         return new ImportResult($dryRun, $preview, $errors, [], $summary);

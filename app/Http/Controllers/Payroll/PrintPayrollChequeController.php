@@ -15,7 +15,7 @@ class PrintPayrollChequeController extends Controller
     {
         abort_unless($payrollCheque->company_id === $company->id, 404);
         abort_unless($company->supports(JurisdictionCapability::Payroll), 404);
-        abort_if(blank($payrollCheque->cheque_no), 404, 'Cheque # is required to print a cheque.');
+        abort_if(blank($payrollCheque->cheque_no), 404, __('Cheque # is required to print a cheque.'));
 
         $filename = 'payroll-cheque-'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $payrollCheque->cheque_no).'.pdf';
 

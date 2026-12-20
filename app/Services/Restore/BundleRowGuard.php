@@ -31,11 +31,7 @@ final class BundleRowGuard
     {
         foreach (array_keys($row) as $column) {
             if (! $this->hasColumn($table, (string) $column)) {
-                throw new BundleValidationException(sprintf(
-                    'The backup is damaged: table %s has no column "%s".',
-                    $table,
-                    mb_substr((string) $column, 0, 64),
-                ));
+                throw new BundleValidationException(__('The backup is damaged: table :table has no column ":column".', ['table' => $table, 'column' => mb_substr((string) $column, 0, 64)]));
             }
         }
     }
@@ -63,11 +59,7 @@ final class BundleRowGuard
             return (int) $value;
         }
 
-        throw new BundleValidationException(sprintf(
-            'The backup is damaged: %s.%s is not a whole number.',
-            $table,
-            $column,
-        ));
+        throw new BundleValidationException(__('The backup is damaged: :table.:column is not a whole number.', ['table' => $table, 'column' => $column]));
     }
 
     /**
@@ -88,10 +80,6 @@ final class BundleRowGuard
             return $value;
         }
 
-        throw new BundleValidationException(sprintf(
-            'The backup is damaged: %s.%s is not a record type.',
-            $table,
-            $column,
-        ));
+        throw new BundleValidationException(__('The backup is damaged: :table.:column is not a record type.', ['table' => $table, 'column' => $column]));
     }
 }

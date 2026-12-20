@@ -279,7 +279,7 @@ new #[Title('Reconciliation detail')] class extends Component {
             <flux:heading size="xl" level="1" class="mt-1">{{ __('Reconciliation') }} #{{ $rec->id }}</flux:heading>
             <flux:subheading>
                 {{ $rec->account?->code }} — {{ $rec->account?->displayName() }}
-                · {{ __('Statement') }} {{ $rec->statement_date->toFormattedDateString() }}
+                · {{ __('Statement') }} {{ $rec->statement_date->isoFormat('ll') }}
             </flux:subheading>
             @if ($foreignCurrency)
                 <flux:text class="mt-1 text-sm" data-test="account-currency-notice">{{ __('Amounts are in :currency, the currency of this account and its statements.', ['currency' => $foreignCurrency]) }}</flux:text>

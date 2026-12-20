@@ -128,7 +128,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
         $this->company = $company;
 
         if ($bill && $bill->exists) {
-            abort_if($bill->status === BillStatus::Void, 403, 'Voided bills cannot be edited.');
+            abort_if($bill->status === BillStatus::Void, 403, __('Voided bills cannot be edited.'));
             abort_if($bill->bill_type !== BillType::Vendor, 404);
 
             $this->bill = $bill->load('lines');
@@ -857,7 +857,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             <flux:select wire:model.live="terms_id" :label="__('Terms')">
                 <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                 @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                 @endforeach
             </flux:select>
 

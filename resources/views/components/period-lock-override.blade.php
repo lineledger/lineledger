@@ -13,8 +13,8 @@
             <flux:text class="mt-2" data-test="period-lock-override-message">{{ $message }}</flux:text>
             <flux:text class="mt-2">
                 {{ $block
-                    ? __('The books are closed through :date. Your access lets you override the lock for this one transaction by confirming it\'s you. The override is recorded in the audit log.', ['date' => $company->lock_date?->toFormattedDateString()])
-                    : __('The books are closed through :date. Continuing changes figures that may already have been reported. Your confirmation is recorded in the audit log.', ['date' => $company->lock_date?->toFormattedDateString()]) }}
+                    ? __('The books are closed through :date. Your access lets you override the lock for this one transaction by confirming it\'s you. The override is recorded in the audit log.', ['date' => $company->lock_date?->isoFormat('ll')])
+                    : __('The books are closed through :date. Continuing changes figures that may already have been reported. Your confirmation is recorded in the audit log.', ['date' => $company->lock_date?->isoFormat('ll')]) }}
             </flux:text>
         </div>
 

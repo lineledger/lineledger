@@ -12,7 +12,13 @@ enum EstimateStatus: string
 
     public function label(): string
     {
-        return ucfirst($this->value);
+        return match ($this) {
+            self::Pending => __('Pending'),
+            self::Accepted => __('Accepted'),
+            self::Rejected => __('Rejected'),
+            self::Converted => __('Converted'),
+            self::Expired => __('Expired'),
+        };
     }
 
     /**

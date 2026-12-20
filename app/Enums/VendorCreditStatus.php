@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 enum VendorCreditStatus: string
 {
     case Draft = 'draft';
@@ -10,7 +12,11 @@ enum VendorCreditStatus: string
 
     public function label(): string
     {
-        return ucfirst($this->value);
+        return match ($this) {
+            self::Draft => __('Draft'),
+            self::Posted => __('Posted'),
+            self::Void => StatusCopy::void(),
+        };
     }
 
     public function isOpen(): bool

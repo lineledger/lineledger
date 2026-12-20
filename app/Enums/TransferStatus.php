@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 enum TransferStatus: string
 {
     case Draft = 'draft';
@@ -10,6 +12,10 @@ enum TransferStatus: string
 
     public function label(): string
     {
-        return ucfirst($this->value);
+        return match ($this) {
+            self::Draft => __('Draft'),
+            self::Posted => __('Posted'),
+            self::Void => StatusCopy::void(),
+        };
     }
 }

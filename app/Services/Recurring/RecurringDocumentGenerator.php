@@ -121,7 +121,7 @@ class RecurringDocumentGenerator
             $company = Company::query()->findOrFail($doc->company_id);
 
             if (! $doc->is_active) {
-                throw new RuntimeException('This recurring schedule is paused or ended.');
+                throw new RuntimeException(__('This recurring schedule is paused or ended.'));
             }
 
             $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($doc));
@@ -347,14 +347,14 @@ class RecurringDocumentGenerator
         // matches the schedule's own tenant, so it never hides a live reference.
         $contact = Contact::query()->find($doc->contact_id);
         if ($contact === null) {
-            return 'The linked contact no longer exists.';
+            return __('The linked contact no longer exists.');
         }
 
         $accountIds = $doc->lines->pluck('account_id')->filter()->unique();
         $foundIds = Account::query()->whereIn('id', $accountIds)->pluck('id');
 
         if ($foundIds->count() !== $accountIds->count()) {
-            return 'A line account no longer exists.';
+            return __('A line account no longer exists.');
         }
 
         return null;

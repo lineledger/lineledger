@@ -93,7 +93,7 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
         $this->company = $company;
 
         if ($payment && $payment->exists) {
-            abort_if($payment->status === BillPaymentStatus::Void, 403, 'Voided payments cannot be edited.');
+            abort_if($payment->status === BillPaymentStatus::Void, 403, __('Voided payments cannot be edited.'));
 
             $this->payment = $payment->load('applications.bill');
             $this->contactRole = $payment->payment_type === BillType::Reimbursement ? 'employee' : 'vendor';

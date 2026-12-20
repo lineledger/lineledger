@@ -12,13 +12,13 @@ class ReconciliationLockedException extends RuntimeException implements ClientSa
     public static function for(string $accountName, CarbonInterface $statementDate): self
     {
         return new self(
-            "This transaction includes a line reconciled on the {$accountName} reconciliation through {$statementDate->toDateString()}. Undo that reconciliation to change or void it, or post a separate adjusting entry."
+            __('This transaction includes a line reconciled on the :account reconciliation through :date. Undo that reconciliation to change or void it, or post a separate adjusting entry.', ['account' => $accountName, 'date' => $statementDate->toDateString()])
         );
     }
 
     public function clientSafeMessage(): string
     {
-        return 'This transaction includes a reconciled bank line. Undo that reconciliation to change or void it, or post a separate adjusting entry.';
+        return __('This transaction includes a reconciled bank line. Undo that reconciliation to change or void it, or post a separate adjusting entry.');
     }
 
     public function problemType(): ProblemType

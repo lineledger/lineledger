@@ -36,7 +36,7 @@ final class RecognizeDeferredContribution
         ?string $memo = null,
     ): JournalEntry {
         if ($amountCents <= 0) {
-            throw new InvalidArgumentException('The amount to recognize must be greater than zero.');
+            throw new InvalidArgumentException(__('The amount to recognize must be greater than zero.'));
         }
 
         $liability = $this->resolveAccount($company, $liabilityAccountId, AccountType::Liability);
@@ -45,7 +45,7 @@ final class RecognizeDeferredContribution
         $deferredBalance = $this->calculator->balanceAsOf($liability, CarbonImmutable::parse($date));
 
         if ($amountCents > $deferredBalance) {
-            throw new InvalidArgumentException('Cannot recognize more than the deferred balance available.');
+            throw new InvalidArgumentException(__('Cannot recognize more than the deferred balance available.'));
         }
 
         $entry = $this->saveJournalEntry->handle([
@@ -71,7 +71,7 @@ final class RecognizeDeferredContribution
             ->first();
 
         if ($account === null || $account->type !== $type) {
-            throw new InvalidArgumentException("Account {$accountId} is not a valid {$type->value} account for this company.");
+            throw new InvalidArgumentException(__('Account :account is not a valid :type account for this company.', ['account' => $accountId, 'type' => $type->value]));
         }
 
         return $account;

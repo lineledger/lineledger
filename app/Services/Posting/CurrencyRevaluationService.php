@@ -50,7 +50,7 @@ class CurrencyRevaluationService
         $unrealizedId = $company->unrealized_gain_loss_account_id;
 
         if ($unrealizedId === null) {
-            throw new DomainException('Company has no Unrealized Gain/Loss account; enable a foreign currency first.');
+            throw new DomainException(__('Company has no Unrealized Gain/Loss account; enable a foreign currency first.'));
         }
 
         return DB::transaction(fn () => AuditMute::silence(function () use ($company, $asOf, $rateOverrides, $unrealizedId): ?CurrencyRevaluation {
@@ -60,7 +60,7 @@ class CurrencyRevaluationService
                 ->exists();
 
             if ($existing) {
-                throw new DomainException("A currency revaluation already exists for {$asOf->toDateString()}.");
+                throw new DomainException(__('A currency revaluation already exists for :date.', ['date' => $asOf->toDateString()]));
             }
 
             $accounts = Account::withoutGlobalScopes()

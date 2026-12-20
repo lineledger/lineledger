@@ -86,7 +86,7 @@ class ManagementReportBuilder
         }
 
         if ($reports === []) {
-            throw new RuntimeException('None of the reports in this package can be rendered as PDF.');
+            throw new RuntimeException(__('None of the reports in this package can be rendered as PDF.'));
         }
 
         $period = Locales::formatDate($start, 'M j, Y').' – '.Locales::formatDate($end, 'M j, Y');

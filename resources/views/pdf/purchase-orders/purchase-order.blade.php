@@ -108,7 +108,7 @@
             <th>{{ __('Expected') }}</th>
         </tr>
         <tr>
-            <td>{{ optional($purchaseOrder->terms)->name ?? '—' }}</td>
+            <td>{{ $purchaseOrder->terms ? \App\Support\Locales::name($purchaseOrder->terms->name) : '—' }}</td>
             <td>{{ \App\Support\Locales::formatDate($purchaseOrder->expected_date, $dateFormat) }}</td>
         </tr>
     </table>

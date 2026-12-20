@@ -51,7 +51,7 @@ final class UpdateJournalEntryHeader
         }
 
         if ($entry->isVoided()) {
-            throw new RuntimeException('A voided entry cannot be edited.');
+            throw new RuntimeException(__('A voided entry cannot be edited.'));
         }
 
         return DB::transaction(function () use ($entry, $data): JournalEntry {

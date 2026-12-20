@@ -12,6 +12,7 @@ use App\Models\Company;
 use App\Models\Invoice;
 use App\Models\JournalLine;
 use App\Scopes\CompanyScope;
+use App\Support\Deadlines\DeadlineDates;
 use App\Support\Reporting\SourceLinkResolver;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -182,7 +183,7 @@ final class CashflowForecaster
         if ($granularity === 'month') {
             for ($i = 0; $i < $count; $i++) {
                 $start = $i === 0 ? $today : $today->addMonthsNoOverflow($i)->startOfMonth();
-                $ranges[] = ['start' => $start, 'end' => $start->endOfMonth()->startOfDay(), 'label' => $start->format('M Y')];
+                $ranges[] = ['start' => $start, 'end' => $start->endOfMonth()->startOfDay(), 'label' => $start->isoFormat('MMM YYYY')];
             }
 
             return $ranges;
@@ -193,7 +194,7 @@ final class CashflowForecaster
             $ranges[] = [
                 'start' => $start,
                 'end' => $start->addDays(6),
-                'label' => __('Wk of :date', ['date' => $start->format('M j')]),
+                'label' => __('Wk of :date', ['date' => DeadlineDates::short($start)]),
             ];
         }
 
@@ -324,7 +325,7 @@ final class CashflowForecaster
                     'date' => $due->toDateString(),
                     'amount_cents' => $amount,
                     'label' => $label,
-                    'detail' => __('due :date, :days days overdue — not counted', ['date' => $due->isoFormat('MMM D'), 'days' => $daysOverdue]),
+                    'detail' => __('due :date, :days days overdue — not counted', ['date' => DeadlineDates::short($due), 'days' => $daysOverdue]),
                     'kind' => 'invoice',
                 ];
 
@@ -332,7 +333,7 @@ final class CashflowForecaster
             }
 
             $expected = $due->addDays($delayDays);
-            $parts = [__('due :date', ['date' => $due->isoFormat('MMM D')])];
+            $parts = [__('due :date', ['date' => DeadlineDates::short($due)])];
 
             if ($daysOverdue > 0) {
                 $parts[] = __(':days days overdue', ['days' => $daysOverdue]);
@@ -341,7 +342,7 @@ final class CashflowForecaster
             if ($expected->lessThan($today)) {
                 $parts[] = __('counted now');
             } elseif ($delayDays > 0) {
-                $parts[] = __('expected :date (customers typically pay :days days late)', ['date' => $expected->isoFormat('MMM D'), 'days' => $delayDays]);
+                $parts[] = __('expected :date (customers typically pay :days days late)', ['date' => DeadlineDates::short($expected), 'days' => $delayDays]);
             }
 
             $items[] = [
@@ -381,7 +382,7 @@ final class CashflowForecaster
             $due = $this->dueDate($bill->due_date, $bill->bill_date);
             $daysOverdue = $due->lessThan($today) ? (int) $due->diffInDays($today) : 0;
             $no = $bill->bill_no ?: ($bill->vendor_reference ?: '#'.$bill->id);
-            $parts = [__('due :date', ['date' => $due->isoFormat('MMM D')])];
+            $parts = [__('due :date', ['date' => DeadlineDates::short($due)])];
 
             if ($daysOverdue > 0) {
                 $parts[] = __(':days days overdue', ['days' => $daysOverdue]);
@@ -457,7 +458,7 @@ final class CashflowForecaster
                 'label' => (string) ($entry->memo ?: $entry->entry_no),
                 'detail' => __(':source dated :date', [
                     'source' => $this->sources->label($entry),
-                    'date' => $date->isoFormat('MMM D'),
+                    'date' => DeadlineDates::short($date),
                 ]),
                 'kind' => 'scheduled',
             ];

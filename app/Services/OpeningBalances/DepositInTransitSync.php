@@ -40,7 +40,7 @@ class DepositInTransitSync
         $obe = $this->openingBalanceAccounts->resolveOrFail((int) $state->company_id);
 
         if ((int) $data['amount_cents'] <= 0) {
-            throw new RuntimeException('Deposit amount must be greater than zero.');
+            throw new RuntimeException(__('Deposit amount must be greater than zero.'));
         }
 
         $deposit = DB::transaction(function () use ($state, $data, $bank, $obe): Deposit {
@@ -85,7 +85,7 @@ class DepositInTransitSync
 
             if (array_key_exists('amount_cents', $data) || array_key_exists('description', $data)) {
                 if (array_key_exists('amount_cents', $data) && (int) $data['amount_cents'] <= 0) {
-                    throw new RuntimeException('Deposit amount must be greater than zero.');
+                    throw new RuntimeException(__('Deposit amount must be greater than zero.'));
                 }
 
                 $lineUpdates = array_filter([
@@ -121,11 +121,11 @@ class DepositInTransitSync
     protected function guardOpening(Deposit $deposit): void
     {
         if (! $deposit->is_opening_balance) {
-            throw new RuntimeException('Not an opening-balance deposit — edit it from the deposits screen.');
+            throw new RuntimeException(__('Not an opening-balance deposit — edit it from the deposits screen.'));
         }
 
         if ($deposit->voided_at !== null) {
-            throw new RuntimeException('Deposit is already voided.');
+            throw new RuntimeException(__('Deposit is already voided.'));
         }
     }
 
@@ -137,11 +137,11 @@ class DepositInTransitSync
             ->find($accountId);
 
         if (! $account) {
-            throw new RuntimeException('Choose a bank account.');
+            throw new RuntimeException(__('Choose a bank account.'));
         }
 
         if ($account->currency_code !== null && ! $state->company->isHomeCurrency($account->currency_code)) {
-            throw new RuntimeException('Foreign-currency bank accounts are not supported here yet — record that opening balance with a journal entry at the correct exchange rate.');
+            throw new RuntimeException(__('Foreign-currency bank accounts are not supported here yet — record that opening balance with a journal entry at the correct exchange rate.'));
         }
 
         return $account;

@@ -77,7 +77,7 @@ class CreditMemoPoster
             $memo->recalculateTotals();
 
             if ($memo->lines->isEmpty() || $memo->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Credit memo has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal(__('Credit memo has no lines or zero total; cannot post.'));
             }
 
             $entry = JournalEntry::create([
@@ -135,11 +135,11 @@ class CreditMemoPoster
             $memo->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'company', 'journalEntry.lines', 'contact');
 
             if (! $memo->journal_entry_id) {
-                throw new RuntimeException('Credit memo has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Credit memo has not been posted yet — call post() instead.'));
             }
 
             if ($memo->status === CreditMemoStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided credit memo.');
+                throw new RuntimeException(__('Cannot repost a voided credit memo.'));
             }
 
             $entry = $memo->journalEntry;
@@ -167,7 +167,7 @@ class CreditMemoPoster
             $memo->recalculateTotals();
 
             if ($memo->lines->isEmpty() || $memo->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Credit memo has no lines or zero total; cannot repost.');
+                throw PostingValidationException::zeroTotal(__('Credit memo has no lines or zero total; cannot repost.'));
             }
 
             $this->ensureTotalCoversRefunds($memo);
@@ -255,11 +255,11 @@ class CreditMemoPoster
             $memo->loadMissing('journalEntry');
 
             if (! $memo->journal_entry_id) {
-                throw new RuntimeException('Credit memo is not posted.');
+                throw new RuntimeException(__('Credit memo is not posted.'));
             }
 
             if ($memo->status === CreditMemoStatus::Void) {
-                throw new RuntimeException('Credit memo is already voided.');
+                throw new RuntimeException(__('Credit memo is already voided.'));
             }
 
             // A refund pays out the credit this memo created. Voiding the memo

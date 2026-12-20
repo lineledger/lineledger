@@ -16,8 +16,8 @@ enum GiftType: string
     public function label(): string
     {
         return match ($this) {
-            self::Cash => 'Cash',
-            self::InKind => 'Gift in kind',
+            self::Cash => __('Cash'),
+            self::InKind => __('Gift in kind'),
         };
     }
 }

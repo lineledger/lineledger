@@ -36,14 +36,14 @@ class NewDeviceLoginNotification extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject('New sign-in to your LineLedger account')
-            ->greeting('New device sign-in')
-            ->line('Your account was just signed in to from a device we have not seen before.')
-            ->line('Device: '.UserAgentSummary::label($this->userAgent))
-            ->line('IP address: '.($this->ipAddress ?? 'unknown'))
-            ->line('Time: '.$this->at->toDayDateTimeString().' UTC')
-            ->line('If this was you, no action is needed.')
-            ->line('If it was not, change your password now and review your account security.')
-            ->action('Review security settings', CanonicalUrl::route('security.edit'));
+            ->subject(__('New sign-in to your LineLedger account'))
+            ->greeting(__('New device sign-in'))
+            ->line(__('Your account was just signed in to from a device we have not seen before.'))
+            ->line(__('Device: :device', ['device' => UserAgentSummary::label($this->userAgent)]))
+            ->line(__('IP address: :ip', ['ip' => $this->ipAddress ?? __('unknown')]))
+            ->line(__('Time: :time UTC', ['time' => $this->at->locale(app()->getLocale())->isoFormat('llll')]))
+            ->line(__('If this was you, no action is needed.'))
+            ->line(__('If it was not, change your password now and review your account security.'))
+            ->action(__('Review security settings'), CanonicalUrl::route('security.edit'));
     }
 }

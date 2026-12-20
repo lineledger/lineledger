@@ -20,14 +20,14 @@ class CsvParser
         $handle = @fopen($path, 'r');
 
         if ($handle === false) {
-            throw new RuntimeException("Cannot open CSV file at: {$path}");
+            throw new RuntimeException(__('Cannot open CSV file at: :path', ['path' => $path]));
         }
 
         try {
             $headerRow = fgetcsv($handle, escape: '');
 
             if ($headerRow === false) {
-                throw new RuntimeException('CSV file is empty.');
+                throw new RuntimeException(__('CSV file is empty.'));
             }
 
             // Excel's "CSV UTF-8" starts the file with a byte-order mark, which
@@ -45,7 +45,7 @@ class CsvParser
             );
 
             if ($missing !== []) {
-                throw new RuntimeException('CSV is missing required column(s): '.implode(', ', $missing));
+                throw new RuntimeException(__('CSV is missing required column(s): :columns', ['columns' => implode(', ', $missing)]));
             }
 
             $allExpected = array_unique(array_merge(

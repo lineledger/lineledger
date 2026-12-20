@@ -44,7 +44,7 @@ class CalculatePayRun
         // Numbers nothing, and can take a while for a long list of employees.
         return OrganizationTurn::aside(fn (): PayRun => DB::transaction(function () use ($payRun): PayRun {
             if (! $payRun->status->isEditable()) {
-                throw new RuntimeException('Only draft pay runs can be calculated.');
+                throw new RuntimeException(__('Only draft pay runs can be calculated.'));
             }
 
             $payRun->loadMissing('company', 'schedule', 'lines.profile.recurringItems', 'lines.profile.timeOffPolicies.policy', 'lines.manualEarnings');
@@ -52,7 +52,7 @@ class CalculatePayRun
             $periods = $payRun->schedule?->periods_per_year;
 
             if (! $periods) {
-                throw new RuntimeException('A pay run needs a pay schedule before it can be calculated.');
+                throw new RuntimeException(__('A pay run needs a pay schedule before it can be calculated.'));
             }
 
             $payDate = CarbonImmutable::parse($payRun->pay_date);
@@ -158,7 +158,7 @@ class CalculatePayRun
             // multiplier is derived here, never trusted from the stored row.
             if ($manual->code === TimeEntryPayCodeCatalogue::OVERTIME_BANKED) {
                 if (! BankedOvertimeRules::canBank($profile)) {
-                    throw new RuntimeException("Banked overtime is not enabled for {$line->contact->display_name} (profile toggle, permitted province, and written-agreement date required).");
+                    throw new RuntimeException(__('Banked overtime is not enabled for :name (profile toggle, permitted province, and written-agreement date required).', ['name' => $line->contact->display_name]));
                 }
 
                 $bankedHours += round($hours * BankedOvertimeRules::multiplierBpFor($profile) / 10000, 2);

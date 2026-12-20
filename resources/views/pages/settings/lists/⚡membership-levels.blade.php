@@ -201,7 +201,7 @@ new #[Title('Membership levels')] class extends Component {
                 <flux:select wire:model="f_default_terms_id" :label="__('Default terms')">
                     <flux:select.option value="">{{ __('None') }}</flux:select.option>
                     @foreach ($this->paymentTerms as $term)
-                        <flux:select.option value="{{ $term->id }}">{{ $term->name }}</flux:select.option>
+                        <flux:select.option value="{{ $term->id }}">{{ \App\Support\Locales::name($term->name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
                 <flux:field>

@@ -113,7 +113,7 @@
                         <tr wire:key="ledger-line-{{ $line['journal_line_id'] }}">
                             <td class="py-1 pr-4 whitespace-nowrap">{{ $line['entry_date']->toDateString() }}</td>
                             <td class="py-1 pr-4 font-mono">{{ $line['entry_no'] }}</td>
-                            <td class="py-1 pr-4">{{ $line['doc_label'] }}</td>
+                            <td class="py-1 pr-4">{{ \App\Support\Translation\RecordCopy::taxDocument($line['doc_label']) }}</td>
                             <td class="py-1 pr-4"><x-tax-return.bucket-badge :bucket="$line['bucket']" /></td>
                             <td class="py-1 text-right font-mono">{{ number_format($line['balance_effect_cents'] / 100, 2) }}</td>
                         </tr>

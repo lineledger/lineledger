@@ -88,7 +88,7 @@ new #[Title('Management Reports')] class extends Component {
             // The membership list is only meaningful — and only renders (it 403s
             // otherwise) — for companies that track membership.
             ->reject(fn (array $entry, string $key): bool => $key === 'reports.membership-roster' && ! $tracksMembership)
-            ->map(fn (array $entry): string => $entry['label'])
+            ->map(fn (array $entry): string => __($entry['label']))
             ->all();
     }
 
@@ -117,7 +117,7 @@ new #[Title('Management Reports')] class extends Component {
     public function periodLabel(ReportPackage $package): string
     {
         $preset = ReportDatePresets::packagePreset($package->period_preset);
-        $label = ReportDatePresets::options()[$preset] ?? $preset;
+        $label = __(ReportDatePresets::options()[$preset] ?? $preset);
         $basis = ComparisonPeriod::label((string) $package->comparison_basis);
 
         return $basis === '' ? $label : $label.' · '.__('vs :basis', ['basis' => __($basis)]);
@@ -278,7 +278,7 @@ new #[Title('Management Reports')] class extends Component {
         // lost (removed section, Payroll access withdrawn).
         $refused = $package->items
             ->reject(fn ($item): bool => array_key_exists($item->report_key, $this->reportOptions))
-            ->map(fn ($item): string => RenderableReports::get($item->report_key)['label'] ?? $item->report_key);
+            ->map(fn ($item): string => __(RenderableReports::get($item->report_key)['label'] ?? $item->report_key));
 
         if ($refused->isNotEmpty()) {
             Flux::toast(variant: 'danger', text: __('This package includes reports you can no longer open: :reports. Edit the package to remove them.', ['reports' => $refused->implode(', ')]));
@@ -382,7 +382,7 @@ new #[Title('Management Reports')] class extends Component {
                 <flux:input wire:model="name" :label="__('Package name')" required data-test="package-name" />
                 <flux:select wire:model="periodPreset" :label="__('Period')" data-test="package-period">
                     @foreach ($this->presetOptions as $value => $label)
-                        <flux:select.option :value="$value">{{ $label }}</flux:select.option>
+                        <flux:select.option :value="$value">{{ __($label) }}</flux:select.option>
                     @endforeach
                 </flux:select>
             </div>

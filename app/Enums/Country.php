@@ -26,9 +26,9 @@ enum Country: string
     public function label(): string
     {
         return match ($this) {
-            self::Canada => 'Canada',
-            self::UnitedStates => 'United States',
-            self::UnitedKingdom => 'United Kingdom',
+            self::Canada => __('Canada'),
+            self::UnitedStates => __('United States'),
+            self::UnitedKingdom => __('United Kingdom'),
         };
     }
 
@@ -482,12 +482,10 @@ enum Country: string
      */
     public function cheque(string $form = 'singular'): string
     {
-        $singular = match ($this) {
-            self::Canada, self::UnitedKingdom => 'Cheque',
-            self::UnitedStates => 'Check',
+        return match ($this) {
+            self::Canada, self::UnitedKingdom => $form === 'plural' ? __('Cheques') : __('Cheque'),
+            self::UnitedStates => $form === 'plural' ? __('Checks') : __('Check'),
         };
-
-        return $form === 'plural' ? $singular.'s' : $singular;
     }
 
     /**
@@ -501,29 +499,25 @@ enum Country: string
      *   - "section"     e.g. "Cheques and Payments"
      *   - "checkbook"   e.g. "Chequebook view" / "Checkbook view"
      *   - "method"      e.g. "Cheque method" / "Check method"
+     *   - "amount"      e.g. "Cheque amount" / "Check amount"
      */
     public function chequeLabel(string $key): string
     {
-        $singular = $this->cheque('singular');
-        $plural = $this->cheque('plural');
-        $lower = mb_strtolower($singular);
+        $us = $this === self::UnitedStates;
 
         return match ($key) {
-            'number' => $singular.' #',
-            'edit' => 'Edit '.$lower,
-            'write' => 'Write '.$lower,
-            'post' => 'Post '.$lower,
-            'print' => 'Print '.$lower,
-            'ref' => $singular.' # or txn ref',
-            'section' => $plural.' and Payments',
-            'checkbook' => match ($this) {
-                self::Canada, self::UnitedKingdom => 'Chequebook view',
-                self::UnitedStates => 'Checkbook view',
-            },
-            'method' => $singular.' method',
-            'plural' => $plural,
-            'singular' => $singular,
-            default => $singular,
+            'number' => $us ? __('Check #') : __('Cheque #'),
+            'edit' => $us ? __('Edit check') : __('Edit cheque'),
+            'write' => $us ? __('Write check') : __('Write cheque'),
+            'post' => $us ? __('Post check') : __('Post cheque'),
+            'print' => $us ? __('Print check') : __('Print cheque'),
+            'ref' => $us ? __('Check # or txn ref') : __('Cheque # or txn ref'),
+            'section' => $us ? __('Checks and Payments') : __('Cheques and Payments'),
+            'checkbook' => $us ? __('Checkbook view') : __('Chequebook view'),
+            'method' => $us ? __('Check method') : __('Cheque method'),
+            'amount' => $us ? __('Check amount') : __('Cheque amount'),
+            'plural' => $this->cheque('plural'),
+            default => $this->cheque(),
         };
     }
 

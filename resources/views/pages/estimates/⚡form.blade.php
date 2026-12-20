@@ -135,7 +135,7 @@ new #[Title('Estimate')] class extends NumberedDocumentForm
         $this->loadFieldVisibility();
 
         if ($estimate && $estimate->exists) {
-            abort_if($estimate->status === EstimateStatus::Converted, 403, 'Converted estimates cannot be edited.');
+            abort_if($estimate->status === EstimateStatus::Converted, 403, __('Converted estimates cannot be edited.'));
 
             $this->estimate = $estimate->load('lines');
             $this->contact_id = $estimate->contact_id;
@@ -731,7 +731,7 @@ new #[Title('Estimate')] class extends NumberedDocumentForm
                 <flux:select wire:model="terms_id" :label="__('Terms')">
                     <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                     @foreach ($this->termsOptions as $t)
-                        <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                        <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
             @endif

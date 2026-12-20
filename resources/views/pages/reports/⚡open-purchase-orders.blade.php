@@ -75,7 +75,7 @@ new #[Title('Open Purchase Orders')] class extends Component {
                         <td class="px-4 py-2">{{ $po->contact?->display_name }}</td>
                         <td class="px-4 py-2">{{ $po->po_date?->toDateString() }}</td>
                         <td class="px-4 py-2">{{ $po->expected_date?->toDateString() }}</td>
-                        <td class="px-4 py-2"><flux:badge size="sm" color="amber">{{ ucfirst($po->status->value) }}</flux:badge></td>
+                        <td class="px-4 py-2"><flux:badge size="sm" color="amber">{{ $po->status->label() }}</flux:badge></td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($po->total_cents / 100, 2) }}</td>
                     </tr>
                 @empty

@@ -76,7 +76,7 @@ new #[Title('Tax payment')] class extends Component {
                 @switch($payment->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\TaxReturnPaymentStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($payment->journal_entry_id)
@@ -112,7 +112,7 @@ new #[Title('Tax payment')] class extends Component {
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div class="rounded-lg border border-border p-4">
             <div class="text-xs uppercase text-muted-foreground">{{ __('Bank account') }}</div>
-            <div class="mt-1">{{ optional($payment->bankAccount)->code }} — {{ optional($payment->bankAccount)->name }}</div>
+            <div class="mt-1">{{ optional($payment->bankAccount)->code }} — {{ optional($payment->bankAccount)->displayName() }}</div>
             @if ($payment->paymentMethod)
                 <div class="mt-1 text-sm text-muted-foreground">{{ __('Method') }}: {{ $payment->paymentMethod->displayName() }}</div>
             @endif

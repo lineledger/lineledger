@@ -44,7 +44,7 @@ class StreamingGeneralLedgerReader
         return match ($format) {
             self::FORMAT_CSV => $this->readCsv($path),
             self::FORMAT_IIF => $this->readIif($path),
-            default => throw new RuntimeException("Unsupported source format '{$format}'."),
+            default => throw new RuntimeException(__('Unsupported source format \':format\'.', ['format' => $format])),
         };
     }
 
@@ -122,7 +122,7 @@ class StreamingGeneralLedgerReader
             }
 
             if ($cols === []) {
-                throw new RuntimeException('Could not find a column header row. Export the QuickBooks "Journal" report to CSV — it has Account and Debit/Credit columns. (The General Ledger report is organised by account and cannot be imported directly.)');
+                throw new RuntimeException(__('Could not find a column header row. Export the QuickBooks "Journal" report to CSV — it has Account and Debit/Credit columns. (The General Ledger report is organised by account and cannot be imported directly.)'));
             }
 
             $hasDebitCredit = isset($cols['debit']) && isset($cols['credit']);
@@ -222,7 +222,7 @@ class StreamingGeneralLedgerReader
                         break;
                     case 'TRNS':
                         if ($trnsCols === null) {
-                            throw new RuntimeException('IIF file has a TRNS row before its !TRNS header.');
+                            throw new RuntimeException(__('IIF file has a TRNS row before its !TRNS header.'));
                         }
                         $current = [
                             'key' => $this->cell($cells, $trnsCols, 'TRNSID') ?? '',
@@ -434,7 +434,7 @@ class StreamingGeneralLedgerReader
         $handle = @fopen($path, 'r');
 
         if ($handle === false) {
-            throw new RuntimeException("Cannot open file at: {$path}");
+            throw new RuntimeException(__('Cannot open file at: :path', ['path' => $path]));
         }
 
         return $handle;

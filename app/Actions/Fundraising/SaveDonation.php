@@ -37,7 +37,7 @@ final class SaveDonation
     public function handle(array $data, ?Donation $donation = null): Donation
     {
         if ($donation && $donation->exists && ! $donation->isDraft()) {
-            throw new InvalidArgumentException('Only draft donations can be edited.');
+            throw new InvalidArgumentException(__('Only draft donations can be edited.'));
         }
 
         $company = app('current_company');

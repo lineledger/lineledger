@@ -170,7 +170,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
         $this->loadFieldVisibility();
 
         if ($invoice && $invoice->exists) {
-            abort_if($invoice->status === InvoiceStatus::Void, 403, 'Voided invoices cannot be edited.');
+            abort_if($invoice->status === InvoiceStatus::Void, 403, __('Voided invoices cannot be edited.'));
 
             $this->invoice = $invoice->load('lines');
             $this->contact_id = $invoice->contact_id;
@@ -1261,7 +1261,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                 <flux:select wire:model.live="terms_id" :label="__('Terms')">
                     <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                     @foreach ($this->termsOptions as $t)
-                        <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                        <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
             @endif

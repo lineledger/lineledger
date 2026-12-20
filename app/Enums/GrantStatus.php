@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 /**
  * Lifecycle of a grant. Draft books no GL; posting the award writes the cash-in /
  * deferral entry; the grant is Active while revenue is being recognized and
@@ -17,10 +19,10 @@ enum GrantStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Draft => 'Draft',
-            self::Active => 'Active',
-            self::Completed => 'Completed',
-            self::Void => 'Void',
+            self::Draft => __('Draft'),
+            self::Active => __('Active'),
+            self::Completed => __('Completed'),
+            self::Void => StatusCopy::void(feminine: true),
         };
     }
 

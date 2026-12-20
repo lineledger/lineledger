@@ -110,7 +110,7 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
         $this->company = $company;
 
         if ($receipt && $receipt->exists) {
-            abort_if($receipt->status === SalesReceiptStatus::Void, 403, 'Voided sales receipts cannot be edited.');
+            abort_if($receipt->status === SalesReceiptStatus::Void, 403, __('Voided sales receipts cannot be edited.'));
 
             $this->receipt = $receipt->load('lines');
             $this->contact_id = $receipt->contact_id;

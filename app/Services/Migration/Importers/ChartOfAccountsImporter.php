@@ -166,13 +166,13 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
 
                 // A QuickBooks account may have no number; it gets a code below.
                 if (($code === null && $pathKey === null) || ! $name || ! $subtype) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'code, name and subtype are required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('code, name and subtype are required.')];
 
                     continue;
                 }
 
                 if (! in_array($subtype, $validSubtypes, true)) {
-                    $errors[] = ['row' => $rowNum, 'message' => "Unknown subtype '{$subtype}'. Valid values: ".implode(', ', $validSubtypes)];
+                    $errors[] = ['row' => $rowNum, 'message' => __('Unknown subtype \':subtype\'. Valid values: :values', ['subtype' => $subtype, 'values' => implode(', ', $validSubtypes)])];
 
                     continue;
                 }
@@ -208,7 +208,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
                 }
 
                 if (isset($seenInFile[$code])) {
-                    $errors[] = ['row' => $rowNum, 'message' => "Duplicate code '{$code}' — already used on row {$seenInFile[$code]}. Account codes must be unique."];
+                    $errors[] = ['row' => $rowNum, 'message' => __('Duplicate code \':code\' — already used on row :row. Account codes must be unique.', ['code' => $code, 'row' => $seenInFile[$code]])];
 
                     continue;
                 }
@@ -283,7 +283,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 
@@ -361,7 +361,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
         $handle = @fopen($csvPath, 'r');
 
         if ($handle === false) {
-            throw new \RuntimeException("Cannot open CSV file at: {$csvPath}");
+            throw new \RuntimeException(__('Cannot open CSV file at: :path', ['path' => $csvPath]));
         }
 
         try {
@@ -385,7 +385,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
             }
 
             if ($cols === null) {
-                throw new \RuntimeException('Could not find a header row. Use the template columns (code, name, subtype) or a QuickBooks "Account Listing" export (Account, Type, Accnt. #).');
+                throw new \RuntimeException(__('Could not find a header row. Use the template columns (code, name, subtype) or a QuickBooks "Account Listing" export (Account, Type, Accnt. #).'));
             }
 
             $rows = [];

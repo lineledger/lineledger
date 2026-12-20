@@ -52,7 +52,7 @@ class StatementImportProcessor
         $attachment = $import->attachment()->first();
 
         if ($attachment === null || ! $attachment->hasOwnFile()) {
-            throw new RuntimeException("Statement import #{$import->id} has no uploaded file.");
+            throw new RuntimeException(__('Statement import #:id has no uploaded file.', ['id' => $import->id]));
         }
 
         // The parsers take a filesystem path — `pdftotext` is a separate process

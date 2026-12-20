@@ -234,7 +234,7 @@ new #[Title('Dashboard')] class extends Component {
             }
 
             $rows[] = [
-                'label' => $monthStart->format('M'),
+                'label' => $monthStart->isoFormat('MMM'),
                 'inflow' => $inflow,
                 'outflow' => $outflow,
             ];
@@ -342,7 +342,7 @@ new #[Title('Dashboard')] class extends Component {
             ->with('contact')
             ->latest('invoice_date')->limit($limit)->get()
             ->map(fn (Invoice $i) => [
-                'label' => trim('Invoice '.$i->invoice_no.' — '.($i->contact?->display_name ?? __('Customer'))),
+                'label' => trim(__('Invoice').' '.$i->invoice_no.' — '.($i->contact?->display_name ?? __('Customer'))),
                 'date' => CarbonImmutable::parse($i->invoice_date),
                 'cents' => (int) $i->total_cents,
                 'direction' => 'in',
@@ -356,7 +356,7 @@ new #[Title('Dashboard')] class extends Component {
             ->with('contact')
             ->latest('bill_date')->limit($limit)->get()
             ->map(fn (Bill $b) => [
-                'label' => trim('Bill '.$b->bill_no.' — '.($b->contact?->display_name ?? __('Vendor'))),
+                'label' => trim(__('Bill').' '.$b->bill_no.' — '.($b->contact?->display_name ?? __('Vendor'))),
                 'date' => CarbonImmutable::parse($b->bill_date),
                 'cents' => (int) $b->total_cents,
                 'direction' => 'out',
@@ -370,7 +370,7 @@ new #[Title('Dashboard')] class extends Component {
             ->with('payee')
             ->latest('cheque_date')->limit($limit)->get()
             ->map(fn (Cheque $c) => [
-                'label' => trim('Cheque '.$c->cheque_no.' — '.($c->payee?->display_name ?? $c->payee_name ?? '')),
+                'label' => trim(__('Cheque').' '.$c->cheque_no.' — '.($c->payee?->display_name ?? $c->payee_name ?? '')),
                 'date' => CarbonImmutable::parse($c->cheque_date),
                 'cents' => (int) $c->amount_cents,
                 'direction' => 'out',
@@ -382,7 +382,7 @@ new #[Title('Dashboard')] class extends Component {
             ->with('contact')
             ->latest('payment_date')->limit($limit)->get()
             ->map(fn (BillPayment $p) => [
-                'label' => trim('Payment '.$p->payment_no.' — '.($p->contact?->display_name ?? __('Vendor'))),
+                'label' => trim(__('Payment').' '.$p->payment_no.' — '.($p->contact?->display_name ?? __('Vendor'))),
                 'date' => CarbonImmutable::parse($p->payment_date),
                 'cents' => (int) $p->amount_cents,
                 'direction' => 'out',
@@ -394,7 +394,7 @@ new #[Title('Dashboard')] class extends Component {
             ->with('contact')
             ->latest('receipt_date')->limit($limit)->get()
             ->map(fn (CustomerReceipt $r) => [
-                'label' => trim('Receipt '.$r->receipt_no.' — '.($r->contact?->display_name ?? __('Customer'))),
+                'label' => trim(__('Receipt').' '.$r->receipt_no.' — '.($r->contact?->display_name ?? __('Customer'))),
                 'date' => CarbonImmutable::parse($r->receipt_date),
                 'cents' => (int) $r->amount_cents,
                 'direction' => 'in',
@@ -405,7 +405,7 @@ new #[Title('Dashboard')] class extends Component {
             ->where('status', DepositStatus::Posted->value)
             ->latest('deposit_date')->limit($limit)->get()
             ->map(fn (Deposit $d) => [
-                'label' => trim('Deposit '.$d->deposit_no.($d->memo ? ' — '.$d->memo : '')),
+                'label' => trim(__('Deposit').' '.$d->deposit_no.($d->memo ? ' — '.$d->memo : '')),
                 'date' => CarbonImmutable::parse($d->deposit_date),
                 'cents' => (int) $d->amount_cents,
                 'direction' => 'in',
@@ -436,10 +436,13 @@ new #[Title('Dashboard')] class extends Component {
 
     /**
      * Whole-unit string in the home currency, e.g. "$248,910" or "£248,910".
+     * A negative amount puts the minus sign first: "-$252".
      */
     public function formatWhole(int $cents): string
     {
-        return $this->company->currencySymbol().number_format(round($cents / 100));
+        $units = round($cents / 100);
+
+        return ($units < 0 ? '-' : '').$this->company->currencySymbol().number_format(abs($units));
     }
 
     private function pctChange(int $old, int $new): ?float
@@ -616,8 +619,8 @@ new #[Title('Dashboard')] class extends Component {
                             class="shrink-0 {{ $txn['direction'] === 'in' ? 'text-emerald-600 dark:text-emerald-500' : 'text-muted-foreground' }}"
                         />
                         <span class="flex-1 truncate">{{ $txn['label'] }}</span>
-                        <span class="shrink-0 text-muted-foreground">{{ $txn['date']->format('M j') }}</span>
-                        <span class="w-24 shrink-0 text-right tabular-nums">{{ $txn['direction'] === 'out' ? '−' : '' }}{{ $this->formatWhole($txn['cents']) }}</span>
+                        <span class="shrink-0 text-muted-foreground">{{ \App\Support\Deadlines\DeadlineDates::short($txn['date']) }}</span>
+                        <span class="w-24 shrink-0 text-right tabular-nums">{{ $this->formatWhole($txn['direction'] === 'out' ? -$txn['cents'] : $txn['cents']) }}</span>
                     </a>
                 @endforeach
             </div>

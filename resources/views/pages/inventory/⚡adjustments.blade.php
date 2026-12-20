@@ -264,7 +264,7 @@ new #[Title('Stock adjustments')] class extends Component
                     <tr>
                         <td class="px-4 py-2 font-mono">{{ $adj->adjustment_no }}</td>
                         <td class="px-4 py-2">{{ $adj->adjustment_date->format('Y-m-d') }}</td>
-                        <td class="px-4 py-2">{{ $adj->reason->label() }}</td>
+                        <td class="px-4 py-2">{{ __($adj->reason->label()) }}</td>
                         <td class="px-4 py-2 text-right">{{ $adj->lines()->count() }}</td>
                         <td class="px-4 py-2">
                             @if ($adj->voided_at)
@@ -305,7 +305,7 @@ new #[Title('Stock adjustments')] class extends Component
             <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <flux:select wire:model="f_reason" :label="__('Reason')" required>
                     @foreach (StockAdjustmentReason::cases() as $r)
-                        <flux:select.option :value="$r->value">{{ $r->label() }}</flux:select.option>
+                        <flux:select.option :value="$r->value">{{ __($r->label()) }}</flux:select.option>
                     @endforeach
                 </flux:select>
                 <flux:input type="date" wire:model="f_date" :label="__('Date')" required />

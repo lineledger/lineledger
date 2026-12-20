@@ -80,7 +80,7 @@ class InvoicePoster
             $invoice->recalculateTotals();
 
             if ($invoice->lines->isEmpty() || $invoice->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Invoice has no lines or zero total; cannot post.');
+                throw PostingValidationException::zeroTotal(__('Invoice has no lines or zero total; cannot post.'));
             }
 
             $this->preflightStockCheck($invoice);
@@ -161,11 +161,11 @@ class InvoicePoster
             $invoice->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'lines.item', 'company', 'journalEntry.lines', 'contact');
 
             if (! $invoice->journal_entry_id) {
-                throw new RuntimeException('Invoice has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Invoice has not been posted yet — call post() instead.'));
             }
 
             if ($invoice->status === InvoiceStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided invoice.');
+                throw new RuntimeException(__('Cannot repost a voided invoice.'));
             }
 
             $entry = $invoice->journalEntry;
@@ -193,7 +193,7 @@ class InvoicePoster
             $invoice->recalculateTotals();
 
             if ($invoice->lines->isEmpty() || $invoice->total_cents <= 0) {
-                throw PostingValidationException::zeroTotal('Invoice has no lines or zero total; cannot repost.');
+                throw PostingValidationException::zeroTotal(__('Invoice has no lines or zero total; cannot repost.'));
             }
 
             $this->receipts->ensureTotalCoversApplications($invoice);
@@ -280,11 +280,11 @@ class InvoicePoster
             $invoice->loadMissing('journalEntry', 'company');
 
             if (! $invoice->journal_entry_id) {
-                throw new RuntimeException('Invoice is not posted.');
+                throw new RuntimeException(__('Invoice is not posted.'));
             }
 
             if ($invoice->status === InvoiceStatus::Void) {
-                throw new RuntimeException('Invoice is already voided.');
+                throw new RuntimeException(__('Invoice is already voided.'));
             }
 
             // The payments taken on the invoice itself go with it (unless one is
@@ -293,7 +293,7 @@ class InvoicePoster
             $invoice->refresh();
 
             if ($invoice->amount_paid_cents > 0) {
-                throw new RuntimeException('Cannot void an invoice with applied payments. Unapply receipts first.');
+                throw new RuntimeException(__('Cannot void an invoice with applied payments. Unapply receipts first.'));
             }
 
             $this->reverseStockMovementsForInvoice($invoice, $invoice->journalEntry);
@@ -636,7 +636,7 @@ class InvoicePoster
             $invAccountId = (int) ($item->inventory_asset_account_id ?? $invoice->company->default_inventory_asset_account_id ?? 0);
 
             if (! $cogsAccountId || ! $invAccountId) {
-                throw new RuntimeException("Item '{$item->name}' is tracked but missing COGS or Inventory account configuration.");
+                throw new RuntimeException(__('Item \':name\' is tracked but missing COGS or Inventory account configuration.', ['name' => $item->name]));
             }
 
             $ctx = MovementContext::for(

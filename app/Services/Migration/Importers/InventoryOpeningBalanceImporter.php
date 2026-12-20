@@ -73,13 +73,13 @@ class InventoryOpeningBalanceImporter implements Importer
             $unitCostCents = CsvParser::parseCents($row['unit_cost']);
 
             if (! $sku || $unitCostCents === null) {
-                $errors[] = ['row' => $rowNum, 'message' => 'sku, qty_on_hand and unit_cost are required.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('sku, qty_on_hand and unit_cost are required.')];
 
                 continue;
             }
 
             if ($qty <= 0) {
-                $errors[] = ['row' => $rowNum, 'message' => 'qty_on_hand must be greater than zero.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('qty_on_hand must be greater than zero.')];
 
                 continue;
             }
@@ -87,13 +87,13 @@ class InventoryOpeningBalanceImporter implements Importer
             $item = $itemsBySku->get($sku);
 
             if (! $item) {
-                $errors[] = ['row' => $rowNum, 'message' => "Item SKU '{$sku}' not found. Import items before inventory opening balances."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Item SKU \':sku\' not found. Import items before inventory opening balances.', ['sku' => $sku])];
 
                 continue;
             }
 
             if (! $item->track_inventory) {
-                $errors[] = ['row' => $rowNum, 'message' => "Item '{$item->name}' (SKU {$sku}) does not track inventory."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Item \':name\' (SKU :sku) does not track inventory.', ['name' => $item->name, 'sku' => $sku])];
 
                 continue;
             }
@@ -149,7 +149,7 @@ class InventoryOpeningBalanceImporter implements Importer
                 $createdIds[] = $adjustment->id;
             });
         } catch (Throwable $e) {
-            $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+            $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
         }
 
         return new ImportResult(

@@ -18,10 +18,10 @@ enum MembershipStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Active => 'Active',
-            self::Lapsed => 'Lapsed',
-            self::Expired => 'Expired',
-            self::Cancelled => 'Cancelled',
+            self::Active => __('Active'),
+            self::Lapsed => __('Lapsed'),
+            self::Expired => __('Expired'),
+            self::Cancelled => __('Cancelled'),
         };
     }
 

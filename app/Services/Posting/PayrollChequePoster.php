@@ -46,7 +46,7 @@ class PayrollChequePoster
             }
 
             if ($cheque->amount_cents <= 0) {
-                throw new RuntimeException('Cannot post a cheque with a non-positive amount.');
+                throw new RuntimeException(__('Cannot post a cheque with a non-positive amount.'));
             }
 
             $chequeDate = CarbonImmutable::parse($cheque->cheque_date);
@@ -121,11 +121,11 @@ class PayrollChequePoster
             $cheque->loadMissing('journalEntry', 'payRun');
 
             if (! $cheque->journal_entry_id) {
-                throw new RuntimeException('Cheque is not posted.');
+                throw new RuntimeException(__('Cheque is not posted.'));
             }
 
             if ($cheque->status === PayrollChequeStatus::Void) {
-                throw new RuntimeException('Cheque is already voided.');
+                throw new RuntimeException(__('Cheque is already voided.'));
             }
 
             $this->journalPoster->void($cheque->journalEntry, $voidDate, "Void of payroll cheque {$cheque->cheque_no}");

@@ -23,7 +23,7 @@ class FifoCostingService implements InventoryCostingService
     public function recordReceipt(Item $item, string $qty, int $unitCostCents, MovementContext $ctx): StockMovement
     {
         if ((float) $qty <= 0) {
-            throw new RuntimeException('Receipt qty must be positive.');
+            throw new RuntimeException(__('Receipt qty must be positive.'));
         }
 
         return DB::transaction(function () use ($item, $qty, $unitCostCents, $ctx) {
@@ -63,7 +63,7 @@ class FifoCostingService implements InventoryCostingService
     public function recordIssue(Item $item, string $qty, MovementContext $ctx): array
     {
         if ((float) $qty <= 0) {
-            throw new RuntimeException('Issue qty must be positive.');
+            throw new RuntimeException(__('Issue qty must be positive.'));
         }
 
         return DB::transaction(function () use ($item, $qty, $ctx) {
@@ -143,7 +143,7 @@ class FifoCostingService implements InventoryCostingService
     public function reverse(StockMovement $movement, ?MovementContext $ctx = null): StockMovement
     {
         if ($movement->reversal_of_movement_id !== null) {
-            throw new RuntimeException("Cannot reverse a reversing movement (id {$movement->id}).");
+            throw new RuntimeException(__('Cannot reverse a reversing movement (id :id).', ['id' => $movement->id]));
         }
 
         return DB::transaction(function () use ($movement, $ctx) {
@@ -162,8 +162,7 @@ class FifoCostingService implements InventoryCostingService
 
                     if ($consumed > 0.00001) {
                         throw new RuntimeException(
-                            "Cannot reverse receipt movement {$movement->id}: layer has been partially consumed ".
-                            "({$consumed} units). Reverse the dependent issues first."
+                            __('Cannot reverse receipt movement :id: layer has been partially consumed (:consumed units). Reverse the dependent issues first.', ['id' => $movement->id, 'consumed' => $consumed])
                         );
                     }
 

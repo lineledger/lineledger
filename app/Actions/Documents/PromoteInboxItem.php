@@ -56,7 +56,7 @@ final class PromoteInboxItem
             LockedRecord::reload($item);
 
             if ($item->status === InboxItemStatus::Promoted) {
-                throw new RuntimeException('This inbox item has already been promoted.');
+                throw new RuntimeException(__('This inbox item has already been promoted.'));
             }
 
             $extracted = (array) ($item->extracted ?? []);
@@ -97,8 +97,8 @@ final class PromoteInboxItem
 
         if ($contactId === null) {
             throw new RuntimeException($billType === BillType::Reimbursement
-                ? 'An employee is required to create a reimbursement from this document.'
-                : 'A vendor is required to create a bill from this document.');
+                ? __('An employee is required to create a reimbursement from this document.')
+                : __('A vendor is required to create a bill from this document.'));
         }
 
         $data = [
@@ -130,7 +130,7 @@ final class PromoteInboxItem
         $paymentAccountId = $overrides['payment_account_id'] ?? $this->defaultPaymentAccount()?->id;
 
         if ($paymentAccountId === null) {
-            throw new RuntimeException('A payment account is required to create an expense from this document.');
+            throw new RuntimeException(__('A payment account is required to create an expense from this document.'));
         }
 
         $contactId = $this->resolveContactId($item, $overrides);
@@ -278,7 +278,7 @@ final class PromoteInboxItem
             ->first();
 
         if ($account === null) {
-            throw new RuntimeException('No expense account is available to categorize this document.');
+            throw new RuntimeException(__('No expense account is available to categorize this document.'));
         }
 
         return $account;

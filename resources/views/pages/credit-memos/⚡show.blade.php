@@ -240,7 +240,7 @@ new #[Title('Credit memo')] class extends Component {
                 @switch($creditMemo->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\CreditMemoStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($creditMemo->journal_entry_id)
@@ -361,7 +361,7 @@ new #[Title('Credit memo')] class extends Component {
                                 <div class="text-xs text-muted-foreground">{{ __('Service date') }}: {{ $line->service_date->toDateString() }}</div>
                             @endif
                         </td>
-                        <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->name }}@endif</td>
+                        <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->displayName() }}@endif</td>
                         @if ($fieldVisibility['qty_column'])
                             <td class="px-4 py-2 text-right">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => rtrim(rtrim((string) $q, '0'), '.')) }}</td>
                         @endif

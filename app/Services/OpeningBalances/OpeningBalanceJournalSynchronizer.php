@@ -85,7 +85,7 @@ class OpeningBalanceJournalSynchronizer
             $state->loadMissing('company');
 
             if ($state->isFinalized()) {
-                throw new RuntimeException('Opening balances are finalized; un-finalize before editing.');
+                throw new RuntimeException(__('Opening balances are finalized; un-finalize before editing.'));
             }
 
             $company = $state->company;

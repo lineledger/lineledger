@@ -328,7 +328,7 @@ new #[Title('Transactions')] class extends Component {
 
         return match ($this->groupBy) {
             'contact' => $key === '' ? __('(No name)') : (Contact::find((int) $key)?->display_name ?? __('(No name)')),
-            'source' => $key === '' ? __('Journal entry') : class_basename($key),
+            'source' => $key === '' ? __('Journal entry') : SourceLinkResolver::typeLabel($key),
             default => $key,
         };
     }
@@ -518,8 +518,8 @@ new #[Title('Transactions')] class extends Component {
         <flux:select wire:model.live="sourceType" :label="__('Type')" class="max-w-[180px]" data-test="filter-source-type">
             <flux:select.option value="">{{ __('All types') }}</flux:select.option>
             <flux:select.option value="journal">{{ __('Journal entry') }}</flux:select.option>
-            @foreach (array_keys($this->sourceTypeMap()) as $basename)
-                <flux:select.option value="{{ $basename }}">{{ $basename }}</flux:select.option>
+            @foreach ($this->sourceTypeMap() as $basename => $sourceClass)
+                <flux:select.option value="{{ $basename }}">{{ \App\Support\Reporting\SourceLinkResolver::typeLabel($sourceClass) }}</flux:select.option>
             @endforeach
         </flux:select>
 

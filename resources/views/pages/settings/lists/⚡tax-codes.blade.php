@@ -598,13 +598,13 @@ new #[Title('Tax codes')] class extends Component {
                                 @endphp
                                 <tr data-test="agency-row">
                                     <td class="px-4 py-2">
-                                        {{ $a->name }}
+                                        {{ \App\Support\Locales::name($a->name) }}
                                         @if ($flatRateToday !== null)
                                             <flux:badge size="sm" color="blue" class="ml-1" data-test="agency-flat-rate-badge">{{ __('Flat Rate Scheme :rate%', ['rate' => FlatRateScheme::percent($flatRateToday)]) }}</flux:badge>
                                         @endif
                                     </td>
                                     <td class="px-4 py-2 font-mono text-muted-foreground">{{ $a->registration_number ?: '—' }}</td>
-                                    <td class="px-4 py-2 text-muted-foreground">{{ optional($a->payableAccount)->code }} — {{ optional($a->payableAccount)->name }}</td>
+                                    <td class="px-4 py-2 text-muted-foreground">{{ optional($a->payableAccount)->code }} — {{ optional($a->payableAccount)->displayName() }}</td>
                                     <td class="px-4 py-2 text-right">
                                         <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openAgencyEdit({{ $a->id }})" />
                                     </td>
@@ -636,7 +636,7 @@ new #[Title('Tax codes')] class extends Component {
                 <flux:select wire:model="f_agency_id" :label="__('Agency')">
                     <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                     @foreach ($this->agencies as $a)
-                        <flux:select.option :value="$a->id">{{ $a->name }}</flux:select.option>
+                        <flux:select.option :value="$a->id">{{ \App\Support\Locales::name($a->name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
                 <flux:button variant="ghost" size="xs" icon="plus" class="mt-1.5" wire:click="openAgencyCreate" data-test="new-authority-inline">{{ __('New authority') }}</flux:button>
@@ -689,7 +689,7 @@ new #[Title('Tax codes')] class extends Component {
                 >
                     <flux:select.option value="">{{ __('Custom authority…') }}</flux:select.option>
                     @foreach ($this->authorityCatalog as $entry)
-                        <flux:select.option :value="$entry['key']">{{ $entry['name'] }}</flux:select.option>
+                        <flux:select.option :value="$entry['key']">{{ \App\Support\Locales::name($entry['name']) }}</flux:select.option>
                     @endforeach
                 </flux:select>
             @endunless

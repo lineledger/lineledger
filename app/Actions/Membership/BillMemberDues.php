@@ -31,17 +31,17 @@ final class BillMemberDues
         $level = $member->level;
 
         if ($level === null) {
-            throw new RuntimeException('A membership level is required to bill dues.');
+            throw new RuntimeException(__('A membership level is required to bill dues.'));
         }
 
         if ($level->revenue_account_id === null) {
-            throw new RuntimeException("Membership level [{$level->name}] has no revenue account; set one before billing dues.");
+            throw new RuntimeException(__('Membership level [:name] has no revenue account; set one before billing dues.', ['name' => $level->name]));
         }
 
         $duesCents = $member->effectiveDuesCents();
 
         if ($duesCents <= 0) {
-            throw new RuntimeException('The dues amount must be greater than zero.');
+            throw new RuntimeException(__('The dues amount must be greater than zero.'));
         }
 
         $company = app('current_company');

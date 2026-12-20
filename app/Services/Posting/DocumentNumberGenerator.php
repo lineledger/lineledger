@@ -70,7 +70,7 @@ class DocumentNumberGenerator
 
             if ($free === null) {
                 throw new RuntimeException(
-                    "Could not generate a free {$column} for this company — the numbers around {$candidate} are all taken. Enter one manually.",
+                    __('Could not generate a free :column for this company — the numbers around :number are all taken. Enter one manually.', ['column' => $column, 'number' => $candidate]),
                 );
             }
 
@@ -166,7 +166,7 @@ class DocumentNumberGenerator
             }
 
             throw new RuntimeException(
-                "Could not generate a free {$column} for this company — the numbers before {$suffix} are all taken. Enter one manually.",
+                __('Could not generate a free :column for this company — the numbers before :suffix are all taken. Enter one manually.', ['column' => $column, 'suffix' => $suffix]),
             );
         });
     }

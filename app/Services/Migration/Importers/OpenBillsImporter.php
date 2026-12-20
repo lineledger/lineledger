@@ -77,7 +77,7 @@ class OpenBillsImporter implements Importer
             return new ImportResult(
                 isDryRun: $dryRun,
                 previewRows: [],
-                errors: [['row' => 0, 'message' => "Missing 'Opening Balance Equity' account."]],
+                errors: [['row' => 0, 'message' => __('Missing \'Opening Balance Equity\' account.')]],
             );
         }
 
@@ -95,13 +95,13 @@ class OpenBillsImporter implements Importer
                 $balanceCents = CsvParser::parseCents($row['balance_remaining']);
 
                 if (! $name || ! $billNo || $balanceCents === null) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'vendor_display_name, bill_no and balance_remaining are required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('vendor_display_name, bill_no and balance_remaining are required.')];
 
                     continue;
                 }
 
                 if ($balanceCents <= 0) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'balance_remaining must be greater than zero.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('balance_remaining must be greater than zero.')];
 
                     continue;
                 }
@@ -109,7 +109,7 @@ class OpenBillsImporter implements Importer
                 $contact = $contactByName->get($name);
 
                 if (! $contact) {
-                    $errors[] = ['row' => $rowNum, 'message' => "Vendor '{$name}' not found. Import vendors before open bills."];
+                    $errors[] = ['row' => $rowNum, 'message' => __('Vendor \':name\' not found. Import vendors before open bills.', ['name' => $name])];
 
                     continue;
                 }
@@ -177,7 +177,7 @@ class OpenBillsImporter implements Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 

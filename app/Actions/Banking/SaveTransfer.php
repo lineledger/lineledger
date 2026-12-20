@@ -46,14 +46,14 @@ final class SaveTransfer
             $toAccountId = (int) $data['to_account_id'];
 
             if ($fromAccountId === $toAccountId) {
-                throw new PostingValidationException('A transfer must move money between two different accounts.');
+                throw new PostingValidationException(__('A transfer must move money between two different accounts.'));
             }
 
             $fromAmount = (int) $data['from_amount_cents'];
             $toAmount = (int) $data['to_amount_cents'];
 
             if ($fromAmount <= 0 || $toAmount <= 0) {
-                throw new PostingValidationException('Transfer amounts must be greater than zero.');
+                throw new PostingValidationException(__('Transfer amounts must be greater than zero.'));
             }
 
             $header = [

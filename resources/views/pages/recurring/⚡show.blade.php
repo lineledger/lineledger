@@ -175,7 +175,7 @@ new #[Title('Recurring schedule')] class extends Component {
 
     @if ($recurring->paused_reason)
         <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Paused — needs attention')">
-            {{ $recurring->paused_reason }}
+            {{ \App\Support\Locales::name($recurring->paused_reason) }}
         </flux:callout>
     @elseif ($recurring->is_active && $this->autoPostProblem)
         <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Needs attention')" data-test="auto-post-problem">
@@ -229,7 +229,7 @@ new #[Title('Recurring schedule')] class extends Component {
                 @foreach ($recurring->lines as $line)
                     <tr>
                         <td class="px-4 py-2">{{ $line->description }}</td>
-                        <td class="px-4 py-2">{{ optional($line->account)->code }} — {{ optional($line->account)->name }}</td>
+                        <td class="px-4 py-2">{{ optional($line->account)->code }} — {{ optional($line->account)->displayName() }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') ?: '0' }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
                         <td class="px-4 py-2">{{ optional($line->taxCode)->label() ?? '—' }}</td>

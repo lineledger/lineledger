@@ -261,7 +261,7 @@ new #[Title('Asset')] class extends Component {
             <flux:heading size="sm" class="mb-3">{{ __('GL accounts') }}</flux:heading>
             <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                 <dt class="text-muted-foreground">{{ __('Asset') }}</dt>
-                <dd>{{ optional($asset->assetAccount)->code }} — {{ optional($asset->assetAccount)->name }}</dd>
+                <dd>{{ optional($asset->assetAccount)->code }} — {{ optional($asset->assetAccount)->displayName() }}</dd>
                 <dt class="text-muted-foreground">{{ __('Accumulated depreciation') }}</dt>
                 <dd>{{ optional($asset->accumulatedDepreciationAccount)->code }} {{ optional($asset->accumulatedDepreciationAccount)->displayName() ? '— '.$asset->accumulatedDepreciationAccount->displayName() : '—' }}</dd>
                 <dt class="text-muted-foreground">{{ __('Depreciation expense') }}</dt>
@@ -317,7 +317,7 @@ new #[Title('Asset')] class extends Component {
                             <tbody class="divide-y divide-border">
                                 @foreach ($dep['rows'] as $row)
                                     <tr wire:key="dep-{{ $row['period']->format('Y-m') }}" data-test="asset-depreciation-row">
-                                        <td class="px-4 py-2 whitespace-nowrap">{{ $row['period']->format('F Y') }}</td>
+                                        <td class="px-4 py-2 whitespace-nowrap">{{ $row['period']->isoFormat('MMMM YYYY') }}</td>
                                         <td class="px-4 py-2 text-right font-mono">{{ number_format(($row['status'] === 'prior' ? $row['prior_cents'] : $row['amount_cents']) / 100, 2) }}</td>
                                         <td class="px-4 py-2">
                                             @switch($row['status'])
