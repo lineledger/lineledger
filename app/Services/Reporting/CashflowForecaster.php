@@ -312,6 +312,8 @@ final class CashflowForecaster
             ->with(['contact' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
 
+        // Less every posted payment, one dated ahead too: its money is already in
+        // scheduledCashMovements(), on its own date.
         $balances = HomeCurrency::openBalances($company, $invoices);
 
         foreach ($invoices as $invoice) {
@@ -377,6 +379,7 @@ final class CashflowForecaster
             ->with(['contact' => fn ($q) => $q->withoutGlobalScopes()])
             ->get();
 
+        // Less payments dated ahead, as in openInvoices().
         $balances = HomeCurrency::openBalances($company, $bills);
 
         foreach ($bills as $bill) {

@@ -138,6 +138,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <x-docs.callout type="tip" heading="{{ __('Accrual or cash basis') }}">
             {{ __('The Basis control switches the Income Statement between Accrual — the default, read straight from the ledger, where an invoice counts as revenue on the day you post it — and Cash, where revenue and expenses count only when the money actually moves, as a payment is applied to the invoice or bill. Cash basis stamps “Cash basis” into the subtitle and the export file name so the two views are never confused, and the setting is saved with a memorized report. Use Cash when your accountant files on a cash basis or you want to see what the period really collected and paid.') }}
+            {{ __('On the cash basis, a discount on a whole invoice comes off as the invoice is paid, and a credit memo or vendor credit counts on its own date. Once every invoice and bill is settled, both bases report the same net income.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Cash Flow Statement') }}</flux:heading>
@@ -284,6 +285,9 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         <flux:heading size="md" class="mt-6">{{ __('AR Aging and AP Aging') }}</flux:heading>
         <flux:text>
             {{ __('Open customer (AR) and vendor (AP) balances bucketed by how overdue they are — Current, 1–30, 31–60, 61–90, and 90+. Use AR Aging to chase receivables and AP Aging to plan upcoming payments. Set an As of date and sort by any column. Contacts with a zero balance are always left out. Owing only is on by default and also hides contacts with a credit balance — a customer whose unapplied payments or credits are more than they owe, or a vendor whose credits are more than your open bills — so only the balances actually owed remain. Switch it off to include those credit balances; the grand total then ties to the Accounts Receivable or Accounts Payable balance on the Balance Sheet. The View toggle switches between Summary — one row per customer or vendor, with a Columns picker — and Detail, which re-titles the report AR Aging Detail or AP Aging Detail and lists every open invoice or bill individually inside its bucket, each linked to the document. Each customer or vendor name is a link to their full statement, and both views export to Excel or PDF.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('An As of date in the past shows what was owed that day. An invoice or bill paid since then is still listed and aged by its due date, and only the payments, credits, and voids dated on or before that day are counted. Open Invoices and Open Bills work the same way.') }}
         </flux:text>
 
         <x-docs.figure

@@ -108,7 +108,8 @@ class ReportDatePresets
     public static function fiscalQuarterStart(CarbonImmutable $date, int $fiscalYearStartMonth): CarbonImmutable
     {
         $fyStart = self::fiscalYearStart($date, $fiscalYearStartMonth);
-        $monthsIn = (int) $fyStart->diffInMonths($date);
+        // Months on the calendar: $date may be in another timezone than $fyStart.
+        $monthsIn = ($date->year - $fyStart->year) * 12 + $date->month - $fyStart->month;
 
         return $fyStart->addMonths(intdiv($monthsIn, 3) * 3);
     }

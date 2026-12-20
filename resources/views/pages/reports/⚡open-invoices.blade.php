@@ -6,13 +6,12 @@ use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Enums\AccountSubtype;
 use App\Enums\Activity;
-use App\Enums\InvoiceStatus;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Company;
-use App\Models\Invoice;
 use App\Services\Posting\InvoiceReconciler;
+use App\Services\Reporting\OpenDocumentHistory;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\XlsxExporter;
 use App\Support\Accounting\HomeCurrency;
@@ -73,8 +72,9 @@ new #[Title('Open Invoices')] class extends Component
     }
 
     /**
-     * Every posted/partial invoice dated on or before the as-of date that still has a
-     * balance owing — the documents behind the dashboard's "open invoices" count.
+     * Every invoice dated on or before the as-of date that still had a balance owing at
+     * the end of it, with the amount paid by then — for today, the documents behind the
+     * dashboard's "open invoices" count.
      *
      * Credit rows (posted credit memos not yet refunded) carry a negative total/balance
      * so they net the customer's open balance, mirroring QuickBooks' Open Invoices report.
@@ -90,25 +90,12 @@ new #[Title('Open Invoices')] class extends Component
     {
         $asOf = CarbonImmutable::parse($this->asOf);
 
-        $invoices = Invoice::query()
-            ->with('contact')
-            ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
-            ->where('invoice_date', '<=', $asOf)
-            ->whereRaw('total_cents - amount_paid_cents - reconciled_cents > 0')
-            ->get();
+        $open = app(OpenDocumentHistory::class)->open($this->company, 'ar', $asOf, fn ($query) => $query->with('contact'));
 
         $rows = [];
         $totals = ['total' => 0, 'paid' => 0, 'balance' => 0, 'count' => 0, 'gross_balance' => 0, 'credits' => 0];
 
-        $balances = HomeCurrency::openBalances($this->company, $invoices);
-
-        foreach ($invoices as $inv) {
-            $total = HomeCurrency::of($this->company, $inv, (int) $inv->total_cents);
-            $balance = $balances[$inv->id];
-            // What is paid is the rest of the total, less any balance settled
-            // without a payment (reconciled_cents), so the three columns agree.
-            $paid = $total - $balance - HomeCurrency::of($this->company, $inv, (int) $inv->reconciled_cents);
-
+        foreach ($open as ['document' => $inv, 'balance' => $owing, 'home' => ['total' => $total, 'paid' => $paid, 'balance' => $balance]]) {
             $dueDate = $inv->due_date ? CarbonImmutable::parse($inv->due_date) : null;
             $daysOverdue = $dueDate ? (int) $dueDate->diffInDays($asOf, false) : 0;
 
@@ -126,7 +113,7 @@ new #[Title('Open Invoices')] class extends Component
                 'balance' => $balance,
                 'foreign_balance' => $this->company->isHomeCurrency($inv->currency_code)
                     ? null
-                    : number_format($inv->balanceCents() / 100, 2).' '.mb_strtoupper((string) $inv->currency_code),
+                    : number_format($owing / 100, 2).' '.mb_strtoupper((string) $inv->currency_code),
             ];
 
             $totals['total'] += $total;

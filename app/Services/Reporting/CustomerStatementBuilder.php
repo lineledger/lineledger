@@ -3,11 +3,9 @@
 namespace App\Services\Reporting;
 
 use App\Enums\AccountSubtype;
-use App\Enums\InvoiceStatus;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
-use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
 
 /**
@@ -26,10 +24,12 @@ class CustomerStatementBuilder
     public function __construct(
         protected ContactStatementBuilder $statements,
         protected OpenDocumentAgingBuilder $aging,
+        protected OpenDocumentHistory $history,
     ) {}
 
     /**
-     * Open (unpaid) invoices as of $asOf. Rows always sum to `total_due`, the
+     * Invoices that were open at the end of $asOf, with what was paid by then,
+     * whatever has happened to them since. Rows always sum to `total_due`, the
      * contact's GL balance from the aging row: when open invoices alone don't
      * reach it, one adjustment row absorbs the difference — credits on account
      * (credit memos, unapplied receipts) when negative, other AR activity
@@ -56,23 +56,14 @@ class CustomerStatementBuilder
         $forward = 0;
         $rows = [];
 
-        $invoices = Invoice::query()
-            ->where('company_id', $company->id)
+        $open = $this->history->open($company, 'ar', $asOf, fn ($query) => $query
             ->where('contact_id', $contact->id)
-            ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
-            ->where('invoice_date', '<=', $asOfDate)
-            ->whereRaw('total_cents - amount_paid_cents - reconciled_cents > 0')
             ->with(['terms' => fn ($query) => $query->where('company_id', $company->id)])
             ->orderBy('invoice_date')
-            ->orderBy('invoice_no')
-            ->get();
+            ->orderBy('invoice_no'));
 
-        $balances = HomeCurrency::openBalances($company, $invoices);
-
-        foreach ($invoices as $invoice) {
-            $total = HomeCurrency::of($company, $invoice, (int) $invoice->total_cents);
-            $balance = $balances[$invoice->id];
-
+        foreach ($open as ['document' => $invoice, 'home' => ['total' => $total, 'balance' => $balance]]) {
+            /** @var Invoice $invoice */
             $invoiceDate = $invoice->invoice_date?->toDateString();
 
             if ($startDate !== null && $invoiceDate !== null && $invoiceDate < $startDate) {
@@ -142,7 +133,7 @@ class CustomerStatementBuilder
 
     /**
      * Whole days an invoice is overdue as of $asOf — 0 when not yet due (or
-     * undated). Counted like the aging detail, so the two agree.
+     * undated). Counted in calendar days like the aging detail, so the two agree.
      */
     private function daysPastDue(?string $dueDate, CarbonImmutable $asOf): int
     {
@@ -150,9 +141,7 @@ class CustomerStatementBuilder
             return 0;
         }
 
-        $days = -$asOf->startOfDay()->diffInDays(CarbonImmutable::parse($dueDate), false);
-
-        return $days > 0 ? (int) ceil($days) : 0;
+        return max(0, (int) CarbonImmutable::parse($dueDate)->diffInDays(CarbonImmutable::parse($asOf->toDateString())));
     }
 
     /**

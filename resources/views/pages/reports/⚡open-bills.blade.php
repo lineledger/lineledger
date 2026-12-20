@@ -6,13 +6,12 @@ use App\Concerns\HasCustomReportHeader;
 use App\Concerns\HasReportAsOfDate;
 use App\Enums\AccountSubtype;
 use App\Enums\Activity;
-use App\Enums\BillStatus;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
-use App\Models\Bill;
 use App\Models\Company;
 use App\Services\Posting\BillReconciler;
+use App\Services\Reporting\OpenDocumentHistory;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\XlsxExporter;
 use App\Support\Accounting\HomeCurrency;
@@ -73,8 +72,9 @@ new #[Title('Open Bills')] class extends Component
     }
 
     /**
-     * Every posted/partial vendor bill dated on or before the as-of date that still has a
-     * balance owing — the documents behind the company's outstanding AP.
+     * Every vendor bill dated on or before the as-of date that still had a balance owing
+     * at the end of it, with the amount paid by then — the documents behind the company's
+     * outstanding AP.
      *
      * Credit rows net each vendor down to their true GL AP balance (the figure AP Aging
      * reports), surfacing vendor credits AND unapplied bill payments as a single negative
@@ -90,26 +90,12 @@ new #[Title('Open Bills')] class extends Component
     {
         $asOf = CarbonImmutable::parse($this->asOf);
 
-        $bills = Bill::query()
-            ->vendor()
-            ->with('contact')
-            ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
-            ->where('bill_date', '<=', $asOf)
-            ->whereRaw('total_cents - amount_paid_cents - reconciled_cents > 0')
-            ->get();
+        $open = app(OpenDocumentHistory::class)->open($this->company, 'ap', $asOf, fn ($query) => $query->with('contact'));
 
         $rows = [];
         $totals = ['total' => 0, 'paid' => 0, 'balance' => 0, 'count' => 0, 'gross_balance' => 0, 'credits' => 0];
 
-        $balances = HomeCurrency::openBalances($this->company, $bills);
-
-        foreach ($bills as $bill) {
-            $total = HomeCurrency::of($this->company, $bill, (int) $bill->total_cents);
-            $balance = $balances[$bill->id];
-            // What is paid is the rest of the total, less any balance settled
-            // without a payment (reconciled_cents), so the three columns agree.
-            $paid = $total - $balance - HomeCurrency::of($this->company, $bill, (int) $bill->reconciled_cents);
-
+        foreach ($open as ['document' => $bill, 'balance' => $owing, 'home' => ['total' => $total, 'paid' => $paid, 'balance' => $balance]]) {
             $dueDate = $bill->due_date ? CarbonImmutable::parse($bill->due_date) : null;
             $daysOverdue = $dueDate ? (int) $dueDate->diffInDays($asOf, false) : 0;
 
@@ -127,7 +113,7 @@ new #[Title('Open Bills')] class extends Component
                 'balance' => $balance,
                 'foreign_balance' => $this->company->isHomeCurrency($bill->currency_code)
                     ? null
-                    : number_format($bill->balanceCents() / 100, 2).' '.mb_strtoupper((string) $bill->currency_code),
+                    : number_format($owing / 100, 2).' '.mb_strtoupper((string) $bill->currency_code),
             ];
 
             $totals['total'] += $total;

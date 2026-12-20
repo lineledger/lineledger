@@ -6,19 +6,17 @@ use App\Enums\AccountType;
 use App\Enums\BillPaymentStatus;
 use App\Enums\NormalBalance;
 use App\Enums\ReceiptStatus;
-use App\Models\Account;
 use App\Models\Bill;
-use App\Models\BillPaymentApplication;
 use App\Models\Company;
 use App\Models\Invoice;
-use App\Models\ReceiptApplication;
-use App\Support\Currency;
+use App\Support\Reporting\DateBounds;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Cash-basis P&L activity: income and expense are recognized when payment is
- * applied, not when the document is issued (the QuickBooks cash-basis model).
+ * Cash-basis P&L activity: income and expense are recognized when a document is
+ * settled, not when it is issued (the QuickBooks cash-basis model).
  *
  * Composition, per account over a period:
  *
@@ -30,23 +28,28 @@ use Illuminate\Support\Facades\DB;
  *    already cash-timed. COGS deliberately stays at sale date: inventory is
  *    the standard exception to cash accounting (QBO does the same).
  *
- * 2. Payment-derived recognition — each receipt application (by its parent
- *    receipt's date) recognizes the paid share of the invoice, allocated
- *    pro-rata across the invoice's lines into their accounts/dimensions.
- *    Mirrored for bill payment applications. The tax slice is excluded: tax
- *    collected stays a liability under either basis. Foreign documents
- *    convert at their locked rate, matching how posting clears AR/AP — the
- *    receipt-vs-document rate difference is already a realized FX line
- *    captured by step 1.
+ * 2. The settled share of the lines step 1 leaves out, read back from the same
+ *    journal entries. They hold what the document really posted: home-currency
+ *    cents at its locked rate, a whole-document discount, the tax a purchase
+ *    can't claim back. Tax collected is a liability under either basis and is
+ *    never in them. A document is settled by the payments applied to it, at the
+ *    payment's date, and by the balance "Close ledger-settled" closed on it
+ *    against a credit memo, vendor credit or write-off, which step 1 already
+ *    counted; without that share the credit would be counted twice.
  *
- * Documented v1 approximations: credit memos / vendor credits recognize at
- * their document date (nothing records when they're consumed); unapplied
- * receipt/payment amounts are not income/expense (no QBO-style "Unapplied
- * cash payment income" synthetic row); per-line rounding is not forced to
- * tie to the payment total.
+ * Each share is taken from the running total settled before and through the
+ * period, so the rounded shares add up to exactly what the document posted, and
+ * once every document is settled both bases report the same net income.
+ *
+ * Known limits: a credit memo or vendor credit is recognized at its own date
+ * even before it is used; unapplied receipt/payment amounts are not
+ * income/expense (no QBO-style "Unapplied cash payment income" synthetic row);
+ * an invoice line coded to an expense account is recognized at the invoice date.
  */
 class CashBasisCalculator
 {
+    public function __construct(protected OpenDocumentHistory $history) {}
+
     /**
      * Cash-basis activity per account (natural sign, cents) — a drop-in
      * replacement for looping ReportCalculator::periodChange() on the
@@ -62,12 +65,11 @@ class CashBasisCalculator
         ?int $locationId = null,
         ?int $fundId = null,
     ): array {
-        $accounts = $this->profitAndLossAccounts($company);
-
         $map = $this->cashNaturalGlActivity($company, $start, $end, $classId, $locationId, $fundId);
 
-        $this->addReceiptRecognition($map, $accounts, $company, $start, $end, $classId, $locationId, $fundId);
-        $this->addBillPaymentRecognition($map, $accounts, $company, $start, $end, $classId, $locationId, $fundId);
+        foreach (['ar', 'ap'] as $kind) {
+            $this->addSettledShares($map, $company, $kind, $start, $end, $classId, $locationId, $fundId);
+        }
 
         return $map;
     }
@@ -94,7 +96,7 @@ class CashBasisCalculator
             ->join('accounts as a', 'a.id', '=', 'jl.account_id')
             ->where('je.company_id', $company->id)
             ->where('jl.is_posted', true)
-            ->whereBetween('jl.entry_date', [$start, $end])
+            ->whereBetween('jl.entry_date', DateBounds::between($start, $end))
             ->whereIn('a.type', [AccountType::Income->value, AccountType::Expense->value])
             // The trailing '' keeps the comparison two-valued: a manual entry
             // has no source at all, and NOT (… AND NULL) would drop the row.
@@ -114,167 +116,137 @@ class CashBasisCalculator
         $map = [];
 
         foreach ($rows as $row) {
-            $signed = (int) $row->signed_total;
-            $map[(int) $row->account_id] = $row->normal_balance === NormalBalance::Debit->value ? $signed : -$signed;
+            $map[(int) $row->account_id] = $this->natural($row);
         }
 
         return $map;
     }
 
     /**
-     * Step 2: recognize the paid share of each invoice when the receipt is
-     * dated, allocated pro-rata across the invoice's lines (subtotal only —
-     * tax stays a liability). An invoice line credits its account, so the
-     * natural amount is positive for credit-normal accounts.
+     * Step 2: add the share of each invoice's income ('ar') or bill's expense
+     * ('ap') that was settled during the period.
      *
      * @param  array<int, int>  $map
-     * @param  array<int, NormalBalance>  $accounts
+     * @param  'ar'|'ap'  $kind
      */
-    private function addReceiptRecognition(
+    private function addSettledShares(
         array &$map,
-        array $accounts,
         Company $company,
+        string $kind,
         CarbonInterface $start,
         CarbonInterface $end,
         ?int $classId,
         ?int $locationId,
         ?int $fundId,
     ): void {
-        $applications = ReceiptApplication::query()
-            ->whereHas('receipt', fn ($q) => $q
-                ->withoutGlobalScopes()
+        $settled = $this->settledDuring($company, $kind, $start, $end);
+
+        foreach (array_chunk($settled, 500, preserve_keys: true) as $chunk) {
+            $totals = DB::table($kind === 'ar' ? 'invoices' : 'bills')
                 ->where('company_id', $company->id)
-                ->where('status', ReceiptStatus::Posted->value)
-                ->whereBetween('receipt_date', [$start, $end]))
-            ->with(['receipt' => fn ($q) => $q->withoutGlobalScopes(), 'invoice.lines'])
-            ->get();
+                ->whereIn('id', array_keys($chunk))
+                ->pluck('total_cents', 'id');
 
-        foreach ($applications as $application) {
-            $invoice = $application->invoice;
+            $lines = DB::table('journal_lines as jl')
+                ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
+                ->join('accounts as a', 'a.id', '=', 'jl.account_id')
+                ->where('je.company_id', $company->id)
+                ->where('jl.is_posted', true)
+                ->where('je.source_type', $kind === 'ar' ? Invoice::class : Bill::class)
+                ->whereIn('je.source_id', array_keys($chunk))
+                ->where('a.type', $kind === 'ar' ? AccountType::Income->value : AccountType::Expense->value)
+                ->when($classId !== null, fn ($q) => $q->where('jl.class_id', $classId))
+                ->when($locationId !== null, fn ($q) => $q->where('jl.location_id', $locationId))
+                ->when($fundId !== null, fn ($q) => $q->where('jl.fund_id', $fundId))
+                ->groupBy('je.source_id', 'jl.account_id', 'a.normal_balance')
+                ->selectRaw('je.source_id AS document_id, jl.account_id AS account_id, a.normal_balance AS normal_balance, COALESCE(SUM(jl.debit_cents - jl.credit_cents), 0) AS signed_total')
+                ->get();
 
-            if ($invoice === null || (int) $invoice->total_cents <= 0) {
-                continue;
-            }
+            foreach ($lines as $line) {
+                $total = (int) ($totals[$line->document_id] ?? 0);
 
-            $ratio = min(1.0, $application->amount_cents / $invoice->total_cents);
-
-            $isForeign = $invoice->currency_code !== null
-                && ! $company->isHomeCurrency($invoice->currency_code)
-                && $invoice->fx_rate !== null;
-
-            foreach ($invoice->lines as $line) {
-                $normal = $accounts[$line->account_id] ?? null;
-
-                if ($normal === null) {
-                    continue; // Non-P&L line (asset, liability) — out of scope.
-                }
-
-                if (! $this->lineMatchesDimensions($line, $classId, $locationId, $fundId)) {
+                if ($total <= 0) {
                     continue;
                 }
 
-                $slice = (int) round($line->line_subtotal_cents * $ratio);
+                [$before, $through] = $chunk[(int) $line->document_id];
+                $posted = $this->natural($line);
 
-                if ($isForeign) {
-                    $slice = Currency::toHomeCents($slice, (string) $invoice->fx_rate);
-                }
-
-                $sign = $normal === NormalBalance::Credit ? 1 : -1;
-
-                $map[$line->account_id] = ($map[$line->account_id] ?? 0) + $sign * $slice;
+                $map[(int) $line->account_id] = ($map[(int) $line->account_id] ?? 0)
+                    + $this->share($posted, $through, $total)
+                    - $this->share($posted, $before, $total);
             }
         }
     }
 
     /**
-     * Step 3: the AP mirror — a bill line debits its account, so the natural
-     * amount is positive for debit-normal accounts.
+     * What had been settled on each document before the period and by its end, in
+     * cents of the document's currency, for those where the two differ.
      *
-     * @param  array<int, int>  $map
-     * @param  array<int, NormalBalance>  $accounts
+     * @param  'ar'|'ap'  $kind
+     * @return array<int, array{0: int, 1: int}>
      */
-    private function addBillPaymentRecognition(
-        array &$map,
-        array $accounts,
-        Company $company,
-        CarbonInterface $start,
-        CarbonInterface $end,
-        ?int $classId,
-        ?int $locationId,
-        ?int $fundId,
-    ): void {
-        $applications = BillPaymentApplication::query()
-            ->whereHas('payment', fn ($q) => $q
-                ->withoutGlobalScopes()
-                ->where('company_id', $company->id)
-                ->where('status', BillPaymentStatus::Posted->value)
-                ->whereBetween('payment_date', [$start, $end]))
-            ->with(['payment' => fn ($q) => $q->withoutGlobalScopes(), 'bill.lines'])
-            ->get();
-
-        foreach ($applications as $application) {
-            $bill = $application->bill;
-
-            if ($bill === null || (int) $bill->total_cents <= 0) {
-                continue;
-            }
-
-            $ratio = min(1.0, $application->amount_cents / $bill->total_cents);
-
-            $isForeign = $bill->currency_code !== null
-                && ! $company->isHomeCurrency($bill->currency_code)
-                && $bill->fx_rate !== null;
-
-            foreach ($bill->lines as $line) {
-                $normal = $accounts[$line->account_id] ?? null;
-
-                if ($normal === null) {
-                    continue;
-                }
-
-                if (! $this->lineMatchesDimensions($line, $classId, $locationId, $fundId)) {
-                    continue;
-                }
-
-                $slice = (int) round($line->line_subtotal_cents * $ratio);
-
-                if ($isForeign) {
-                    $slice = Currency::toHomeCents($slice, (string) $bill->fx_rate);
-                }
-
-                $sign = $normal === NormalBalance::Debit ? 1 : -1;
-
-                $map[$line->account_id] = ($map[$line->account_id] ?? 0) + $sign * $slice;
-            }
-        }
-    }
-
-    private function lineMatchesDimensions(object $line, ?int $classId, ?int $locationId, ?int $fundId): bool
+    private function settledDuring(Company $company, string $kind, CarbonInterface $start, CarbonInterface $end): array
     {
-        if ($classId !== null && (int) $line->class_id !== $classId) {
-            return false;
-        }
+        [$applications, $documentKey, $payments, $paymentKey, $paymentDate, $posted] = $kind === 'ar'
+            ? ['receipt_applications', 'invoice_id', 'customer_receipts', 'customer_receipt_id', 'receipt_date', ReceiptStatus::Posted->value]
+            : ['bill_payment_applications', 'bill_id', 'bill_payments', 'bill_payment_id', 'payment_date', BillPaymentStatus::Posted->value];
 
-        if ($locationId !== null && (int) $line->location_id !== $locationId) {
-            return false;
-        }
-
-        if ($fundId !== null && (int) $line->fund_id !== $fundId) {
-            return false;
-        }
-
-        return true;
-    }
-
-    /**
-     * @return array<int, NormalBalance> account_id => normal balance
-     */
-    private function profitAndLossAccounts(Company $company): array
-    {
-        return Account::withoutGlobalScopes()
-            ->where('company_id', $company->id)
-            ->whereIn('type', [AccountType::Income->value, AccountType::Expense->value])
-            ->pluck('normal_balance', 'id')
+        $settled = DB::table("{$applications} as a")
+            ->join("{$payments} as p", 'p.id', '=', "a.{$paymentKey}")
+            ->where('p.company_id', $company->id)
+            ->where('p.status', $posted)
+            ->where("p.{$paymentDate}", '<=', DateBounds::through($end))
+            ->groupBy("a.{$documentKey}")
+            ->selectRaw(
+                "a.{$documentKey} AS document_id, SUM(CASE WHEN p.{$paymentDate} < ? THEN a.amount_cents ELSE 0 END) AS before_cents, SUM(a.amount_cents) AS through_cents",
+                [DateBounds::from($start)],
+            )
+            ->get()
+            ->mapWithKeys(fn ($row): array => [(int) $row->document_id => [(int) $row->before_cents, (int) $row->through_cents]])
             ->all();
+
+        $hasCloses = DB::table($kind === 'ar' ? 'invoices' : 'bills')
+            ->where('company_id', $company->id)
+            ->where('reconciled_cents', '>', 0)
+            ->exists();
+
+        if ($hasCloses) {
+            $dayBefore = CarbonImmutable::parse($start->toDateString())->subDay();
+
+            foreach ([$this->history->closedByDocument($company, $kind, $dayBefore), $this->history->closedByDocument($company, $kind, $end)] as $index => $closed) {
+                foreach ($closed as $documentId => $cents) {
+                    $settled[$documentId] ??= [0, 0];
+                    $settled[$documentId][$index] += $cents;
+                }
+            }
+        }
+
+        return array_filter($settled, fn (array $cents): bool => $cents[0] !== $cents[1]);
+    }
+
+    /**
+     * The part of an amount that a settled part of the total stands for, rounded
+     * to the cent; all of it once the whole total is settled.
+     */
+    private function share(int $amount, int $settled, int $total): int
+    {
+        if ($settled >= $total) {
+            return $amount;
+        }
+
+        $share = bcdiv(bcmul((string) $amount, (string) max(0, $settled)), (string) $total, 8);
+
+        return (int) bcadd($share, $amount < 0 ? '-0.5' : '0.5', 0);
+    }
+
+    /**
+     * A summed (debit − credit) row in its account's natural sign.
+     */
+    private function natural(\stdClass $row): int
+    {
+        $signed = (int) $row->signed_total;
+
+        return $row->normal_balance === NormalBalance::Debit->value ? $signed : -$signed;
     }
 }

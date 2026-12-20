@@ -10,6 +10,7 @@ use App\Models\Company;
 use App\Models\Deposit;
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Services\Reporting\OpenDocumentHistory;
 use App\Support\Currency;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -63,10 +64,9 @@ final class HomeCurrency
      * cents, keyed by its id: the share of the receivable or payable the ledger
      * still holds for it.
      *
-     * The ledger converts the document's total and then each payment on its own,
-     * so converting the open balance in one go can differ by a cent per payment.
-     * This takes the same steps as the posters, so a part-paid foreign document
-     * ties to the control account. Only such a document costs a query.
+     * Every posted payment counts here, whatever its date, as it does on the
+     * document itself. A report as of a date asks
+     * {@see OpenDocumentHistory::open()} instead.
      *
      * @param  iterable<Invoice>|iterable<Bill>  $documents
      * @return array<int, int>
@@ -79,8 +79,7 @@ final class HomeCurrency
         foreach ($documents as $document) {
             $balances[(int) $document->id] = self::of($company, $document, $document->balanceCents());
 
-            if ($document->getAttribute('fx_rate') !== null && $document->settledCents() !== 0 && $document->balanceCents() !== 0
-                && ! $company->isHomeCurrency($document->getAttribute('currency_code'))) {
+            if ($document->settledCents() !== 0 && $document->balanceCents() !== 0 && self::converts($company, $document)) {
                 $partPaid[(int) $document->id] = $document;
             }
         }
@@ -90,24 +89,53 @@ final class HomeCurrency
         );
 
         foreach ($partPaid as $id => $document) {
-            $applied = $payments[$id] ?? [];
-
-            // The paid amount is a cache of these payments; where the two
-            // disagree, the balance converted above is the better answer.
-            if (array_sum(array_column($applied, 'amount_cents')) !== (int) $document->amount_paid_cents) {
-                continue;
-            }
-
-            $balances[$id] = self::of($company, $document, (int) $document->total_cents)
-                - self::of($company, $document, (int) $document->reconciled_cents);
-
-            foreach ($applied as $payment) {
-                // What the payment's entry cleared, where the payment keeps it.
-                $balances[$id] -= (int) ($payment->home_amount_cents ?? self::of($company, $document, (int) $payment->amount_cents));
-            }
+            $balances[$id] = self::balanceAfter(
+                $company, $document, (int) $document->amount_paid_cents, (int) $document->reconciled_cents, $payments[$id] ?? [],
+            );
         }
 
         return $balances;
+    }
+
+    /**
+     * Whether a document's amounts need converting: it is in another currency,
+     * at a rate.
+     */
+    public static function converts(Company $company, Model $document): bool
+    {
+        return $document->getAttribute('fx_rate') !== null && ! $company->isHomeCurrency(self::currencyOf($document));
+    }
+
+    /**
+     * What an invoice or bill still owes in home cents, once $paidCents of it is
+     * paid and $closedCents closed without a payment.
+     *
+     * The ledger converts the document's total and then each payment on its own,
+     * so converting the open balance in one go can differ by a cent per payment.
+     * This takes the same steps as the posters, so a part-paid foreign document
+     * ties to the control account.
+     *
+     * @param  list<\stdClass>  $payments  the rows of the application table that make up $paidCents
+     */
+    public static function balanceAfter(Company $company, Invoice|Bill $document, int $paidCents, int $closedCents, array $payments): int
+    {
+        $total = (int) $document->total_cents;
+        $owing = $total - $paidCents - $closedCents;
+
+        // The paid amount is a cache of these payments; where the two
+        // disagree, converting the balance is the better answer.
+        if ($owing === 0 || array_sum(array_column($payments, 'amount_cents')) !== $paidCents) {
+            return self::of($company, $document, $owing);
+        }
+
+        $balance = self::of($company, $document, $total) - self::of($company, $document, $closedCents);
+
+        foreach ($payments as $payment) {
+            // What the payment's entry cleared, where the payment keeps it.
+            $balance -= (int) ($payment->home_amount_cents ?? self::of($company, $document, (int) $payment->amount_cents));
+        }
+
+        return $balance;
     }
 
     /**

@@ -3,14 +3,9 @@
 namespace App\Services\Reporting;
 
 use App\Enums\AccountSubtype;
-use App\Enums\BillStatus;
-use App\Enums\InvoiceStatus;
 use App\Models\Account;
-use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
-use App\Models\Invoice;
-use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +30,8 @@ use Illuminate\Support\Facades\DB;
 class OpenDocumentAgingBuilder
 {
     public const BUCKETS = ['current', 'b1_30', 'b31_60', 'b61_90', 'b90_plus'];
+
+    public function __construct(protected OpenDocumentHistory $history) {}
 
     /**
      * @return array{
@@ -246,76 +243,36 @@ class OpenDocumentAgingBuilder
     }
 
     /**
-     * Open documents as flat rows with their bucket assigned, home-currency.
+     * The documents that were open on $asOf ({@see OpenDocumentHistory}) as flat
+     * rows with their bucket assigned, home-currency.
      *
      * @return array<int, array{doc_id: int, doc_no: string, contact_id: int, name: string, doc_date: string, due_date: string, days_overdue: int, balance: int, bucket: string}>
      */
     private function openDocumentRows(Company $company, string $kind, CarbonImmutable $asOf): array
     {
-        // Map each model to a common plain shape up front so the shared
-        // bucketing below is model-agnostic. Names are parent-qualified so a
-        // sub-customer/job row reads "Parent : Job".
-        $documents = $kind === 'ar'
-            ? Invoice::query()
-                ->where('company_id', $company->id)
-                ->with('contact.parent')
-                ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
-                ->where('invoice_date', '<=', $asOf)
-                ->get()
-                ->map(fn (Invoice $doc): array => [
-                    'doc_id' => $doc->id,
-                    'doc_no' => (string) $doc->invoice_no,
-                    'contact_id' => $doc->contact_id,
-                    'name' => $doc->contact?->qualifiedName() ?? __('(unknown)'),
-                    'doc_date' => $doc->invoice_date,
-                    'due_date' => $doc->due_date,
-                    'currency_code' => $doc->currency_code,
-                    'fx_rate' => $doc->fx_rate,
-                    'balance' => $doc->balanceCents(),
-                ])
-            : Bill::query()
-                ->where('company_id', $company->id)
-                ->vendor()
-                ->with('contact.parent')
-                ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
-                ->where('bill_date', '<=', $asOf)
-                ->get()
-                ->map(fn (Bill $doc): array => [
-                    'doc_id' => $doc->id,
-                    'doc_no' => (string) $doc->bill_no,
-                    'contact_id' => $doc->contact_id,
-                    'name' => $doc->contact?->qualifiedName() ?? __('(unknown)'),
-                    'doc_date' => $doc->bill_date,
-                    'due_date' => $doc->due_date,
-                    'currency_code' => $doc->currency_code,
-                    'fx_rate' => $doc->fx_rate,
-                    'balance' => $doc->balanceCents(),
-                ]);
+        $numberColumn = $kind === 'ar' ? 'invoice_no' : 'bill_no';
+        $dateColumn = $kind === 'ar' ? 'invoice_date' : 'bill_date';
 
+        // Whole calendar days: neither the hour nor the timezone $asOf is in
+        // makes a document due that day overdue.
+        $asOfDay = CarbonImmutable::parse($asOf->toDateString());
         $rows = [];
 
-        foreach ($documents as $doc) {
-            $balance = $doc['balance'];
-            if ($balance <= 0) {
-                continue;
-            }
-
-            $balance = HomeCurrency::cents($company, $balance, $doc['currency_code'], $doc['fx_rate']);
-
-            $dueDate = CarbonImmutable::parse($doc['due_date']);
-            // Signed and possibly fractional (dates can carry a time part);
-            // bucket on the exact value — matching the summary's historical
-            // boundaries — and only round up for display.
-            $daysOverdue = -$asOf->diffInDays($dueDate, false);
+        foreach ($this->history->open($company, $kind, $asOf, fn ($query) => $query->with('contact.parent')) as $open) {
+            $doc = $open['document'];
+            $balance = $open['home']['balance'];
+            $dueDate = CarbonImmutable::parse($doc->due_date->toDateString());
+            $daysOverdue = (int) $dueDate->diffInDays($asOfDay);
 
             $rows[] = [
-                'doc_id' => $doc['doc_id'],
-                'doc_no' => $doc['doc_no'],
-                'contact_id' => $doc['contact_id'],
-                'name' => $doc['name'],
-                'doc_date' => CarbonImmutable::parse($doc['doc_date'])->toDateString(),
+                'doc_id' => $doc->id,
+                'doc_no' => (string) $doc->getAttribute($numberColumn),
+                'contact_id' => $doc->contact_id,
+                // Parent-qualified, so a sub-customer/job reads "Parent : Job".
+                'name' => $doc->contact?->qualifiedName() ?? __('(unknown)'),
+                'doc_date' => $doc->getAttribute($dateColumn)->toDateString(),
                 'due_date' => $dueDate->toDateString(),
-                'days_overdue' => $daysOverdue > 0 ? (int) ceil($daysOverdue) : 0,
+                'days_overdue' => max(0, $daysOverdue),
                 'balance' => $balance,
                 'bucket' => match (true) {
                     $daysOverdue <= 0 => 'current',
