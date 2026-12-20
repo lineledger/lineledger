@@ -154,7 +154,7 @@ class Company extends Model
      * falls back to the jurisdiction's full default chart). Never persisted — it
      * is not a column, fillable, or cast.
      *
-     * @var list<array{code: string, name: string, subtype: AccountSubtype, is_system?: bool, description?: string, gifi_code?: string, parent_code?: string}>|null
+     * @var list<array{code: string, name: string, subtype: AccountSubtype, is_system?: bool, description?: string, gifi_code?: string, parent_code?: string, tax_agencies?: list<string>}>|null
      */
     public ?array $pendingChartAccounts = null;
 
