@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Contracts\CompanyAccess;
 use App\Enums\RecurrenceEndType;
+use App\Enums\ScheduledWork;
 use App\Enums\Section;
 use App\Enums\SensitiveFeature;
 use App\Models\Company;
@@ -65,6 +66,12 @@ class SendScheduledReportEmailsForCompany implements ShouldQueue
      */
     public function sendDue(Company $company, NextRunDateCalculator $calculator): int
     {
+        if ($company->pausesScheduledWork(ScheduledWork::ReportEmails)) {
+            Log::info('Skipping scheduled report emails: paused in this restored copy.', ['company_id' => $company->id]);
+
+            return 0;
+        }
+
         $today = $company->currentDateTime()->startOfDay();
         $sent = 0;
 

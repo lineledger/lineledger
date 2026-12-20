@@ -207,6 +207,25 @@ final class BackupRoundTrip
     }
 
     /**
+     * The bundle at `$zipPath` as version `$appVersion` of the app would have
+     * labelled it, changed by `$change` (given the unpacked bundle's directory).
+     *
+     * @param  (\Closure(string): void)|null  $change
+     */
+    public static function asVersion(string $zipPath, string $appVersion, ?\Closure $change = null): string
+    {
+        return self::rewrite($zipPath, function (string $dir) use ($appVersion, $change): void {
+            $manifest = json_decode((string) file_get_contents($dir.'/manifest.json'), true);
+            $manifest['app_version'] = $appVersion;
+            file_put_contents($dir.'/manifest.json', json_encode($manifest));
+
+            if ($change !== null) {
+                $change($dir);
+            }
+        }, rehash: true);
+    }
+
+    /**
      * Rewrite one table's rows in an unpacked bundle.
      *
      * @param  \Closure(array<string, mixed>): ?array<string, mixed>  $change  Return null to drop the row.

@@ -21,6 +21,9 @@ use Throwable;
  */
 class PurgeDeletedCompaniesCommand extends Command
 {
+    /** How many files the storage kept are named per organization. */
+    private const FILES_LISTED = 20;
+
     protected $signature = 'companies:purge-deleted
                             {--dry-run : List the organizations that are due without purging them}';
 
@@ -60,7 +63,7 @@ class PurgeDeletedCompaniesCommand extends Command
                 ];
 
                 try {
-                    $purger->handle($company);
+                    $left = $purger->handle($company);
                 } catch (Throwable $e) {
                     // One organization that fails to purge must not hold back
                     // the rest; it stays soft-deleted and is retried tomorrow.
@@ -71,9 +74,24 @@ class PurgeDeletedCompaniesCommand extends Command
                     return;
                 }
 
+                // Its files are another matter: the organization is gone, and
+                // the purge is recorded, even when the storage kept some.
+                if ($left !== []) {
+                    $metadata['files_not_deleted'] = array_slice($left, 0, self::FILES_LISTED);
+                    $metadata['files_not_deleted_count'] = count($left);
+                }
+
                 $recorder->record(SecurityEvent::CompanyPurged, metadata: $metadata);
                 $purged++;
                 $this->line("Purged {$label}.");
+
+                foreach (array_slice($left, 0, self::FILES_LISTED) as $file) {
+                    $this->warn("  Could not delete {$file}. Delete it from storage by hand.");
+                }
+
+                if (count($left) > self::FILES_LISTED) {
+                    $this->warn(sprintf('  …and %d more. The log lists every one.', count($left) - self::FILES_LISTED));
+                }
             });
 
         if ($dryRun) {

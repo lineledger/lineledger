@@ -17,8 +17,10 @@ use App\Enums\OrganizationType;
 use App\Enums\PaperSize;
 use App\Enums\PeriodLockMode;
 use App\Enums\RemittanceFrequency;
+use App\Enums\ScheduledWork;
 use App\Enums\Section;
 use App\Services\Posting\PeriodLockOverride;
+use App\Services\Restore\CopiedSchedules;
 use App\Support\Currency;
 use App\Support\Jurisdiction\JurisdictionProfile;
 use App\Support\Locales;
@@ -985,6 +987,33 @@ class Company extends Model
     }
 
     /**
+     * The scheduled work this organization has on hold because it is a
+     * restored copy ({@see CopiedSchedules}). Empty for every other one.
+     *
+     * @return list<ScheduledWork>
+     */
+    public function pausedScheduledWork(): array
+    {
+        return ScheduledWork::fromStored(data_get($this->settings, 'paused_scheduled_work'));
+    }
+
+    public function pausesScheduledWork(ScheduledWork $work): bool
+    {
+        return in_array($work, $this->pausedScheduledWork(), true);
+    }
+
+    /**
+     * Persist which scheduled work is on hold, without disturbing the other
+     * keys in the `settings` JSON.
+     *
+     * @param  list<ScheduledWork>  $paused
+     */
+    public function setPausedScheduledWork(array $paused): void
+    {
+        $this->forceFill(['settings' => ScheduledWork::pausedIn($this->settings, $paused)])->save();
+    }
+
+    /**
      * Whether this company records the business share of mixed-use expenses
      * (a home phone used 60% for work): Expense accounts carry a default
      * Business use %, and purchase lines book only that share of the receipt.
@@ -1412,17 +1441,17 @@ class Company extends Model
      * Delete a logo file this organization is done with. Copies restored before
      * 1.5.0 share their original's file, so one another organization still
      * names, deleted or not, is left for it.
+     *
+     * @return bool false when the disk refused to delete it
      */
-    public function deleteLogoFile(string $path): void
+    public function deleteLogoFile(string $path): bool
     {
         $shared = self::withTrashed()
             ->whereKeyNot($this->getKey())
             ->where(fn (Builder $query) => $query->where('logo_path', $path)->orWhere('document_logo_path', $path))
             ->exists();
 
-        if (! $shared) {
-            Storage::disk(StorageDisks::logos())->delete($path);
-        }
+        return $shared || Storage::disk(StorageDisks::logos())->delete($path);
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Console\Concerns\RendersBackupVerification;
 use App\Enums\CompanyRestoreStatus;
+use App\Enums\ScheduledWork;
 use App\Jobs\RestoreCompanyDataJob;
 use App\Models\CompanyRestore;
 use App\Models\User;
@@ -131,7 +132,10 @@ class ImportCompanyCommand extends Command
             'started_at' => now(),
         ])->save();
 
-        $trace = new RestoreTrace;
+        // With --verify the rows are compared as they came in, so the verifier
+        // makes the corrections an older backup needs.
+        $verify = (bool) $this->option('verify');
+        $trace = new RestoreTrace(correctOlderData: ! $verify);
 
         try {
             app(CompanyImporter::class)->import($restore, $trace);
@@ -157,7 +161,7 @@ class ImportCompanyCommand extends Command
         if ($stepResults !== []) {
             $this->line('Step results:');
             foreach ($stepResults as $table => $info) {
-                if (! is_array($info)) {
+                if (! is_array($info) || in_array($table, ['_corrections', '_schedules'], true)) {
                     continue;
                 }
 
@@ -167,15 +171,55 @@ class ImportCompanyCommand extends Command
             }
         }
 
-        if (! $this->option('verify')) {
-            return self::SUCCESS;
+        $passed = true;
+
+        if ($verify) {
+            $this->line('Comparing the restored organization with the backup…');
+            $report = $verifier->verifyRestored($file, $trace, $restore);
+            $this->renderVerification($report);
+            $passed = $report->passed();
         }
 
-        $this->line('Comparing the restored organization with the backup…');
-        $report = $verifier->verifyRestored($file, $trace);
-        $this->renderVerification($report);
+        $this->renderSchedules($restore);
+        $this->renderCorrections($restore, $companySlug);
 
-        return $report->passed() ? self::SUCCESS : self::FAILURE;
+        return $passed ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * What the new organization does on its own from now on, and what it doesn't.
+     */
+    private function renderSchedules(CompanyRestore $restore): void
+    {
+        $names = static fn (array $works): string => implode(', ', array_map(static fn (ScheduledWork $work): string => $work->label(), $works));
+
+        if (($paused = $restore->pausedScheduledWork()) !== []) {
+            $this->warn(sprintf('Paused in the copy: %s.', $names($paused)));
+            $this->line('Its original would run them too. Turn each one on from its own page when the copy takes over.');
+        }
+
+        if (($live = $restore->liveScheduledWork()) !== []) {
+            $this->warn(sprintf('Live from now on: %s.', $names($live)));
+            $this->line('If the original is still in use anywhere, turn them off in one of the two.');
+        }
+    }
+
+    /**
+     * Which corrections newer versions make to older data the copy got.
+     */
+    private function renderCorrections(CompanyRestore $restore, ?string $slug): void
+    {
+        $failed = $restore->failedCorrections();
+
+        foreach ($restore->step_results['_corrections'] ?? [] as $step) {
+            $step['ok']
+                ? $this->line(sprintf('Corrected data from an older version: %s.', $step['command']))
+                : $this->error(sprintf('Data from an older version was not corrected: %s failed; the log has the error.', $step['command']));
+        }
+
+        if ($failed !== []) {
+            $this->warn(sprintf('Everything in the backup was restored. Run `php artisan app:upgrade --company=%s` to make the missing corrections.', $slug ?? ''));
+        }
     }
 
     private function ownerOption(): ?string

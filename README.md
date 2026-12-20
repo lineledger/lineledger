@@ -760,14 +760,14 @@ long-running `schedule:work` process (the Docker `scheduler` container):
 | `deadlines:notify` | hourly | Roll each organization's deadline due dates forward and email due-soon and overdue reminders and digests; each organization runs once a day, from 07:00 in its own timezone |
 | `security:monitor` | hourly | Scan the security log for anomalies (failed-login spikes, lockouts, mass API-key revocation, privilege escalation); email ops on any finding |
 | `ops:monitor-failed-jobs` | hourly | Digest of queued jobs that landed in `failed_jobs` during the window; logs, emails `OPS_ALERT_EMAIL`, and exits non-zero. The only thing that surfaces a silently failed backup, restore, or mail send |
-| `backups:prune-expired` | daily | Delete expired organization backup files, and the uploads that failed or abandoned restores left behind (`RESTORE_UPLOAD_RETENTION_DAYS`) |
+| `backups:prune-expired` | daily | Delete expired organization backup files, and the uploads that failed or abandoned restores left behind (`RESTORE_UPLOAD_RETENTION_DAYS`). A file the storage refuses to delete is reported and tried again the next day |
 | `edit-locks:prune` | daily | Delete released edit-lock rows nobody has held or changed for `EDIT_LOCKS_PRUNE_AFTER_DAYS` (default 7) |
 | `idempotency:prune` | daily | Delete expired REST API `Idempotency-Key` claims and the responses stored for retries (kept 24 hours) |
 | `webhooks:dispatch` | every minute | Queue the webhook deliveries whose next attempt is due: retries of failed deliveries (after 1, 5 and 15 minutes, 1, 2 and 4 hours, then 8 hours twice), any delivery whose first job never ran, and those waiting for room (at most `WEBHOOKS_MAX_QUEUED` per organization are queued at once). Retries wait in the database for this command instead of being re-queued with a delay, so they work on every queue driver |
 | `webhooks:prune` | daily | Delete webhook deliveries older than `WEBHOOKS_RETENTION_DAYS` (default 30) from the delivery log |
 | `sso:prune-sessions` | daily | Forget single sign-on logins whose session has expired (kept an hour past `SESSION_LIFETIME`) |
 | `connect:prune` | daily | Delete expired connect codes: the one-time codes an app swaps for an API key after someone approves it on the connect screen (each lasts 10 minutes) |
-| `companies:purge-deleted` | daily 03:00 | Permanently erase organizations an owner deleted more than `COMPANY_PURGE_AFTER_DAYS` (default 30) days ago — every row, attachment, backup and logo. Organizations a site admin marked as deleted are held, never purged automatically |
+| `companies:purge-deleted` | daily 03:00 | Permanently erase organizations an owner deleted more than `COMPANY_PURGE_AFTER_DAYS` (default 30) days ago — every row, attachment, backup and logo. Files the storage refuses to delete are named in the output, the log and the security log's entry for the purge; delete those by hand. Organizations a site admin marked as deleted are held, never purged automatically |
 
 The per-organization jobs — `recurring:generate`, `depreciation:generate`,
 `insights:generate`, `reports:send-scheduled`, `reminders:send`, `deadlines:notify` — all take an optional
@@ -795,7 +795,7 @@ Not scheduled — run these by hand when you need them:
 | `integrity:check {company?} [--fix] [--no-alert]` | The nightly reconciliation check, on demand: hash chain, double-entry balance, account-balance cache, invoice/bill paid caches, tax on control-account cheque lines, voids that leave foreign-currency units behind, and credit memo refunds booked in the wrong currency. `--fix` recomputes drifted account-balance **and** document paid caches in place (the cheque-tax check is report-only: open the cheque and save it; so is the void check: run `currency:backfill-reversal-memos`; and the refund check: void the refund and record it again); `--no-alert` reports without emailing. |
 | `ops:monitor-failed-jobs [--window=] [--no-alert]` | Run the hourly failed-jobs digest by hand over a custom look-back window (minutes). |
 | `backup:export [<id or slug>…] [--all] [--output=<dir> [--keep=<n>]] [--verify] [--sync]` | Back up organizations to ZIP bundles. Without `--output`: an in-app backup on the configured backup disk (listed under Settings → Backup & Export for 7 days), queued unless `--sync`. With `--output`: straight into `<dir>/<slug>/<slug>-<UTC time>Z.zip` plus a `.sha256`, for a nightly cron; `--keep` prunes each organization's oldest. `--verify` runs `backup:verify` on each new backup. `--company=<id>` still works. See [Organization backups](#organization-backups). |
-| `backup:import <file> --owner=<id or email> [--sync] [--verify] [--dry-run]` | Restore a backup ZIP into a **new** organization owned by the given user (also `backup:restore`; `--user` still works). `--verify` restores synchronously, then compares every restored row with the backup. `--dry-run` inspects the bundle without writing. |
+| `backup:import <file> --owner=<id or email> [--sync] [--verify] [--dry-run]` | Restore a backup ZIP into a **new** organization owned by the given user (also `backup:restore`; `--user` still works). `--verify` restores synchronously, then compares every restored row with the backup. A backup made by an older version also gets the corrections of the `app:upgrade` data steps it predates, for the new organization only, and the output names any that failed. `--dry-run` inspects the bundle without writing. |
 | `backup:verify <zip>… [--quick] [--json]` | Prove a backup restores, completely: checks the ZIP (files, hashes, references, books, audit chain), then restores it in a database transaction that is always rolled back and compares every row. `--quick` skips the trial restore. Non-zero exit on any failure. |
 | `storage:check [--skip-probes]` | Audit the storage configuration and **prove** it: round-trips a throwaway object through every configured disk, then fetches it over plain HTTP with no credentials to confirm logos are public and attachments/backups are not. See [Object storage](#object-storage). |
 | `security:monitor [--window=] [--no-alert]` | Run the hourly anomaly scan by hand over a custom look-back window. |
@@ -1295,6 +1295,15 @@ organization owned by you, with every row then compared with the backup:
 ```bash
 php artisan backup:restore /var/backups/lineledger/acme/acme-20261120-020000Z.zip --owner=you@example.com --verify
 ```
+
+If the original organization is on the same install, the copy starts with its
+recurring documents, recurring journal entries, automatic payment reminders and
+scheduled report emails paused, so customers don't hear from both. Turn each one
+on from its own page when the copy takes over. On an install without the original
+they stay as they were and run from the copy at once. The command and the restore
+page say which of the two happened. The original counts as present when the new
+owner is a member of it, or when the backup was made by 1.6 or later on this same
+install (under the same `APP_KEY`, or one in `APP_PREVIOUS_KEYS`).
 
 A restore onto another install matches people by email. Only an account whose
 address is verified counts, so a stranger can't register a colleague's address

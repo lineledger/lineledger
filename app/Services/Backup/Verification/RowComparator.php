@@ -319,7 +319,9 @@ final class RowComparator
                 break;
         }
 
-        return array_replace($expected, $transformer->remapJsonIds($table, $source));
+        $expected = array_replace($expected, $transformer->remapJsonIds($table, $source));
+
+        return $table === 'companies' ? RestoreExpectations::withPausedSchedules($expected, $trace) : $expected;
     }
 
     /**
@@ -401,6 +403,11 @@ final class RowComparator
     private static function normalize(mixed $value): mixed
     {
         if (is_array($value)) {
+            // MySQL stores a JSON object's keys in an order of its own.
+            if (! array_is_list($value)) {
+                ksort($value);
+            }
+
             return array_map(self::normalize(...), $value);
         }
 

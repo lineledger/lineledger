@@ -4,6 +4,7 @@ namespace App\Services\Restore;
 
 use App\Enums\CompanyRestoreStatus;
 use App\Enums\CompanyRole;
+use App\Jobs\RestoreCompanyDataJob;
 use App\Models\Company;
 use App\Models\CompanyRestore;
 use App\Models\Membership;
@@ -53,8 +54,12 @@ use Throwable;
  *     the shell was created.
  *  7. Imports attachment blobs onto the target disk, then the company logo.
  *  8. Verifies inserted counts against the manifest.
+ *     Then pauses the copy's schedules if its original is on this
+ *     installation too ({@see CopiedSchedules}).
  *  9. Inserts the importing user's Owner Membership LAST — a half-built
  *     restore must never leave a user with an Owner card.
+ * 10. Once that has committed, makes the corrections to the new organization
+ *     that upgrades since the backup made ({@see OlderBundleCorrections}).
  *
  * On any throw the transaction rolls back (Company shell included), the
  * restore goes to Failed with `error_message`, and the temp dir is cleaned up.
@@ -93,6 +98,8 @@ final class CompanyImporter
         private readonly LegacyRoleConverter $roleConverter,
         private readonly BundleExtractor $extractor,
         private readonly BundleRowGuard $guard,
+        private readonly OlderBundleCorrections $corrections,
+        private readonly CopiedSchedules $schedules,
     ) {}
 
     /**
@@ -152,7 +159,7 @@ final class CompanyImporter
     }
 
     /**
-     * Steps 1–9 of the class docblock, against a local copy of the bundle.
+     * Steps 1–10 of the class docblock, against a local copy of the bundle.
      */
     private function importBundle(CompanyRestore $restore, string $zipAbsolute, RestoreTrace $trace): CompanyRestore
     {
@@ -277,6 +284,7 @@ final class CompanyImporter
                 $oldCompanyId,
                 $userIdMap,
                 $idMapper,
+                $manifest,
                 $manifestTables,
                 $rawCompanyRow,
                 $restore,
@@ -584,6 +592,14 @@ final class CompanyImporter
                 );
                 $stepResults['_document_logo'] = ['path' => $newDocumentLogoPath];
 
+                // ---- Schedules: a copy next to its original starts with them
+                //      paused. Before the commit, so none runs in between. ----
+                $stepResults['_schedules'] = $this->schedules->settle($newCompany->refresh(), $manifest, $rawCompanyRow, $restore->requestedBy);
+
+                if ($stepResults['_schedules']['already_here'] && $stepResults['_schedules']['paused'] !== []) {
+                    $trace->pausedScheduledWork = $newCompany->pausedScheduledWork();
+                }
+
                 // ---- Roles: a bundle made before roles existed carries none.
                 //      Give the copy its predefined roles and convert its
                 //      members, exactly as `access:sync-roles` does on upgrade. ----
@@ -603,11 +619,19 @@ final class CompanyImporter
                 return $newCompany;
             });
 
+            // On the row before anything else can go wrong: from here on the
+            // organization exists, whatever happens to this process
+            // ({@see RestoreCompanyDataJob::failed()}).
+            $stepResults['_corrections'] = $this->corrections->needed($manifest);
+            $restore->forceFill(['company_id' => $newCompany->id, 'step_results' => $stepResults])->save();
+
+            if ($trace->correctOlderData) {
+                $this->corrections->run($restore);
+            }
+
             $restore->forceFill([
                 'status' => CompanyRestoreStatus::Completed,
-                'company_id' => $newCompany->id,
                 'completed_at' => now(),
-                'step_results' => $stepResults,
                 'error_message' => null,
             ])->save();
 

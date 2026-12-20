@@ -144,12 +144,12 @@ it('purges the rest when one company fails, and exits non-zero', function () {
     $real = app(PurgeCompany::class);
 
     $this->mock(PurgeCompany::class, function ($mock) use ($failing, $real) {
-        $mock->shouldReceive('handle')->andReturnUsing(function (Company $company) use ($failing, $real): void {
+        $mock->shouldReceive('handle')->andReturnUsing(function (Company $company) use ($failing, $real): array {
             if ($company->id === $failing->id) {
                 throw new RuntimeException('Purge failed');
             }
 
-            $real->handle($company);
+            return $real->handle($company);
         });
     });
 

@@ -7,7 +7,9 @@ use App\Models\CompanyBackup;
 use App\Models\CompanyRestore;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\Storage\RefusingDisk;
 
 /**
  * Retention sweep verifies three states:
@@ -137,3 +139,45 @@ it('keeps track of an upload it could not delete, to try again', function () {
 
     expect($restore->fresh()->file_path)->toBe('restores/stuck.zip');
 });
+
+it('goes on with the rest when one file cannot be deleted, and tries it again the next day', function (bool $throws) {
+    Exceptions::fake();
+    config(['filesystems.disks.vault' => ['driver' => 'local', 'root' => storage_path('unused'), 'throw' => $throws]]);
+    $vault = RefusingDisk::install('vault', $throws);
+    $local = Storage::disk('local');
+
+    foreach (['vault' => $vault, 'local' => $local] as $name => $disk) {
+        $disk->put('backups/old.zip', 'data');
+        $disk->put('restores/old.zip', 'data');
+        $backups[$name] = CompanyBackup::factory()->for($this->company)->create([
+            'status' => CompanyBackupStatus::Ready, 'disk' => $name, 'file_path' => 'backups/old.zip', 'file_size_bytes' => 4, 'expires_at' => now()->subDay(),
+        ]);
+        $uploads[$name] = $this->travelTo(now()->subDays(30), fn () => CompanyRestore::factory()->create([
+            'status' => CompanyRestoreStatus::Failed, 'disk' => $name, 'file_path' => 'restores/old.zip',
+        ]));
+    }
+
+    // Non-zero, so the scheduler alerts the operator.
+    $this->artisan('backups:prune-expired')
+        ->expectsOutputToContain('vault:backups/old.zip')
+        ->expectsOutputToContain('Pruned 1 backup(s); freed 4 bytes.')
+        ->expectsOutputToContain('vault:restores/old.zip')
+        ->expectsOutputToContain('Pruned 1 restore upload(s).')
+        ->assertFailed();
+
+    Exceptions::assertReportedCount(2);
+
+    expect($local->exists('backups/old.zip'))->toBeFalse()
+        ->and($local->exists('restores/old.zip'))->toBeFalse()
+        // Nobody can download it any more, but the file is not forgotten.
+        ->and($backups['vault']->fresh()->status)->toBe(CompanyBackupStatus::Expired)
+        ->and($backups['vault']->fresh()->file_path)->toBe('backups/old.zip')
+        ->and($uploads['vault']->fresh()->file_path)->toBe('restores/old.zip');
+
+    Storage::set('vault', Storage::build(['driver' => 'local', 'root' => $vault->path('')]));
+    $this->artisan('backups:prune-expired')->assertSuccessful();
+
+    expect(Storage::disk('vault')->allFiles())->toBe([])
+        ->and($backups['vault']->fresh()->file_path)->toBeNull()
+        ->and($uploads['vault']->fresh()->file_path)->toBeNull();
+})->with(['a disk that raises (S3)' => [true], 'a disk that answers false (local)' => [false]]);

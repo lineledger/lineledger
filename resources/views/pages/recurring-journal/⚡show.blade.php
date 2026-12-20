@@ -2,6 +2,7 @@
 
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
+use App\Enums\ScheduledWork;
 use App\Livewire\Attributes\GuardsEditLock;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\ShowsEditLock;
@@ -158,6 +159,12 @@ new #[Title('Recurring journal entry')] class extends Component {
         </div>
     </div>
 
+    @if ($recurring->is_active)
+    <x-paused-scheduled-work :company="$company" :work="ScheduledWork::RecurringJournalEntries">
+        <flux:link :href="route('recurring-journal.index', ['company' => $company->slug])" wire:navigate>{{ __('Turn them on from the list of schedules') }}</flux:link>
+    </x-paused-scheduled-work>
+    @endif
+
     @if ($recurring->paused_reason)
         <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Paused — needs attention')">
             {{ $recurring->paused_reason }}
@@ -184,7 +191,7 @@ new #[Title('Recurring journal entry')] class extends Component {
                     {{ __('Needs attention') }}
                 @elseif ($recurring->hasEnded())
                     {{ __('Ended') }}
-                @elseif (! $recurring->is_active)
+                @elseif (! $recurring->is_active || $company->pausesScheduledWork(ScheduledWork::RecurringJournalEntries))
                     {{ __('Paused') }}
                 @else
                     {{ __('Active') }}

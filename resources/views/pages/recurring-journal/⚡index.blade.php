@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\ScheduledWork;
+use App\Livewire\Concerns\TurnsOnScheduledWork;
 use App\Models\Company;
 use App\Models\RecurringJournalEntry;
 use Livewire\Attributes\Computed;
@@ -8,6 +10,7 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 new #[Title('Recurring journal entries')] class extends Component {
+    use TurnsOnScheduledWork;
     use WithPagination;
 
     public Company $company;
@@ -15,6 +18,11 @@ new #[Title('Recurring journal entries')] class extends Component {
     public function mount(Company $company): void
     {
         $this->company = $company;
+    }
+
+    protected function scheduledWork(): ScheduledWork
+    {
+        return ScheduledWork::RecurringJournalEntries;
     }
 
     #[Computed]
@@ -41,6 +49,12 @@ new #[Title('Recurring journal entries')] class extends Component {
         @endreaches
     </div>
 
+    <x-paused-scheduled-work :company="$company" :work="ScheduledWork::RecurringJournalEntries">
+        @callable($this, 'turnOnScheduledWork')
+        <flux:button size="sm" variant="primary" wire:click="turnOnScheduledWork" data-test="turn-on-scheduled-work">{{ __('Turn on') }}</flux:button>
+        @endcallable
+    </x-paused-scheduled-work>
+
     {{-- Mobile: stacked cards --}}
     <div class="space-y-3 lg:hidden">
         @forelse ($this->schedules as $schedule)
@@ -51,6 +65,8 @@ new #[Title('Recurring journal entries')] class extends Component {
                         <flux:badge size="sm" color="red">{{ __('Needs attention') }}</flux:badge>
                     @elseif (! $schedule->is_active)
                         <flux:badge size="sm" color="zinc">{{ __('Ended') }}</flux:badge>
+                    @elseif ($company->pausesScheduledWork(ScheduledWork::RecurringJournalEntries))
+                        <flux:badge size="sm" color="amber">{{ __('Paused') }}</flux:badge>
                     @else
                         <flux:badge size="sm" color="green">{{ __('Active') }}</flux:badge>
                     @endif
@@ -92,6 +108,8 @@ new #[Title('Recurring journal entries')] class extends Component {
                                 <flux:badge color="red">{{ __('Needs attention') }}</flux:badge>
                             @elseif (! $schedule->is_active)
                                 <flux:badge color="zinc">{{ __('Ended') }}</flux:badge>
+                            @elseif ($company->pausesScheduledWork(ScheduledWork::RecurringJournalEntries))
+                                <flux:badge color="amber">{{ __('Paused') }}</flux:badge>
                             @else
                                 <flux:badge color="green">{{ __('Active') }}</flux:badge>
                             @endif
