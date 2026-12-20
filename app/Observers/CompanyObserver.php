@@ -238,7 +238,9 @@ class CompanyObserver
      * company in a province that levies it — a provincial tax agency pointed at the
      * PST Payable account (2210) plus its tax code. Gated on that account existing,
      * so a company that opted out (no 2210 in its chart) is left untouched,
-     * mirroring how the federal codes are gated on the GST/HST account.
+     * mirroring how the federal codes are gated on the GST/HST account. An account
+     * copied from another organization that was for another province's tax is left
+     * alone too: the province's agency on it would contradict its name.
      * Recoverability follows the tax: PST/RST are not input credits; QST is.
      */
     protected function seedProvincialSalesTax(Company $company): void
@@ -260,7 +262,7 @@ class CompanyObserver
             ->where('code', '2210')
             ->first();
 
-        if (! $pstPayable) {
+        if (! $pstPayable || ! $this->collectsTax($company, $pstPayable, $pst)) {
             return;
         }
 
@@ -281,5 +283,22 @@ class CompanyObserver
             'applies_to' => TaxAppliesTo::Both,
             'is_active' => true,
         ]);
+    }
+
+    /**
+     * Whether the 2210 account is for this province's tax. Always, unless the
+     * chart was copied from another organization: then the account must have the
+     * name the province's account gets, or have collected for its agency there.
+     */
+    private function collectsTax(Company $company, Account $account, ProvincialSalesTax $pst): bool
+    {
+        foreach ($company->pendingChartAccounts ?? [] as $row) {
+            if ((string) $row['code'] === $account->code && isset($row['tax_agencies'])) {
+                return $row['name'] === $pst->payableAccountName()
+                    || in_array($pst->agencyName(), $row['tax_agencies'], true);
+            }
+        }
+
+        return true;
     }
 }

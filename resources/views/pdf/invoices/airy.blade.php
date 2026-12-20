@@ -287,7 +287,7 @@
                             <tr><td class="k">{{ __('Discount') }}</td><td class="v">-{{ $money((int) $invoice->document_discount_cents) }}</td></tr>
                         @endif
                         @foreach ($taxSummary as $tax)
-                            <tr><td class="k">{{ $tax['label'] }}@if (! str_contains($tax['label'], '%')) {{ \App\Support\DocumentNumbers::percent(LineTaxBreakdown::formatRate($tax['rate'])) }}@endif</td><td class="v">{{ $money((int) $tax['tax_cents']) }}</td></tr>
+                            <tr><td class="k">{{ LineTaxBreakdown::labelWithRate($tax['label'], $tax['rate']) }}</td><td class="v">{{ $money((int) $tax['tax_cents']) }}</td></tr>
                         @endforeach
                     @endif
                     @if ($hasTax || $hasDiscount || $paid > 0 || $credits > 0)

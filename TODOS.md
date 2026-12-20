@@ -323,15 +323,3 @@ layout) already convert Windows-1252; the template steps should behave the same.
 currently tell users to export from Google Sheets or LibreOffice instead.
 
 **Effort:** S · **Priority:** P2 · **Depends on:** None
-
-### A copied 2210 account gets the new organization's provincial agency
-
-**What:** When the setup wizard copies another organization's chart, `seedProvincialSalesTax()`
-attaches the NEW organization's provincial agency and tax code to any non-system tax-payable
-account coded 2210, whatever tax it was for (e.g. a BC "PST Payable" copied into a Manitoba
-organization gets Manitoba RST).
-
-**Why:** The account name and the agency then disagree. Either rename the account to match or
-skip the provincial seeding when the copied account's tax does not match the new province.
-
-**Effort:** S · **Priority:** P3 · **Depends on:** None

@@ -2,6 +2,7 @@
 
 namespace App\Support\Defaults;
 
+use App\Actions\MasterData\AddNovaScotiaHstCode;
 use App\Enums\AccountSubtype;
 
 /**
@@ -128,14 +129,22 @@ class CanadianDefaults implements CompanyDefaults
         ];
     }
 
+    /**
+     * The rates are pinned, with their sources, by CanadianTaxRatesTest. Nova
+     * Scotia's has been 14% since April 1, 2025; organizations set up with the
+     * old 15% are offered a new code ({@see AddNovaScotiaHstCode}).
+     */
     public function taxCodes(): array
     {
         return [
             ['code' => 'GST', 'name' => 'GST (5%)', 'rate_basis_points' => 500, 'recoverable' => true],
             ['code' => 'HST-ON', 'name' => 'HST Ontario (13%)', 'rate_basis_points' => 1300, 'recoverable' => true],
-            ['code' => 'HST-NS', 'name' => 'HST Nova Scotia (15%)', 'rate_basis_points' => 1500, 'recoverable' => true],
+            ['code' => 'HST-NS', 'name' => 'HST Nova Scotia (14%)', 'rate_basis_points' => 1400, 'recoverable' => true],
             ['code' => 'ZR', 'name' => 'Zero-rated (0%)', 'rate_basis_points' => 0, 'recoverable' => true],
             ['code' => 'EX', 'name' => 'Exempt', 'rate_basis_points' => 0, 'recoverable' => false],
+            ['code' => 'HST-NB', 'name' => 'HST New Brunswick (15%)', 'rate_basis_points' => 1500, 'recoverable' => true],
+            ['code' => 'HST-NL', 'name' => 'HST Newfoundland and Labrador (15%)', 'rate_basis_points' => 1500, 'recoverable' => true],
+            ['code' => 'HST-PE', 'name' => 'HST Prince Edward Island (15%)', 'rate_basis_points' => 1500, 'recoverable' => true],
         ];
     }
 }

@@ -2,12 +2,15 @@
 
 use Illuminate\Database\Eloquent\Builder;
 use App\Livewire\Concerns\DeletesListRecords;
+use App\Actions\MasterData\AddNovaScotiaHstCode;
 use App\Actions\MasterData\SaveTaxAgency;
 use App\Actions\MasterData\SaveTaxCode;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\JurisdictionCapability;
+use App\Enums\PermissionAction;
 use App\Enums\TaxAppliesTo;
+use App\Livewire\Attributes\Requires;
 use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
 use App\Models\Account;
@@ -166,6 +169,21 @@ new #[Title('Tax codes')] class extends Component {
         Flux::toast(variant: 'success', text: __('Tax code saved.'));
     }
 
+    /**
+     * Add a 14% Nova Scotia code beside the old 15% one, which keeps its rate
+     * and its documents.
+     */
+    #[Requires(null, PermissionAction::Create)]
+    public function addNovaScotiaHstCode(AddNovaScotiaHstCode $add): void
+    {
+        $code = $add->handle($this->company);
+        unset($this->taxCodes, $this->outdatedNovaScotiaCode);
+
+        if ($code !== null) {
+            Flux::toast(variant: 'success', text: __('Tax code :code added.', ['code' => $code->label()]));
+        }
+    }
+
     public function openAgencyCreate(): void
     {
         $this->releaseAgencyEditLock();
@@ -314,6 +332,16 @@ new #[Title('Tax codes')] class extends Component {
     public function taxCodes()
     {
         return TaxCode::query()->with('agency')->orderBy('code')->get();
+    }
+
+    /**
+     * The organization's Nova Scotia code still charging the 15% that ended on
+     * April 1, 2025, while it has no 14% code.
+     */
+    #[Computed]
+    public function outdatedNovaScotiaCode(): ?TaxCode
+    {
+        return app(AddNovaScotiaHstCode::class)->outdatedCode($this->company);
     }
 
     #[Computed]
@@ -530,6 +558,22 @@ new #[Title('Tax codes')] class extends Component {
 
     <x-pages::settings.layout :heading="__('Tax codes')" :subheading="__('Sales tax codes applied to invoice and bill lines.')">
         <div class="space-y-8">
+            @if ($this->outdatedNovaScotiaCode)
+                <flux:callout icon="information-circle" data-test="nova-scotia-hst-notice">
+                    <flux:callout.heading>{{ __('Nova Scotia HST has been 14% since April 1, 2025') }}</flux:callout.heading>
+                    <flux:callout.text>
+                        {{ __('Your code :code still charges 15%. Add a 14% code for new documents: the old code, and the documents that use it, stay as they are. Items, contacts, accounts and recurring documents that fill in the old code keep it until you change them.', ['code' => $this->outdatedNovaScotiaCode->label()]) }}
+                        {{ __('If you have no sales or purchases in Nova Scotia, make the old code inactive instead.') }}
+                    </flux:callout.text>
+                    <flux:error name="agency_id" />
+                    @callable($this, 'addNovaScotiaHstCode')
+                        <x-slot name="actions">
+                            <flux:button size="sm" wire:click="addNovaScotiaHstCode" data-test="add-nova-scotia-hst-code">{{ __('Add a 14% code') }}</flux:button>
+                        </x-slot>
+                    @endcallable
+                </flux:callout>
+            @endif
+
             <div>
                 <div class="mb-4 flex items-center justify-between">
                     <flux:heading>{{ __('Tax codes') }}</flux:heading>

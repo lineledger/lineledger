@@ -3083,8 +3083,11 @@ curl -s "https://your-host/api/v1/payment-methods?is_active=true&per_page=100" \
 
 {"id":5,"code":"EX","name":"Exempt"}
 {"id":1,"code":"GST","name":"GST (5%)"}
-{"id":3,"code":"HST-NS","name":"HST Nova Scotia (15%)"}
+{"id":6,"code":"HST-NB","name":"HST New Brunswick (15%)"}
+{"id":7,"code":"HST-NL","name":"HST Newfoundland and Labrador (15%)"}
+{"id":3,"code":"HST-NS","name":"HST Nova Scotia (14%)"}
 {"id":2,"code":"HST-ON","name":"HST Ontario (13%)"}
+{"id":8,"code":"HST-PE","name":"HST Prince Edward Island (15%)"}
 {"id":11,"code":"PST-BC","name":"PST British Columbia (7%)"}
 {"id":4,"code":"ZR","name":"Zero-rated (0%)"}
 
