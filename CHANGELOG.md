@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   container didn't start. The step now skips a deleted organization and says so. If the
   organization is restored, the next `app:upgrade` finishes its deletes. No migration.
 
+### Security
+
+- **phpseclib updated to 4.0.5 and jmespath to 2.11.0.** Both had advisories published on
+  2026-12-21. `phpseclib/phpseclib` moves from 4.0.4; the new version fixes 13 advisories, 4
+  rated high. Passport uses it for the OAuth signing keys. `mtdowling/jmespath.php` moves from
+  2.9.2; the new version fixes one rated high (GHSA-c9fr-hwjh-j52m). The AWS SDK uses it for
+  S3 storage. Lock file only.
+
 ## [1.6.0-rc.1] - 2026-12-20
 
 **Highlights.** The first release candidate for 1.6.0, on the next channel only. It
