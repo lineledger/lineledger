@@ -58,7 +58,7 @@ class ReportBundleBuilder
 
         if ($files === []) {
             throw new RuntimeException(
-                'None of the reports in this group can be exported as '.strtoupper($format).'.',
+                __('None of the reports in this group can be exported as :format.', ['format' => strtoupper($format)]),
             );
         }
 

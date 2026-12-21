@@ -154,6 +154,9 @@ The rest of this section is the host-native loop.
   before committing.
 - Write tests with [Pest](https://pestphp.com/). New features and bug fixes
   should come with coverage.
+- In a migration, change tables with `App\Support\Database\RestartableSchema`, not
+  `Schema`, and write data steps so that they can run twice: an upgrade that was
+  stopped half way is run again. `RestartableMigrationsTest` checks every new one.
 - Prefer small, reviewable PRs and clear commit messages.
 - Don't include unrelated formatting churn — it makes review harder.
 

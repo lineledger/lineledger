@@ -37,7 +37,7 @@ class FixedAssetsCompanyImporter implements CompanyCsvImporter
     {
         return $this->forWorkspaceModal(
             $this->importer->preview($csvPath, $this->context($company)),
-            fn (array $row): string => "{$row['asset_no']} — {$row['name']}",
+            fn (array $row): string => "{$row['asset_no']} — {$row['name']} — {$row['acquired_date']}",
         );
     }
 
@@ -45,7 +45,7 @@ class FixedAssetsCompanyImporter implements CompanyCsvImporter
     {
         return $this->forWorkspaceModal(
             $this->importer->commit($csvPath, $this->context($company)),
-            fn (array $row): string => "{$row['asset_no']} — {$row['name']}",
+            fn (array $row): string => "{$row['asset_no']} — {$row['name']} — {$row['acquired_date']}",
         );
     }
 

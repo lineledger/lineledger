@@ -153,8 +153,9 @@ class CombinedReportCalculator
         $accounts = $this->mappedAccounts($group);
         $sections = $this->sectionsByGroupKey($group, ReportStatement::IncomeStatement);
 
+        // The same number of days, ending the day before the period starts.
         $priorEnd = $start->copy()->subDay();
-        $priorStart = $priorEnd->copy()->subDays((int) $end->diffInDays($start));
+        $priorStart = $priorEnd->copy()->subDays((int) $start->diffInDays($end));
 
         $buckets = ['income' => [], 'cogs' => [], 'expense' => []];
         $totals = ['income' => 0, 'cogs' => 0, 'expense' => 0];

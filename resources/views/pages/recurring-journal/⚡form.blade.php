@@ -8,6 +8,7 @@ use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Models\Account;
 use App\Models\Classification;
 use App\Models\Company;
+use App\Models\Fund;
 use App\Models\JournalEntry;
 use App\Models\Location;
 use App\Models\RecurringJournalEntry;
@@ -53,7 +54,7 @@ new #[Title('Recurring journal entry')] class extends Component {
     public ?int $memorizeFromId = null;
 
     /**
-     * @var array<int, array{account_id: ?int, contact_id: ?int, debit: string, credit: string, memo: ?string, class_id: ?int, location_id: ?int}>
+     * @var array<int, array{account_id: ?int, contact_id: ?int, debit: string, credit: string, memo: ?string, class_id: ?int, location_id: ?int, fund_id: ?int}>
      */
     public array $lines = [];
 
@@ -113,7 +114,7 @@ new #[Title('Recurring journal entry')] class extends Component {
     }
 
     /**
-     * @return array{account_id: ?int, contact_id: ?int, debit: string, credit: string, memo: ?string, class_id: ?int, location_id: ?int}
+     * @return array{account_id: ?int, contact_id: ?int, debit: string, credit: string, memo: ?string, class_id: ?int, location_id: ?int, fund_id: ?int}
      */
     protected function mapLine($line): array
     {
@@ -125,11 +126,12 @@ new #[Title('Recurring journal entry')] class extends Component {
             'memo' => $line->memo,
             'class_id' => $line->class_id,
             'location_id' => $line->location_id,
+            'fund_id' => $line->fund_id,
         ];
     }
 
     /**
-     * @return array{account_id: ?int, contact_id: ?int, debit: string, credit: string, memo: ?string, class_id: ?int, location_id: ?int}
+     * @return array{account_id: ?int, contact_id: ?int, debit: string, credit: string, memo: ?string, class_id: ?int, location_id: ?int, fund_id: ?int}
      */
     protected function emptyLine(): array
     {
@@ -141,6 +143,7 @@ new #[Title('Recurring journal entry')] class extends Component {
             'memo' => null,
             'class_id' => null,
             'location_id' => null,
+            'fund_id' => null,
         ];
     }
 
@@ -177,6 +180,9 @@ new #[Title('Recurring journal entry')] class extends Component {
             'lines.*.debit' => ['nullable', 'string', new MoneyString],
             'lines.*.credit' => ['nullable', 'string', new MoneyString],
             'lines.*.memo' => ['nullable', 'string'],
+            'lines.*.class_id' => ['nullable', 'integer', Rule::exists('classifications', 'id')->where('company_id', $companyId)],
+            'lines.*.location_id' => ['nullable', 'integer', Rule::exists('locations', 'id')->where('company_id', $companyId)],
+            'lines.*.fund_id' => ['nullable', 'integer', Rule::exists('funds', 'id')->where('company_id', $companyId)],
         ]);
 
         $lines = [];
@@ -204,8 +210,10 @@ new #[Title('Recurring journal entry')] class extends Component {
                 'credit_cents' => $credit,
                 'memo' => $line['memo'] ?? null,
                 'contact_id' => $line['contact_id'] ?? null,
-                'class_id' => $line['class_id'] ?? null,
-                'location_id' => $line['location_id'] ?? null,
+                // A picker set back to "—" sends an empty string.
+                'class_id' => ($line['class_id'] ?? null) ?: null,
+                'location_id' => ($line['location_id'] ?? null) ?: null,
+                'fund_id' => ($line['fund_id'] ?? null) ?: null,
             ];
         }
 
@@ -273,6 +281,20 @@ new #[Title('Recurring journal entry')] class extends Component {
     {
         return $this->tracksLocations
             ? Location::query()->where('is_active', true)->orderBy('name')->get(['id', 'name'])
+            : collect();
+    }
+
+    #[Computed]
+    public function tracksFunds(): bool
+    {
+        return $this->company->tracksFunds();
+    }
+
+    #[Computed]
+    public function fundOptions()
+    {
+        return $this->tracksFunds
+            ? Fund::query()->where('is_active', true)->orderBy('name')->get(['id', 'name'])
             : collect();
     }
 
@@ -387,7 +409,7 @@ new #[Title('Recurring journal entry')] class extends Component {
                             </div>
                         </div>
 
-                        @if ($this->tracksClasses || $this->tracksLocations)
+                        @if ($this->tracksClasses || $this->tracksLocations || $this->tracksFunds)
                             <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                                 @if ($this->tracksClasses)
                                     <flux:select wire:model="lines.{{ $i }}.class_id" :label="__('Class')" class="sm:w-56" data-test="line-class">
@@ -401,6 +423,14 @@ new #[Title('Recurring journal entry')] class extends Component {
                                     <flux:select wire:model="lines.{{ $i }}.location_id" :label="__('Location')" class="sm:w-56" data-test="line-location">
                                         <flux:select.option value="">{{ __('—') }}</flux:select.option>
                                         @foreach ($this->locationOptions as $opt)
+                                            <flux:select.option :value="$opt->id">{{ $opt->name }}</flux:select.option>
+                                        @endforeach
+                                    </flux:select>
+                                @endif
+                                @if ($this->tracksFunds)
+                                    <flux:select wire:model="lines.{{ $i }}.fund_id" :label="__('Fund')" class="sm:w-56" data-test="line-fund">
+                                        <flux:select.option value="">{{ __('—') }}</flux:select.option>
+                                        @foreach ($this->fundOptions as $opt)
                                             <flux:select.option :value="$opt->id">{{ $opt->name }}</flux:select.option>
                                         @endforeach
                                     </flux:select>

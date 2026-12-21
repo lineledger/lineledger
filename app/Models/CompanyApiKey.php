@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Actions\Webhooks\PauseWebhookEndpoints;
 use App\Concerns\BelongsToCompany;
 use App\Enums\ApiResource;
+use App\Support\Locales;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -148,7 +149,7 @@ class CompanyApiKey extends Model
 
         $this->forceFill(['revoked_at' => now()])->save();
 
-        app(PauseWebhookEndpoints::class)->forApiKey($this, __('The API key that registered this endpoint was revoked or replaced.'));
+        app(PauseWebhookEndpoints::class)->forApiKey($this, Locales::storedReason(fn (): string => __('The API key that registered this endpoint was revoked or replaced.')));
     }
 
     public function touchUsage(): void

@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -14,7 +15,7 @@ return new class extends Migration
         // deletes expired rows.
         //
         // Ephemeral: excluded from company backups (BackupTableRegistry).
-        Schema::create('api_idempotency_keys', function (Blueprint $table) {
+        RestartableSchema::create('api_idempotency_keys', function (Blueprint $table) {
             $table->id();
             $table->foreignId('company_id')->constrained()->cascadeOnDelete();
             $table->foreignId('company_api_key_id')->constrained()->cascadeOnDelete();

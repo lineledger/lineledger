@@ -1081,7 +1081,7 @@ new #[Title('Chart of Accounts')] class extends Component {
                                         @if ($depth > 0)
                                             <span class="me-1 text-muted-foreground" aria-hidden="true">&rsaquo;</span>
                                         @endif
-                                        <a href="{{ $ledgerUrl }}" wire:navigate class="hover:underline" title="{{ filled($account->description) ? $account->description : __('View ledger') }}" data-test="account-name-link">{{ $account->displayName() }}</a>
+                                        <a href="{{ $ledgerUrl }}" wire:navigate class="hover:underline" title="{{ filled($account->description) ? \App\Support\Locales::name($account->description) : __('View ledger') }}" data-test="account-name-link">{{ $account->displayName() }}</a>
                                         @if ($account->is_system)
                                             <flux:badge color="zinc" size="sm" class="ms-2">{{ __('System') }}</flux:badge>
                                         @endif
@@ -1096,7 +1096,7 @@ new #[Title('Chart of Accounts')] class extends Component {
                                         <td class="hidden px-4 py-2 text-muted-foreground lg:table-cell">{{ $account->subtype->label() }}</td>
                                     @endif
                                     @if ($showDescriptionColumn)
-                                        <td class="hidden max-w-64 truncate px-4 py-2 text-muted-foreground lg:table-cell" title="{{ $account->description }}">{{ \Illuminate\Support\Str::limit((string) $account->description, 60) }}</td>
+                                        <td class="hidden max-w-64 truncate px-4 py-2 text-muted-foreground lg:table-cell" title="{{ \App\Support\Locales::name($account->description) }}">{{ \Illuminate\Support\Str::limit(\App\Support\Locales::name($account->description), 60) }}</td>
                                     @endif
                                     @if ($showGifiColumn)
                                         <td class="hidden px-4 py-2 font-mono text-muted-foreground lg:table-cell">{{ $account->gifi_code }}</td>
@@ -1429,7 +1429,7 @@ new #[Title('Chart of Accounts')] class extends Component {
                                             <td class="px-3 py-1.5 font-mono">{{ $row['code'] }}</td>
                                             <td class="px-3 py-1.5">{{ $row['name'] }}</td>
                                             <td class="px-3 py-1.5 text-muted-foreground" data-test="accounts-import-preview-parent">{{ $row['parent'] ?? '' }}</td>
-                                            <td class="px-3 py-1.5">{{ $row['action'] }}</td>
+                                            <td class="px-3 py-1.5">{{ \App\Support\Locales::name($row['action']) }}</td>
                                         </tr>
                                     @endforeach
                                 </tbody>

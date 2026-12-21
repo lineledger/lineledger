@@ -210,7 +210,7 @@ new #[Title('Daily insights')] class extends Component {
     <div class="space-y-2" data-test="insight-history">
         @forelse ($this->insights as $insight)
             @php
-                $month = $insight->insight_date->format('F Y');
+                $month = $insight->insight_date->isoFormat('MMMM YYYY');
                 $detector = $this->detectors[$insight->type] ?? null;
                 $cta = $detector?->cta($this->company);
             @endphp
@@ -221,7 +221,7 @@ new #[Title('Daily insights')] class extends Component {
             @endif
 
             <div class="flex items-start gap-3 rounded-md border border-border px-3 py-2.5" data-test="insight-row">
-                <span class="w-14 shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">{{ $insight->insight_date->format('M j') }}</span>
+                <span class="w-14 shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">{{ \App\Support\Deadlines\DeadlineDates::short($insight->insight_date) }}</span>
                 <div class="flex-1">
                     <div class="flex flex-wrap items-center gap-2">
                         <p class="font-medium">{{ $insight->headline }}</p>

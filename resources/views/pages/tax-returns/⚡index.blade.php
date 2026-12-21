@@ -58,7 +58,7 @@ new #[Title('Tax returns')] class extends Component {
             <flux:select.option value="all">{{ __('All') }}</flux:select.option>
             <flux:select.option value="draft">{{ __('Draft') }}</flux:select.option>
             <flux:select.option value="filed">{{ __('Filed') }}</flux:select.option>
-            <flux:select.option value="void">{{ __('Void') }}</flux:select.option>
+            <flux:select.option value="void">{{ \App\Enums\TaxReturnStatus::Void->label() }}</flux:select.option>
         </flux:select>
     </div>
 
@@ -71,7 +71,7 @@ new #[Title('Tax returns')] class extends Component {
                     @switch($return->status->value)
                         @case('draft') <flux:badge color="amber" size="sm">{{ __('Draft') }}</flux:badge> @break
                         @case('filed') <flux:badge color="blue" size="sm">{{ __('Filed') }}</flux:badge> @break
-                        @case('void') <flux:badge color="zinc" size="sm">{{ __('Void') }}</flux:badge> @break
+                        @case('void') <flux:badge color="zinc" size="sm">{{ \App\Enums\TaxReturnStatus::Void->label() }}</flux:badge> @break
                     @endswitch
                 </div>
                 <div class="mt-1 text-sm text-muted-foreground">{{ optional($return->taxAgency)->name }}</div>
@@ -115,7 +115,7 @@ new #[Title('Tax returns')] class extends Component {
                             @switch($return->status->value)
                                 @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                                 @case('filed') <flux:badge color="blue">{{ __('Filed') }}</flux:badge> @break
-                                @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                @case('void') <flux:badge color="zinc">{{ \App\Enums\TaxReturnStatus::Void->label() }}</flux:badge> @break
                             @endswitch
                         </td>
                     </tr>

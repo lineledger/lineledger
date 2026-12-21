@@ -1,10 +1,10 @@
 <?php
 
 use App\Actions\Portal\FlagBrokenStripeConnection;
-use App\Enums\InvoiceStatus;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
+use App\Services\Sales\CustomerAmountDue;
 use App\Services\Stripe\StripePaymentService;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
@@ -36,30 +36,32 @@ new #[Layout('layouts.portal')] #[Title('Pay')] class extends Component
     }
 
     /**
+     * The open invoices a card payment covers. It is taken in the home currency,
+     * so an invoice in another one is left out.
+     *
      * @return Collection<int, Invoice>
      */
     #[Computed]
     public function openInvoices(): Collection
     {
-        return Invoice::query()
-            ->where('contact_id', $this->customer->id)
-            ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
-            ->whereRaw('total_cents - amount_paid_cents - reconciled_cents > 0')
-            ->orderBy('due_date')
-            ->orderBy('invoice_date')
-            ->get();
+        return app(CustomerAmountDue::class)->openInvoices($this->company, [(int) $this->customer->id])
+            ->filter(fn (Invoice $invoice): bool => $this->company->isHomeCurrency($invoice->currency_code))
+            ->values();
     }
 
+    /**
+     * Those invoices less the customer's credit on account: never more than they owe.
+     */
     #[Computed]
     public function totalDue(): int
     {
-        return $this->openInvoices->sum(fn (Invoice $invoice) => $invoice->balanceCents());
+        return app(CustomerAmountDue::class)->totals($this->company, $this->customer)[$this->company->currencyCodeFor(null)]['due'] ?? 0;
     }
 
     /**
      * Create a PaymentIntent on the company's connected account and hand the
-     * client secret to Stripe.js. The amount is computed here from invoice
-     * balances — never trusted from the browser.
+     * client secret to Stripe.js. The amount is computed here from what the
+     * customer owes — never trusted from the browser.
      */
     public function preparePayment(StripePaymentService $stripe): void
     {

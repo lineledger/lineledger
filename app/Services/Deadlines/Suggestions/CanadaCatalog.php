@@ -22,6 +22,17 @@ final class CanadaCatalog
 {
     use BuildsSchedules;
 
+    /**
+     * The keys {@see self::incomeTax()} offers from the filing profile, so one that
+     * isn't offered any more is for a return the organization no longer files. Not
+     * the T5018: that depends on what the business does.
+     */
+    public const array FILING_PROFILE_KEYS = [
+        'ca.t2.return', 'ca.t2.balance', 'ca.t2.instalments',
+        'ca.t1.return', 'ca.t1.balance', 'ca.t1.instalments',
+        'ca.t5013', 'ca.t3010', 'ca.t1044',
+    ];
+
     private const string CRA = 'Canada Revenue Agency';
 
     private const string CRA_BUSINESS_ACCOUNT = 'https://www.canada.ca/en/revenue-agency/services/e-services/digital-services-businesses/business-account.html';
@@ -297,7 +308,7 @@ final class CanadaCatalog
                 note: __('Partnerships with both individual and corporate members: the earlier of March 31 and five months after the year end.'));
         }
 
-        if ($profile->filesT3010()) {
+        if ($profile->filesT3010() || $profile->awaitsCharityNumber()) {
             $out[] = new SuggestedDeadline('ca.t3010', __('T3010 charity information return'), DeadlineCategory::InformationReturn, DeadlineKind::File,
                 self::CRA, __('Registered charities file a T3010 every year.'),
                 'https://www.canada.ca/en/revenue-agency/services/charities-giving/charities/operating-a-registered-charity/filing-t3010-charity-return/when-file.html',

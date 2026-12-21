@@ -187,12 +187,6 @@ parameters:
 			path: app/Concerns/Memorizable.php
 
 		-
-			message: '#^Argument of an invalid type string supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 1
-			path: app/Console/Commands/ImportCompanyCommand.php
-
-		-
 			message: '#^Match expression does not handle remaining value\: string$#'
 			identifier: match.unhandled
 			count: 1
@@ -557,6 +551,12 @@ parameters:
 			identifier: trait.unused
 			count: 1
 			path: app/Livewire/Concerns/TracksKeyedArrayUpdates.php
+
+		-
+			message: '#^Trait App\\Livewire\\Concerns\\TurnsOnScheduledWork is used zero times and is not analysed\.$#'
+			identifier: trait.unused
+			count: 1
+			path: app/Livewire/Concerns/TurnsOnScheduledWork.php
 
 		-
 			message: '#^Cannot call method label\(\) on string\.$#'
@@ -1009,12 +1009,6 @@ parameters:
 			path: app/Services/Banking/Import/AI/ClaudeStatementIntelligence.php
 
 		-
-			message: '#^Strict comparison using \!\=\= between Carbon\\CarbonImmutable\|null and false will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Banking/Import/Parsers/TabularStatementParser.php
-
-		-
 			message: '#^Cannot call method toDateString\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -1057,52 +1051,10 @@ parameters:
 			path: app/Services/Banking/Import/StatementImportProcessor.php
 
 		-
-			message: '#^Using nullsafe property access "\?\-\>currency_code" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Banking/Import/StatementImportProcessor.php
-
-		-
-			message: '#^Parameter \#3 \$date of method App\\Services\\Banking\\Import\\StatementMatcher\:\:candidatesByAmountWithinDays\(\) expects Carbon\\CarbonImmutable, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
-			message: '#^Parameter \#3 \$date of method App\\Services\\Banking\\Import\\StatementMatcher\:\:claimExact\(\) expects Carbon\\CarbonImmutable, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
-			message: '#^Parameter &\$available by\-ref type of method App\\Services\\Banking\\Import\\StatementMatcher\:\:claim\(\) expects array\<int, list\<array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\>, array\<int, array\<int\<0, max\>, array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\> given\.$#'
-			identifier: parameterByRef.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
-			message: '#^Parameter &\$available by\-ref type of method App\\Services\\Banking\\Import\\StatementMatcher\:\:claimExact\(\) expects array\<int, list\<array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\>, array\<int, array\<int\<0, max\>, array\{id\: int, entry_id\: int, date\: Carbon\\CarbonImmutable\}\>\> given\.$#'
-			identifier: parameterByRef.type
-			count: 1
-			path: app/Services/Banking/Import/StatementMatcher.php
-
-		-
 			message: '#^Call to function is_string\(\) with string will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
 			count: 1
 			path: app/Services/Banking/Import/Support/DateFormatGuesser.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between Carbon\\CarbonImmutable\|null and false will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Banking/Import/Support/DateFormatGuesser.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between Carbon\\CarbonImmutable\|null and false will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Banking/Import/Support/PdfTextStructurer.php
 
 		-
 			message: '#^Cannot call method label\(\) on string\.$#'
@@ -1158,16 +1110,9 @@ parameters:
 			count: 1
 			path: app/Services/GlobalSearch.php
 
-
 		-
 			message: '#^Call to function is_array\(\) with string\|null will always evaluate to false\.$#'
 			identifier: function.impossibleType
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Cannot call method toDateString\(\) on string\.$#'
-			identifier: method.nonObject
 			count: 1
 			path: app/Services/Inventory/FifoCostingService.php
 
@@ -1176,78 +1121,6 @@ parameters:
 			identifier: foreach.emptyArray
 			count: 1
 			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>journalEntryId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>notes" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceLineId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceType" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/FifoCostingService.php
-
-		-
-			message: '#^Match arm comparison between string and App\\Enums\\CostingMethod\:\:Fifo is always false\.$#'
-			identifier: match.alwaysFalse
-			count: 1
-			path: app/Services/Inventory/InventoryCostingFactory.php
-
-		-
-			message: '#^Cannot call method toDateString\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>journalEntryId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>notes" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceLineId" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>sourceType" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Services/Inventory/WeightedAverageCostingService.php
 
 		-
 			message: '#^Strict comparison using \!\=\= between string and null will always evaluate to true\.$#'
@@ -1259,12 +1132,6 @@ parameters:
 			message: '#^Strict comparison using \=\=\= between non\-empty\-list\<string\|null\> and false will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 1
-			path: app/Services/Migration/Csv/CsvParser.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between non\-empty\-list\<string\|null\> and false will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 2
 			path: app/Services/Migration/Csv/StreamingGeneralLedgerReader.php
 
 		-
@@ -1294,12 +1161,6 @@ parameters:
 		-
 			message: '#^Cannot call method toDateString\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: app/Services/Migration/Importers/GeneralLedgerReplayImporter.php
-
-		-
-			message: '#^Method App\\Services\\Migration\\Importers\\GeneralLedgerReplayImporter\:\:existingHashes\(\) should return Illuminate\\Support\\Collection\<string, bool\> but returns Illuminate\\Support\\Collection\<mixed, \(int\|string\)\>\.$#'
-			identifier: return.type
 			count: 1
 			path: app/Services/Migration/Importers/GeneralLedgerReplayImporter.php
 
@@ -1418,12 +1279,6 @@ parameters:
 			path: app/Services/OpeningBalances/OpeningBalanceStatusBuilder.php
 
 		-
-			message: '#^Parameter \#1 \$array \(list\<array\{code\: string, name\: string, amount_cents\: int, reduces_taxable\: bool, liability_account_id\: int\<0, max\>\|null, t4_box\: string\|null\}\>\) of array_values is already a list, call has no effect\.$#'
-			identifier: arrayValues.list
-			count: 1
-			path: app/Services/Payroll/CalculatePayRun.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
 			identifier: property.notFound
 			count: 1
@@ -1502,18 +1357,6 @@ parameters:
 			path: app/Services/Posting/BillPoster.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\BillLine\:\:\$class_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/BillPoster.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\BillLine\:\:\$location_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Posting/BillPoster.php
-
-		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
 			count: 2
@@ -1523,12 +1366,6 @@ parameters:
 			message: '#^Cannot call method label\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 4
-			path: app/Services/Posting/BillPoster.php
-
-		-
-			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
 			path: app/Services/Posting/BillPoster.php
 
 		-
@@ -1640,12 +1477,6 @@ parameters:
 			path: app/Services/Posting/ChequePoster.php
 
 		-
-			message: '#^Strict comparison using \!\=\= between int\<0, max\> and null will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Posting/CreditMemoPoster.php
-
-		-
 			message: '#^Cannot call method toDateString\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -1740,12 +1571,6 @@ parameters:
 			identifier: identical.alwaysFalse
 			count: 1
 			path: app/Services/Posting/TransferPoster.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between int\<0, max\> and null will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: app/Services/Posting/VendorCreditPoster.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and App\\Enums\\VendorCreditStatus\:\:Void will always evaluate to false\.$#'
@@ -1934,18 +1759,6 @@ parameters:
 			path: app/Services/Recurring/RecurringJournalEntryGenerator.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/CashBasisCalculator.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/CashBasisCalculator.php
-
-		-
 			message: '#^Call to function in_array\(\) with arguments string, array\{App\\Enums\\AccountType\:\:Income, App\\Enums\\AccountType\:\:Expense\} and true will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
@@ -2018,25 +1831,7 @@ parameters:
 			path: app/Services/Reporting/GifiStatementBuilder.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$currency_code\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Bill\:\:\$fx_rate\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
-
-		-
 			message: '#^Parameter \#1 \$array of function array_values contains unresolvable type\.$#'
-			identifier: argument.unresolvableType
-			count: 1
-			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
-
-		-
-			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,App\\Models\\Bill\>\:\:map\(\) contains unresolvable type\.$#'
 			identifier: argument.unresolvableType
 			count: 1
 			path: app/Services/Reporting/OpenDocumentAgingBuilder.php
@@ -2192,33 +1987,9 @@ parameters:
 			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
 
 		-
-			message: '#^Method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:aggregate\(\) should return Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> but returns Illuminate\\Support\\Collection\<string, stdClass\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
-			message: '#^Method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:sumAggregates\(\) should return Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> but returns Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}&stdClass\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
 			message: '#^Method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:withLabels\(\) should return Illuminate\\Support\\Collection\<int, array\{key\: int\|null, label\: string, qty\: float, amount_cents\: int\}\> but returns Illuminate\\Support\\Collection\<int, array\{key\: int\|null, qty\: float, amount_cents\: int, label\: mixed\}\>\.$#'
 			identifier: return.type
 			count: 1
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
-			message: '#^Parameter \#1 \$plus of method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:mergeSigned\(\) expects Illuminate\\Support\\Collection\<int\|string, object\>, Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> given\.$#'
-			identifier: argument.type
-			count: 2
-			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
-
-		-
-			message: '#^Parameter \#2 \$minus of method App\\Services\\Reporting\\SalesPurchaseReportBuilder\:\:mergeSigned\(\) expects Illuminate\\Support\\Collection\<int\|string, object\>, Illuminate\\Support\\Collection\<int\|string, object\{group_key\: int\|null, amount\: int, qty\: float\}\> given\.$#'
-			identifier: argument.type
-			count: 2
 			path: app/Services/Reporting/SalesPurchaseReportBuilder.php
 
 		-
@@ -2368,18 +2139,12 @@ parameters:
 		-
 			message: '#^Cannot call method label\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 3
+			count: 2
 			path: app/Support/Mcp/CompanyProfilePresenter.php
 
 		-
 			message: '#^Cannot call method toFormattedDateString\(\) on string\.$#'
 			identifier: method.nonObject
-			count: 1
-			path: app/Support/Mcp/CompanyProfilePresenter.php
-
-		-
-			message: '#^Using nullsafe method call on non\-nullable type string\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Support/Mcp/CompanyProfilePresenter.php
 

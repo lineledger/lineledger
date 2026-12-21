@@ -114,7 +114,7 @@
             <th>{{ __('Rep') }}</th>
         </tr>
         <tr>
-            <td>{{ optional($salesOrder->terms)->name ?? '—' }}</td>
+            <td>{{ $salesOrder->terms ? \App\Support\Locales::name($salesOrder->terms->name) : '—' }}</td>
             <td>{{ \App\Support\Locales::formatDate($salesOrder->expected_date, $dateFormat) }}</td>
             <td>{{ $salesOrder->customer_po ?: '—' }}</td>
             @if (filled($salesOrder->contract_contact))

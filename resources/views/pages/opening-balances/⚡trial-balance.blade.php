@@ -244,7 +244,7 @@ new #[Title('Opening trial balance')] class extends Component {
 
     <div class="mb-4 flex items-center justify-between gap-3">
         <flux:text>
-            {{ __('Your draft trial balance as of :date. Every save updates the books; AR, AP and Inventory rows are targets for their own tabs and are never posted from here.', ['date' => $obState->asOf()->format('F j, Y')]) }}
+            {{ __('Your draft trial balance as of :date. Every save updates the books; AR, AP and Inventory rows are targets for their own tabs and are never posted from here.', ['date' => $obState->asOf()->isoFormat('LL')]) }}
         </flux:text>
         <flux:button icon="arrow-up-tray" wire:click="openImport" :disabled="$obState->isFinalized()" data-test="ob-tb-import-button">{{ __('Import') }}</flux:button>
     </div>
@@ -314,7 +314,7 @@ new #[Title('Opening trial balance')] class extends Component {
 
         @if ($this->foreignTargetCount > 0)
             <flux:text class="mt-3 text-sm" data-test="ob-tb-foreign-hint">
-                {{ __('A foreign-currency account’s target is not posted from here: the trial balance holds its home-currency value but not its balance in its own currency. Record that balance with a journal entry dated on or before :date — the amount in the account’s currency at the exchange rate, against Opening Balance Equity. Until it is posted, the target shows in the Unexplained balance on the Overview.', ['date' => $obState->asOf()->format('F j, Y')]) }}
+                {{ __('A foreign-currency account’s target is not posted from here: the trial balance holds its home-currency value but not its balance in its own currency. Record that balance with a journal entry dated on or before :date — the amount in the account’s currency at the exchange rate, against Opening Balance Equity. Until it is posted, the target shows in the Unexplained balance on the Overview.', ['date' => $obState->asOf()->isoFormat('LL')]) }}
             </flux:text>
         @endif
 

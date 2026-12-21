@@ -61,7 +61,8 @@ it('tags an untagged AR control line from its source invoice', function () {
     expect($result['updated'])->toBe(1);
 
     $arLine = $entry->lines()->where('account_id', $ar->id)->first();
-    expect((int) $arLine->contact_id)->toBe($customer->id);
+    expect((int) $arLine->contact_id)->toBe($customer->id)
+        ->and($customer->fresh()->ar_balance_cents)->toBe(5000);
 });
 
 it('is idempotent — a second run changes nothing', function () {

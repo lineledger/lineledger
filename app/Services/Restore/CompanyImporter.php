@@ -4,6 +4,7 @@ namespace App\Services\Restore;
 
 use App\Enums\CompanyRestoreStatus;
 use App\Enums\CompanyRole;
+use App\Jobs\RestoreCompanyDataJob;
 use App\Models\Company;
 use App\Models\CompanyRestore;
 use App\Models\Membership;
@@ -15,6 +16,7 @@ use App\Services\Audit\CanonicalJson;
 use App\Services\Backup\BackupTableRegistry;
 use App\Services\Backup\CompanyExporter;
 use App\Services\Backup\JsonlTableWriter;
+use App\Services\Posting\ContactBalances;
 use App\Services\Restore\Exceptions\BundleValidationException;
 use App\Support\Encryption\EncryptedColumns;
 use App\Support\Gifi\GifiCodeCorrections;
@@ -53,8 +55,12 @@ use Throwable;
  *     the shell was created.
  *  7. Imports attachment blobs onto the target disk, then the company logo.
  *  8. Verifies inserted counts against the manifest.
+ *     Then pauses the copy's schedules if its original is on this
+ *     installation too ({@see CopiedSchedules}).
  *  9. Inserts the importing user's Owner Membership LAST — a half-built
  *     restore must never leave a user with an Owner card.
+ * 10. Once that has committed, makes the corrections to the new organization
+ *     that upgrades since the backup made ({@see OlderBundleCorrections}).
  *
  * On any throw the transaction rolls back (Company shell included), the
  * restore goes to Failed with `error_message`, and the temp dir is cleaned up.
@@ -93,6 +99,9 @@ final class CompanyImporter
         private readonly LegacyRoleConverter $roleConverter,
         private readonly BundleExtractor $extractor,
         private readonly BundleRowGuard $guard,
+        private readonly OlderBundleCorrections $corrections,
+        private readonly CopiedSchedules $schedules,
+        private readonly ContactBalances $contactBalances,
     ) {}
 
     /**
@@ -152,7 +161,7 @@ final class CompanyImporter
     }
 
     /**
-     * Steps 1–9 of the class docblock, against a local copy of the bundle.
+     * Steps 1–10 of the class docblock, against a local copy of the bundle.
      */
     private function importBundle(CompanyRestore $restore, string $zipAbsolute, RestoreTrace $trace): CompanyRestore
     {
@@ -190,6 +199,7 @@ final class CompanyImporter
             // A bundle from before the GIFI codes were checked against CRA's
             // guide still carries the old, mislabelled codes on its accounts.
             $correctGifiCodes = GifiCodeCorrections::bundleNeedsCorrection($manifest);
+            $fixups = new OlderBundleFixups($manifest);
 
             // Every table file the manifest lists, and only those, each
             // matching its sha256, before we touch the DB.
@@ -216,9 +226,11 @@ final class CompanyImporter
             $rawCompanyRow = $this->readCompaniesFirstRow($extractedDir);
             if ($rawCompanyRow === null) {
                 throw new BundleValidationException(
-                    'Bundle data/companies.jsonl is empty — no source company row to restore.'
+                    __('Bundle data/companies.jsonl is empty — no source company row to restore.')
                 );
             }
+
+            $rawCompanyRow = $fixups->apply('companies', $rawCompanyRow);
 
             // Create the shell with a temporary transformer (no IdMapper entries yet
             // — account FKs in the row will be null-or-unchanged for now; we'll
@@ -233,7 +245,7 @@ final class CompanyImporter
 
             $shellResult = $shellTransformer->transform('companies', $rawCompanyRow);
             $oldCompanyId = $shellResult['old_id'];
-            $shellRow = $shellResult['row'];
+            $shellRow = $this->restorableCompanyRow($shellResult['row']);
 
             // Generate a fresh, globally-unique slug for the new tenant. The
             // exporter strips `slug` in the transformer; without it the model's
@@ -242,15 +254,6 @@ final class CompanyImporter
             $shellRow['slug'] = $this->uniqueCompanySlug(
                 (string) ($shellRow['name'] ?? 'Restored Company')
             );
-
-            // logo_path comes back attached after the AttachmentImporter logo pass.
-            $shellRow['logo_path'] = null;
-
-            // A copy never inherits its source's scheduled purge
-            // (companies:purge-deleted) or its deletion: a backup of an
-            // organization pending purge restores as a live organization.
-            $shellRow['purge_at'] = null;
-            $shellRow['deleted_at'] = null;
 
             // Strip account-FK columns from the shell insert — they reference
             // accounts we haven't restored yet. Re-applied after the table loop.
@@ -268,8 +271,6 @@ final class CompanyImporter
             $shellRow['created_at'] = $shellRow['created_at'] ?? $now;
             $shellRow['updated_at'] = $now;
 
-            $this->guard->assertColumns('companies', $shellRow);
-
             $shellPayload = $this->prepareRowForInsert(Company::class, $this->encryptColumns(Company::class, $shellRow));
 
             $stepResults = [];
@@ -280,10 +281,12 @@ final class CompanyImporter
             $newCompany = DB::transaction(function () use (
                 $extractedDir,
                 $correctGifiCodes,
+                $fixups,
                 $shellPayload,
                 $oldCompanyId,
                 $userIdMap,
                 $idMapper,
+                $manifest,
                 $manifestTables,
                 $rawCompanyRow,
                 $restore,
@@ -323,6 +326,7 @@ final class CompanyImporter
                 AuditMute::silence(function () use (
                     $extractedDir,
                     $correctGifiCodes,
+                    $fixups,
                     $rowTransformer,
                     $idMapper,
                     $newCompany,
@@ -368,7 +372,7 @@ final class CompanyImporter
                         $auditPrevHash = AccountingAuditRecorder::GENESIS_HASH;
 
                         foreach ($this->reader->read($jsonlPath) as $row) {
-                            $result = $rowTransformer->transform($tableName, $row);
+                            $result = $rowTransformer->transform($tableName, $fixups->apply($tableName, $row));
                             $this->guard->assertColumns($tableName, $result['row']);
 
                             if (! $result['skip']) {
@@ -475,25 +479,15 @@ final class CompanyImporter
                     // that the row transformer can NOW resolve via the populated
                     // IdMapper (default_inventory_asset_account_id, etc.).
                     $companyUpdate = $rowTransformer->transform('companies', $rawCompanyRow);
-                    $companyUpdateRow = array_replace(
+                    $companyUpdateRow = $this->restorableCompanyRow(array_replace(
                         $companyUpdate['row'],
                         $rowTransformer->remapJsonIds('companies', $companyUpdate['row']),
-                    );
-                    $this->guard->assertColumns('companies', $companyUpdateRow);
+                    ));
                     $updateRow = $this->prepareRowForInsert(Company::class, $this->encryptColumns(Company::class, $companyUpdateRow));
 
-                    // Don't overwrite the freshly-generated slug or the (about to
-                    // be set) logo_path — both are handled separately — nor the
-                    // purge date the shell cleared. Also drop the bundle's
-                    // id/created_at; updated_at refreshes to now.
-                    unset(
-                        $updateRow['slug'],
-                        $updateRow['logo_path'],
-                        $updateRow['purge_at'],
-                        $updateRow['deleted_at'],
-                        $updateRow['id'],
-                        $updateRow['created_at'],
-                    );
+                    // The copy keeps the created_at the shell was given;
+                    // updated_at refreshes to now.
+                    unset($updateRow['created_at']);
                     $updateRow['updated_at'] = now();
 
                     DB::table('companies')
@@ -577,6 +571,11 @@ final class CompanyImporter
                         'count' => count($orphanedRefs),
                         'samples' => array_slice($orphanedRefs, 0, 20),
                     ];
+
+                    // The balances customers and vendors carry are copies of the
+                    // ledger's. An organization backed up before 1.6.0 can hold old
+                    // ones, so the copy starts with what its own ledger says.
+                    $this->contactBalances->refresh((int) $newCompany->id);
                 });
 
                 // ---- Attachment pass + logo pass (outside AuditMute but inside
@@ -600,6 +599,14 @@ final class CompanyImporter
                 );
                 $stepResults['_document_logo'] = ['path' => $newDocumentLogoPath];
 
+                // ---- Schedules: a copy next to its original starts with them
+                //      paused. Before the commit, so none runs in between. ----
+                $stepResults['_schedules'] = $this->schedules->settle($newCompany->refresh(), $manifest, $rawCompanyRow, $restore->requestedBy);
+
+                if ($stepResults['_schedules']['already_here'] && $stepResults['_schedules']['paused'] !== []) {
+                    $trace->pausedScheduledWork = $newCompany->pausedScheduledWork();
+                }
+
                 // ---- Roles: a bundle made before roles existed carries none.
                 //      Give the copy its predefined roles and convert its
                 //      members, exactly as `access:sync-roles` does on upgrade. ----
@@ -619,15 +626,25 @@ final class CompanyImporter
                 return $newCompany;
             });
 
+            // On the row before anything else can go wrong: from here on the
+            // organization exists, whatever happens to this process
+            // ({@see RestoreCompanyDataJob::failed()}).
+            $stepResults['_corrections'] = $this->corrections->needed($manifest);
+            $restore->forceFill(['company_id' => $newCompany->id, 'step_results' => $stepResults])->save();
+
+            if ($trace->correctOlderData) {
+                $this->corrections->run($restore);
+            }
+
             $restore->forceFill([
                 'status' => CompanyRestoreStatus::Completed,
-                'company_id' => $newCompany->id,
                 'completed_at' => now(),
-                'step_results' => $stepResults,
                 'error_message' => null,
             ])->save();
 
-            $restore->discardUpload();
+            // The organization is in by now: a storage error here must not call
+            // its restore failed. The daily prune deletes an upload left behind.
+            rescue(fn () => $restore->discardUpload());
 
             return $restore->fresh() ?? $restore;
         } catch (Throwable $e) {
@@ -665,11 +682,7 @@ final class CompanyImporter
             }
 
             if (! is_file($extractedDir.'/data/'.$tableName.'.jsonl')) {
-                throw new BundleValidationException(sprintf(
-                    'The backup is damaged: its manifest lists table %s, but data/%s.jsonl is missing.',
-                    $tableName,
-                    $tableName,
-                ));
+                throw new BundleValidationException(__('The backup is damaged: its manifest lists table :table, but data/:table.jsonl is missing.', ['table' => $tableName]));
             }
         }
 
@@ -677,10 +690,7 @@ final class CompanyImporter
             $tableName = basename($file, '.jsonl');
 
             if (! array_key_exists($tableName, $manifestTables)) {
-                throw new BundleValidationException(sprintf(
-                    'The backup is damaged: data/%s.jsonl is not listed in its manifest.',
-                    $tableName,
-                ));
+                throw new BundleValidationException(__('The backup is damaged: data/:table.jsonl is not listed in its manifest.', ['table' => $tableName]));
             }
         }
     }
@@ -703,11 +713,7 @@ final class CompanyImporter
         $actual = is_file($path) ? hash_file('sha256', $path) : false;
 
         if ($actual === false || ! hash_equals($expected, $actual)) {
-            throw new BundleValidationException(sprintf(
-                'Integrity check failed for users.json (expected sha256 %s, got %s).',
-                $expected,
-                $actual === false ? 'missing' : $actual,
-            ));
+            throw new BundleValidationException(__('Integrity check failed for users.json (expected sha256 :expected, got :actual).', ['expected' => $expected, 'actual' => $actual === false ? 'missing' : $actual]));
         }
     }
 
@@ -738,12 +744,7 @@ final class CompanyImporter
             $actual = hash_file('sha256', $jsonlPath);
 
             if ($actual === false || ! hash_equals($expected, $actual)) {
-                throw new BundleValidationException(sprintf(
-                    'Integrity check failed for table %s (expected sha256 %s, got %s).',
-                    $tableName,
-                    $expected,
-                    $actual === false ? 'unreadable' : $actual,
-                ));
+                throw new BundleValidationException(__('Integrity check failed for table :table (expected sha256 :expected, got :actual).', ['table' => $tableName, 'expected' => $expected, 'actual' => $actual === false ? 'unreadable' : $actual]));
             }
         }
     }
@@ -793,6 +794,21 @@ final class CompanyImporter
         }
 
         return null;
+    }
+
+    /**
+     * The transformed `companies` row with only the columns a bundle may set
+     * ({@see RowTransformer::COMPANY_COLUMNS}). Left out of both the insert and
+     * the update, the rest keep their defaults or what the importer gives them.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function restorableCompanyRow(array $row): array
+    {
+        $this->guard->assertColumns('companies', $row);
+
+        return array_intersect_key($row, array_fill_keys(RowTransformer::COMPANY_COLUMNS, true));
     }
 
     /**

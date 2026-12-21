@@ -50,14 +50,15 @@ class PortalDocumentController extends Controller
     }
 
     /**
-     * Ensure the invoice belongs to both this company and the signed-in customer.
+     * Ensure the invoice belongs to both this company and the signed-in
+     * customer, and that it has been issued: a draft answers as if it weren't there.
      */
     private function authorizeInvoice(Company $company, Invoice $invoice): void
     {
         $customer = Auth::guard('customer')->user();
 
         abort_unless(
-            $invoice->company_id === $company->id && $customer !== null && $invoice->contact_id === $customer->id,
+            $invoice->company_id === $company->id && $customer !== null && $invoice->contact_id === $customer->id && $invoice->isIssued(),
             404,
         );
     }

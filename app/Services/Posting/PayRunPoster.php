@@ -84,11 +84,11 @@ class PayRunPoster
             // (empty snapshots → a 0=0 journal) or was edited after calculation
             // (stale snapshots that no longer match its lines/hours).
             if ($payRun->refresh()->status !== PayRunStatus::Calculated) {
-                throw new RuntimeException('Only a calculated pay run can be posted — calculate it first.');
+                throw new RuntimeException(__('Only a calculated pay run can be posted — calculate it first.'));
             }
 
             if ($payRun->lines->isEmpty()) {
-                throw new RuntimeException('Pay run has no employees; cannot post.');
+                throw new RuntimeException(__('Pay run has no employees; cannot post.'));
             }
 
             $payDate = CarbonImmutable::parse($payRun->pay_date);
@@ -160,15 +160,15 @@ class PayRunPoster
             $payRun->loadMissing('journalEntry', 'cheques');
 
             if (! $payRun->journal_entry_id) {
-                throw new RuntimeException('Pay run is not posted.');
+                throw new RuntimeException(__('Pay run is not posted.'));
             }
 
             if ($payRun->status === PayRunStatus::Void) {
-                throw new RuntimeException('Pay run is already voided.');
+                throw new RuntimeException(__('Pay run is already voided.'));
             }
 
             if ($payRun->cheques->contains(fn ($cheque) => $cheque->status->value === 'posted')) {
-                throw new RuntimeException('Void the pay run cheques before voiding the run.');
+                throw new RuntimeException(__('Void the pay run cheques before voiding the run.'));
             }
 
             $this->journalPoster->void($payRun->journalEntry, $voidDate, "Void of payroll {$payRun->run_no}");

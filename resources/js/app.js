@@ -1,5 +1,5 @@
 import './charts.js';
-import { evaluateAmountExpression, isAmountExpression, roundHalfUp } from './amount-expression.js';
+import { evaluateAmountExpression, isAmountExpression, roundHalfUp, withDecimalPoints } from './amount-expression.js';
 import { editLockBlockedPoller, editLockKeeper } from './edit-lock.js';
 import { installAccountCombo } from './account-combo.js';
 import { installEscapeBack } from './escape-back.js';
@@ -655,7 +655,7 @@ document.addEventListener('alpine:init', () => {
                 return;
             }
 
-            const num = parseFloat(clip.getData('text').replace(/[^0-9.\-]/g, ''));
+            const num = parseFloat(withDecimalPoints(clip.getData('text')).replace(/[^0-9.\-]/g, ''));
             if (!Number.isNaN(num)) {
                 this.entry = String(num);
                 this.freshEntry = false;

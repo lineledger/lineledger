@@ -299,6 +299,7 @@ paths:
       operationId: updateSalesOrder
       tags: [Sales]
       summary: Update an open sales order
+      description: "A full update: send the required fields and every line, which replace what is stored. Any other field left out keeps its value, and null clears it. What the API doesn't return (the sales rep, customer PO number, contract contact, shipping date, method, FOB and tracking number) is kept."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/SalesOrder' }
@@ -338,7 +339,7 @@ paths:
       operationId: fulfillSalesOrder
       tags: [Sales]
       summary: Invoice requested quantities (partial fulfillment)
-      description: "Creates a draft invoice for the requested quantities and returns it."
+      description: "Creates a draft invoice for the requested quantities and returns it. Its lines have the order's prices, discounts, tax codes, service dates, classes and locations. The invoices of a fully invoiced order come to exactly the order's `total_cents`: to make the parts add up, a line's amount or tax can be a cent or two off what its quantity, price and rate round to."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -436,6 +437,7 @@ paths:
       operationId: updateInvoice
       tags: [Sales]
       summary: Update a draft / repost a posted invoice
+      description: "A full update: send the required fields and every line, which replace what is stored. Any other field left out keeps its value (document_discount_pct too), and null clears it. What the API doesn't return (the customer message, shipping date, method, FOB and tracking number) is kept. due_date left out stays unless invoice_date or terms_id changes; then, or when it is null, it is worked out from the terms. Another contact_id is a 422 while receipts recorded separately are applied to the invoice, and when that customer uses another currency than the invoice."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Invoice' }
@@ -595,7 +597,7 @@ paths:
       operationId: updateReceipt
       tags: [Sales]
       summary: Update / repost a receipt
-      description: "Send the full header and the complete applications list — the list replaces what is stored, so omitting an application unapplies it."
+      description: "Send the full header and the complete applications list — the list replaces what is stored, so omitting an application unapplies it. A customer who uses another currency than the receipt is a 422 on contact_id."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Receipt' }
@@ -734,7 +736,7 @@ paths:
       operationId: updateSalesReceipt
       tags: [Sales]
       summary: Update a draft / repost a posted sales receipt
-      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored, and contact_id, payment_method_id, reference or memo left out is cleared. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another. While a deposit holds the receipt (deposit_id), a new total or another deposit_to_account_id is a 422 naming the deposit; anything else can still change. Once part of the receipt has been refunded (refunded_cents), a total below that is a 422 naming the credit memo, and so is a receipt_date after the date of a refund."
+      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored; contact_id, payment_method_id, reference or memo left out keeps its value, and null clears it. sales_receipt_no and currency_code stay as they were created, and a saved fx_rate is kept unless you send another. While a deposit holds the receipt (deposit_id), a new total or another deposit_to_account_id is a 422 naming the deposit; anything else can still change. Once part of the receipt has been refunded (refunded_cents), a total below that is a 422 naming the credit memo, and so is a receipt_date after the date of a refund."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/SalesReceipt' }
@@ -818,7 +820,7 @@ paths:
       operationId: refundSalesReceipt
       tags: [Sales]
       summary: Refund a posted sales receipt, whole or in part
-      description: "Gives money back for a posted sales receipt in one call. One transaction writes and posts two documents: a credit memo for what is refunded, tied to the receipt by its sales_receipt_id, and a card refund that pays that credit memo back in full (a customer receipt with a negative amount, out of deposit_to_account_id). Between them the refunded income and tax come back out, the money leaves the account, and the customer's receivable ends where it began. Leave lines out to refund the whole receipt (null or an empty list is a 422): the credit memo takes the receipt's own lines, so it comes to the receipt's total to the cent. That is allowed only while nothing has been refunded yet. Send lines to refund part of it: they are credited exactly as sent, priced the way the receipt's lines are, and may not come to more than total_cents less refunded_cents, nor give back more tax than the receipt charged (a 422 on lines). A receipt with no customer needs contact_id, because a credit memo is recorded against a customer. Only a posted receipt can be refunded (409 for a draft or a voided one), and a foreign-currency receipt can't be refunded this way yet (422). A deposit that holds the receipt doesn't stop a refund. Only refunds made here count in refunded_cents: a credit memo created with POST /credit-memos is never tied to the receipt, so don't refund a sale both ways. Stock is not moved, as for any credit memo: record a stock adjustment for goods that come back. The key needs sales-receipts:write and no other scope, so any key with it can refund: post a credit memo and pay money out of a bank account. The person who created the key needs Modify on sales receipts, Create on credit memos and Create on receipts (403 otherwise). If-Match and the edit lock (423) are checked against the sales receipt, whose row_version moves with every refund. Returns the credit memo and the refund receipt."
+      description: "Gives money back for a posted sales receipt in one call. One transaction writes and posts two documents: a credit memo for what is refunded, tied to the receipt by its sales_receipt_id, and a card refund that pays that credit memo back in full (a customer receipt with a negative amount, out of deposit_to_account_id). Between them the refunded income and tax come back out, the money leaves the account, and the customer's receivable ends where it began. Leave lines out to refund the whole receipt (null or an empty list is a 422): the credit memo takes the receipt's own lines, so it comes to the receipt's total to the cent. That is allowed only while nothing has been refunded yet. Send lines to refund part of it: they are credited exactly as sent, priced the way the receipt's lines are, and may not come to more than total_cents less refunded_cents, nor give back more tax than the receipt charged (a 422 on lines). A receipt with no customer needs contact_id, because a credit memo is recorded against a customer. Only a posted receipt can be refunded (409 for a draft or a voided one), and a foreign-currency receipt can't be refunded this way yet (422), nor can one that came to 0.00, which has no money to give back (422). A deposit that holds the receipt doesn't stop a refund. Only refunds made here count in refunded_cents: a credit memo created with POST /credit-memos is never tied to the receipt, so don't refund a sale both ways. Stock is not moved, as for any credit memo: record a stock adjustment for goods that come back. The key needs sales-receipts:write and no other scope, so any key with it can refund: post a credit memo and pay money out of a bank account. The person who created the key needs Modify on sales receipts, Create on credit memos and Create on receipts (403 otherwise). If-Match and the edit lock (423) are checked against the sales receipt, whose row_version moves with every refund. Returns the credit memo and the refund receipt."
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
         - { $ref: '#/components/parameters/IfMatch' }
@@ -895,7 +897,7 @@ paths:
       operationId: updateCreditMemo
       tags: [Sales]
       summary: Update / repost a credit memo
-      description: "A full update: send the whole header and every line, as you read them. A posted credit memo is reposted. While a refund of it stands (a draft refund cheque counts), a total below what was refunded is a 422, and so is another contact_id: the refund pays back this customer's credit. Remove the refund first. The credit memo of a refunded sales receipt (sales_receipt_id) also can't be raised past what that sale has left to refund, nor dated before the sale."
+      description: "A full update: send the whole header and every line, as you read them. The lines replace what is stored; sales_rep_id or memo left out keeps its value, as does the customer message typed in the web app, and null clears it. A posted credit memo is reposted. While a refund of it stands (a draft refund cheque counts), a total below what was refunded is a 422, and so is another contact_id: the refund pays back this customer's credit. Remove the refund first. A customer who uses another currency is a 422 at any time. The credit memo of a refunded sales receipt (sales_receipt_id) also can't be raised past what that sale has left to refund, nor dated before the sale."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/CreditMemo' }
@@ -1075,6 +1077,7 @@ paths:
       operationId: updateBill
       tags: [Purchasing]
       summary: Update / repost a bill
+      description: "A full update: send the required fields and every line, which replace what is stored. vendor_reference, terms_id or memo left out keeps its value, and null clears it. due_date left out stays unless bill_date or terms_id changes; then, or when it is null, it is worked out from the terms. A posted bill is reposted. A total below what its payments have applied is a 422: reduce the amount applied on the bill payment first. Another contact_id is a 422 while payments are applied to the bill, and when that vendor uses another currency than the bill."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/Bill' }
@@ -1211,7 +1214,7 @@ paths:
       operationId: updateBillPayment
       tags: [Purchasing]
       summary: Update / repost a bill payment
-      description: "Send the full header and the complete applications list — the list replaces what is stored."
+      description: "Send the full header and the complete applications list — the list replaces what is stored. A vendor who uses another currency than the payment is a 422 on contact_id."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       requestBody: { $ref: '#/components/requestBodies/BillPayment' }
@@ -1773,6 +1776,7 @@ paths:
       operationId: deleteBankReconciliation
       tags: [Banking]
       summary: Cancel an in-progress reconciliation or undo the latest completed one
+      description: "Its service charge and interest entries are reversed on their own dates. A 422 when one is dated in a closed period, or is on a filed tax return; the reconciliation then stays as it was."
       parameters:
         - { $ref: '#/components/parameters/IfMatch' }
       responses:
@@ -3544,7 +3548,7 @@ components:
       name: Idempotency-Key
       in: header
       required: false
-      description: 'Makes the POST safe to retry. Send a unique value (a UUID) per logical request; a retry with the same key and the same request gets the stored response back, with `Idempotent-Replayed: true`, instead of running again. Keys are kept 24 hours per API key. The same key with a different request is a 422 `idempotency-key-reused`; while the first request is still running, a 409 `idempotency-request-in-progress` with `Retry-After`. Responses 412, 423, 429 and 5xx are not stored, so a retry runs again.'
+      description: 'Makes the POST safe to retry. Send a unique value (a UUID) per logical request; a retry with the same key and the same request gets the stored response back, with `Idempotent-Replayed: true`, instead of running again. Keys are kept 24 hours per API key, and upper and lower case count. The same key with a different request is a 422 `idempotency-key-reused`; while the first request is still running, a 409 `idempotency-request-in-progress` with `Retry-After`. Responses 412, 423, 429 and 5xx are not stored, so a retry runs again.'
       schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[\x21-\x7E]+$' }
       example: 5f0c2a8e-8a4b-4c39-9a57-1d3d2e7b9c10
     IfMatch:
@@ -3738,13 +3742,14 @@ components:
         a QuickBooks-style Subtotal, Discount or (on an invoice) Payment line
         (line_type). Every field here that the matching input schema accepts can
         be sent back as it was read: a full update with the lines unchanged keeps
-        each line as it is. ONE EXCEPTION: an invoice made by fulfilling a sales
-        order (sales_order_id is set). Each of its lines is tied to the order line
-        it invoices, the API neither returns nor accepts that tie, and any update
-        of the invoice rewrites its lines without it, so the order shows those
-        quantities as not yet invoiced and can be fulfilled again. Do not update
-        the lines of an invoice that came from a sales order; delete it (void it,
-        once posted) and fulfil the order again instead.
+        each line as it is. On an invoice made by fulfilling a sales order
+        (sales_order_id is set) each line is tied to the order line it invoices.
+        The API neither returns nor accepts that tie, and an update keeps it: a
+        line takes the tie of the one it replaces, the closest match first (the
+        same item_id, description, quantity and unit_price_cents, then fewer of
+        these, down to the item_id alone or, on a line without an item, the same
+        place and account). The pieces of a line that was split all keep its tie,
+        as long as they come to no more than its quantity.
       properties:
         id: { type: integer }
         line_type: { type: string, enum: [standard, subtotal, discount, payment], description: "Taken from the line's item: a Subtotal, Discount or Payment item makes that kind of line, anything else (or no item) a standard one." }
@@ -3764,7 +3769,7 @@ components:
         secondary_tax_code_id: { type: [integer, "null"] }
         class_id: { type: [integer, "null"], description: "The class the line is tracked under, when the organization uses classes." }
         location_id: { type: [integer, "null"], description: "The location the line is tracked under, when the organization uses locations." }
-        fund_id: { type: [integer, "null"], description: "Sales receipts only: the fund recorded on the line. It is kept with the line; the receipt's ledger entry is not split by fund." }
+        fund_id: { type: [integer, "null"], description: "Sales receipts only: the fund the line's income, and the cost of a tracked item on it, posts to." }
         line_subtotal_cents: { type: integer }
         line_tax_cents: { type: integer }
         secondary_tax_cents: { type: integer }
@@ -3836,7 +3841,7 @@ components:
         rate_pct: { type: [string, number, "null"], description: "Discount lines only: a percentage (0-100) of the line above. Left out, a Discount item line takes the item's default percentage when unit_price_cents is left out too." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
-        tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero. It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
+        tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for tax_code_id exactly as it was charged, used in place of the amount LineLedger would work out from the rate: for a sale another system has already taxed, so the document matches what the customer paid to the cent. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one, and on a Subtotal or Payment line), and that tax code must have a tax agency (422 otherwise: there would be no payable account to post the tax to). 0 on a line with no tax code is accepted as nothing stated and reads back null, so the tax can be sent for every line. Its sign must agree with the line: zero or above on a line with a positive amount, zero or below on a negative one (a Discount line, a negative price, a credit memo's negative quantity), and zero on a line that comes to zero (a credit memo made in the web app from a discounted invoice can hold the tax that invoice charged on such a line, and keeps it when it is updated). It is stored with the line and returned, so a repost keeps it; editing that line's quantity, price, discount or tax code in the web app drops it. Where prices_include_tax is true, the two taxes together may not exceed the line's amount." }
         secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
@@ -3846,10 +3851,11 @@ components:
         A priced line on an invoice. Between 1 and 1000 lines per invoice. Unlike
         the other documents, unit_price_cents MAY BE NEGATIVE — a discount or
         credit recorded as its own line — while quantity stays positive (the sign
-        lives on the price). The lines as a whole must still net to a total
-        greater than zero; a payload whose lines net to zero or to a credit is
-        refused with 422 ("Use a credit memo for a net credit"). A leg that nets
-        negative is posted as a debit to its account.
+        lives on the price). The lines as a whole may come to a total of 0.00 (a
+        free sample, a coupon for the whole price, a gift card) but not less: a
+        payload whose total, tax included, is below zero is refused with 422 ("Use
+        a credit memo for a net credit"). An invoice for 0.00 is paid at once. A leg
+        that nets negative is posted as a debit to its account.
         A line with a Subtotal, Discount or Payment item (see Item.type) needs no
         quantity, unit price or account: a Subtotal adds up the lines above it, a
         Discount takes rate_pct percent of the line above it (or unit_price_cents
@@ -3861,7 +3867,7 @@ components:
         description: { type: [string, "null"], maxLength: 1000 }
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
-        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line); the invoice total must still be greater than zero. Required unless item_id is sent." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (discount / credit line) or zero; the invoice total can't be below zero. Required unless item_id is sent. An invoice that would come to 0.00 needs it for an item with a default price of 0 too (a 422 without it): send 0 to give the item away." }
         line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price plus the line's markup, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
         line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         line_markup_pct: { type: [string, number, "null"], description: "A markup on this line: a percentage (0-999.9999, at most 4 decimal places) of quantity × unit price, added before the line's discount and tax. Standard lines only." }
@@ -3881,9 +3887,11 @@ components:
         A priced line on a sales receipt, shaped like an invoice line. Between 1
         and 1000 lines per receipt. unit_price_cents MAY BE NEGATIVE (a coupon or
         a fee taken off the sale as its own line) while quantity stays positive.
-        The lines as a whole must still net to a total greater than zero; a
-        payload whose lines net to zero or less is refused with 422. A leg that
-        nets negative is posted as a debit to its account.
+        The lines as a whole may come to a total of 0.00 (a free sample, a coupon
+        for the whole price, a gift card) but not less: a payload whose total, tax
+        included, is below zero is refused with 422. A receipt for 0.00 brings no
+        money to deposit or refund. A leg that nets negative is posted as a debit to
+        its account.
         A line with a Subtotal or Discount item (see Item.type) needs no
         quantity, unit price or account: a Subtotal adds up the lines above it, a
         Discount takes rate_pct percent of the line above it (or unit_price_cents
@@ -3893,7 +3901,7 @@ components:
         description: { type: [string, "null"], maxLength: 1000 }
         service_date: { type: [string, "null"], format: date, description: "When the work or goods on this line were provided." }
         quantity: { type: [string, number], description: "Decimal quantity, greater than 0 and at most 1,000,000. Quantity × unit price may not come to more than 9,999,999,999.99 (a 422 on quantity)." }
-        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (a coupon or fee line); the receipt total must still be greater than zero. Required unless item_id is sent." }
+        unit_price_cents: { type: integer, minimum: -999999999999, maximum: 999999999999, description: "May be negative (a coupon, fee or gift card line) or zero; the receipt total can't be below zero. Required unless item_id is sent. A sale that would come to 0.00 needs it for an item with a default price of 0 too (a 422 without it): send 0 to give the item away." }
         line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax. Standard lines only. A line with a negative unit price takes no discount: the percentage is kept and returned, and line_discount_cents is 0. Sent together with line_discount_cents, the percentage is the one used." }
         line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "A discount on this line as a fixed amount off, taken off before tax: send it with no line_discount_pct, as for an online shop's coupon. It is never more than the line's amount, and a line that comes to zero or less takes none. Sent together with line_discount_pct it is ignored: the percentage is used, and a read returns the amount that works out to, so a line can be sent back as it was read. Standard lines only. Where prices_include_tax is true it includes tax, like the price." }
         account_id: { type: [integer, "null"], description: "The income account the line is credited to. Required unless item_id is sent. Null on a Subtotal line, as a read returns it." }
@@ -3905,7 +3913,7 @@ components:
         secondary_tax_override_cents: { type: [integer, "null"], minimum: -999999999999, maximum: 999999999999, description: "The tax for secondary_tax_code_id exactly as it was charged, on the same terms as tax_override_cents. It needs secondary_tax_code_id on the same line." }
         class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
         location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
-        fund_id: { type: [integer, "null"], description: "One of the organization's funds. Kept with the line and returned; the receipt's ledger entry is not split by fund." }
+        fund_id: { type: [integer, "null"], description: "One of the organization's funds. The line's income, and the cost of a tracked item on it, posts to it." }
 
     # ---- Contacts -------------------------------------------------------
     Contact:
@@ -4062,9 +4070,10 @@ components:
         subtotal_cents: { type: integer }
         tax_cents: { type: integer }
         total_cents: { type: integer, description: "subtotal_cents plus tax_cents, less document_discount_cents." }
-        document_discount_cents: { type: integer, description: "A discount on the whole invoice, taken off total_cents and posted to Sales Discounts: what document_discount_pct works out to, never more than subtotal_cents. 0 when there is none. Where prices_include_tax is true the limit is subtotal_cents plus tax_cents. It changes no line's tax." }
-        document_discount_pct: { type: [string, "null"], description: "The invoice's discount as a percentage of subtotal_cents, a decimal string such as \"5.0000\"; null when it has none. Where prices_include_tax is true it is a percentage of the lines' gross amounts: subtotal_cents plus tax_cents." }
-        prices_include_tax: { type: boolean, description: "Whether the lines' prices include tax. When true, each line's unit_price_cents is the price including tax and its amount_cents the gross amount; the tax was taken out of the line's amount rather than added to it, so line_total_cents is exactly what the price multiplies out to. line_subtotal_cents (the net), the tax fields and the document's subtotal_cents, tax_cents and total_cents mean what they always do." }
+        document_discount_cents: { type: integer, description: "A discount on the whole invoice, taken off total_cents and posted to Sales Discounts: what document_discount_pct works out to. 0 when there is none. The tax is worked out after it: see document_discount_reduces_tax. Where prices_include_tax is true, it is the part of the discount that isn't tax (10% off a price of 113.00 that includes 13% tax takes 11.30 off what the customer pays: 10.00 here, and 1.30 less tax). That part is negative, and adds to the subtotal, when the tax falls by more than the whole discount: a large line without tax, sent with a negative price, can do that." }
+        document_discount_pct: { type: [string, "null"], description: "The invoice's discount as a percentage of subtotal_cents, a decimal string such as \"5.0000\"; null when it has none. Where prices_include_tax is true it is a percentage of the lines' gross amounts, their line_total_cents." }
+        document_discount_reduces_tax: { type: boolean, description: "Whether the lines' tax was worked out after the invoice's own discount. The discount is shared over every line by value (an exempt line takes its part, a negative line a negative one) and each line's tax is worked out on what is left of it; tax sent as tax_override_cents is never reduced. False on an invoice discounted before version 1.6.0, whose tax was worked out on the amounts before the discount: it keeps that until its discount changes or an update sends this as true." }
+        prices_include_tax: { type: boolean, description: "Whether the lines' prices include tax. When true, each line's unit_price_cents is the price including tax and its amount_cents the gross amount; the tax was taken out of the line's amount rather than added to it, so line_total_cents is exactly what the price multiplies out to. line_subtotal_cents (the net), the tax fields and the document's subtotal_cents, tax_cents and total_cents mean what they always do. On an invoice with a discount of its own, the lines' taxes are the ones after it, so a line's line_subtotal_cents and taxes come to less than its line_total_cents." }
         amount_paid_cents: { type: integer }
         balance_cents: { type: integer, description: "What is still owed: total less receipts applied less any balance reconciled away by a journal entry. Prefer this over computing total_cents minus amount_paid_cents." }
         currency_code: { type: [string, "null"], description: "The invoice's currency when it is a foreign one (the customer's, fixed when the invoice is created); null for the home currency." }
@@ -4093,11 +4102,13 @@ components:
         terms_id: { type: [integer, "null"] }
         form_style_id: { type: [integer, "null"], description: "The form style used when the invoice is printed or emailed." }
         memo: { type: [string, "null"] }
-        customer_po: { type: [string, "null"], maxLength: 100, description: "The customer's purchase-order number, shown as Customer PO # on the invoice. On update, leaving it out clears it." }
-        contract_contact: { type: [string, "null"], maxLength: 100, description: "Who at the customer the contract was signed with, printed beside the P.O. number. On update, leaving it out clears it." }
-        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, leaving it out removes the discount. Where prices_include_tax is true it is a percentage of the lines' gross amounts." }
-        document_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount document_discount_pct works out to, as a read returns it. Accepted beside document_discount_pct so an invoice can be sent back as it was read; the percentage is what is used. Above zero with no document_discount_pct it is a 422: for a fixed amount off, add a Discount item line." }
+        customer_po: { type: [string, "null"], maxLength: 100, description: "The customer's purchase-order number, shown as Customer PO # on the invoice. On update, left out it stays as it is; null clears it." }
+        contract_contact: { type: [string, "null"], maxLength: 100, description: "Who at the customer the contract was signed with, printed beside the P.O. number. On update, left out it stays as it is; null clears it." }
+        document_discount_pct: { type: [string, number, "null"], description: "A discount on the whole invoice: a percentage (0-100, at most 4 decimal places) of the lines' subtotal. On update, left out (with document_discount_cents) the discount stays, as a percentage of the lines sent; null removes it. Where prices_include_tax is true it is a percentage of the lines' gross amounts." }
+        document_discount_cents: { type: [integer, "null"], minimum: -2147483647, maximum: 2147483647, description: "The amount document_discount_pct works out to, as a read returns it. Accepted beside document_discount_pct so an invoice can be sent back as it was read; the percentage is what is used. Below 0 only where prices_include_tax is true. With no document_discount_pct, anything but 0 is a 422: for a fixed amount off, add a Discount item line." }
+        document_discount_reduces_tax: { type: [boolean, "null"], description: "Send true on update to have the tax of an invoice discounted before version 1.6.0 worked out after its discount. False, null or left out keeps the invoice as it is, so it can be sent back as it was read. It has no effect on create: a new invoice's tax is always worked out after the discount." }
         prices_include_tax: { type: [boolean, "null"], description: "Set true when the lines' prices already include tax, as an online shop that prices tax-inclusive charges them. Each line's amount (quantity × unit_price_cents, plus markup, less its discount) is then its total exactly, and the tax is taken out of it: the net is the amount ÷ (1 + the line's tax rates) rounded to the cent, the tax is the rest, and two tax codes share it in proportion to their rates. A tax_override_cents on the line is used as its tax instead, and the net is the amount less the taxes. Subtotal and Discount lines work on the gross amounts. Default false on create. On update, leave it out (or send null) and the invoice keeps the setting it has, so a client that doesn't know the field can't change it." }
+        currency_code: { type: [string, "null"], description: "Optional check: the currency the amounts are in. 422 unless it is the customer's currency, or on update the one the invoice was created in. Left out, they are taken to be in it." }
         fx_rate: { type: [string, number, "null"], description: "Only for a customer in a foreign currency: the invoice's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this invoice alone and never changes the organization's exchange rates. Left out or null on create, the invoice takes the rate on file for invoice_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when invoice_date changes; sent on update, it replaces the saved rate and a posted invoice is reposted at it. 422 on a home-currency invoice, and 422 for a different rate while posted receipts are applied to the invoice (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/InvoiceLineInput' } }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
@@ -4156,7 +4167,7 @@ components:
         applications:
           type: array
           maxItems: 1000
-          description: "Invoices this receipt pays. The sum may not exceed amount_cents and every invoice must belong to contact_id. On create the invoice must be posted or partial; on update paid is also accepted (the receipt being edited may already have driven it to paid)."
+          description: "Invoices this receipt pays. The sum may not exceed amount_cents and every invoice must belong to contact_id and be in the receipt's currency. On create the invoice must be posted or partial; on update paid is also accepted (the receipt being edited may already have driven it to paid)."
           items:
             type: object
             required: [invoice_id, amount_cents]
@@ -4205,7 +4216,7 @@ components:
       properties:
         post: { type: boolean, default: true, description: "Set false to create a draft. Create only." }
         sales_receipt_no: { type: [string, "null"], maxLength: 40, description: "Create only; must be unique within the organization. Omit for the next number in sequence. A good place for the order number of the system the sale came from." }
-        contact_id: { type: [integer, "null"], description: "A customer contact. Optional: leave it out (or null) for a sale with no customer on file. On update, leaving it out clears it." }
+        contact_id: { type: [integer, "null"], description: "A customer contact. Optional: leave it out (or null) for a sale with no customer on file. On update, left out it stays as it is; null clears it." }
         receipt_date: { type: string, format: date }
         deposit_to_account_id: { type: integer, description: "Bank or Undeposited Funds account. An update may also keep the account the receipt is already saved on. A bank account in a foreign currency only takes a receipt in that same currency (422 otherwise); a foreign-currency receipt may also go into a home-currency account, at its home value. A foreign-currency receipt can't later be put on a deposit, so receive it straight into the bank account, not Undeposited Funds." }
         payment_method_id: { type: [integer, "null"] }
@@ -4350,17 +4361,26 @@ components:
         description: { type: [string, "null"] }
         quantity: { type: string, description: "Decimal quantity as a string." }
         unit_price_cents: { type: integer }
+        line_discount_pct: { type: [string, "null"], description: "The line's discount as a percentage, a decimal string such as \"10.0000\"; null when the line has none." }
+        line_discount_cents: { type: integer, description: "The discount taken off quantity × unit price before tax, already out of line_subtotal_cents: what line_discount_pct works out to. 0 when there is none." }
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"] }
         line_subtotal_cents: { type: integer }
         line_tax_cents: { type: integer }
         secondary_tax_cents: { type: integer }
+        tax_override_cents: { type: [integer, "null"], description: "The tax for tax_code_id as it was typed from the vendor's bill, used in place of the amount worked out from the rate; null when it was worked out. Send it back with the line and the line keeps exactly this tax. line_tax_cents is the same amount, or the business share of it with business_use_percent." }
+        secondary_tax_override_cents: { type: [integer, "null"], description: "The same for secondary_tax_code_id." }
         line_total_cents: { type: integer }
         business_use_percent: { type: [string, "null"], description: "Mixed-use expense: the business share this line books, e.g. \"60.00\". Null when the whole line is business. line_subtotal_cents and the tax amounts are then that share of the bill's figures." }
         full_amount_cents: { type: [integer, "null"], description: "With business_use_percent: the line's subtotal as billed (quantity × price, less any discount), before the share. Null otherwise." }
+        class_id: { type: [integer, "null"], description: "The class the line is tracked under, when the organization uses classes." }
+        location_id: { type: [integer, "null"], description: "The location the line is tracked under, when the organization uses locations." }
     BillLineInput:
       type: object
-      description: A line on a bill or reimbursement. Between 1 and 1000 lines per bill.
+      description: >
+        A line on a bill or reimbursement. Between 1 and 1000 lines per bill. An
+        update replaces the lines, so a field left out of one is cleared. Sent back
+        as it was read, a line keeps its amounts.
       required: [quantity, unit_price_cents, account_id]
       properties:
         description: { type: [string, "null"], maxLength: 1000 }
@@ -4371,6 +4391,12 @@ components:
         tax_code_id: { type: [integer, "null"] }
         secondary_tax_code_id: { type: [integer, "null"], description: "Second tax on the same line (e.g. QST alongside GST)." }
         business_use_percent: { type: [number, string, "null"], description: "Mixed-use expense (e.g. a home phone used 60% for work): above 0 and at most 100. The line books only this share of its subtotal and of each tax, so the input tax credit and the amount owed are prorated too. Expense accounts only, and not on an inventory item (422 otherwise). Null, omitted or 100 books the whole line." }
+        line_discount_pct: { type: [string, number, "null"], description: "A discount on this line: a percentage (0-100, at most 4 decimal places) of quantity × unit price, taken off before tax." }
+        line_discount_cents: { type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "The amount line_discount_pct works out to, as a read returns it. Accepted beside line_discount_pct so a line can be sent back as it was read; the percentage is what is used. Above zero with no line_discount_pct it is a 422." }
+        tax_override_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The tax for tax_code_id exactly as the vendor's bill shows it, used in place of the amount LineLedger would work out from the rate. Leave it out (or null) to have the tax worked out. A non-zero amount needs tax_code_id on the same line (422 without one); 0 with no tax code is taken as nothing stated and reads back null. The line itself may be 0.00, for a bill of tax alone. With business_use_percent, send the whole bill's tax: the line books its share." }
+        secondary_tax_override_cents: { type: [integer, "null"], minimum: 0, maximum: 999999999999, description: "The tax for secondary_tax_code_id, on the same terms as tax_override_cents." }
+        class_id: { type: [integer, "null"], description: "One of the organization's classes, to track the line under. No endpoint lists classes yet: use an id read from a line that already has one." }
+        location_id: { type: [integer, "null"], description: "One of the organization's locations, to track the line under. No endpoint lists locations yet: use an id read from a line that already has one." }
     BillInput:
       type: object
       required: [contact_id, bill_date, lines]
@@ -4384,6 +4410,7 @@ components:
         due_date: { type: [string, "null"], format: date, description: "On or after bill_date." }
         terms_id: { type: [integer, "null"] }
         memo: { type: [string, "null"] }
+        currency_code: { type: [string, "null"], description: "Optional check: the currency the amounts are in. 422 unless it is the vendor's currency, or on update the one the bill was created in. Left out, they are taken to be in it." }
         fx_rate: { type: [string, number, "null"], description: "Only for a vendor in a foreign currency: the bill's own exchange rate, home units per 1 foreign unit, above zero, at most 8 decimal places (send a string to keep every digit). It is saved on this bill alone and never changes the organization's exchange rates. Left out or null on create, the bill takes the rate on file for bill_date when it first posts (manual rate first, then the fetched rate). Left out or null on update, the saved rate is kept, even when bill_date changes; sent on update, it replaces the saved rate and a posted bill is reposted at it. 422 on a home-currency bill, and 422 for a different rate while posted payments are applied to the bill (they clear it at its rate)." }
         lines: { type: array, minItems: 1, maxItems: 1000, items: { $ref: '#/components/schemas/BillLineInput' } }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
@@ -4438,7 +4465,7 @@ components:
         applications:
           type: array
           maxItems: 1000
-          description: "Bills this payment settles. The sum may not exceed amount_cents; each bill must belong to contact_id, be of payment_type and be open (posted or partial; paid is also accepted on update)."
+          description: "Bills this payment settles. The sum may not exceed amount_cents; each bill must belong to contact_id, be in the payment's currency, be of payment_type and be open (posted or partial; paid is also accepted on update)."
           items:
             type: object
             required: [bill_id, amount_cents]
@@ -4615,11 +4642,12 @@ components:
     TransferInput:
       type: object
       description: >
-        Moves money between two of the company's bank or credit-card accounts, or
-        accounts switched on with Include in transfers in the Chart of Accounts.
-        For two accounts in the same currency send the same value in both amount
-        fields. For a cross-currency transfer send each side in its own account's
-        currency; the rate is **not** derived from the pair. Each foreign side is
+        Moves money between two of the company's bank or credit-card accounts,
+        or accounts switched on with Include in transfers in the Chart of
+        Accounts. For two accounts in the same currency send the same value in
+        both amount fields; two different values are a **422**. For a
+        cross-currency transfer send each side in its own account's currency;
+        the rate is **not** derived from the pair. Each foreign side is
         converted to home currency at the company's exchange rate for that
         account's currency on `transfer_date` (locked into `from_fx_rate` /
         `to_fx_rate` at posting), and any difference between the two home values
@@ -4693,7 +4721,7 @@ components:
         marked_line_ids:
           type: array
           maxItems: 100000
-          description: "The complete replacement set of journal line ids to mark as cleared candidates. Every id must be a journal line on the reconciliation's account. Send [] to unmark everything."
+          description: "The complete replacement set of journal line ids to mark as cleared candidates. Every id must be a posted journal line on the reconciliation's account that no other reconciliation has cleared. Send [] to unmark everything."
           items: { type: integer }
         metadata: { $ref: '#/components/schemas/MetadataInput' }
 
@@ -4961,7 +4989,7 @@ components:
         payment_method_id: { type: [integer, "null"] }
         is_active: { type: boolean }
         track_inventory: { type: boolean, default: false }
-        inventory_asset_account_id: { type: [integer, "null"], description: "Required when track_inventory is true." }
+        inventory_asset_account_id: { type: [integer, "null"], description: "Required when track_inventory is true. Can't change while the item has stock on hand." }
         cogs_account_id: { type: [integer, "null"], description: "Required when track_inventory is true." }
         reorder_point: { type: [string, number, "null"], description: "Decimal quantity ≥ 0." }
         opening_qty: { type: [string, number, "null"], description: "Opening quantity on hand ≥ 0 (tracked items)." }

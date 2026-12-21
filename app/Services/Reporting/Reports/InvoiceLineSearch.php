@@ -6,6 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
 use App\Support\Mcp\DocumentLinePresenter;
+use App\Support\Reporting\DateBounds;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as BaseCollection;
@@ -43,7 +44,7 @@ final class InvoiceLineSearch
                 $q->whereIn('status', array_map(fn (InvoiceStatus $s): string => $s->value, $statuses));
 
                 if ($window !== null) {
-                    $q->whereBetween('invoice_date', [$window['start'], $window['end']]);
+                    $q->whereBetween('invoice_date', DateBounds::between($window['start'], $window['end']));
                 }
 
                 if ($customer !== '') {

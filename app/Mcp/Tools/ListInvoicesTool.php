@@ -6,6 +6,7 @@ use App\Enums\Activity;
 use App\Enums\InvoiceStatus;
 use App\Mcp\Concerns\AnswersBusinessQuestions;
 use App\Models\Invoice;
+use App\Support\Reporting\DateBounds;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -52,7 +53,7 @@ class ListInvoicesTool extends Tool
             ->when($customer !== '', fn ($q) => $q->whereHas('contact', fn ($c) => $this->whereContains($c, 'display_name', $customer)))
             ->when($rep !== '', fn ($q) => $q->whereHas('salesRep', fn ($c) => $this->whereContains($c, 'display_name', $rep)))
             ->when($start, fn ($q) => $q->where('invoice_date', '>=', $start))
-            ->when($end, fn ($q) => $q->where('invoice_date', '<=', $end))
+            ->when($end, fn ($q) => $q->where('invoice_date', '<=', DateBounds::through($end)))
             ->orderByDesc('invoice_date')
             ->orderByDesc('id')
             ->limit($limit)

@@ -12,6 +12,7 @@ use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
@@ -23,7 +24,6 @@ use App\Models\Location;
 use App\Models\SalesReceipt;
 use App\Rules\MoneyString;
 use App\Services\Posting\DepositPoster;
-use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Reporting\CsvExporter;
 use App\Services\Reporting\PdfExporter;
@@ -287,6 +287,8 @@ new #[Title('Make deposit')] class extends NumberedDocumentForm
             ->with(['contact', 'paymentMethod'])
             ->where('deposit_to_account_id', $undep->id)
             ->where('status', SalesReceiptStatus::Posted->value)
+            // A sale that came to 0.00 brought in nothing to deposit.
+            ->where('total_cents', '!=', 0)
             ->whereNotIn('id', $depositedIds('sales_receipt_id'))
             ->tap(fn ($query) => $depositable($query, $currentSalesIds))
             ->orderBy('receipt_date')
@@ -651,13 +653,13 @@ new #[Title('Make deposit')] class extends NumberedDocumentForm
         // failure on repost can't leave the deposit lines out of sync with the ledger.
         // It begins by locking the receipts involved, then the deposit.
         try {
-            $deposit = app(ReceiptRowLocks::class)->transaction($this->deposit, function () use ($data, $poster, $wasPosted): Deposit {
+            $deposit = DocumentSave::whole($this, function () use ($data, $poster, $wasPosted): Deposit {
                 $deposit = app(SaveDeposit::class)->handle($data, $this->deposit);
 
                 $wasPosted ? $poster->repost($deposit) : $poster->post($deposit);
 
                 return $deposit;
-            }, $data['lines']);
+            }, $this->deposit, $data['lines']);
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'save')) {
                 $this->addError('deposit', $e->getMessage());

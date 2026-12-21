@@ -268,7 +268,7 @@ new #[Title('Sales Order')] class extends Component {
                                 <div class="text-xs text-muted-foreground">{{ __('Service date') }}: {{ $line->service_date->toDateString() }}</div>
                             @endif
                         </td>
-                        <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->name }}@endif</td>
+                        <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->displayName() }}@endif</td>
                         <td class="px-4 py-2 text-right font-mono">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => rtrim(rtrim((string) $q, '0'), '.')) }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ rtrim(rtrim(number_format($line->qtyInvoiced(), 4, '.', ''), '0'), '.') }}</td>
                         <td class="px-4 py-2 text-right font-mono" data-test="line-backordered">{{ rtrim(rtrim(number_format($line->qtyBackordered(), 4, '.', ''), '0'), '.') }}</td>

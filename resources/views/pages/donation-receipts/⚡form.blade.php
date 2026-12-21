@@ -9,7 +9,9 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Donation;
 use App\Models\DonationReceipt;
+use App\Rules\MoneyString;
 use App\Support\Money;
+use App\Support\Tax\FilingProfile;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
@@ -57,7 +59,9 @@ new #[Title('Donation receipt')] class extends Component {
     {
         $this->company = $company;
 
-        abort_unless($company->isRegisteredCharity(), 403);
+        // A draft already on file opens even if the organization isn't a registered
+        // charity now; issuing it is what needs one.
+        abort_unless($donationReceipt?->exists || $company->isRegisteredCharity(), 403, (string) FilingProfile::for($company)->whyNotRegisteredCharity());
 
         if ($donationReceipt && $donationReceipt->exists) {
             abort_unless($donationReceipt->company_id === $company->id, 404);
@@ -67,8 +71,8 @@ new #[Title('Donation receipt')] class extends Component {
             $this->contact_id = $donationReceipt->contact_id;
             $this->gift_type = $donationReceipt->gift_type->value;
             $this->gift_date = $donationReceipt->gift_date?->toDateString() ?? '';
-            $this->amount = $donationReceipt->amount_cents ? (string) Money::fromCents($donationReceipt->amount_cents) : '';
-            $this->advantage = $donationReceipt->advantage_cents ? (string) Money::fromCents($donationReceipt->advantage_cents) : '';
+            $this->amount = $donationReceipt->amount_cents ? Money::fromCents($donationReceipt->amount_cents)->toDecimalString() : '';
+            $this->advantage = $donationReceipt->advantage_cents ? Money::fromCents($donationReceipt->advantage_cents)->toDecimalString() : '';
             $this->advantage_description = (string) $donationReceipt->advantage_description;
             $this->in_kind_description = (string) $donationReceipt->in_kind_description;
             $this->appraised_by = (string) $donationReceipt->appraised_by;
@@ -137,8 +141,8 @@ new #[Title('Donation receipt')] class extends Component {
             'contact_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $this->company->id)],
             'gift_type' => ['required', Rule::enum(GiftType::class)],
             'gift_date' => ['required', 'date'],
-            'amount' => ['required', 'string'],
-            'advantage' => ['nullable', 'string'],
+            'amount' => ['required', 'string', new MoneyString],
+            'advantage' => ['nullable', 'string', MoneyString::notNegative()],
             'advantage_description' => ['nullable', 'string', 'max:1000'],
             'in_kind_description' => ['nullable', 'string', 'max:1000'],
             'appraised_by' => ['nullable', 'string', 'max:255'],
@@ -155,8 +159,8 @@ new #[Title('Donation receipt')] class extends Component {
 
         $validated = $this->validate($rules);
 
-        $amountCents = $donation !== null ? $donation->amount_cents : (Money::tryFromString($this->amount)?->cents ?? 0);
-        $advantageCents = $this->advantage !== '' ? (Money::tryFromString($this->advantage)?->cents ?? 0) : 0;
+        $amountCents = $donation !== null ? $donation->amount_cents : Money::fromString($this->amount)->cents;
+        $advantageCents = trim($this->advantage) !== '' ? Money::fromString($this->advantage)->cents : 0;
 
         if ($amountCents <= 0) {
             $this->addError('amount', __('Enter a gift amount greater than zero.'));
@@ -220,7 +224,7 @@ new #[Title('Donation receipt')] class extends Component {
                 </div>
                 <div>
                     <div class="text-muted-foreground">{{ __('Gift date') }}</div>
-                    <div>{{ $donation->donation_date?->format('M j, Y') }}</div>
+                    <div>{{ $donation->donation_date?->isoFormat('ll') }}</div>
                 </div>
                 <div>
                     <div class="text-muted-foreground">{{ __('Fair market value') }}</div>

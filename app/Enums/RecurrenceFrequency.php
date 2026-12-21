@@ -13,11 +13,11 @@ enum RecurrenceFrequency: string
     public function label(): string
     {
         return match ($this) {
-            self::Weekly => 'Weekly',
-            self::Monthly => 'Monthly',
-            self::Quarterly => 'Quarterly',
-            self::SemiAnnual => 'Semi-annual',
-            self::Annual => 'Annual',
+            self::Weekly => __('Weekly'),
+            self::Monthly => __('Monthly'),
+            self::Quarterly => __('Quarterly'),
+            self::SemiAnnual => __('Semi-annual'),
+            self::Annual => __('Annual'),
         };
     }
 

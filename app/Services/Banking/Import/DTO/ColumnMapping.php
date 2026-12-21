@@ -8,7 +8,8 @@ namespace App\Services\Banking\Import\DTO;
  *
  *  - 'single':       one signed amount column ({@see $amountColumn}). By convention a
  *                    positive value is money INTO the account; set {@see $flipSign}
- *                    when the bank's column is positive-for-withdrawals.
+ *                    when the bank's column is positive-for-withdrawals, or
+ *                    {@see $directionColumn} when another column says debit or credit.
  *  - 'debit_credit': separate money-out ({@see $debitColumn}) and money-in
  *                    ({@see $creditColumn}) columns. amount = credit - debit.
  */
@@ -16,6 +17,7 @@ final readonly class ColumnMapping
 {
     /**
      * @param  list<string>  $descriptionColumns  concatenated, in order, into the description
+     * @param  string|null  $closingDate  Y-m-d, this one statement's last day, when its dates have no year
      */
     public function __construct(
         public string $amountMode,
@@ -29,6 +31,8 @@ final readonly class ColumnMapping
         public string $dateFormat = 'Y-m-d',
         public string $decimalSeparator = '.',
         public bool $flipSign = false,
+        public ?string $directionColumn = null,
+        public ?string $closingDate = null,
     ) {}
 
     public function isComplete(): bool
@@ -40,6 +44,40 @@ final readonly class ColumnMapping
         return $this->amountMode === 'debit_credit'
             ? ($this->debitColumn !== null || $this->creditColumn !== null)
             : $this->amountColumn !== null;
+    }
+
+    /**
+     * The column or columns the amount comes from.
+     *
+     * @return list<string>
+     */
+    public function amountColumns(): array
+    {
+        return array_values(array_filter(
+            $this->amountMode === 'debit_credit' ? [$this->debitColumn, $this->creditColumn] : [$this->amountColumn],
+            static fn (?string $column): bool => $column !== null,
+        ));
+    }
+
+    /**
+     * The same columns, read in another date format, number format or sign.
+     */
+    public function withFormats(string $dateFormat, string $decimalSeparator, ?bool $flipSign = null): self
+    {
+        return self::fromArray([
+            ...$this->toArray(),
+            'dateFormat' => $dateFormat,
+            'decimalSeparator' => $decimalSeparator,
+            'flipSign' => $flipSign ?? $this->flipSign,
+        ]);
+    }
+
+    /**
+     * The same columns, with the sign read from the one that says debit or credit.
+     */
+    public function withDirection(string $directionColumn): self
+    {
+        return self::fromArray([...$this->toArray(), 'directionColumn' => $directionColumn, 'flipSign' => false]);
     }
 
     /**
@@ -59,6 +97,8 @@ final readonly class ColumnMapping
             'dateFormat' => $this->dateFormat,
             'decimalSeparator' => $this->decimalSeparator,
             'flipSign' => $this->flipSign,
+            'directionColumn' => $this->directionColumn,
+            'closingDate' => $this->closingDate,
         ];
     }
 
@@ -79,6 +119,8 @@ final readonly class ColumnMapping
             dateFormat: $data['dateFormat'] ?? 'Y-m-d',
             decimalSeparator: $data['decimalSeparator'] ?? '.',
             flipSign: (bool) ($data['flipSign'] ?? false),
+            directionColumn: ($data['directionColumn'] ?? null) ?: null,
+            closingDate: ($data['closingDate'] ?? null) ?: null,
         );
     }
 }

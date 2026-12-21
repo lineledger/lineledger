@@ -54,6 +54,9 @@ class BusinessActionsServer extends Server
           the issue and propose again rather than assuming a partial change.
         - Amounts in the propose tools are in DOLLARS (e.g. "unit_price": 19.99). The
           server converts to exact integer cents for you.
+        - An invoice or bill is always in the currency its customer or vendor uses. Give
+          the currency of the amounts as "currency" whenever the source names one: if it
+          isn't theirs, nothing is proposed and the answer says why.
         - Line items must use ordinary income, expense, asset, or liability accounts.
           System / control accounts — Accounts Receivable, Accounts Payable, Retained
           Earnings — are rejected; the ledger resolves AR/AP itself when posting an

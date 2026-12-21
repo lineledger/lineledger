@@ -8,14 +8,19 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CreditMemo;
+use App\Models\CreditMemoLine;
 use App\Services\Currency\FixedExchangeRate;
 use App\Services\Posting\CreditMemoPoster;
+use App\Services\Posting\DocumentContactGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Posting\SalesReceiptRefunds;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
+use App\Support\Sales\InvoiceCreditLines;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -45,9 +50,10 @@ use Illuminate\Validation\ValidationException;
  *     fund_id: ?int
  *   }>
  *
- * fund_id is kept with the line as given (a refund of a sales receipt carries
- * the fund of the line it gives back); the credit memo's entry is not split by
- * fund.
+ * fund_id is the fund the line posts to (a refund of a sales receipt carries the
+ * fund of the line it gives back; see CreditMemoPoster::incomeByAccount()). The
+ * credit memo form and the API have no field for it, so a line sent without the
+ * key keeps the fund of the saved line it stands for.
  *
  * line_discount_pct wins over line_discount_cents; the amount alone is a fixed
  * amount off the line. tax_override_cents / secondary_tax_override_cents, when
@@ -55,6 +61,12 @@ use Illuminate\Validation\ValidationException;
  */
 final class SaveCreditMemo
 {
+    /**
+     * Header fields an update may leave out of $data, and they then stay as saved: the
+     * API has no field for the customer message. Null clears one.
+     */
+    private const array KEPT_WHEN_LEFT_OUT = ['sales_rep_id', 'memo', 'customer_message'];
+
     public function __construct(
         protected SalesLineBuilder $lineBuilder,
         protected DocumentNumberGenerator $numbers,
@@ -66,18 +78,19 @@ final class SaveCreditMemo
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  ?Model  $madeFrom  the document a new one is made from, whose line amounts and charged taxes it keeps ({@see KeptLineAmounts}, {@see InvoiceCreditLines})
      *
      * @throws PostingValidationException
      * @throws ValidationException an edit its refunds don't allow
      */
-    public function handle(array $data, ?CreditMemo $memo = null): CreditMemo
+    public function handle(array $data, ?CreditMemo $memo = null, ?Model $madeFrom = null): CreditMemo
     {
         $existing = $memo && $memo->exists ? $memo : null;
 
         // An edit begins by locking the sales receipt this credit memo refunds,
         // if any, then the credit memo, which a refund of it locks too. What
         // $existing holds from there on is what the locked row holds.
-        return $this->locks->transaction($existing, function () use ($data, $existing): CreditMemo {
+        return $this->locks->transaction($existing, function () use ($data, $existing, $madeFrom): CreditMemo {
             if ($existing?->status === CreditMemoStatus::Void) {
                 throw new PostingValidationException(__('The document is already voided, so it can\'t be voided, posted or edited again.'));
             }
@@ -89,7 +102,13 @@ final class SaveCreditMemo
                 throw ValidationException::withMessages(['contact_id' => __('This credit memo has been refunded, so it can\'t move to another customer. Remove its refunds first.')]);
             }
 
+            app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
+
             $company = app('current_company');
+
+            if ($existing) {
+                $data += $existing->only(self::KEPT_WHEN_LEFT_OUT);
+            }
 
             $header = [
                 'contact_id' => $data['contact_id'],
@@ -119,7 +138,10 @@ final class SaveCreditMemo
                 fixedReason: $this->fixedRates->reason($existing),
             );
 
+            // Read before the header and the lines they depend on are rewritten.
+            $kept = KeptLineAmounts::of($existing ?? $madeFrom);
             $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
+            $chargedTaxes = InvoiceCreditLines::chargedTaxes($existing ?? $madeFrom, $pricesIncludeTax);
             $header['prices_include_tax'] = $pricesIncludeTax;
 
             if ($existing) {
@@ -136,13 +158,16 @@ final class SaveCreditMemo
                 ]);
             }
 
+            $memo->rememberTaxCodesBeingReplaced();
+            $lines = $existing ? $this->withSavedFunds($existing, $data['lines']) : $data['lines'];
+
             $memo->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $memo->wasRecentlyCreated) {
                 $memo->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax) as $row) {
+            foreach ($this->lineBuilder->build($lines, SalesDocumentKind::CreditMemo, passthrough: ['fund_id'], pricesIncludeTax: $pricesIncludeTax, kept: $kept, chargedTaxes: $chargedTaxes) as $row) {
                 $memo->lines()->create($row);
             }
 
@@ -163,6 +188,41 @@ final class SaveCreditMemo
 
             return $memo;
         });
+    }
+
+    /**
+     * The lines of an edit, each without a fund_id key given the fund of the
+     * saved line it stands for: the first one left with the same item, account
+     * and description, or else the same item and account.
+     *
+     * @param  array<int, array<string, mixed>>  $lines
+     * @return array<int, array<string, mixed>>
+     */
+    private function withSavedFunds(CreditMemo $memo, array $lines): array
+    {
+        $saved = $memo->lines()->orderBy('line_order')->orderBy('id')->get();
+
+        if ($saved->whereNotNull('fund_id')->isEmpty()) {
+            return $lines;
+        }
+
+        foreach ([true, false] as $sameDescription) {
+            foreach ($lines as $i => $line) {
+                if (array_key_exists('fund_id', $line)) {
+                    continue;
+                }
+
+                $match = $saved->search(fn (CreditMemoLine $old): bool => (int) $old->item_id === (int) ($line['item_id'] ?? 0)
+                    && (! isset($line['account_id']) || (int) $old->account_id === (int) $line['account_id'])
+                    && (! $sameDescription || (string) $old->description === (string) ($line['description'] ?? '')));
+
+                if ($match !== false) {
+                    $lines[$i]['fund_id'] = $saved->pull($match)->fund_id;
+                }
+            }
+        }
+
+        return $lines;
     }
 
     /**

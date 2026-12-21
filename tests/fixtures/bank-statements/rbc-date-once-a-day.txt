@@ -1,0 +1,20 @@
+Your bank account statement
+From January 1, 2026 to January 31, 2026
+
+Summary of your account for this period
+Your opening balance on January 1, 2026                                    $1,000.00
+Total deposits into your account                                          + 2,450.00
+Total withdrawals from your account                                       - 1,166.50
+Your closing balance on January 31, 2026                                = $2,283.50
+
+Date     Description                     Withdrawals ($)   Deposits ($)  Balance ($)
+         Opening Balance                                                    1,000.00
+05 Jan   Contactless purchase - 4411
+         BLUE CAFE                                  4.50
+         Online transfer - 8020                    12.00                      983.50
+15 Jan   Payroll HARBOUR DESIGN                              2,000.00      2,983.50
+20 Jan   Misc payment HILLTOP RENTALS            1,150.00
+         e-Transfer NORTH STUDIO                               450.00      2,283.50
+         Closing Balance                                                   $2,283.50
+
+Interest is paid on balances over 5,000.00. Overdraft fee 5.00 a month.

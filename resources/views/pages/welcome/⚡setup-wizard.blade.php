@@ -1161,7 +1161,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
                             <flux:select wire:model="region" :label="$this->countryEnum()?->regionLabel() ?? __('Region')" data-test="wizard-region">
                                 <flux:select.option value="">{{ __('Select…') }}</flux:select.option>
                                 @foreach ($this->regions as $code => $name)
-                                    <flux:select.option value="{{ $code }}">{{ $name }}</flux:select.option>
+                                    <flux:select.option value="{{ $code }}">{{ \App\Support\Locales::name($name) }}</flux:select.option>
                                 @endforeach
                             </flux:select>
                         @else

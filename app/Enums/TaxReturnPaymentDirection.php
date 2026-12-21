@@ -9,6 +9,6 @@ enum TaxReturnPaymentDirection: string
 
     public function label(): string
     {
-        return $this === self::Outgoing ? 'Payment to agency' : 'Refund from agency';
+        return $this === self::Outgoing ? __('Payment to agency') : __('Refund from agency');
     }
 }

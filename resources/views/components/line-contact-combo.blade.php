@@ -8,7 +8,7 @@
 @props([
     'index',
     'addLabel' => 'customer',
-    'placeholder' => 'Search or type to add new…',
+    'placeholder' => __('Search or type to add new…'),
     'options' => [],
     'selectedId' => null,
     'selectedName' => null,

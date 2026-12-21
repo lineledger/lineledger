@@ -5,7 +5,6 @@ namespace App\Services\Reporting;
 use App\Models\Company;
 use App\Support\DocumentNumbers;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Str;
 
 /**
  * Liquidity, profitability, and efficiency ratios derived from a
@@ -119,7 +118,7 @@ final class FinancialRatios
 
         $rounded = (int) round($value);
 
-        return ['value' => $rounded, 'display' => $rounded.' '.Str::plural('day', $rounded)];
+        return ['value' => $rounded, 'display' => trans_choice(':count day|:count days', $rounded)];
     }
 
     /**
@@ -148,6 +147,6 @@ final class FinancialRatios
 
         $months = max(0.0, round($cash / $burn, 1));
 
-        return ['value' => $months, 'display' => $months.' '.Str::plural('month', (int) ceil($months))];
+        return ['value' => $months, 'display' => trans_choice(':count month|:count months', (int) ceil($months), ['count' => $months])];
     }
 }

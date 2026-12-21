@@ -7,6 +7,7 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\ReconciliationLockedException;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Transfer;
@@ -56,7 +57,7 @@ new #[Title('Transfer')] class extends Component
 
         if ($transfer && $transfer->exists) {
             abort_if($transfer->status === TransferStatus::Void, 403);
-            abort_if($transfer->journal_entry_id, 403, 'Posted transfers cannot be edited. Void and re-create.');
+            abort_if($transfer->journal_entry_id, 403, __('Posted transfers cannot be edited. Void and re-create.'));
 
             $this->transfer = $transfer;
             $this->from_account_id = $transfer->from_account_id;
@@ -143,10 +144,11 @@ new #[Title('Transfer')] class extends Component
             return;
         }
 
-        $this->persist();
-
         try {
-            $poster->post($this->transfer);
+            DocumentSave::andPost($this, $this->transfer,
+                save: fn () => $this->persist(),
+                post: fn () => $poster->post($this->transfer),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postTransfer')) {
                 $this->addError('from_amount', $e->getMessage());

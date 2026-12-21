@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -29,7 +29,7 @@ return new class extends Migration
         // id, its customer id), read and written over the API only. Null is the
         // empty map.
         foreach (self::TABLES as $table) {
-            Schema::table($table, function (Blueprint $blueprint) {
+            RestartableSchema::table($table, function (Blueprint $blueprint) {
                 $blueprint->json('metadata')->nullable();
             });
         }
@@ -38,7 +38,7 @@ return new class extends Migration
     public function down(): void
     {
         foreach (self::TABLES as $table) {
-            Schema::table($table, function (Blueprint $blueprint) {
+            RestartableSchema::table($table, function (Blueprint $blueprint) {
                 $blueprint->dropColumn('metadata');
             });
         }

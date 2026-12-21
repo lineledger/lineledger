@@ -10,8 +10,8 @@ enum CostingMethod: string
     public function label(): string
     {
         return match ($this) {
-            self::WeightedAverage => 'Weighted Average',
-            self::Fifo => 'FIFO',
+            self::WeightedAverage => __('Weighted Average'),
+            self::Fifo => __('FIFO'),
         };
     }
 }

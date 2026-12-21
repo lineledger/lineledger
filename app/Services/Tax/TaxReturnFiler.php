@@ -61,7 +61,7 @@ class TaxReturnFiler
             $return->load('taxAgency', 'adjustments');
 
             if ($return->status !== TaxReturnStatus::Draft) {
-                throw new RuntimeException('Only draft tax returns can be filed.');
+                throw new RuntimeException(__('Only draft tax returns can be filed.'));
             }
 
             $this->guardAgainstOverlap($return);
@@ -176,7 +176,7 @@ class TaxReturnFiler
             $locked = TaxReturn::query()->lockForUpdate()->findOrFail($return->id);
 
             if ($locked->status !== TaxReturnStatus::Filed) {
-                throw new RuntimeException('Only filed tax returns can be voided.');
+                throw new RuntimeException(__('Only filed tax returns can be voided.'));
             }
 
             // Reverse the filing's own adjustment entry before the period is
@@ -238,12 +238,14 @@ class TaxReturnFiler
             ->where('tax_agency_id', $return->tax_agency_id)
             ->where('id', '!=', $return->id)
             ->where('status', TaxReturnStatus::Filed->value)
-            ->where('period_start', '<=', $return->period_end)
-            ->where('period_end', '>=', $return->period_start)
+            // Compared as dates: SQLite would compare the text of a stored
+            // date with the text of a time, and miss a shared first or last day.
+            ->whereDate('period_start', '<=', $return->period_end)
+            ->whereDate('period_end', '>=', $return->period_start)
             ->exists();
 
         if ($exists) {
-            throw new RuntimeException('A filed tax return already covers part of this period for this agency.');
+            throw new RuntimeException(__('A filed tax return already covers part of this period for this agency.'));
         }
     }
 }

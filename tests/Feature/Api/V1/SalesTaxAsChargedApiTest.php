@@ -361,9 +361,9 @@ it('takes an invoice\'s own discount off the gross amounts when prices include t
         'lines' => [['description' => 'Tea', 'quantity' => '4', 'unit_price_cents' => 3000, 'account_id' => $this->sales->id, 'tax_code_id' => $this->vat->id]],
     ], $this->h)->assertCreated()
         ->assertJsonPath('data.subtotal_cents', 10000)
-        ->assertJsonPath('data.tax_cents', 2000)
-        // 10% of the 120.00 the customer was shown.
-        ->assertJsonPath('data.document_discount_cents', 1200)
+        // 10% of the 120.00 the customer was shown, 12.00, is 10.00 and its tax.
+        ->assertJsonPath('data.tax_cents', 1800)
+        ->assertJsonPath('data.document_discount_cents', 1000)
         ->assertJsonPath('data.total_cents', 10800);
 });
 
@@ -676,8 +676,8 @@ it('holds an invoice\'s own discount to its limit on the gross amounts it is tak
 
     $this->postJson('/api/v1/invoices', $body('80'), $this->h)->assertCreated()
         ->assertJsonPath('data.subtotal_cents', 2_083_333_333)
-        ->assertJsonPath('data.tax_cents', 416_666_667)
-        ->assertJsonPath('data.document_discount_cents', 2_000_000_000)
+        ->assertJsonPath('data.tax_cents', 83_333_333)
+        ->assertJsonPath('data.document_discount_cents', 1_666_666_666)
         ->assertJsonPath('data.total_cents', 500_000_000);
 });
 

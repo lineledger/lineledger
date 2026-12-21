@@ -232,7 +232,7 @@ new #[Layout('layouts.employee-portal')] #[Title('Time off')] class extends Comp
     #[Computed]
     public function monthLabel(): string
     {
-        return $this->monthStart()->format('F Y');
+        return $this->monthStart()->isoFormat('MMMM YYYY');
     }
 
     private function monthStart(): CarbonImmutable

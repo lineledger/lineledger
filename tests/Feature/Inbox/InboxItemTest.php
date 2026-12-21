@@ -408,6 +408,16 @@ it('maps an extracted GST tax line to the company GST tax code', function () {
     expect($mapped['taxes'][0]['tax_code_id'])->toBe($gst->id);
 });
 
+it('matches a 15% receipt to the organization\'s own province', function (string $region, string $code) {
+    $this->company->update(['address_region' => $region]);
+
+    $mapped = app(ReceiptTaxMapper::class)->map([
+        'taxes' => [['label' => 'HST', 'rate_bp' => 1500, 'amount_cents' => 1500]],
+    ]);
+
+    expect(TaxCode::query()->findOrFail($mapped['taxes'][0]['tax_code_id'])->code)->toBe($code);
+})->with([['NB', 'HST-NB'], ['NL', 'HST-NL'], ['PE', 'HST-PE']]);
+
 it('extracts subtotal and tax lines from OCR and maps GST to the ITC code', function () {
     config()->set('inbox.ai.enabled', true);
     config()->set('services.anthropic.key', 'test-key');

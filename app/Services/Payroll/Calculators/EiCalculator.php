@@ -20,13 +20,14 @@ class EiCalculator
         int $ytdEiEmployeeCents,
         int $ytdInsurableCents,
         bool $isEiExempt,
+        ?int $maxPremiumCents = null, // the year's maximum after a move to or from Quebec; null = the province's own
     ): EiResult {
         if ($isEiExempt || $insurableEarningsCents <= 0) {
             return EiResult::zero();
         }
 
         $uncapped = RoundingPolicy::centsTimesRate($insurableEarningsCents, $c->eiRate());
-        $room = max(0, $c->eiMaxPremiumCents() - $ytdEiEmployeeCents);
+        $room = max(0, ($maxPremiumCents ?? $c->eiMaxPremiumCents()) - $ytdEiEmployeeCents);
         $employee = min($uncapped, $room);
 
         $employer = RoundingPolicy::centsTimesRate($employee, $c->eiEmployerFactor());

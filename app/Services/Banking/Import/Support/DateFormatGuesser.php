@@ -2,98 +2,98 @@
 
 namespace App\Services\Banking\Import\Support;
 
-use Carbon\CarbonImmutable;
-use Throwable;
-
 /**
- * Infers the date format used by a column from a handful of sample values. The
- * day-first vs month-first ambiguity (e.g. 03/04/2026) is genuinely unresolvable
- * from values alone when every day is ≤ 12, so we report it for the user to confirm.
+ * Infers the date format used by a column from its values. The day-first vs
+ * month-first ambiguity (e.g. 03/04/2026) is genuinely unresolvable from values
+ * alone when every day is ≤ 12: the caller's preference (the organization's
+ * country) decides then, and it is reported for the user to confirm.
  */
 final class DateFormatGuesser
 {
-    /** Candidate formats, most-specific / least-ambiguous first. */
-    private const CANDIDATES = [
-        'Y-m-d', 'Y/m/d', 'd M Y', 'd-M-Y', 'd M, Y', 'M d, Y', 'M d Y', 'j M Y', 'd F Y', 'F j, Y',
-        'm/d/Y', 'd/m/Y', 'm-d-Y', 'd-m-Y', 'm/d/y', 'd/m/y', 'Y.m.d', 'd.m.Y', 'Ymd',
-    ];
-
     /**
      * @param  list<string>  $samples
      * @return array{format: string, ambiguous: bool}
      */
-    public static function guess(array $samples): array
+    public static function guess(array $samples, bool $dayFirst = false): array
     {
-        $samples = array_values(array_filter(array_map(
-            static fn ($s) => is_string($s) ? trim($s) : '',
-            $samples,
-        ), static fn (string $s) => $s !== ''));
-
-        if ($samples === []) {
-            return ['format' => 'Y-m-d', 'ambiguous' => false];
-        }
+        $samples = array_values(array_unique(array_filter(
+            array_map(static fn ($sample): string => is_string($sample) ? trim($sample) : '', $samples),
+            static fn (string $sample): bool => $sample !== '',
+        )));
 
         $best = 'Y-m-d';
-        $bestHits = -1;
+        $bestHits = 0;
 
-        foreach (self::CANDIDATES as $format) {
-            $hits = 0;
-            foreach ($samples as $sample) {
-                if (self::parses($sample, $format)) {
-                    $hits++;
-                }
-            }
+        foreach ([...StatementDateParser::UNAMBIGUOUS, ...self::numericCandidates($dayFirst), ...StatementDateParser::WITHOUT_YEAR] as $format) {
+            $hits = self::hits($samples, $format);
+
             if ($hits > $bestHits) {
                 $bestHits = $hits;
                 $best = $format;
             }
         }
 
-        // Ambiguous when a US (month-first) and EU (day-first) reading both parse
-        // every sample — true only when no value disambiguates with a part > 12.
-        $ambiguous = self::allParse($samples, 'm/d/Y') && self::allParse($samples, 'd/m/Y')
-            && ! self::anyHasFirstPartOver12($samples);
-
-        return ['format' => $best, 'ambiguous' => $ambiguous];
+        return ['format' => $best, 'ambiguous' => $bestHits > 0 && self::readsBothWays($samples, $best, $bestHits)];
     }
 
-    private static function parses(string $value, string $format): bool
+    /**
+     * The same format with day and month swapped, or null for one that can only
+     * be read one way.
+     */
+    public static function swapped(string $format): ?string
     {
-        try {
-            $parsed = CarbonImmutable::createFromFormat('!'.$format, $value);
-        } catch (Throwable) {
+        return StatementDateParser::numericOrder($format) === null
+            ? null
+            : strtr($format, ['d' => 'm', 'm' => 'd', 'j' => 'n', 'n' => 'j']);
+    }
+
+    /**
+     * Whether the swapped format reads just as many samples, and some of them as
+     * a different day (05/05/2026 is the same date either way).
+     *
+     * @param  list<string>  $samples
+     */
+    private static function readsBothWays(array $samples, string $format, int $hits): bool
+    {
+        $swapped = self::swapped($format);
+
+        if ($swapped === null || self::hits($samples, $swapped) !== $hits) {
             return false;
         }
 
-        // Round-trip check rejects lenient over-matches (e.g. "13/01" as m/d).
-        return $parsed !== false && $parsed->format($format) === $value;
+        return array_any(
+            $samples,
+            static fn (string $sample): bool => StatementDateParser::inFormat($sample, $format)?->toDateString()
+                !== StatementDateParser::inFormat($sample, $swapped)?->toDateString(),
+        );
     }
 
     /**
      * @param  list<string>  $samples
      */
-    private static function allParse(array $samples, string $format): bool
+    private static function hits(array $samples, string $format): int
     {
-        foreach ($samples as $sample) {
-            if (! self::parses($sample, $format)) {
-                return false;
-            }
-        }
-
-        return true;
+        return count(array_filter(
+            $samples,
+            static fn (string $sample): bool => StatementDateParser::fits($sample, $format),
+        ));
     }
 
     /**
-     * @param  list<string>  $samples
+     * @return list<string>
      */
-    private static function anyHasFirstPartOver12(array $samples): bool
+    private static function numericCandidates(bool $dayFirst): array
     {
-        foreach ($samples as $sample) {
-            if (preg_match('#^(\d{1,2})[/\-.]#', $sample, $m) === 1 && (int) $m[1] > 12) {
-                return true;
+        $formats = [];
+
+        foreach (['/', '-', '.'] as $separator) {
+            foreach (['Y', 'y'] as $year) {
+                $monthFirst = implode($separator, ['m', 'd', $year]);
+                $formats[] = $dayFirst ? (string) self::swapped($monthFirst) : $monthFirst;
+                $formats[] = $dayFirst ? $monthFirst : (string) self::swapped($monthFirst);
             }
         }
 
-        return false;
+        return $formats;
     }
 }

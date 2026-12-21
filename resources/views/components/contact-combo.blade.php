@@ -1,6 +1,6 @@
 @props([
-    'label' => 'Customer',
-    'placeholder' => 'Search or type to add new…',
+    'label' => __('Customer'),
+    'placeholder' => __('Search or type to add new…'),
     'addLabel' => 'customer',
     'options' => [],
     'selectedId' => null,

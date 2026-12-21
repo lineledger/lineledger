@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\SalesReceipt;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Inventory\LinesBeforeEdit;
 use App\Services\Posting\DepositedReceipts;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\ReceiptRowLocks;
@@ -17,6 +18,7 @@ use App\Services\Posting\SalesReceiptRefunds;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\AccountForeignCurrency;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
 
@@ -54,6 +56,12 @@ use Illuminate\Validation\ValidationException;
  */
 final class SaveSalesReceipt
 {
+    /**
+     * Header fields an update may leave out of $data, and they then stay as saved. Null
+     * clears one.
+     */
+    private const array KEPT_WHEN_LEFT_OUT = ['contact_id', 'payment_method_id', 'reference', 'memo'];
+
     public function __construct(
         protected SalesLineBuilder $lineBuilder,
         protected DocumentNumberGenerator $numbers,
@@ -80,6 +88,10 @@ final class SaveSalesReceipt
 
             $company = app('current_company');
             $receiptDate = CarbonImmutable::parse($data['receipt_date']);
+
+            if ($existing) {
+                $data += $existing->only(self::KEPT_WHEN_LEFT_OUT);
+            }
 
             $header = [
                 'contact_id' => $data['contact_id'] ?? null,
@@ -119,6 +131,8 @@ final class SaveSalesReceipt
                 fixedReason: $this->fixedRates->reason($existing),
             );
 
+            // Read before the header and the lines they depend on are rewritten.
+            $kept = KeptLineAmounts::of($existing);
             $pricesIncludeTax = $this->lineBuilder->pricesIncludeTax($data, $existing);
             $header['prices_include_tax'] = $pricesIncludeTax;
 
@@ -136,13 +150,15 @@ final class SaveSalesReceipt
                 ]);
             }
 
+            $receipt->rememberTaxCodesBeingReplaced();
+            app(LinesBeforeEdit::class)->note($receipt);
             $receipt->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $receipt->wasRecentlyCreated) {
                 $receipt->bumpRowVersion();
             }
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id'], $pricesIncludeTax) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::SalesReceipt, false, ['fund_id'], $pricesIncludeTax, $kept) as $row) {
                 $receipt->lines()->create($row);
             }
 

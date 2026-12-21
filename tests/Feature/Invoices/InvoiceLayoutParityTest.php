@@ -136,6 +136,17 @@ it('prints every part of the invoice in the :dataset layout', function (InvoiceL
         ->toContain('Late payments incur a 2% fee.');
 })->with(fn () => collect(InvoiceLayout::cases())->mapWithKeys(fn (InvoiceLayout $l) => [$l->value => [$l]])->all());
 
+it('prints the rate charged beside an old rate in the tax name in the :dataset layout', function (InvoiceLayout $layout) {
+    app(SaveFormStyle::class)->handle(['name' => 'Parity', 'layout' => $layout, 'is_default' => true, 'is_active' => true]);
+    // The code charges 5%; its name still says 6%.
+    TaxCode::query()->where('code', 'GST')->firstOrFail()->update(['name' => 'GST (6%)']);
+
+    expect(app(InvoicePdfRenderer::class)->html($this->company->fresh(), $this->invoice->fresh()))
+        ->toContain('GST (6%) 5.00%')
+        // A name that shows the right rate is not given it twice.
+        ->toContain('QST (9.975%)<');
+})->with(fn () => collect(InvoiceLayout::cases())->mapWithKeys(fn (InvoiceLayout $l) => [$l->value => [$l]])->all());
+
 it('renders every layout to a PDF', function (InvoiceLayout $layout) {
     app(SaveFormStyle::class)->handle(['name' => 'Parity', 'layout' => $layout, 'is_default' => true, 'is_active' => true]);
 

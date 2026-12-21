@@ -54,7 +54,7 @@ final class PullTimeEntriesIntoPayRun
     public function handle(PayRun $run): array
     {
         if (! $run->status->isEditable()) {
-            throw new RuntimeException('Only a draft pay run can pull time entries.');
+            throw new RuntimeException(__('Only a draft pay run can pull time entries.'));
         }
 
         return DB::transaction(function () use ($run): array {
@@ -188,7 +188,7 @@ final class PullTimeEntriesIntoPayRun
                     ->update(['pay_run_id' => $run->id]);
 
                 if ($claimed !== $entries->count()) {
-                    throw new RuntimeException('Another pay run claimed some of these time entries while pulling — pull again.');
+                    throw new RuntimeException(__('Another pay run claimed some of these time entries while pulling — pull again.'));
                 }
 
                 $employees++;

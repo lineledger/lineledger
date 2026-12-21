@@ -8,6 +8,7 @@ use App\Models\PurchaseOrder;
 use App\Models\TaxCode;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -81,6 +82,7 @@ final class SavePurchaseOrder
             // Subtotal, Discount and Payment items belong to sales forms only.
             app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
 
+            $kept = KeptLineAmounts::of($purchaseOrder);
             $purchaseOrder->lines()->delete();
 
             foreach (array_values($data['lines']) as $index => $line) {
@@ -101,6 +103,7 @@ final class SavePurchaseOrder
                     0,
                     null,
                     $secondaryTaxCode,
+                    kept: $kept,
                 );
 
                 $purchaseOrder->lines()->create([

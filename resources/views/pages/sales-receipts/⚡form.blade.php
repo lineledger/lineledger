@@ -7,15 +7,13 @@ use App\Enums\ItemType;
 use App\Enums\SalesReceiptStatus;
 use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
-use App\Exceptions\Posting\ReceiptOnDepositException;
-use App\Exceptions\Posting\SalesReceiptRefundedException;
-use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Enums\SalesDocumentKind;
 use App\Livewire\Concerns\ComputesSalesLines;
 use App\Livewire\Concerns\FillsLineTaxes;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Company;
@@ -24,6 +22,7 @@ use App\Models\Item;
 use App\Models\PaymentMethod;
 use App\Models\SalesReceipt;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Rules\PaymentDepositAccount;
 use App\Services\Posting\DocumentNumberGenerator;
@@ -80,6 +79,11 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
      */
     public array $lines = [];
 
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->receipt;
+    }
+
     protected function editLockRecord(): ?Model
     {
         return $this->receipt;
@@ -110,7 +114,7 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
         $this->company = $company;
 
         if ($receipt && $receipt->exists) {
-            abort_if($receipt->status === SalesReceiptStatus::Void, 403, 'Voided sales receipts cannot be edited.');
+            abort_if($receipt->status === SalesReceiptStatus::Void, 403, __('Voided sales receipts cannot be edited.'));
 
             $this->receipt = $receipt->load('lines');
             $this->contact_id = $receipt->contact_id;
@@ -213,6 +217,8 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     public function updatedLines(mixed $value, ?string $key = null): void
@@ -389,27 +395,16 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
     {
         $wasPosted = $this->receipt?->journal_entry_id !== null;
 
-        try {
-            // SaveSalesReceipt refuses a new rate while a deposit holds the
-            // receipt; the form shows that rate read-only, so this is a race.
-            if (! $this->persist()) {
-                return;
-            }
-        } catch (ReceiptOnDepositException|SalesReceiptRefundedException|TaxCodeWithoutAgencyException $e) {
-            // A new total, or another account, for a receipt a deposit holds;
-            // a total below what has been refunded from it; or tax on a code
-            // with no agency to post it to.
-            $this->addError('lines', $e->getMessage());
-
-            return;
-        } catch (PostingValidationException $e) {
-            $this->addError('fx_rate', $e->getMessage());
-
-            return;
-        }
+        $saved = false;
 
         try {
-            $wasPosted ? $poster->repost($this->receipt) : $poster->post($this->receipt);
+            DocumentSave::andPost($this, $this->receipt,
+                save: function () use (&$saved): void {
+                    $this->persist();
+                    $saved = true;
+                },
+                post: fn () => $wasPosted ? $poster->repost($this->receipt) : $poster->post($this->receipt),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'post')) {
                 $this->addError('lines', $e->getMessage());
@@ -417,7 +412,10 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
 
             return;
         } catch (RuntimeException $e) {
-            $this->addError('lines', $e->getMessage());
+            // The one thing SaveSalesReceipt refuses with the plain exception is
+            // a new rate while a deposit holds the receipt (the form shows that
+            // rate read-only, so this is a race).
+            $this->addError(! $saved && $e::class === PostingValidationException::class ? 'fx_rate' : 'lines', $e->getMessage());
 
             return;
         }
@@ -426,7 +424,7 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
         $this->redirectRoute('sales-receipts.show', ['company' => $this->company->slug, 'receipt' => $this->receipt->id], navigate: true);
     }
 
-    protected function persist(): bool
+    protected function persist(): void
     {
         $companyId = $this->company->id;
 
@@ -461,7 +459,7 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
             'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.line_type' => ['nullable', 'string'],
             'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
@@ -507,8 +505,6 @@ new #[Title('Sales receipt')] class extends NumberedDocumentForm {
                 'fund_id' => $line['fund_id'] ?? null,
             ], $lines, array_keys($lines)),
         ], $this->receipt);
-
-        return true;
     }
 
     #[Computed]

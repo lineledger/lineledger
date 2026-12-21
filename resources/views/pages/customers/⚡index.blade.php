@@ -984,7 +984,7 @@ new #[Title('Customers')] class extends Component {
                         <flux:select wire:model="f_default_terms_id" :label="__('Default terms')" :description="__('Auto-populates on new invoices.')" data-test="customer-default-terms">
                             <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                             @foreach ($this->termsOptions as $term)
-                                <flux:select.option :value="$term->id">{{ $term->name }}</flux:select.option>
+                                <flux:select.option :value="$term->id">{{ \App\Support\Locales::name($term->name) }}</flux:select.option>
                             @endforeach
                         </flux:select>
 

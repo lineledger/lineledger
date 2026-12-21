@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\BillStatus;
@@ -12,6 +13,7 @@ use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\Cheque;
 use App\Models\Company;
+use App\Models\CompanyApiKey;
 use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
@@ -24,6 +26,9 @@ use App\Services\Migration\Importers\GeneralLedgerReplayImporter;
 use App\Services\Migration\QuickBooksDocumentReconstructor;
 use App\Services\Migration\QuickBooksMigrationService;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -93,6 +98,21 @@ it('reconstructs an invoice with its journal entry and account-level line', func
     expect((int) $this->ar->balance_cents)->toBe(100000);
 });
 
+it('stores the dates of imported documents without a time of day', function () {
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Invoice,2024-03-31,INV-1,Acme Co,,{$this->ar->name},500.00,\n"
+        .",,,,,,{$this->income->name},,500.00\n"
+        ."2,Check,2024-03-31,101,Office Supply,,{$this->expense->name},40.00,\n"
+        .",,,,,,{$this->bank->name},,40.00\n"
+    );
+
+    // SQLite keeps what it is given, and a report's last day is a plain date.
+    expect(DB::table('invoices')->first(['invoice_date', 'due_date']))->toEqual((object) ['invoice_date' => '2024-03-31', 'due_date' => '2024-03-31'])
+        ->and(DB::table('cheques')->value('cheque_date'))->toBe('2024-03-31')
+        ->and(DB::table('journal_entries')->pluck('entry_date')->unique()->all())->toBe(['2024-03-31']);
+});
+
 it('reconstructs a receipt even when the deposit account is mistyped (QuickBooks Undeposited Funds = Other Current Asset)', function () {
     $undeposited = Account::withoutGlobalScopes()->create([
         'company_id' => $this->company->id,
@@ -141,6 +161,30 @@ it('reconstructs a receipt and applies it to the invoice oldest-first', function
         ->and($invoice->receiptApplications ?? $invoice->lines)->not->toBeNull();
 });
 
+it('applies an imported payment only to invoices that are in the books, and only a posted payment', function () {
+    $document = fn (string $class, string $number, string $status, string $date, array $extra): Model => $class::withoutGlobalScopes()->forceCreate([
+        'company_id' => $this->company->id, 'contact_id' => $this->customer->id, $number => strtoupper($status).'-1', $date => '2023-01-01', 'status' => $status, ...$extra,
+    ]);
+    $void = $document(Invoice::class, 'invoice_no', 'void', 'invoice_date', ['due_date' => '2023-01-01', 'total_cents' => 50000]);
+    $draft = $document(Invoice::class, 'invoice_no', 'draft', 'invoice_date', ['due_date' => '2023-01-01', 'total_cents' => 50000]);
+    $document(CustomerReceipt::class, 'receipt_no', 'void', 'receipt_date', ['deposit_to_account_id' => $this->bank->id, 'amount_cents' => 50000]);
+
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Invoice,2024-01-01,INV-1,Acme Co,,{$this->ar->name},500.00,\n"
+        .",,,,,,{$this->income->name},,500.00\n"
+        ."2,Payment,2024-01-15,PMT-1,Acme Co,,{$this->bank->name},300.00,\n"
+        .",,,,,,{$this->ar->name},,300.00\n"
+    );
+
+    $invoice = Invoice::withoutGlobalScopes()->where('company_id', $this->company->id)->where('invoice_no', 'INV-1')->sole();
+
+    expect($void->fresh()->status)->toBe(InvoiceStatus::Void)
+        ->and($draft->fresh()->status)->toBe(InvoiceStatus::Draft)
+        ->and($invoice->status)->toBe(InvoiceStatus::Partial)
+        ->and($invoice->amount_paid_cents)->toBe(30000);
+});
+
 it('reconstructs a bill and a bill payment applied to it', function () {
     ($this->import)(
         "trans_no,type,date,num,name,memo,account,debit,credit\n"
@@ -157,6 +201,38 @@ it('reconstructs a bill and a bill payment applied to it', function () {
         ->and($payment->amount_cents)->toBe(50000)
         ->and($payment->paid_from_account_id)->toBe($this->bank->id)
         ->and($bill->fresh()->amount_paid_cents)->toBe(50000)
+        ->and($bill->fresh()->status)->toBe(BillStatus::Paid);
+});
+
+it('keeps an imported bill from going below the payments applied to it', function () {
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Bill,2024-01-10,B-1,Office Supply,,{$this->expense->name},500.00,\n"
+        .",,,,,,{$this->ap->name},,500.00\n"
+        ."2,Bill Pmt -Check,2024-02-10,101,Office Supply,,{$this->ap->name},400.00,\n"
+        .",,,,,,{$this->bank->name},,400.00\n"
+    );
+    $bill = Bill::query()->sole();
+    expect($bill->amount_paid_cents)->toBe(40000);
+
+    config(['edit_locks.enabled' => false]);
+    Livewire::actingAs(actAsCompanyOwner($this->company))
+        ->test('pages::bills.form', ['company' => $this->company, 'bill' => $bill])
+        ->set('lines.0.unit_price', '100.00')
+        ->call('postBill')
+        ->assertHasErrors('lines');
+
+    ['plaintext' => $key] = CompanyApiKey::mint($this->company, 'Test');
+    $put = fn (int $cents) => $this->putJson("/api/v1/bills/{$bill->id}", [
+        'contact_id' => $bill->contact_id, 'bill_date' => '2024-01-10',
+        'lines' => [['account_id' => $this->expense->id, 'description' => 'Supplies', 'quantity' => '1', 'unit_price_cents' => $cents]],
+    ], ['Authorization' => "Bearer {$key}"]);
+
+    $put(10000)->assertStatus(422)->assertJsonPath('message', fn (string $message) => str_contains($message, 'Payments have already applied 400.00 to this bill'));
+    expect($bill->fresh()->total_cents)->toBe(50000);
+
+    $put(40000)->assertOk();
+    expect($bill->fresh()->total_cents)->toBe(40000)
         ->and($bill->fresh()->status)->toBe(BillStatus::Paid);
 });
 
@@ -263,6 +339,23 @@ it('uniquifies duplicate QuickBooks document numbers', function () {
         ->and($invoices[1]->invoice_no)->toBe('32/96-2');
 });
 
+it('keeps a repeated document number within the 40 characters its column holds', function () {
+    $num = str_repeat('7', 40);
+
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."1,Invoice,2024-01-01,{$num},Acme Co,,{$this->ar->name},100.00,\n"
+        .",,,,,,{$this->income->name},,100.00\n"
+        ."2,Invoice,2024-02-01,{$num},Acme Co,,{$this->ar->name},200.00,\n"
+        .",,,,,,{$this->income->name},,200.00\n"
+        ."3,Invoice,2024-03-01,{$num}89,Acme Co,,{$this->ar->name},300.00,\n"
+        .",,,,,,{$this->income->name},,300.00\n"
+    );
+
+    expect(Invoice::withoutGlobalScopes()->where('company_id', $this->company->id)->orderBy('id')->pluck('invoice_no')->all())
+        ->toBe([$num, str_repeat('7', 38).'-2', str_repeat('7', 38).'-3']);
+});
+
 it('still posts the journal entry when document reconstruction fails', function () {
     // Reconstruction is best-effort: whatever goes wrong building the document,
     // the replayed GL entry has to survive it. Stand in a reconstructor that
@@ -302,4 +395,23 @@ it('rolls back reconstructed documents along with their journal entries', functi
 
     $this->ar->refresh()->recomputeBalance();
     expect((int) $this->ar->balance_cents)->toBe(0);
+});
+
+it('applies an imported payment only to invoices in its own currency', function () {
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    $document = fn (string $no, ?string $currency): Invoice => Invoice::create([
+        'contact_id' => $this->customer->id, 'invoice_no' => $no, 'invoice_date' => '2024-01-05', 'due_date' => '2024-02-05',
+        'status' => InvoiceStatus::Posted, 'total_cents' => 50000, 'currency_code' => $currency,
+    ]);
+    $usd = $document('USD-1', 'USD');
+    $cad = $document('CAD-1', null);
+
+    ($this->import)(
+        "trans_no,type,date,num,name,memo,account,debit,credit\n"
+        ."2,Payment,2024-01-20,,Acme Co,,{$this->bank->name},500.00,\n"
+        .",,,,,,{$this->ar->name},,500.00\n"
+    );
+
+    expect($usd->fresh()->amount_paid_cents)->toBe(0)
+        ->and($cad->fresh()->amount_paid_cents)->toBe(50000);
 });

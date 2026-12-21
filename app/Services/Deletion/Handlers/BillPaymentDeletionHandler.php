@@ -5,10 +5,8 @@ namespace App\Services\Deletion\Handlers;
 use App\Enums\DeletableDocumentType;
 use App\Enums\SlipType;
 use App\Models\Bill;
-use App\Models\Company;
 use App\Services\Deletion\DeletionWork;
 use App\Services\Posting\BillPaymentPoster;
-use App\Services\Posting\BillReconciler;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -22,10 +20,7 @@ final class BillPaymentDeletionHandler extends DocumentDeletionHandler
     /** @var list<int> */
     private array $bills = [];
 
-    public function __construct(
-        private readonly BillPaymentPoster $payments,
-        private readonly BillReconciler $reconciler,
-    ) {}
+    public function __construct(private readonly BillPaymentPoster $payments) {}
 
     public function type(): DeletableDocumentType
     {
@@ -80,16 +75,6 @@ final class BillPaymentDeletionHandler extends DocumentDeletionHandler
     {
         foreach (Bill::withoutGlobalScopes()->whereIn('id', $this->bills)->get() as $bill) {
             $this->payments->recomputeBillPaidFromAllPayments($bill);
-        }
-
-        // AP went up: a bill "Close settled balance" closed against this
-        // payment's credit opens again.
-        $company = Company::query()->find($companyId);
-
-        if ($company !== null) {
-            foreach (array_keys($work->contactIds) as $contactId) {
-                $this->reconciler->releaseExcessReconciliation($company, $contactId);
-            }
         }
 
         $this->bills = [];

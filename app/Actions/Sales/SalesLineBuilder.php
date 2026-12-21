@@ -7,7 +7,10 @@ use App\Enums\SalesDocumentKind;
 use App\Models\Item;
 use App\Models\TaxCode;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
+use App\Support\Sales\DocumentDiscount;
 use App\Support\Sales\DocumentLineSequence;
+use App\Support\Sales\InvoiceCreditLines;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -55,9 +58,12 @@ final class SalesLineBuilder
      * @param  array<int, array<string, mixed>>  $lines
      * @param  list<string>  $passthrough  extra line keys the document stores as given (e.g. fund_id)
      * @param  bool  $pricesIncludeTax  the document's prices are gross; only a document that posts tax may set it
+     * @param  ?KeptLineAmounts  $kept  what a document being saved again, or made from another one, keeps of its amounts
+     * @param  ?DocumentDiscount  $discount  an invoice's discount on the whole document, which the lines' tax is worked out after
+     * @param  array<string, true>  $chargedTaxes  taxes a credit memo gives back as charged, whatever is left of their line ({@see InvoiceCreditLines::chargedTaxes()})
      * @return list<array<string, mixed>>
      */
-    public function build(array $lines, SalesDocumentKind $kind, bool $withMarkup = false, array $passthrough = [], bool $pricesIncludeTax = false): array
+    public function build(array $lines, SalesDocumentKind $kind, bool $withMarkup = false, array $passthrough = [], bool $pricesIncludeTax = false, ?KeptLineAmounts $kept = null, ?DocumentDiscount $discount = null, array $chargedTaxes = []): array
     {
         $company = app('current_company');
         $lines = array_values($lines);
@@ -90,6 +96,7 @@ final class SalesLineBuilder
                 'line_markup_cents' => $withMarkup ? (int) ($line['line_markup_cents'] ?? 0) : 0,
                 'line_markup_pct' => $withMarkup ? ($line['line_markup_pct'] ?? null) : null,
                 'account_id' => $line['account_id'] ?? null,
+                'order_line_id' => $line['sales_order_line_id'] ?? null,
                 'tax_override_cents' => $asCharged ? self::intOrNull($line['tax_override_cents'] ?? null) : null,
                 'secondary_tax_override_cents' => $asCharged ? self::intOrNull($line['secondary_tax_override_cents'] ?? null) : null,
             ];
@@ -173,7 +180,7 @@ final class SalesLineBuilder
             $inputs[] = $input;
         }
 
-        $computed = DocumentLineSequence::compute($inputs, $this->taxCalculator, $pricesIncludeTax);
+        $computed = DocumentLineSequence::compute($inputs, $this->taxCalculator, $pricesIncludeTax, $kept, $discount);
 
         $rows = [];
 
@@ -183,7 +190,7 @@ final class SalesLineBuilder
             $type = $result['line_type'];
             $standard = $type === DocumentLineType::Standard;
 
-            $this->assertStatedTaxFitsLine($index, $input, $result, $pricesIncludeTax);
+            $this->assertStatedTaxFitsLine($index, $input, $result, $pricesIncludeTax, $chargedTaxes);
 
             $row = [
                 'line_type' => $type,
@@ -238,7 +245,8 @@ final class SalesLineBuilder
      * cent, because it carries everything those amounts depend on: quantity,
      * price, the line's discount (its percentage, or the amount when there is
      * none), each tax code and the tax stated for it, and a Discount line's
-     * percentage.
+     * percentage. Give build() the source's KeptLineAmounts too, so a source
+     * saved before 1.6.0 keeps the fraction of a cent it dropped.
      *
      * That holds for lines copied whole and in order. A stated tax and an
      * amount discount belong to the whole line, so a caller that copies part
@@ -323,12 +331,14 @@ final class SalesLineBuilder
      * re-charge is negative, and so is its tax), or zero. On a line that comes
      * to nothing it can only be zero. And where prices include tax, the two
      * taxes together can't be more than the gross amount they are taken out of,
-     * or the net would change sign.
+     * or the net would change sign. The exception is a tax its invoice did charge on
+     * what is left of the line ($chargedTaxes): a credit memo gives that back.
      *
      * @param  array<string, mixed>  $input
      * @param  array<string, mixed>  $result
+     * @param  array<string, true>  $chargedTaxes
      */
-    protected function assertStatedTaxFitsLine(int $index, array $input, array $result, bool $pricesIncludeTax): void
+    protected function assertStatedTaxFitsLine(int $index, array $input, array $result, bool $pricesIncludeTax, array $chargedTaxes): void
     {
         if ($input['tax_override_cents'] === null && $input['secondary_tax_override_cents'] === null) {
             return;
@@ -336,6 +346,10 @@ final class SalesLineBuilder
 
         // What the tax is a tax on: the gross amount when prices include tax.
         $amount = (int) ($pricesIncludeTax ? $result['total_cents'] : $result['subtotal_cents']);
+
+        if (isset($chargedTaxes[InvoiceCreditLines::taxKey($input['tax_code']?->id, $input['tax_override_cents'], $input['secondary_tax_code']?->id, $input['secondary_tax_override_cents'], $amount)])) {
+            return;
+        }
 
         foreach (['tax_override_cents', 'secondary_tax_override_cents'] as $key) {
             $stated = $input[$key];

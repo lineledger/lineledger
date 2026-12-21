@@ -22,7 +22,7 @@ class PrintPayStubController extends Controller
         $payRunLine->loadMissing('contact', 'earnings', 'deductions', 'contributions', 'accruals', 'payRun', 'profile');
 
         // The statement needs calculated figures — a draft run has none yet.
-        abort_if($payRunLine->payRun->status === PayRunStatus::Draft, 404, 'Calculate the pay run first.');
+        abort_if($payRunLine->payRun->status === PayRunStatus::Draft, 404, __('Calculate the pay run first.'));
 
         $data = $this->viewData($company, $payRunLine, $ytdCalc);
 

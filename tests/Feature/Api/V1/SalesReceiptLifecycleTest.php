@@ -195,7 +195,7 @@ it('rolls the receipt back when it cannot be posted', function () {
 
 // ---- update ------------------------------------------------------------------
 
-it('updates a draft: the lines replace what was stored, and an optional field left out is cleared', function () {
+it('updates a draft: the lines replace what was stored, an optional field left out stays and null clears one', function () {
     $draft = $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody([
         'post' => false,
         'contact_id' => $this->customer->id,
@@ -208,6 +208,7 @@ it('updates a draft: the lines replace what was stored, and an optional field le
         'receipt_date' => '2026-05-21',
         'deposit_to_account_id' => $this->bank->id,
         'reference' => 'second',
+        'memo' => null,
         // Ignored on update: a receipt keeps the number it was created with.
         'sales_receipt_no' => 'WEB-8',
         'lines' => [
@@ -222,7 +223,7 @@ it('updates a draft: the lines replace what was stored, and an optional field le
         ->assertJsonPath('data.receipt_date', '2026-05-21')
         ->assertJsonPath('data.deposit_to_account_id', $this->bank->id)
         ->assertJsonPath('data.reference', 'second')
-        ->assertJsonPath('data.contact_id', null)
+        ->assertJsonPath('data.contact_id', $this->customer->id)
         ->assertJsonPath('data.memo', null)
         ->assertJsonPath('data.total_cents', 9200)
         ->assertJsonCount(2, 'data.lines')
@@ -661,24 +662,55 @@ it('refuses figures that can\'t be worked out or stored, naming the field', func
         ->assertJsonPath('data.total_cents', 997999999999);
 });
 
-it('takes a negative line for a coupon, as long as the receipt still nets to money received', function () {
-    $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody([
+it('takes a negative line for a coupon, down to a total of 0.00 but not below it', function () {
+    $sale = fn (int $couponCents) => $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody([
         'lines' => [
             ['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->income->id],
-            ['description' => 'Coupon SPRING', 'quantity' => '1', 'unit_price_cents' => -1500, 'account_id' => $this->income->id],
+            ['description' => 'Coupon SPRING', 'quantity' => '1', 'unit_price_cents' => -$couponCents, 'account_id' => $this->income->id],
         ],
-    ]), $this->h)
-        ->assertCreated()
-        ->assertJsonPath('data.total_cents', 3500);
+    ]), $this->h);
 
-    $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody([
-        'lines' => [
-            ['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 5000, 'account_id' => $this->income->id],
-            ['description' => 'Coupon', 'quantity' => '1', 'unit_price_cents' => -5000, 'account_id' => $this->income->id],
-        ],
-    ]), $this->h)
-        ->assertStatus(422)
-        ->assertJsonPath('errors.lines.0', 'The sales receipt total must be greater than zero.');
+    $sale(1500)->assertCreated()->assertJsonPath('data.total_cents', 3500);
+
+    $sale(5000)->assertCreated()
+        ->assertJsonPath('data.status', 'posted')
+        ->assertJsonPath('data.total_cents', 0)
+        ->assertJsonPath('data.refunded_cents', 0);
+
+    $sale(5001)->assertStatus(422)
+        ->assertJsonPath('errors.lines.0', 'The sales receipt total can\'t be below zero.');
+});
+
+it('takes a gift card off after tax, as a line on the account that owes for gift cards', function () {
+    app()->instance('current_company', $this->company);
+    $giftCards = Account::query()->where('subtype', AccountSubtype::CurrentLiability->value)->orderBy('code')->firstOrFail();
+    app()->forgetInstance('current_company');
+
+    $lines = fn (int $cardCents): array => [
+        ['description' => 'Mug', 'quantity' => '1', 'unit_price_cents' => 10000, 'account_id' => $this->income->id, 'tax_code_id' => $this->gst->id, 'tax_override_cents' => 500],
+        ['description' => 'Gift card', 'quantity' => '1', 'unit_price_cents' => -$cardCents, 'account_id' => $giftCards->id],
+    ];
+
+    // The card covers the tax too, so the lines are below zero before it.
+    $id = $this->postJson('/api/v1/sales-receipts', apiSalesReceiptBody(['lines' => $lines(10500)]), $this->h)
+        ->assertCreated()
+        ->assertJsonPath('data.subtotal_cents', -500)
+        ->assertJsonPath('data.tax_cents', 500)
+        ->assertJsonPath('data.total_cents', 0)
+        ->json('data.id');
+
+    $this->putJson("/api/v1/sales-receipts/{$id}", apiSalesReceiptBody(['lines' => $lines(4000)]), $this->h)
+        ->assertOk()->assertJsonPath('data.total_cents', 6500);
+    $this->putJson("/api/v1/sales-receipts/{$id}", apiSalesReceiptBody(['lines' => $lines(10500)]), $this->h)
+        ->assertOk()->assertJsonPath('data.total_cents', 0);
+
+    $this->putJson("/api/v1/sales-receipts/{$id}", apiSalesReceiptBody(['lines' => $lines(10501)]), $this->h)
+        ->assertStatus(422)->assertJsonPath('errors.lines.0', 'The sales receipt total can\'t be below zero.');
+
+    $this->postJson("/api/v1/sales-receipts/{$id}/refund", ['refund_date' => '2026-05-21', 'contact_id' => $this->customer->id], $this->h)
+        ->assertStatus(422)->assertJsonPath('type', ProblemResponse::typeUri(ProblemType::PostingRejected));
+    $this->postJson('/api/v1/deposits', ['bank_account_id' => $this->bank->id, 'deposit_date' => '2026-05-21', 'lines' => [['sales_receipt_id' => $id]]], $this->h)
+        ->assertStatus(422);
 });
 
 // ---- refusals ------------------------------------------------------------------
@@ -773,7 +805,7 @@ it('answers zero-total when a draft with nothing on it is posted', function () {
 
     assertApiProblem(
         $this->postJson("/api/v1/sales-receipts/{$draft->id}/post", [], $this->h),
-        ProblemType::ZeroTotal, 422, 'Sales receipt has no lines or zero total; cannot post.',
+        ProblemType::ZeroTotal, 422, 'There is nothing to post: add at least one line with an item, a description or an amount.',
     );
 });
 

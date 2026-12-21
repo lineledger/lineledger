@@ -53,7 +53,7 @@ final class SavePayRun
             $company = app('current_company');
 
             if ($payRun && $payRun->exists && ! $payRun->status->isEditable()) {
-                throw new RuntimeException('Only draft pay runs can be edited.');
+                throw new RuntimeException(__('Only draft pay runs can be edited.'));
             }
 
             $header = [

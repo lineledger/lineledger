@@ -33,10 +33,14 @@ use Livewire\Livewire;
  *
  * The figures below were pinned on the code as it stood BEFORE tax overrides,
  * prices that include tax and amount discounts were added to these documents
- * (1.6.0), and this file has not changed since: a document that uses none of
- * those fields must compute, store, post and print exactly as it did. If one
- * of these fails, the shared pipeline changed what an existing document is
- * worth. Don't re-pin the numbers; find out why.
+ * (1.6.0): a document that uses none of those fields must compute, store, post
+ * and print exactly as it did. If one of these fails, the shared pipeline
+ * changed what a document is worth. Don't re-pin the numbers; find out why.
+ *
+ * They moved once since, on purpose and also in 1.6.0: quantity × price is
+ * rounded to the cent instead of dropping the fraction, and an invoice's tax is
+ * worked out after its own discount. Documents saved before that keep the old
+ * figures, which SavedBeforeRoundingTest and InvoiceDiscountTaxTest hold.
  *
  * Each line row is: [type, quantity, unit price, line discount, pre-tax
  * amount, tax, second tax, total]. Each journal row is: [account code, debit,
@@ -203,12 +207,12 @@ it('computes and stores an invoice of every kind of line as it always has', func
     $invoice = app(SaveInvoice::class)->handle(salesBaselineInvoiceData());
 
     expect(salesBaselineLines($invoice))->toBe([
-        ['standard', '3.0000', 1999, 0, 5997, 300, 0, 6297],
-        ['standard', '2.5000', 3333, 1042, 7290, 365, 510, 8165],
-        ['standard', '1.0000', 10000, 0, 11000, 550, 1097, 12647],
+        ['standard', '3.0000', 1999, 0, 5997, 285, 0, 6282],
+        ['standard', '2.5000', 3333, 1042, 7291, 346, 485, 8122],
+        ['standard', '1.0000', 10000, 0, 11000, 523, 1042, 12565],
         ['subtotal', '1.0000', 0, 0, 0, 0, 0, 0],
-        ['discount', '1.0000', -2429, 0, -2429, -121, 0, -2550],
-        ['standard', '1.0000', -1500, 0, -1500, -75, 0, -1575],
+        ['discount', '1.0000', -2429, 0, -2429, -115, 0, -2544],
+        ['standard', '1.0000', -1500, 0, -1500, -71, 0, -1571],
         ['discount', '1.0000', -500, 0, -500, 0, 0, -500],
         ['standard', '7.0000', 7, 0, 49, 5, 0, 54],
     ]);
@@ -216,7 +220,7 @@ it('computes and stores an invoice of every kind of line as it always has', func
     $invoice->refresh();
 
     expect([$invoice->subtotal_cents, $invoice->tax_cents, $invoice->document_discount_cents, $invoice->total_cents])
-        ->toBe([19907, 2631, 995, 21543])
+        ->toBe([19908, 2500, 995, 21413])
         ->and((int) $invoice->lines[2]->line_markup_cents)->toBe(1000);
 });
 
@@ -225,12 +229,12 @@ it('posts that invoice to the same accounts for the same amounts, and reposts it
     app(InvoicePoster::class)->post($invoice);
 
     $journal = [
-        ['1100', 21543, 0],
+        ['1100', 21413, 0],
         ['4990', 995, 0],
         ['4000', 0, 2117],
-        ['4100', 0, 17790],
-        ['2200', 0, 1019],
-        ['2210', 0, 1612],
+        ['4100', 0, 17791],
+        ['2200', 0, 968],
+        ['2210', 0, 1532],
     ];
 
     expect(salesBaselineJournal($invoice))->toBe($journal);
@@ -240,7 +244,7 @@ it('posts that invoice to the same accounts for the same amounts, and reposts it
 
     expect(salesBaselineJournal($invoice))->toBe($journal)
         ->and(salesBaselineLines($invoice))->toBe($lines)
-        ->and($invoice->fresh()->total_cents)->toBe(21543);
+        ->and($invoice->fresh()->total_cents)->toBe(21413);
 });
 
 it('returns that invoice over the API with the amounts it always returned, and keeps them through a read then update', function () {
@@ -262,14 +266,14 @@ it('returns that invoice over the API with the amounts it always returned, and k
     ];
 
     $expected = [
-        'totals' => [19907, 2631, 995, 21543, 21543],
+        'totals' => [19908, 2500, 995, 21413, 21413],
         'lines' => [
-            ['standard', '3.0000', 1999, 0, null, 0, 5997, 5997, 300, 0, 6297],
-            ['standard', '2.5000', 3333, 1042, '12.5000', 0, 7290, 7290, 365, 510, 8165],
-            ['standard', '1.0000', 10000, 0, null, 1000, 11000, 11000, 550, 1097, 12647],
-            ['subtotal', '1.0000', 0, 0, null, 0, 24287, 0, 0, 0, 0],
-            ['discount', '1.0000', -2429, 0, null, 0, -2429, -2429, -121, 0, -2550],
-            ['standard', '1.0000', -1500, 0, null, 0, -1500, -1500, -75, 0, -1575],
+            ['standard', '3.0000', 1999, 0, null, 0, 5997, 5997, 285, 0, 6282],
+            ['standard', '2.5000', 3333, 1042, '12.5000', 0, 7291, 7291, 346, 485, 8122],
+            ['standard', '1.0000', 10000, 0, null, 1000, 11000, 11000, 523, 1042, 12565],
+            ['subtotal', '1.0000', 0, 0, null, 0, 24288, 0, 0, 0, 0],
+            ['discount', '1.0000', -2429, 0, null, 0, -2429, -2429, -115, 0, -2544],
+            ['standard', '1.0000', -1500, 0, null, 0, -1500, -1500, -71, 0, -1571],
             ['discount', '1.0000', -500, 0, null, 0, -500, -500, 0, 0, -500],
             ['standard', '7.0000', 7, 0, null, 0, 49, 49, 5, 0, 54],
         ],
@@ -296,12 +300,12 @@ it('returns that invoice over the API with the amounts it always returned, and k
 
     app()->instance('current_company', $this->company);
     expect(salesBaselineJournal($invoice))->toBe([
-        ['1100', 21543, 0],
+        ['1100', 21413, 0],
         ['4990', 995, 0],
         ['4000', 0, 2117],
-        ['4100', 0, 17790],
-        ['2200', 0, 1019],
-        ['2210', 0, 1612],
+        ['4100', 0, 17791],
+        ['2200', 0, 968],
+        ['2210', 0, 1532],
     ]);
 });
 
@@ -311,8 +315,8 @@ it('prints that invoice with the same line amounts and totals', function () {
 
     $html = app(InvoicePdfRenderer::class)->html($this->company, $invoice->fresh());
 
-    expect(salesBaselinePrinted($html, 'lines'))->toBe('Item | Description | Qty | Price Each | Amount | | Widgets | 3 | 19.99 | 59.97 | | Fitting | 2.5 | 33.33 less 10.42 disc | 72.90 | | Parts at cost plus | 1 | 100.00 | 110.00 | Subtotal | | | | 242.87 | Loyalty discount | | | -10% | -24.29 | | Goodwill credit | 1 | -15.00 | -15.00 | Coupon | | | -5.00 | -5.00 | | Washers | 7 | 0.07 | 0.49 |')
-        ->and(salesBaselinePrinted($html, 'totals'))->toBe('Subtotal | 199.07 | Discount | -9.95 | GST (5%) | 10.19 | PST (7%) | 5.10 | QST (9.975%) | 11.02 | Total | $215.43 |');
+    expect(salesBaselinePrinted($html, 'lines'))->toBe('Item | Description | Qty | Price Each | Amount | | Widgets | 3 | 19.99 | 59.97 | | Fitting | 2.5 | 33.33 less 10.42 disc | 72.91 | | Parts at cost plus | 1 | 100.00 | 110.00 | Subtotal | | | | 242.88 | Loyalty discount | | | -10% | -24.29 | | Goodwill credit | 1 | -15.00 | -15.00 | Coupon | | | -5.00 | -5.00 | | Washers | 7 | 0.07 | 0.49 |')
+        ->and(salesBaselinePrinted($html, 'totals'))->toBe('Subtotal | 199.08 | Discount | -9.95 | GST (5%) | 9.68 | PST (7%) | 4.85 | QST (9.975%) | 10.47 | Total | $214.13 |');
 });
 
 it('opens that invoice in the form with the amounts it was saved with, and saves it back unchanged', function () {
@@ -324,8 +328,8 @@ it('opens that invoice in the form with the amounts it was saved with, and saves
 
     $form = Livewire::test('pages::invoices.form', ['company' => $this->company, 'invoice' => $invoice->fresh()]);
 
-    expect(array_column($form->get('lines'), 'amount'))->toBe([6297, 8165, 12647, 27109, -2550, -1575, -500, 54])
-        ->and($form->get('totals'))->toBe(['subtotal' => 19907, 'tax' => 2631, 'discount' => 995, 'total' => 21543, 'payments' => 0, 'balance' => 21543]);
+    expect(array_column($form->get('lines'), 'amount'))->toBe([6282, 8122, 12565, 26969, -2544, -1571, -500, 54])
+        ->and($form->get('totals'))->toBe(['subtotal' => 19908, 'tax' => 2500, 'discount' => 995, 'total' => 21413, 'payments' => 0, 'balance' => 21413]);
 
     // Editing only the wording re-works every line through the same pipeline.
     $form->set('lines.0.description', 'Widgets, boxed')
@@ -334,7 +338,7 @@ it('opens that invoice in the form with the amounts it was saved with, and saves
 
     expect(salesBaselineLines($invoice))->toBe($lines)
         ->and(salesBaselineJournal($invoice))->toBe($journal)
-        ->and($invoice->fresh()->total_cents)->toBe(21543)
+        ->and($invoice->fresh()->total_cents)->toBe(21413)
         ->and($invoice->fresh()->lines[0]->description)->toBe('Widgets, boxed');
 });
 
@@ -444,22 +448,22 @@ it('computes, stores and posts a credit memo as it always has', function () {
     expect(salesBaselineLines($memo))->toBe([
         ['standard', '2.0000', 5000, 0, 10000, 500, 700, 11200],
         ['standard', '-1.0000', 1999, 0, -1999, -100, 0, -2099],
-        ['standard', '1.5000', 3333, 1000, 3999, 399, 0, 4398],
+        ['standard', '1.5000', 3333, 1000, 4000, 399, 0, 4399],
         ['discount', '1.0000', -400, 0, -400, -40, 0, -440],
     ]);
 
     $memo->refresh();
-    expect([$memo->subtotal_cents, $memo->tax_cents, $memo->total_cents])->toBe([11600, 1459, 13059]);
+    expect([$memo->subtotal_cents, $memo->tax_cents, $memo->total_cents])->toBe([11601, 1459, 13060]);
 
     app(CreditMemoPoster::class)->post($memo);
     $journal = salesBaselineJournal($memo);
 
     expect($journal)->toBe([
         ['4100', 10000, 0],
-        ['4000', 1600, 0],
+        ['4000', 1601, 0],
         ['2200', 400, 0],
         ['2210', 1059, 0],
-        ['1100', 0, 13059],
+        ['1100', 0, 13060],
     ]);
 
     app(CreditMemoPoster::class)->repost($memo->fresh());
@@ -479,8 +483,8 @@ it('prints that credit memo with the same line amounts and totals', function () 
         'taxSummary' => LineTaxBreakdown::forLines($memo->lines),
     ])->render();
 
-    expect(salesBaselinePrinted($html, 'lines'))->toBe('Qty | Item | Description | Price Each | Amount | 2 | | Service refunded | 50.00 | 100.00 | -1 | | Substitute kept | 19.99 | -19.99 | 1.5 | | Returned stock | 33.33 less 10.00 disc | 39.99 | | Loyalty discount | | -10% | -4.00 |')
-        ->and(salesBaselinePrinted($html, 'totals'))->toBe('Subtotal | 116.00 | GST (5%) | 4.00 | PST (7%) | 7.00 | QST (9.975%) | 3.59 | Total Credit | $130.59 |');
+    expect(salesBaselinePrinted($html, 'lines'))->toBe('Qty | Item | Description | Price Each | Amount | 2 | | Service refunded | 50.00 | 100.00 | -1 | | Substitute kept | 19.99 | -19.99 | 1.5 | | Returned stock | 33.33 less 10.00 disc | 40.00 | | Loyalty discount | | -10% | -4.00 |')
+        ->and(salesBaselinePrinted($html, 'totals'))->toBe('Subtotal | 116.01 | GST (5%) | 4.00 | PST (7%) | 7.00 | QST (9.975%) | 3.59 | Total Credit | $130.60 |');
 });
 
 it('opens that credit memo in the form and saves it back unchanged', function () {
@@ -492,8 +496,8 @@ it('opens that credit memo in the form and saves it back unchanged', function ()
 
     $form = Livewire::test('pages::credit-memos.form', ['company' => $this->company, 'credit_memo' => $memo->fresh()]);
 
-    expect(array_column($form->get('lines'), 'amount'))->toBe([11200, -2099, 4398, -440])
-        ->and($form->get('totals'))->toBe(['subtotal' => 11600, 'tax' => 1459, 'total' => 13059]);
+    expect(array_column($form->get('lines'), 'amount'))->toBe([11200, -2099, 4399, -440])
+        ->and($form->get('totals'))->toBe(['subtotal' => 11601, 'tax' => 1459, 'total' => 13060]);
 
     $form->set('lines.0.description', 'Service refunded in full')
         ->call('postCreditMemo')

@@ -5,11 +5,14 @@ use App\Enums\AccountType;
 use App\Enums\BillStatus;
 use App\Enums\BillType;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Http\Requests\Api\V1\SalesLineRules;
 use App\Livewire\Concerns\AppliesBusinessUse;
 use App\Livewire\Concerns\EntersExchangeRate;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
 use App\Livewire\Concerns\HandlesPeriodLockOverride;
+use App\Livewire\DocumentSave;
+use App\Livewire\LineAmountCheck;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Attachment;
@@ -21,11 +24,13 @@ use App\Models\Item;
 use App\Models\Location;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\AttachmentService;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -35,6 +40,7 @@ use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -87,7 +93,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
     /**
      * @var array<int, array{
      *     item_id: ?int, account_id: ?int, description: string,
-     *     quantity: string, unit_price: string, discount_pct: string, tax_code_id: ?int,
+     *     quantity: string, unit_price: string, discount_pct: string, discount_cents: int, tax_code_id: ?int,
      *     secondary_tax_code_id: ?int, tax_code_ids: array<int, int>, tax_overrides: array<array-key, string>,
      *     class_id: ?int, location_id: ?int,
      *     subtotal: int, auto_tax: int, auto_secondary_tax: int, tax: int, secondary_tax: int, total: int
@@ -128,7 +134,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
         $this->company = $company;
 
         if ($bill && $bill->exists) {
-            abort_if($bill->status === BillStatus::Void, 403, 'Voided bills cannot be edited.');
+            abort_if($bill->status === BillStatus::Void, 403, __('Voided bills cannot be edited.'));
             abort_if($bill->bill_type !== BillType::Vendor, 404);
 
             $this->bill = $bill->load('lines');
@@ -142,11 +148,15 @@ new #[Title('Bill')] class extends NumberedDocumentForm
 
             $this->lines = $bill->lines->map(fn ($l) => [
                 'item_id' => $l->item_id,
+                // Not shown: the purchase order line this line bills.
+                'purchase_order_line_id' => $l->purchase_order_line_id,
                 'account_id' => $l->account_id,
                 'description' => $l->description ?? '',
                 'quantity' => Quantity::format($l->quantity),
                 'unit_price' => Money::fromCents((int) $l->unit_price_cents)->toDecimalString(),
                 'discount_pct' => $l->line_discount_pct !== null ? rtrim(rtrim((string) $l->line_discount_pct, '0'), '.') : '',
+                // An amount off, as a purchase order can have: shown under Disc %.
+                'discount_cents' => $l->line_discount_pct === null ? (int) $l->line_discount_cents : 0,
                 'business_use_percent' => self::businessUseInput($l->business_use_percent),
                 'receipt_subtotal' => (int) ($l->full_amount_cents ?? $l->line_subtotal_cents),
                 'tax_code_id' => $l->tax_code_id,
@@ -210,6 +220,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             'quantity' => Quantity::format($l->quantity),
             'unit_price' => Money::fromCents((int) $l->unit_price_cents)->toDecimalString(),
             'discount_pct' => $l->line_discount_pct !== null ? rtrim(rtrim((string) $l->line_discount_pct, '0'), '.') : '',
+            'discount_cents' => $l->line_discount_pct === null ? (int) $l->line_discount_cents : 0,
             'business_use_percent' => self::businessUseInput($l->business_use_percent),
             'receipt_subtotal' => (int) ($l->full_amount_cents ?? $l->line_subtotal_cents),
             'tax_code_id' => $l->tax_code_id,
@@ -236,7 +247,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
     }
 
     /**
-     * @return array{item_id: ?int, account_id: ?int, description: string, quantity: string, unit_price: string, discount_pct: string, business_use_percent: string, receipt_subtotal: int, tax_code_id: ?int, secondary_tax_code_id: ?int, tax_code_ids: array<int, int>, tax_overrides: array<array-key, string>, class_id: ?int, location_id: ?int, subtotal: int, auto_tax: int, auto_secondary_tax: int, tax: int, secondary_tax: int, total: int}
+     * @return array{item_id: ?int, account_id: ?int, description: string, quantity: string, unit_price: string, discount_pct: string, discount_cents: int, business_use_percent: string, receipt_subtotal: int, tax_code_id: ?int, secondary_tax_code_id: ?int, tax_code_ids: array<int, int>, tax_overrides: array<array-key, string>, class_id: ?int, location_id: ?int, subtotal: int, auto_tax: int, auto_secondary_tax: int, tax: int, secondary_tax: int, total: int}
      */
     protected function emptyLine(): array
     {
@@ -247,6 +258,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             'quantity' => '1',
             'unit_price' => '0.00',
             'discount_pct' => '',
+            'discount_cents' => 0,
             'business_use_percent' => '',
             'receipt_subtotal' => 0,
             'tax_code_id' => null,
@@ -424,6 +436,10 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             $unitCents = 0;
         }
 
+        if (! LineAmountCheck::fits($this, $i, (string) $qty, $unitCents)) {
+            $qty = '0';
+        }
+
         $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
         $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
 
@@ -432,8 +448,10 @@ new #[Title('Bill')] class extends NumberedDocumentForm
         $this->lines[$i]['tax_code_ids'] = array_values(array_filter([$line['tax_code_id'], $line['secondary_tax_code_id'] ?? null]));
 
         $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
+        // A percentage typed over an amount off replaces it.
+        $discountCents = $this->lines[$i]['discount_cents'] = $discountPct === null ? max(0, (int) ($line['discount_cents'] ?? 0)) : 0;
 
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode);
+        $totals = $calc->line($qty, $unitCents, $taxCode, $discountCents, $discountPct, 0, null, $secondaryTaxCode, kept: KeptLineAmounts::of($this->bill)->forOrderLine($line['purchase_order_line_id'] ?? null));
 
         // A typed amount per selected tax code wins over that code's calculated
         // tax. Keyed by code, so pruning drops the amount of a code just unticked
@@ -487,11 +505,10 @@ new #[Title('Bill')] class extends NumberedDocumentForm
         $wasPosted = $this->bill?->journal_entry_id !== null;
 
         try {
-            // Inside the try: SaveBill refuses a new rate on a bill that
-            // payments clear at its rate, and rolls the whole save back.
-            $this->persist();
-
-            $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill);
+            DocumentSave::andPost($this, $this->bill,
+                save: fn () => $this->persist(),
+                post: fn () => $wasPosted ? $poster->repost($this->bill) : $poster->post($this->bill),
+            );
         } catch (PeriodLockedException $e) {
             if (! $this->offerPeriodLockOverride($e, 'postBill')) {
                 $this->addError('lines', $e->getMessage());
@@ -597,11 +614,14 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             'memo' => ['nullable', 'string'],
             'lines' => ['array', 'min:1'],
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
+            // SaveBill takes only a line of the order this bill was made from.
+            'lines.*.purchase_order_line_id' => ['nullable', 'integer'],
             'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
+            'lines.*.discount_cents' => ['nullable', 'integer', 'min:0', 'max:'.SalesLineRules::MAX_ADJUSTMENT_CENTS],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.secondary_tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
             'lines.*.tax_overrides' => ['nullable', 'array'],
@@ -625,11 +645,13 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             'fx_rate' => $this->exchangeRateForSave(),
             'lines' => array_map(fn ($line) => [
                 'item_id' => $line['item_id'] ?? null,
+                'purchase_order_line_id' => $line['purchase_order_line_id'] ?? null,
                 'account_id' => $line['account_id'],
                 'description' => $line['description'] ?? '',
                 'quantity' => $line['quantity'],
                 'unit_price_cents' => Money::fromString($line['unit_price'])->cents,
                 'line_discount_pct' => ($line['discount_pct'] ?? '') !== '' ? $line['discount_pct'] : null,
+                'line_discount_cents' => (int) ($line['discount_cents'] ?? 0),
                 'tax_code_id' => $line['tax_code_id'] ?? null,
                 'secondary_tax_code_id' => $line['secondary_tax_code_id'] ?? null,
                 ...LineTaxOverrides::toSlots($line['tax_overrides'] ?? [], $line['tax_code_id'] ?? null, $line['secondary_tax_code_id'] ?? null),
@@ -639,11 +661,14 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             ], $validated['lines']),
         ], $this->bill);
 
-        if ($this->newAttachments !== []) {
-            app(AttachmentService::class)->upload($this->bill, $this->newAttachments, Auth::id());
-            $this->newAttachments = [];
-            unset($this->attachments);
-        }
+        // Not before the save is committed: a refused repost must leave no file.
+        DB::afterCommit(function (): void {
+            if ($this->newAttachments !== []) {
+                app(AttachmentService::class)->upload($this->bill, $this->newAttachments, Auth::id());
+                $this->newAttachments = [];
+                unset($this->attachments);
+            }
+        });
     }
 
     /**
@@ -857,7 +882,7 @@ new #[Title('Bill')] class extends NumberedDocumentForm
             <flux:select wire:model.live="terms_id" :label="__('Terms')">
                 <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                 @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                 @endforeach
             </flux:select>
 
@@ -937,10 +962,12 @@ new #[Title('Bill')] class extends NumberedDocumentForm
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit cost') }}</span>
                                 <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="line-unit-price" />
+                                <x-line-amount-error :index="$i" />
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>
                                 <flux:input wire:model.live="lines.{{ $i }}.discount_pct" class="lg:text-right" placeholder="0" data-test="line-discount-pct" />
+                                <x-sales-line.discount-amount :index="$i" :line="$line" />
                             </td>
                             @if ($this->showsBusinessUse())
                                 <td class="block px-2 py-1 lg:table-cell lg:py-2">

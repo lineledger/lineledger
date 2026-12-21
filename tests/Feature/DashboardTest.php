@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Services\Posting\BillPoster;
 use App\Services\Posting\InvoicePoster;
 use Carbon\CarbonImmutable;
+use Livewire\Livewire;
+use Tests\Support\Reporting\ReportBooks;
 
 test('guests are redirected to the login page', function () {
     $user = User::factory()->create();
@@ -104,4 +106,18 @@ test('the dashboard surfaces live financial figures', function () {
         ->assertSee('$315')                   // AP outstanding
         ->assertSee('due this week')          // AP soon-due flag
         ->assertSee('Northwind LLC');         // recent-transactions feed
+});
+
+test('the cash flow chart shows each of the last six months once, first day included', function () {
+    $user = User::factory()->create();
+    app()->instance('current_company', $user->currentCompany);
+
+    // The 31st: five of the months before it are shorter.
+    $this->travelTo(CarbonImmutable::parse('2026-12-31 12:00:00'));
+    ReportBooks::journal('2026-11-01', ReportBooks::account(AccountSubtype::Bank), ReportBooks::account(AccountSubtype::Income), 12300);
+
+    $months = Livewire::actingAs($user)->test('pages::dashboard.index', ['company' => $user->currentCompany])->instance()->cashFlow;
+
+    expect(array_column($months, 'label'))->toBe(['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'])
+        ->and($months[4]['inflow'])->toBe(12300);
 });

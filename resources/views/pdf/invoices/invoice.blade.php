@@ -147,7 +147,7 @@
             <th>{{ __('Rep') }}</th>
         </tr>
         <tr>
-            <td>{{ optional($invoice->terms)->name ?? '—' }}</td>
+            <td>{{ $invoice->terms ? \App\Support\Locales::name($invoice->terms->name) : '—' }}</td>
             <td>{{ \App\Support\Locales::formatDate($invoice->due_date, $dateFormat) }}</td>
             <td>{{ $invoice->customer_po ?: '—' }}</td>
             @if (filled($invoice->contract_contact))
@@ -236,7 +236,7 @@
         @if ((int) $invoice->document_discount_cents !== 0)
             <tr>
                 <td>{{ __('Discount') }}</td>
-                <td class="num">-{{ \App\Support\DocumentNumbers::number($invoice->document_discount_cents / 100, 2) }}</td>
+                <td class="num">{{ \App\Support\DocumentNumbers::number(-$invoice->document_discount_cents / 100, 2) }}</td>
             </tr>
         @endif
         @foreach ($taxSummary as $tax)

@@ -141,6 +141,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('What posting does to your books') }}">
             {{ __('Posting an invoice debits Accounts Receivable for the total and credits your revenue accounts, with any sales tax broken out to its own account. If a line uses an inventory-tracked item, posting also reduces that item’s quantity on hand and books its cost to cost-of-goods-sold — so your profit is recorded the moment you sell.') }}
+            {{ __('An invoice can also come to 0.00, for a free sample or work done for nothing. It is Paid at once, so it never shows as owing and has no payment schedule, and any stock on it still goes out at its cost.') }}
         </x-docs.callout>
 
         <p><strong>{{ __('To send or print an invoice:') }}</strong></p>
@@ -172,10 +173,12 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.callout type="warning">
             {{ __('A posted invoice is not edited the way a draft is. Choose Edit from the Actions menu, make your change, and select Save changes: the app re-posts the same journal entry in place, so your books and audit trail stay in step. It can no longer be saved back to a draft, and a change dated on or before your closing date is refused. Once receipts have been applied to an invoice, its total can’t go below what they applied: reduce the amount applied on the receipt first, or issue a credit memo for the difference. To cancel an invoice and keep it on file, choose Void: the app reverses the ledger entry (and any stock movement) and keeps the voided invoice for your audit trail. If it should never have been entered at all, choose Delete instead, described under Deleting a transaction in the Accounting guide.') }}
+            {{ __('The customer can be changed to another one who uses the same currency, as long as no payment recorded separately is applied to the invoice: take it off those payments first. Payments you received on the invoice itself move with it.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Imported books: a balance that was already settled') }}">
             {{ __('If you brought your books in from another system, an invoice can show a balance that a journal entry posted straight to Accounts Receivable already paid off. Choose Close settled balance from the invoice’s Actions menu to clear it without posting anything new. The Open Invoices report offers the same thing for many invoices at once as “Close ledger-settled”.') }}
+            {{ __('If the credit that settled it is later made smaller or taken away (a credit memo is edited down, a payment or a journal entry is voided), the invoice opens again by as much as the ledger no longer covers. With several closed invoices, the newest opens first.') }}
         </x-docs.callout>
 
         {{-- ──────────────── Optional invoice fields and columns ─────────────── --}}
@@ -216,6 +219,20 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         <flux:text>
             {{ __('Tick Amounts include tax, above the lines, when the prices you type already include tax. Each line\'s amount is then exactly its quantity times its price, the tax is taken out of that amount instead of added to it, and the invoice prints “Prices include tax.” for the customer. Ticking or clearing the box works every line out again. An invoice sent in by an online shop through the API can also carry the exact tax the shop charged on a line, and a discount that is an amount rather than a percentage. The form keeps both while you change other things: the amount shows under Disc % with a button to remove it, and typing a percentage replaces it. A line\'s tax is worked out from the rate again only when you change that line\'s quantity, price, discount or tax code; the invoice\'s own page marks such a tax “as charged”. Credit memos work the same way, and a credit memo started from an invoice keeps the invoice\'s setting, tax and discounts on the lines you leave as they are.') }}
         </flux:text>
+
+        {{-- ───────────── A discount on the whole invoice ────────────── --}}
+        <flux:heading size="md" class="mt-6">{{ __('A discount on the whole invoice') }}</flux:heading>
+        <flux:text>
+            {{ __('Type a percentage in Document discount, under the lines, to take it off the whole invoice. The discount is shared over every line by value, and the sales tax is worked out on what is left, because that is what the customer pays: 1,000.00 less 10% with 13% HST is 900.00 plus 117.00. A line with no tax takes its part of the discount too, and tax an online shop sent in as charged is never reduced. The discount posts to Sales Discounts. A credit memo started from the invoice has each line\'s part of the discount already taken off, so crediting every line gives back exactly what was charged. A line with a markup comes as a quantity of 1 at its final price, because a credit memo has no markup.') }}
+        </flux:text>
+
+        <x-docs.callout type="note" heading="{{ __('Invoices saved before version 1.6.0') }}">
+            {{ __('Earlier versions charged tax on the price before the document discount. Such an invoice keeps its tax and its total, even when you edit it, until you change its discount or tick Work out tax after the discount under its totals. Earlier versions also dropped a fraction of a cent from quantity times price, which is now rounded to the nearest cent. A document saved then keeps its amounts; only a line whose quantity or price you change is rounded.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="tip" heading="{{ __('When an older discounted invoice is already paid') }}">
+            {{ __('Work out tax after the discount is refused on an invoice that is paid in full, because its total would drop below what was paid. It is refused in a closed period too. Give the tax back with a credit memo instead. On the first line, enter the amount of the discount with the invoice\'s tax. On a second line, enter the same amount with a quantity of -1 and no tax. What is left is the tax charged on the discount: 13.00 for 1,000.00 less 10% with 13% HST.') }}
+        </x-docs.callout>
 
         {{-- ───────────────── Deposits and progress billing ───────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Deposits and progress billing') }}</flux:heading>
@@ -361,13 +378,13 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         {{-- ────────────────────── Payment reminders ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Payment reminders') }}</flux:heading>
         <flux:text>
-            {{ __('LineLedger can chase overdue invoices for you. A built-in four-step ladder emails the customer a friendly nudge three days before the due date, then follow-ups one, seven, and fourteen days after it — each one a little firmer. Once a customer is opted in, reminders run on their own every morning, so collections keep moving without anyone remembering to send them.') }}
+            {{ __('LineLedger can chase overdue invoices for you. A built-in four-step ladder emails the customer a friendly nudge three days before the due date, then follow-ups one, seven, and fourteen days after it — each one a little firmer. When a recurring schedule posts an invoice after its due date, the follow-ups count from the day it was posted. Once a customer is opted in, reminders run on their own every morning, so collections keep moving without anyone remembering to send them.') }}
         </flux:text>
         <flux:text>
             {{ __('Automated reminders are off for every customer until you turn them on. Open the customer, go to the Payment & billing tab, and switch on Send payment reminders under Email preferences. The neighbouring switch, Email invoices to this customer, is separate — it covers invoices generated by a recurring schedule. LineLedger never emails a customer unless one of these is on; sending an invoice or a statement by hand always works regardless.') }}
         </flux:text>
         <flux:text>
-            {{ __('After that, a reminder only goes out when it makes sense: the invoice is still open with a balance owing, reminders are switched on for that invoice, and the customer has an email address on file. Every reminder quotes the live balance owing, so a partial payment is always reflected.') }}
+            {{ __('After that, a reminder only goes out when it makes sense: the invoice is still open with a balance owing, reminders are switched on for that invoice, and the customer has an email address on file. Every reminder quotes what is still owed on the invoice after payments and after any credit on the customer’s account, which counts against the oldest invoices first. A customer whose credit covers everything gets no reminder.') }}
         </flux:text>
 
         <p><strong>{{ __('To work today’s reminders by hand:') }}</strong></p>

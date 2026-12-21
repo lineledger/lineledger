@@ -5,6 +5,7 @@ use App\Enums\InvoiceStatus;
 use App\Models\Account;
 use App\Models\Asset;
 use App\Models\Bill;
+use App\Models\Cheque;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CreditMemo;
@@ -342,6 +343,39 @@ it('shows a CSV missing a required column as an error, not a server error', func
         ->assertSet('importErrors', [['row' => 0, 'message' => 'CSV is missing required column(s): asset_no']]);
 
     expect(Asset::query()->count())->toBe(0);
+});
+
+it('shows a file it cannot read as an error on every other import dialog', function (string $page) {
+    $company = ($this->companyAs)(CompanyRole::Owner);
+    OpeningBalanceState::create(['company_id' => $company->id, 'as_of_date' => '2026-06-30']);
+
+    $errors = Livewire::test("pages::{$page}", ['company' => $company])
+        ->set('importFile', UploadedFile::fake()->createWithContent('wrong.csv', "Something,Else\n1,2\n"))
+        ->call('previewImport')
+        ->get('importErrors');
+
+    expect($errors)->toHaveCount(1)
+        ->and($errors[0]['row'])->toBe(0)
+        ->and($errors[0]['message'])->toContain('CSV is missing required column(s)');
+})->with([
+    'opening-balances.trial-balance', 'opening-balances.receivables', 'opening-balances.payables',
+    'opening-balances.cheques', 'opening-balances.deposits',
+    'settings.lists.items', 'settings.lists.item-categories',
+]);
+
+it('warns in the dialog when the dates in a file could be read another way', function () {
+    $company = ($this->companyAs)(CompanyRole::Owner);
+    OpeningBalanceState::create(['company_id' => $company->id, 'as_of_date' => '2026-06-30']);
+
+    Livewire::test('pages::opening-balances.cheques', ['company' => $company])
+        ->set('importFile', UploadedFile::fake()->createWithContent('cheques.csv', "bank_account_code,cheque_no,cheque_date,payee_name,amount\n1000,4021,05/06/2026,Acme Roofing,200.00\n"))
+        ->call('previewImport')
+        ->assertSee('Dates such as 05/06/2026 can be read two ways')
+        ->assertSee('#4021 — Acme Roofing — May 6, 2026')
+        ->call('runImport')
+        ->assertSet('importErrors', []);
+
+    expect(Cheque::query()->sole()->cheque_date->toDateString())->toBe('2026-05-06');
 });
 
 it('streams a CSV template for every workspace step', function () {

@@ -138,7 +138,7 @@ new #[Title('Cash flow forecast')] class extends Component {
             <flux:callout.text>
                 {{ __('At today\'s open invoices and bills, your committed cash balance falls below :floor around :date. Collecting overdue invoices or deferring a bill would close the gap.', [
                     'floor' => $fmt($forecast['floor_cents']),
-                    'date' => \Carbon\CarbonImmutable::parse($forecast['first_breach_date'])->isoFormat('MMM D, YYYY'),
+                    'date' => \Carbon\CarbonImmutable::parse($forecast['first_breach_date'])->isoFormat('ll'),
                 ]) }}
             </flux:callout.text>
         </flux:callout>

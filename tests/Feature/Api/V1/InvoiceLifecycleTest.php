@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Sales\SaveCreditMemo;
 use App\Enums\AccountSubtype;
 use App\Enums\InvoiceStatus;
 use App\Models\Account;
@@ -9,6 +10,8 @@ use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\JournalLine;
+use App\Services\Posting\CreditMemoPoster;
+use App\Services\Posting\InvoiceReconciler;
 use App\Services\Posting\ReceiptPoster;
 
 beforeEach(function () {
@@ -217,16 +220,19 @@ it('changes the sales rep on update and reposts', function () {
         ->assertJsonPath('data.sales_rep_id', $second->id);
 });
 
-it('clears the sales rep when update omits it', function () {
+it('clears the sales rep when an update sends null', function () {
     app()->instance('current_company', $this->company);
     $rep = Contact::create(['display_name' => 'Annika Anderson', 'is_employee' => true]);
     app()->forgetInstance('current_company');
 
     $id = $this->postJson('/api/v1/invoices', invoicePayload(['sales_rep_id' => $rep->id]), authHeader())->json('data.id');
 
-    // PATCH replaces the whole document (see docs §7), so an omitted rep is a
-    // cleared rep — not a kept one.
+    // Left out, the rep stays (docs §7); null clears it.
     $this->patchJson("/api/v1/invoices/{$id}", invoicePayload(), authHeader())
+        ->assertStatus(200)
+        ->assertJsonPath('data.sales_rep_id', $rep->id);
+
+    $this->patchJson("/api/v1/invoices/{$id}", invoicePayload(['sales_rep_id' => null]), authHeader())
         ->assertStatus(200)
         ->assertJsonPath('data.sales_rep_id', null);
 });
@@ -258,4 +264,28 @@ it('rejects an update that drops a paid invoice below what its receipts applied'
     expect((int) $invoice->amount_paid_cents)->toBe(10000);
     expect($invoice->lines)->toHaveCount(1);
     expect((int) $invoice->lines->first()->unit_price_cents)->toBe(5000);
+});
+
+it('answers with the invoice as it is once a save has opened it again', function () {
+    $id = $this->postJson('/api/v1/invoices', invoicePayload(), authHeader())->json('data.id');
+
+    app()->instance('current_company', $this->company);
+    $memo = app(SaveCreditMemo::class)->handle([
+        'contact_id' => $this->customer->id, 'credit_memo_date' => '2026-05-21',
+        'lines' => [['account_id' => $this->income->id, 'quantity' => '1', 'unit_price_cents' => 10000]],
+    ]);
+    app(CreditMemoPoster::class)->post($memo);
+    expect(app(InvoiceReconciler::class)->reconcileInvoice(Invoice::query()->findOrFail($id)))->toBe(10000);
+    $other = Contact::create(['display_name' => 'The Right Customer', 'is_customer' => true]);
+    app()->forgetInstance('current_company');
+
+    // The credit stays with the customer the invoice leaves.
+    $response = $this->patchJson("/api/v1/invoices/{$id}", invoicePayload(['contact_id' => $other->id]), authHeader())
+        ->assertOk()
+        ->assertJsonPath('data.status', 'posted')
+        ->assertJsonPath('data.balance_cents', 10000);
+
+    $stored = Invoice::withoutGlobalScopes()->findOrFail($id);
+    expect($stored->status)->toBe(InvoiceStatus::Posted)
+        ->and($response->headers->get('ETag'))->toBe('"'.$stored->row_version.'"');
 });

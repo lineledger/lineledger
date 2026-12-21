@@ -92,7 +92,7 @@ final class PdfTextExtractor
             return (new SmalotParser)->parseFile($path)->getText();
         } catch (Throwable $e) {
             throw new RuntimeException(
-                'This PDF could not be read. If it is a scanned image or password-protected, upload a CSV or OFX export instead.',
+                __('This PDF could not be read. If it is a scanned image or password-protected, upload a CSV or OFX export instead.'),
                 previous: $e,
             );
         }

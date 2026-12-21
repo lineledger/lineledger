@@ -118,7 +118,7 @@ new #[Title('Vendor credit')] class extends Component {
                 @switch($vendorCredit->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\VendorCreditStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($vendorCredit->journal_entry_id)
@@ -210,7 +210,7 @@ new #[Title('Vendor credit')] class extends Component {
                 @foreach ($vendorCredit->lines as $line)
                     <tr>
                         <td class="px-4 py-2">{{ $line->description }}</td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ optional($line->account)->code }} — {{ optional($line->account)->name }}</td>
+                        <td class="px-4 py-2 text-muted-foreground">{{ optional($line->account)->code }} — {{ optional($line->account)->displayName() }}</td>
                         <td class="px-4 py-2 text-right">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
                         <td class="px-4 py-2 text-muted-foreground">

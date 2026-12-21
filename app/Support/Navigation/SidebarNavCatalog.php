@@ -88,7 +88,7 @@ class SidebarNavCatalog
             if (Route::has('grants.index')) {
                 $items[] = self::item('fundraising.grants', __('Grants'), 'banknotes', 'grants.index', ['grants.*']);
             }
-            if ($company->isRegisteredCharity()) {
+            if ($company->canOpenDonationReceipts()) {
                 $items[] = self::item('fundraising.donation_receipts', __('Donation receipts'), 'document-check', 'donation-receipts.index', ['donation-receipts.*']);
             }
             $groups[] = self::group('fundraising', __('Fundraising'), $items);

@@ -2,8 +2,10 @@
 
 namespace App\Services\Backup\Verification;
 
+use App\Enums\ScheduledWork;
 use App\Services\Backup\JsonlTableWriter;
 use App\Services\Restore\CompanyImporter;
+use App\Services\Restore\RestoreTrace;
 use App\Services\Restore\RowTransformer;
 
 /**
@@ -42,6 +44,8 @@ final class RestoreExpectations
             'document_logo_path' => self::IGNORE,
             'inbound_email_token' => self::NULL,  // the original's forwarding address
             'inbound_email_enabled' => self::FALSE,
+            'payroll_admin_enabled_at' => self::NULL, // only the site administrator grants it
+            'payroll_admin_enabled_by' => self::NULL,
             'updated_at' => self::IGNORE,
             'purge_at' => self::NULL,             // a copy starts out live
             'deleted_at' => self::NULL,
@@ -57,6 +61,12 @@ final class RestoreExpectations
         'mcp_write_proposals' => [
             'idempotency_key' => self::IGNORE,
             'status' => self::PENDING_EXPIRES,
+        ],
+        'contacts' => [
+            // Worked out again from the restored ledger; the integrity check
+            // on the copy proves they match it.
+            'ar_balance_cents' => self::IGNORE,
+            'ap_balance_cents' => self::IGNORE,
         ],
         'customer_receipts' => [
             'stripe_payment_intent_id' => self::NULL,
@@ -89,6 +99,23 @@ final class RestoreExpectations
             'path' => self::IGNORE,               // the file's path inside the bundle
         ],
     ];
+
+    /**
+     * The bundle's `companies` row as the copy should hold it: next to its
+     * original, its settings also say which scheduled work is on hold.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    public static function withPausedSchedules(array $row, RestoreTrace $trace): array
+    {
+        if ($trace->pausedScheduledWork !== null) {
+            $settings = $row['settings'] ?? null;
+            $row['settings'] = ScheduledWork::pausedIn(is_array($settings) ? $settings : null, $trace->pausedScheduledWork);
+        }
+
+        return $row;
+    }
 
     /**
      * Whether the exporter deliberately leaves `$table.$column` out of a bundle.

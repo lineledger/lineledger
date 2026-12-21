@@ -59,11 +59,11 @@ class GrantPoster
             }
 
             if ($grant->award_amount_cents <= 0) {
-                throw new RuntimeException('A grant award must be greater than zero.');
+                throw new RuntimeException(__('A grant award must be greater than zero.'));
             }
 
             if ($grant->deposit_to_account_id === null) {
-                throw new RuntimeException('A deposit-to / receivable account is required to post a grant award.');
+                throw new RuntimeException(__('A deposit-to / receivable account is required to post a grant award.'));
             }
 
             $deferred = $grant->is_restricted && $company->usesDeferralMethod();
@@ -145,11 +145,11 @@ class GrantPoster
             $grant->loadMissing('awardJournalEntry', 'recognitions.journalEntry');
 
             if (! $grant->award_journal_entry_id) {
-                throw new RuntimeException('Grant award is not posted.');
+                throw new RuntimeException(__('Grant award is not posted.'));
             }
 
             if ($grant->status === GrantStatus::Void) {
-                throw new RuntimeException('Grant is already voided.');
+                throw new RuntimeException(__('Grant is already voided.'));
             }
 
             foreach ($grant->recognitions as $recognition) {
@@ -196,7 +196,7 @@ class GrantPoster
                 ->first();
 
         if ($account === null) {
-            throw new RuntimeException('No grant revenue account is available to post the grant.');
+            throw new RuntimeException(__('No grant revenue account is available to post the grant.'));
         }
 
         return $account->id;
@@ -214,7 +214,7 @@ class GrantPoster
             ->first();
 
         if ($account === null) {
-            throw new RuntimeException('No deferred-contribution liability account is available; run fundraising account setup.');
+            throw new RuntimeException(__('No deferred-contribution liability account is available; run fundraising account setup.'));
         }
 
         return $account->id;

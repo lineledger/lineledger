@@ -101,10 +101,10 @@ class ChequePdfRenderer
         }
 
         foreach ([
-            ['CPP', $line->cppEmployeeCents() + $line->cpp2EmployeeCents()],
-            ['EI', $line->eiEmployeeCents()],
-            ['Federal tax', $line->federalTaxCents() + $line->additionalTaxCents()],
-            ['Provincial tax', $line->provincialTaxCents()],
+            [__('CPP'), $line->cppEmployeeCents() + $line->cpp2EmployeeCents()],
+            [__('EI'), $line->eiEmployeeCents()],
+            [__('Federal tax'), $line->federalTaxCents() + $line->additionalTaxCents()],
+            [__('Provincial tax'), $line->provincialTaxCents()],
         ] as [$label, $cents]) {
             if ($cents > 0) {
                 $stub[] = ['account' => $label, 'description' => __('Deduction'), 'amount' => '-'.number_format($cents / 100, 2, '.', ',')];

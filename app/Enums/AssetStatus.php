@@ -12,10 +12,10 @@ enum AssetStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::InService => 'In service',
-            self::Disposed => 'Disposed',
-            self::Sold => 'Sold',
-            self::Lost => 'Lost',
+            self::InService => __('In service'),
+            self::Disposed => __('Disposed'),
+            self::Sold => __('Sold'),
+            self::Lost => __('Lost'),
         };
     }
 

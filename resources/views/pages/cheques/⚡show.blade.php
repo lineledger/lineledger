@@ -127,7 +127,7 @@ new #[Title('Cheque')] class extends Component {
             return;
         }
 
-        Flux::toast(variant: 'success', text: $this->company->jurisdiction->cheque('singular').' voided.');
+        Flux::toast(variant: 'success', text: __(':cheque voided.', ['cheque' => $this->company->jurisdiction->cheque('singular')]));
         $this->redirectRoute('cheques.index', ['company' => $this->company->slug], navigate: true);
     }
 }; ?>
@@ -162,7 +162,7 @@ new #[Title('Cheque')] class extends Component {
                 @switch($cheque->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\ChequeStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($cheque->journal_entry_id)
@@ -255,7 +255,7 @@ new #[Title('Cheque')] class extends Component {
                 @foreach ($cheque->lines as $line)
                     <tr>
                         <td class="px-4 py-2">
-                            {{ optional($line->account)->code }} — {{ optional($line->account)->name }}
+                            {{ optional($line->account)->code }} — {{ optional($line->account)->displayName() }}
                             @if ($line->contact)
                                 {{-- Whose receivable / payable this line moves, which is not
                                      necessarily who the cheque was made out to. --}}
@@ -306,7 +306,7 @@ new #[Title('Cheque')] class extends Component {
                     </tr>
                 @endforeach
                 <tr class="text-base">
-                    <td colspan="3" class="px-4 py-2 text-right font-semibold">{{ $j->cheque('singular') }} {{ __('amount') }}</td>
+                    <td colspan="3" class="px-4 py-2 text-right font-semibold">{{ $j->chequeLabel('amount') }}</td>
                     <td colspan="2" class="px-4 py-2 text-right font-mono font-semibold">{{ number_format($cheque->amount_cents / 100, 2) }}</td>
                 </tr>
             </tfoot>

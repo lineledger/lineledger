@@ -36,18 +36,24 @@ enum CcaClass: string
         };
     }
 
+    /** The class as a form field key. Livewire reads a dot, as in 10.1, as nesting. */
+    public function fieldKey(): string
+    {
+        return str_replace('.', '_', $this->value);
+    }
+
     public function label(): string
     {
         return match ($this) {
-            self::Class1 => 'Class 1 — Buildings (4%)',
-            self::Class8 => 'Class 8 — Furniture & equipment (20%)',
-            self::Class10 => 'Class 10 — Vehicles & general equipment (30%)',
-            self::Class10_1 => 'Class 10.1 — Passenger vehicles (30%)',
-            self::Class12 => 'Class 12 — Tools, software, small assets (100%)',
-            self::Class14_1 => 'Class 14.1 — Goodwill & intangibles (5%)',
-            self::Class43 => 'Class 43 — Manufacturing equipment (30%)',
-            self::Class50 => 'Class 50 — Computer hardware & systems software (55%)',
-            self::Class53 => 'Class 53 — Manufacturing machinery (50%)',
+            self::Class1 => __('Class 1 — Buildings (4%)'),
+            self::Class8 => __('Class 8 — Furniture & equipment (20%)'),
+            self::Class10 => __('Class 10 — Vehicles & general equipment (30%)'),
+            self::Class10_1 => __('Class 10.1 — Passenger vehicles (30%)'),
+            self::Class12 => __('Class 12 — Tools, software, small assets (100%)'),
+            self::Class14_1 => __('Class 14.1 — Goodwill & intangibles (5%)'),
+            self::Class43 => __('Class 43 — Manufacturing equipment (30%)'),
+            self::Class50 => __('Class 50 — Computer hardware & systems software (55%)'),
+            self::Class53 => __('Class 53 — Manufacturing machinery (50%)'),
         };
     }
 

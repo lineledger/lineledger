@@ -200,7 +200,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         </flux:text>
 
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Auto-apply customer credits on invoice post — when a new invoice is posted, the oldest unapplied customer receipts are used to pay it down automatically.') }}</li>
+            <li>{{ __('Auto-apply customer credits on invoice post — when a new invoice is posted, the oldest unapplied customer receipts are used to pay it down automatically.') }} {{ __('A foreign-currency payment dated in a closed period stays on the customer’s account, unless it has the same rate as the invoice.') }}</li>
             <li>{{ __('Warn if duplicate bill number is used — when entering a bill, warns if this supplier already has a bill with the same reference number. You can still save it.') }}</li>
             <li>{{ __('Getting-started tips — Show tips restarts the dashboard tour from the first tip, for new users who dismissed it too soon.') }}</li>
             <li>{{ __('AI features — “Allow AI features” is the one switch for everything AI in the organization, and it is on unless you turn it off. While it is off, LineLedger sends nothing from the organization to an AI service — no AI-written daily insight, receipt reading, category suggestions or AI help with bank statements — and AI assistants connected over MCP are refused. The AI switches below it, and Read receipts automatically under Settings → Inbox email, are greyed out with a note; what they were set to is kept and applies again when you turn AI features back on. Each change is recorded on the Security tab of the Audit Logs report.') }}</li>
@@ -418,13 +418,22 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         <flux:text>
             {{ __('Inbox email comes back switched off, so mail sent to the original organization’s forwarding address never reaches the restored one; turn on Accept documents by email in Settings → Inbox email for a new address. Invitations that were never accepted come back expired, as do proposals from an AI assistant still waiting to be confirmed, so invite those people or ask the assistant again. The restored organization is not connected to Stripe, and card payments taken through Stripe keep the Stripe payment id in their reference.') }}
         </flux:text>
+        <flux:text>
+            {{ __('A copy restored next to its original starts with its schedules paused, so that customers are not invoiced or reminded twice: recurring invoices and bills, recurring journal entries, automatic payment reminders and scheduled report emails. That happens when you are a member of the original on the same server, or when this server made the backup with version 1.6 or later. The copy’s dashboard lists what is paused. To let the copy take over, open Recurring, Recurring journal entries, Payment Reminders or Memorized Reports and select Turn on; you need permission to change the organization’s settings. The next daily run then creates every recurring document that has come due since the backup was made.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('Where the original is not found, as after a move to a new server, the schedules stay as they were in the backup and run from the new organization right away. The restore page lists the ones that are live. If the original is still in use somewhere else, turn them off in one of the two.') }}
+        </flux:text>
+        <flux:text>
+            {{ __('A backup from an older version is brought up to date as it is restored, with the same corrections an upgrade makes to the organizations on the server. If one of them fails, everything in the backup is still restored and the restore page says so; the next upgrade makes the correction.') }}
+        </flux:text>
 
         <p><strong>{{ __('To restore a backup into a new organization:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Select Restore from backup on the organization picker, or choose Restore from a backup in the new-organization wizard.') }}</li>
             <li>{{ __('Drop the backup ZIP onto the upload area, or click to choose it (up to 100 MB), then select Inspect bundle.') }}</li>
             <li>{{ __('Under Bundle ready to restore, check the Source company, the Records to restore, and the User attribution summary.') }}</li>
-            <li>{{ __('Select Confirm and restore. The page updates as it works and takes you to the new organization’s dashboard when it is done.') }}</li>
+            <li>{{ __('Select Confirm and restore. The page updates as it works and takes you to the new organization’s dashboard when it is done. If there is something to know first, such as schedules that are paused, it says so and waits for you to open the organization.') }}</li>
         </ol>
 
         <flux:text>

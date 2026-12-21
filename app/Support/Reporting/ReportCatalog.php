@@ -207,7 +207,7 @@ class ReportCatalog
                 'label' => __('Inventory'),
                 'reports' => [
                     ['key' => 'reports.inventory-stock-status', 'label' => __('Stock Status'), 'description' => __('On-hand quantities and reorder flags for inventory items.'), 'icon' => 'archive-box', 'route' => 'reports.inventory-stock-status', 'companyScoped' => true],
-                    ['key' => 'reports.inventory-valuation', 'label' => __('Inventory Valuation'), 'description' => __('Current inventory value from remaining FIFO cost layers.'), 'icon' => 'cube', 'route' => 'reports.inventory-valuation', 'companyScoped' => true],
+                    ['key' => 'reports.inventory-valuation', 'label' => __('Inventory Valuation'), 'description' => __('Quantity and value of the stock you still hold, at what it cost.'), 'icon' => 'cube', 'route' => 'reports.inventory-valuation', 'companyScoped' => true],
                 ],
             ],
             [
@@ -218,7 +218,7 @@ class ReportCatalog
                     ['key' => 'payroll.reports.revenu-quebec', 'label' => __('Revenu Québec Remittance'), 'description' => __('Quebec source deductions and employer contributions to remit.'), 'icon' => 'document-chart-bar', 'route' => 'payroll.reports.revenu-quebec', 'companyScoped' => true],
                     ['key' => 'payroll.reports.workers-comp', 'label' => __('Workers\' Comp'), 'description' => __('Workers\' compensation assessable earnings and premiums by province.'), 'icon' => 'shield-check', 'route' => 'payroll.reports.workers-comp', 'companyScoped' => true],
                     ['key' => 'payroll.reports.remittances', 'label' => __('Remittance History'), 'description' => __('Recorded payroll remittances with their periods and payments.'), 'icon' => 'clipboard-document-check', 'route' => 'payroll.reports.remittances', 'companyScoped' => true],
-                    ['key' => 'payroll.reports.t4', 'label' => __('T4 Slips'), 'description' => __('Year-end employment income and deductions, one slip per employee.'), 'icon' => 'document-text', 'route' => 'payroll.reports.t4', 'companyScoped' => true],
+                    ['key' => 'payroll.reports.t4', 'label' => __('T4 Slips'), 'description' => __('Year-end employment income and deductions, one slip per employee for each province they worked in.'), 'icon' => 'document-text', 'route' => 'payroll.reports.t4', 'companyScoped' => true],
                     ['key' => 'payroll.reports.t4a', 'label' => __('T4A Slips'), 'description' => __('Year-end fees-for-services slips for contractors flagged for T4A.'), 'icon' => 'document-text', 'route' => 'payroll.reports.t4a', 'companyScoped' => true],
                     ['key' => 'payroll.reports.rl1', 'label' => __('RL-1 Slips'), 'description' => __('Year-end Quebec employment income slips for Quebec employees.'), 'icon' => 'document-text', 'route' => 'payroll.reports.rl1', 'companyScoped' => true],
                     ['key' => 'payroll.reports.roe', 'label' => __('Record of Employment'), 'description' => __('ROE generation for employees with an interruption of earnings.'), 'icon' => 'document-arrow-down', 'route' => 'payroll.reports.roe', 'companyScoped' => true],

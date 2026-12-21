@@ -63,9 +63,10 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         <p><strong>{{ __('To map a statement’s columns:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Under Amount columns, choose One signed amount or Separate money in / out.') }}</li>
-            <li>{{ __('Pick the Date column and the Description column.') }}</li>
+            <li>{{ __('Pick the Date column and the Description column.') }} {{ __('If the file has no headings, each column shows its first value so you can tell them apart.') }}</li>
             <li>{{ __('Pick the Amount column (or the Money out (debit) and Money in (credit) columns), and the optional Running balance column.') }}</li>
-            <li>{{ __('Set the Date format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.') }}</li>
+            <li>{{ __('If every amount is written without a minus and another column says debit or credit, pick that one as the Debit or credit column.') }}</li>
+            <li>{{ __('Set the Date format and the Number format to match the file. For a single signed column, tick “This column is positive for withdrawals (flip the sign)” if the bank writes withdrawals as positive numbers.') }}</li>
             <li>{{ __('Optionally tick Remember this mapping, name it (for example “BMO Chequing CSV”), and select Apply mapping.') }}</li>
         </ol>
 
@@ -74,6 +75,15 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             alt="{{ __('The column-mapping step with the Amount columns switch, selectors for the date, description, and amount columns, a Date format picker, and the Remember this mapping checkbox') }}"
             caption="{{ __('Step 2 — map your columns (CSV and Excel only). Save it as a profile and the next file from the same bank skips this step.') }}"
         />
+
+        <x-docs.callout type="note" heading="{{ __('When the app asks although it found the columns') }}">
+            {{ __('Some things a file doesn’t say, so the app asks instead of guessing: whether a credit card file shows charges as positive or negative, whether dates such as 03/04/2026 are day first or month first when no date in the file settles it, and whether 1.250 is 1,250 or 1.25. The answer it starts with comes from your organization’s country and the file’s running balance. Leave Remember this mapping ticked and it asks once per bank format. A PDF has no mapping step: the review screen tells you when its dates could be read both ways.') }}
+            {{ __('When the dates have no year, enter the last day of the statement. That is asked for every file, since it changes each time.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="note" heading="{{ __('Rows the app can’t read') }}">
+            {{ __('A row whose date or amount can’t be read, such as 31 February or an amount with letters in it, is never imported as a guess. The review screen lists each one with its row number, what the file says and what is wrong. Correct them in the file and import it again, or record them by hand. When none of the rows can be read, you are taken back to the mapping step.') }}
+        </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Your statement stays on your server by default') }}">
             {{ __('Out of the box the importer is fully deterministic — it reads and matches your statement on your own server, and nothing leaves it. The person who runs your server can offer an optional AI assist for statement import; once your organization turns on Use AI to read bank statements on its edit page, parts of your statement go to the AI service. For a CSV or Excel file the app cannot map on its own, only the column headings and a small sample of rows (15 by default) are sent, to work out which column is which; the file itself is still read on your server, and if the AI service is briefly unreachable you simply map the columns by hand. For a PDF your server cannot read — secured, scanned, or in a layout it does not recognise — the whole PDF is sent, so the AI can pull out every transaction. The AI category guess on the review screen has its own switches: it runs only when the server’s receipt-reading AI is on and your organization has turned on Read receipts automatically under Settings → Inbox email (see') }}
@@ -88,8 +98,8 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
             <li><strong>{{ __('Matched') }}</strong> — {{ __('the line already exists in your books; importing will clear it on the reconciliation. Choose Don’t clear to leave it untouched.') }}</li>
             <li><strong>{{ __('Unmatched') }}</strong> — {{ __('a transaction the file has but your books do not. Pick a category in the Add to… selector and the badge changes to Add — the app posts the line for you when you import — or select Skip to ignore it (the badge reads Ignored, and Undo brings it back). The summary bar counts these picked lines as “to add”. Choosing a vendor records the line as an Expense to that vendor; if the vendor has an open bill for the same amount you can choose Pay bill instead, which records a bill payment — or select Pay bills… to settle several open bills (or a reimbursement owed to an employee) with the one payment; the amounts you apply must add up to the transaction, and a bill may be paid in part. Picking a vendor with a default expense account or tax code fills them in for you; picking one without remembers what you choose as that vendor’s defaults.') }}</li>
             <li><strong>{{ __('Suggested') }}</strong> — {{ __('the app has filled in the category (and vendor, when it knows one) from how you categorized the same payee before, from a bank rule, or from AI, and tells you which. Nothing posts until you Confirm the line. If you try to import with unconfirmed suggestions, the app asks whether to confirm them all or leave them waiting in For Review.') }}</li>
-            <li><strong>{{ __('Possible match') }}</strong> — {{ __('a likely match to a transaction already in your books that the app is not certain about. Confirm it to treat it as matched, or Skip. One you leave undecided waits in For Review.') }}</li>
-            <li><strong>{{ __('Duplicate') }}</strong> — {{ __('a line that is already accounted for; it is skipped automatically so you never import it twice.') }}</li>
+            <li><strong>{{ __('Possible match') }}</strong> — {{ __('a likely match to a transaction already in your books that the app is not certain about. Confirm it when it is the same one, choose Not a match to add the line like any other, or Skip. One you leave undecided waits in For Review.') }}</li>
+            <li><strong>{{ __('Duplicate') }}</strong> — {{ __('a line that is already accounted for; it is skipped automatically so you never import it twice.') }} {{ __('Two identical transactions on one statement, such as two coffees on the same day, are both kept.') }} {{ __('A statement you import again in another format, such as OFX after CSV, is recognized by its dates and amounts. When two files of the same kind have a transaction with the same date and amount but a different description, it may or may not be the same one, so it comes up as a Possible match for you to decide.') }}</li>
         </ul>
 
         <x-docs.figure
@@ -123,6 +133,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.callout type="note" heading="{{ __('Reading a PDF statement') }}">
             {{ __('PDF statements are supported, but they need a little more from the server. When the poppler toolkit is installed the app uses it to read the PDF’s layout accurately; otherwise it falls back to a pure-PHP reader. When your server cannot read a PDF’s transactions itself — a secured or scanned (image-only) file, or a layout it does not recognise — what happens next depends on the AI assist. With it on, the whole PDF goes to the AI service to read (see the note above). With it off, or when the AI cannot read the file either, the import stops with a “We could not read this statement” message that says why; for a secured or scanned file with the AI assist off, it suggests enabling AI extraction — something only the person who runs your server can do — or uploading the CSV or OFX export instead. The file is read the moment you upload it, so nothing waits on a background worker.') }}
+            {{ __('When the statement prints a running balance, each row is checked against it, also when the balance is printed once a day. A row that doesn’t add up, or that nothing shows to be money in or money out, is listed for you to check instead of imported.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Bank rules ───────────────────────── --}}
@@ -239,6 +250,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
 
         <x-docs.callout type="tip" heading="{{ __('Edit the starting figures mid-reconciliation') }}">
             {{ __('Caught a typo in the statement date or opening balance after you have already ticked off twenty transactions? Select Edit details on the reconciliation panel and change the statement date, beginning balance, ending balance, service charge, or interest in place — your cleared ticks are kept. Saving without touching the service charge or interest leaves those entries exactly as they are — no reversal, no re-post. Change an amount, date or account and the app voids the old adjustment entry and posts a new one so the books stay correct; the voided entry and its reversal never reach the bank, so they drop off the reconcile list. Only the date wrong? You can also open the adjustment’s journal entry from the bank register and edit its date, number, or memo there — the accounts and amounts stay locked to the reconciliation.') }}
+            {{ __('The old entry is reversed on its own date, so the statement’s month shows only the corrected amount. If that date is in a closed period, the app refuses the change, and cancelling or undoing the reconciliation, until you move the closing date back.') }}
         </x-docs.callout>
 
         <x-docs.figure

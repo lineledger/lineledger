@@ -28,6 +28,12 @@ use RuntimeException;
  */
 class DocumentNumberGenerator
 {
+    /** The most characters a document number column holds. */
+    public const int MAX_LENGTH = 40;
+
+    /** The longest run of digits that still counts up as an integer. */
+    private const int MAX_DIGITS = 18;
+
     /** Guard against an unbounded search when a whole numeric run is taken. */
     private const MAX_PROBES = 1000;
 
@@ -70,7 +76,7 @@ class DocumentNumberGenerator
 
             if ($free === null) {
                 throw new RuntimeException(
-                    "Could not generate a free {$column} for this company — the numbers around {$candidate} are all taken. Enter one manually.",
+                    __('Could not generate a free :column for this company — the numbers around :number are all taken. Enter one manually.', ['column' => $column, 'number' => $candidate]),
                 );
             }
 
@@ -166,7 +172,7 @@ class DocumentNumberGenerator
             }
 
             throw new RuntimeException(
-                "Could not generate a free {$column} for this company — the numbers before {$suffix} are all taken. Enter one manually.",
+                __('Could not generate a free :column for this company — the numbers before :suffix are all taken. Enter one manually.', ['column' => $column, 'suffix' => $suffix]),
             );
         });
     }
@@ -181,7 +187,7 @@ class DocumentNumberGenerator
      */
     protected function highestCounterWithSuffix(Company $company, string $modelClass, string $column, string $suffix): ?array
     {
-        $pattern = '/^(\d+)'.implode('\d+', array_map(
+        $pattern = '/^(\d{1,'.self::MAX_DIGITS.'})'.implode('\d+', array_map(
             fn (string $part): string => preg_quote($part, '/'),
             preg_split('/\d+/', $suffix) ?: [$suffix],
         )).'$/';
@@ -240,7 +246,7 @@ class DocumentNumberGenerator
      */
     protected function nextInCustomFormat(Company $company, string $modelClass, string $column, string $value): ?string
     {
-        if (! preg_match('/^(.*?)(\d+)(\D*)$/', $value, $m)) {
+        if (! preg_match('/^(.*?)(\d+)(\D*)$/', $value, $m) || strlen($m[2]) > self::MAX_DIGITS) {
             return null;
         }
 
@@ -258,12 +264,12 @@ class DocumentNumberGenerator
             ->merge($this->deletedNumbers($company, $modelClass));
 
         foreach ($existing as $candidate) {
-            if (preg_match('/^(.*?)(\d+)(\D*)$/', (string) $candidate, $c) && $c[1] === $stem && $c[3] === $suffix) {
+            if (preg_match('/^(.*?)(\d+)(\D*)$/', (string) $candidate, $c) && $c[1] === $stem && $c[3] === $suffix && strlen($c[2]) <= self::MAX_DIGITS) {
                 $highest = max($highest, (int) $c[2]);
             }
         }
 
-        return $stem.str_pad((string) ($highest + 1), strlen($digits), '0', STR_PAD_LEFT).$suffix;
+        return self::ifItFits($stem.str_pad((string) ($highest + 1), strlen($digits), '0', STR_PAD_LEFT).$suffix);
     }
 
     /**
@@ -283,7 +289,7 @@ class DocumentNumberGenerator
         $next = 1;
 
         foreach ($numbers as $number) {
-            if (preg_match('/^'.preg_quote($prefix, '/').'-(\d+)/', (string) $number, $m)) {
+            if (preg_match('/^'.preg_quote($prefix, '/').'-(\d{1,'.self::MAX_DIGITS.'})(?!\d)/', (string) $number, $m)) {
                 $next = max($next, ((int) $m[1]) + 1);
             }
         }
@@ -435,17 +441,23 @@ class DocumentNumberGenerator
     /**
      * Increment the trailing run of digits, preserving surrounding text and zero-pad width.
      * "27/001" → "27/002", "INV-2027-009" → "INV-2027-010", "1001" → "1002".
-     * Returns null when there is no trailing digit run (e.g. "VOID").
+     * Returns null when there is no trailing digit run (e.g. "VOID"), or none
+     * that can count up and still fit the column.
      */
     public static function incrementFormat(string $value): ?string
     {
-        if (! preg_match('/^(.*?)(\d+)(\D*)$/', $value, $m)) {
+        if (! preg_match('/^(.*?)(\d+)(\D*)$/', $value, $m) || strlen($m[2]) > self::MAX_DIGITS) {
             return null;
         }
 
         $next = (string) (((int) $m[2]) + 1);
 
-        return $m[1].str_pad($next, strlen($m[2]), '0', STR_PAD_LEFT).$m[3];
+        return self::ifItFits($m[1].str_pad($next, strlen($m[2]), '0', STR_PAD_LEFT).$m[3]);
+    }
+
+    private static function ifItFits(string $number): ?string
+    {
+        return mb_strlen($number) <= self::MAX_LENGTH ? $number : null;
     }
 
     /**

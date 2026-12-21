@@ -29,6 +29,27 @@ class AssetDepreciationEntry extends Model
     use BelongsToCompany;
 
     /**
+     * One asset's generated months as DepreciationSchedule takes them, keyed by
+     * first-of-month Y-m-d. The entries need their journalEntry loaded.
+     *
+     * @param  iterable<self>  $entries
+     * @return array<string, array{amount_cents: int, voided: bool}>
+     */
+    public static function byMonth(iterable $entries): array
+    {
+        $months = [];
+
+        foreach ($entries as $entry) {
+            $months[$entry->period->format('Y-m-d')] = [
+                'amount_cents' => (int) $entry->amount_cents,
+                'voided' => $entry->journalEntry?->isVoided() === true,
+            ];
+        }
+
+        return $months;
+    }
+
+    /**
      * @return BelongsTo<Asset, $this>
      */
     public function asset(): BelongsTo

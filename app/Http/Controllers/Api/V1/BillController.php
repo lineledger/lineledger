@@ -79,7 +79,8 @@ class BillController extends ApiController
             return $bill->fresh(['lines']);
         });
 
-        return new BillResource($bill);
+        // Read again: what a save re-opens is settled just after it has committed.
+        return new BillResource($bill->fresh(['lines']));
     }
 
     /**
@@ -99,7 +100,8 @@ class BillController extends ApiController
             return $bill->fresh(['lines']);
         });
 
-        return new BillResource($bill);
+        // Read again: what a save re-opens is settled just after it has committed.
+        return new BillResource($bill->fresh(['lines']));
     }
 
     /**

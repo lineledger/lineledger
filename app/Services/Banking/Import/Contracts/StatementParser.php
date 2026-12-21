@@ -18,10 +18,9 @@ interface StatementParser
     public function supports(BankStatementFormat $format): bool;
 
     /**
-     * Cheap first pass: detect a mapping, compute a header signature, grab a
-     * preview. Does not parse the whole file.
+     * First pass: detect a mapping, compute a header signature, grab a preview.
      */
-    public function sniff(string $absolutePath, BankStatementFormat $format): StatementProbe;
+    public function sniff(string $absolutePath, BankStatementFormat $format, ParseOptions $options = new ParseOptions): StatementProbe;
 
     /**
      * Full parse into normalized transactions. For tabular formats the caller

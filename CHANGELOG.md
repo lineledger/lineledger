@@ -122,7 +122,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `zero-total` instead of the generic "could not be posted". No migration.
 
 - **REST API retries are safe with `Idempotency-Key`.** Every API `POST` (creates
-  and actions such as post, void and refund) accepts an `Idempotency-Key` header.
+  and actions such as post, void and refund) accepts an `Idempotency-Key` header
+  (upper and lower case count as different).
   A retry with the same key and the same request gets the stored response back,
   marked `Idempotent-Replayed: true`, instead of creating or posting twice; the same
   key on a different request is a `422 idempotency-key-reused`, and a retry while
@@ -431,6 +432,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tax withheld, recovered only on their tax return. The extra amount for dependants on Form
   TD1ON is not included yet. Pay dates before 2027 calculate as before.
 
+- **Invoices and the customer portal show the document discount.** An invoice's own page and
+  the portal listed Subtotal, Tax and Total without the discount, so the figures didn't add
+  up. Both now have a Discount line, in the same place as on the printed invoice. On the
+  invoice form it sits between Subtotal and the taxes.
+
+- **A notice about Nova Scotia's HST rate on the tax codes page.** An organization that still
+  has an active 15% Nova Scotia code and no 14% one is told under **Settings → Lists → Tax
+  codes** that the rate has been 14% since April 1, 2025. **Add a 14% code** adds one set up
+  like the old code. The old code keeps its rate, and no document changes. Choose the new code
+  yourself on the items, contacts, accounts and recurring documents that fill in the old one
+  for Nova Scotia. HST is still 15% in New Brunswick, Newfoundland and Labrador, and Prince
+  Edward Island, so keep the old code if you use it there. Organizations in those provinces
+  don't see the notice, nor do those that renamed the code for one of them.
+
+- **HST codes for New Brunswick, Newfoundland and Labrador, and Prince Edward Island.** New
+  Canadian organizations now start with a 15% code for each, owed to the Canada Revenue
+  Agency like the Ontario and Nova Scotia ones. Existing organizations are not given them: add
+  the ones you need under Settings → Lists → Tax codes. A 15% receipt in the inbox is matched
+  to the code of the organization's own province when there is one.
+
+- **`contacts:recompute-balances` corrects the customer and vendor balances shown in lists.**
+  `app:upgrade` runs it once for every organization, and it changes nothing on a second run.
+  The ledger itself is untouched; only the figures copied from it onto customers and vendors
+  are. `integrity:check` now compares those figures with the ledger every night, and `--fix`
+  corrects them. A restored backup starts with the right ones too.
+
+- **`integrity:check` warns about invoices and bills closed against credit that is gone.** It
+  is a warning: the check still passes and no email is sent. Look at the customer or vendor it
+  names; if the money is still owed, `integrity:check <id> --fix` opens the documents again.
+
+- **Donation receipts: find the ones whose advantage was lost.** The Status filter on the
+  Donation receipts list has a last choice, **Advantage has no value**, which lists receipts
+  that describe an advantage but take nothing off the gift for it. The receipt's page shows
+  the description and the same warning.
+
+- **Deadlines: a notice when one no longer fits the returns you file.** If your legal structure
+  or charity registration changes, the Deadlines page names the ones you added that no longer
+  apply, such as a T1044, and the return that does. Nothing on your list is changed.
+
 ### Changed
 
 - **A payment or sales receipt on a deposit can't be voided or re-amounted until it is
@@ -449,6 +489,240 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A sales receipt into a foreign-currency bank account has to be in that currency.** One
   in another currency is refused with the reason. No migration.
+
+- **Quantity times price is rounded to the nearest cent.** A fraction of a cent was dropped,
+  so 2.5 hours at 33.33 came to 83.32. It now comes to 83.33: half a cent rounds up, on every
+  document, form and API call. Documents saved before this keep their amounts when you open,
+  edit or repost them, and so does a document made from one (an invoice from an estimate, a
+  credit memo from an invoice). Only a line whose quantity or price you change is rounded.
+
+- **A payment to a tax agency counts as a payment when interest or a penalty is paid with
+  it, if the entry makes that clear.** It used to count as an input tax credit, and a refund
+  with interest as tax collected. A line on the tax payable account is still read as tax
+  unless it is more than a quarter of what is beside it and the rest is named interest or a
+  penalty, or the cheque or expense is made out to the agency. Payments also count as
+  payments when they are made together with payroll or another agency's tax, when they differ
+  from the bank amount by less than 1.00, and when a bank-feed line is added straight to the
+  account without a payee. These are the only figures that change, in the Sales Tax report
+  and open drafts; lines on a filed return keep their filed reading. Use Record payment on
+  the return to pay an agency: it is always read as a payment.
+
+- **A paid invoice or bill stays with the customer or vendor who paid it.** Changing the
+  customer or vendor is refused while payments recorded separately are applied, and the
+  message names them: take it off those payments first. Until now it moved and stayed marked
+  paid, while the payment stayed behind as credit that could be used a second time. Payments
+  taken on the invoice itself still move with it. A refund cheque likewise stays with the
+  customer whose credit it pays back, though it can be made out to somebody else. Over the API
+  it is a `422` on `contact_id`.
+
+- **A document only moves to a customer or vendor who uses its currency.** This goes for
+  invoices, bills, credit memos, vendor credits and payments, drafts included: each keeps the
+  currency it was entered in, so it has to be entered again for somebody who uses another. An
+  invoice in one currency could be paid with the same amount in another before. Over the API
+  it is a `422` on `contact_id`. A customer's or vendor's own currency now also locks once
+  they have a credit memo or a vendor credit.
+
+- **A payment only pays invoices and bills in its own currency.** One left in another currency
+  than its customer or vendor uses could be paid with the same amount in theirs: 100.00 CAD
+  closed a bill for 100.00 USD. Receive payment, Pay bills and the batch page now leave such a
+  document out and say why, and the API answers `422`. Void it and enter it again for somebody
+  who uses its currency. Payments already applied that way stay as they are, and can still be
+  opened, voided and deleted; the balances they left behind stay wrong until you do.
+
+- **A bill from the inbox is held to its vendor's currency.** If the currency read from the
+  document isn't the one the vendor uses, the review page says so and creates nothing: choose
+  a vendor who uses it, or correct the currency and the amounts. Reimbursements are held to the
+  employee's. The AI tools that propose invoices and bills take a `currency` and refuse in the
+  same way, and so does `currency_code` on an invoice or bill sent over the API, which used to
+  be ignored.
+
+- **A transfer between two accounts in the same currency must have one amount.** Over the
+  API, a transfer could send one amount and receive another, and the difference was booked
+  as an exchange gain or loss. It is refused now, in the app and over the API (`422`), and
+  so is posting an older draft like that. Transfers already posted are left as they are;
+  void one and enter it again if its amounts are wrong.
+
+- **The audit log records the currency, rate and foreign amount of a journal line.** A
+  change to the exchange rate alone looked as if nothing had changed. New audit entries
+  show it. Older entries stay as they were recorded, and `audit:verify` still confirms them.
+
+- **Voiding or cutting back a purchase that would leave less than nothing in stock is
+  refused under weighted average too.** FIFO already refused it. A weighted-average
+  organization could void a bill, or a stock adjustment, whose units were already sold: on
+  hand went below zero, and the next purchase was averaged against that, so its cost and the
+  cost of goods sold came out too high. The message now says how many units would go back and
+  how many are left; void the sales that used them first. While enough units are left, the
+  bill can still be voided. Items that are below zero today stay as they are: bring them back
+  with a stock adjustment.
+
+- **The Inventory Valuation report works under weighted average.** Every row used to read
+  zero, because only FIFO keeps cost layers. It now shows what the stock on hand cost under
+  either method.
+
+- **`integrity:check` compares stock with its inventory account.** A difference is printed as
+  a warning. It doesn't fail the check, send the alert email or stop an upgrade, and nothing
+  is repaired: organizations from before this version may carry one. Count the stock and
+  adjust the quantity if it is wrong, then correct the account with a journal entry for what
+  is left. Voiding or changing a sale from before this version later takes back exactly what
+  it posted, and its part of the difference with it: run the check again then, because the
+  same part of your journal entry has to be reversed.
+
+- **An item's inventory account can only change while none of it is in stock.** The value of
+  its stock used to stay behind in the old account. Documents posted before the change keep
+  the account they used. When one is voided or edited, the value of the units that come back
+  moves to the new account on the same journal entry, so such a document can be voided but not
+  deleted. The default account under Settings → Inventory follows the same rule for items
+  without an account of their own. An item whose account was changed with stock on hand in an
+  older version can go back to the account its stock was posted to.
+
+- **A sale that comes to 0.00 can be recorded.** An invoice or a sales receipt whose total
+  was exactly zero used to be refused, so an order a coupon covered in full, a free sample
+  or an order paid with a gift card left no trace: stock didn't go down and its cost wasn't
+  recorded. Such a sale now posts from the form, the API, a batch, the AI assistant and
+  recurring invoices. The invoice is Paid at once and is never shown as owing; the sales
+  receipt puts nothing in Undeposited Funds, isn't offered for deposit and has no money to
+  refund (void it when the goods come back). The email for such an invoice says there is
+  nothing to pay, and an invoice edited down to 0.00 no longer shows its payment schedule or
+  sends reminders. A sale with nothing on it, or with a total below zero, is still refused,
+  and so is taking an invoice down to 0.00 while a payment or a credit is applied to it.
+  Sales skipped earlier because of this aren't added for you: enter them if you want them
+  in the books.
+
+- **Online stores: what to send for an order that comes to 0.00.** The WooCommerce guide
+  (beta) told plug-in authors to skip these orders. It now shows the request for an order
+  paid by a coupon, a free sample and an order paid with a gift card, and its PHP functions
+  handle them. A plug-in that skips 0.00 orders can stop doing so.
+
+- **Card payments in the customer portal are taken in your home currency only.** An invoice in
+  another currency was charged as if its figure were in your home currency. Its balance now shows
+  in its own currency on the portal, with a note to contact you instead of a Pay now button. If a
+  customer you bill in another currency has paid by card, compare that receipt with what Stripe
+  collected.
+
+- **Recurring journal entries have a Fund picker.** It is on each line of the form when the
+  organization tracks funds, beside Class and Location.
+
+- **Sales reports are net of a discount on the whole invoice, like the ledger.** Sales by
+  Customer (summary and detail), Sales by Item, Sales by Rep, Profit Insights and the AI
+  assistant's sales report showed the amount before that discount, while the income
+  statement showed it after. The discount now comes off the invoice's customer and sales
+  rep. Sales by Item shows it on a row of its own, **Invoice discounts**, because it belongs
+  to no single item. A report filtered by class or location leaves it out, as the income
+  statement does. Past periods with such discounts will show lower sales; nothing in the
+  books changed.
+
+- **T2125: net income after CCA no longer takes off book amortization as well.** CCA is claimed
+  instead of the depreciation in your books, but both were deducted, which showed too little
+  income. The amounts on GIFI lines 8570 and 8670 are now added back, and the page, the PDF and
+  the CSV say how much. A new expense account starts on line 9270, so if your depreciation is
+  recorded there the page asks you to change its GIFI line.
+
+- **Each Tax treatment box on a pay item now counts.** Taxable — Federal and Taxable —
+  Provincial were treated as one box, as were the two Pre-tax boxes, and WCB eligible was
+  ignored. Now the federal box decides federal tax and T4 box 14, the provincial box decides
+  provincial or Quebec tax and RL-1 box A, and only WCB eligible items count for the workers'
+  comp assessment and its report, or for CNESST in Quebec. Items left at their defaults
+  calculate as before, except one: an **Expense/Advance** item was assessed for workers'
+  comp although its box starts unticked, and no longer is. **If you ever changed one of these
+  boxes, check the item before your next pay run**: an item taxable on one side only stops
+  having the other tax withheld, and a benefit with WCB eligible ticked starts being assessed.
+  Pay runs already calculated keep their figures. Run the migrations: two new columns on
+  `pay_run_line_earnings` and one on `pay_run_lines`.
+
+- **Four boxes that never did anything are gone from the pay item form:** EI insurable —
+  hours, Primary earnings, Stat holiday eligible and Stat holiday payout. No pay run or slip
+  ever read them.
+
+- **One rule decides whether an organization is a registered charity.** The T3010, donation
+  receipts, Settings → Tax & filing, the sidebar, the report list, the suggested deadlines and
+  the AI tools now agree: an organization in Canada with a CRA registration number on file,
+  and either the Charity type (whatever its legal structure) or the **Legal structure**
+  Registered charity. A registered charity is told it files the T3010 only, even if it is
+  incorporated. A Charity without its number on file is asked for it if the CRA has registered
+  it, and told the T1044 may apply if not. Receipts on file can still be read, printed and
+  voided by an organization that stops being a charity.
+
+- **An issued donation receipt keeps the CRA registration number and city it was issued
+  under.** Changing the organization's settings no longer changes what it prints. Receipts
+  issued before this update print the current number and city. A receipt with no number at
+  all can't be printed, unless it is void.
+
+- **A donation receipt isn't issued when its advantage has a description but no value.** Enter
+  the value, or clear the description if the donor received nothing to deduct.
+
+- **The Statement of Operations page no longer recognizes money held for a grant.** Recognize
+  it from the grant's own page, so the grant's balance stays right. If a grant's money was
+  already released there or by a manual entry, delete or void that entry first: until then
+  neither page recognizes more from that account.
+
+- **Statement import asks when a file's dates could be read two ways.** A CSV or Excel file
+  in which every date could be day first or month first (03/04/2026) now stops at the
+  mapping step, starting from the order your organization's country uses. One date that
+  settles it, anywhere in the file, and it isn't asked. The same goes for amounts like 1.250,
+  which could be 1,250 or 1.25. Leave **Remember this mapping** ticked and it asks once per
+  bank format. A saved mapping whose order disagrees with your country's is asked about once
+  more, since older versions never showed it. A PDF has no mapping step, so the review screen
+  says how its dates were read.
+
+- **Statement import asks for the year when the dates have none.** A CSV or Excel file with
+  dates like "15 Jan" takes the year from another date in the file, or asks for the last day
+  of the statement, each time. A PDF with no year anywhere is read as the most recent
+  statement it can be, and the review screen says so.
+
+- **Statement import asks which amounts are money in when the file doesn't say.** That is when
+  the amounts have no sign and no column tells, or when the running balance contradicts them.
+
+- **Rows of a statement that can't be read are listed.** A row with an impossible date or an
+  unreadable amount could be left out without a word, or imported with another date or amount. The
+  review screen now shows each one with its row number, what the file says and what is wrong.
+  Correct them in the file and import it again, or record them by hand. If no row can be
+  read, you go back to the mapping step, which also has a **Number format** choice now.
+
+- **A service charge or interest in a closed month can't be changed from the
+  reconciliation until the month is reopened.** Editing it, cancelling the reconciliation or
+  undoing it reverses the entry on its own date now, so a closing date on or after that date
+  refuses it, as does a filed sales tax return the entry is on. Both used to go through by
+  posting in the current month. Move the closing date back first. Over the REST API,
+  `DELETE /bank-reconciliations/{id}` answers `422` in these cases, and so does ticking a
+  line another reconciliation has cleared, or one that isn't posted, in `marked_line_ids`.
+
+- **The QuickBooks wizard saves a file whole or not at all.** On six steps (chart of
+  accounts, customers, vendors, items, open invoices and open bills), Commit saved the good
+  rows of a file with a bad one in it while saying that nothing was saved. It now checks the
+  whole file first and saves nothing until every row is right.
+
+- **The fixed-asset import reads dates such as `05/11/2023` instead of refusing them.** They
+  are read like those in every other import, below, and the preview shows how.
+
+- **A copy restored next to its original starts with its schedules paused.** Restoring a
+  backup on the server that still has the original made both run: recurring invoices were
+  created and posted twice, and customers got the same invoices and reminders twice. The copy
+  now starts with recurring invoices and bills, recurring journal entries, automatic payment
+  reminders and scheduled report emails paused. The restore page, the copy's dashboard and
+  the pages themselves say so, and each page has a **Turn on** button for people who can
+  change the organization's settings. On a server without the original, as after a move, the
+  schedules stay as they were and the restore page lists the ones that are live. The original
+  counts as present when you are a member of it, or when this server made the backup with
+  1.6.0 or later. Copies restored earlier keep running.
+
+- **A restored organization does not bring the site administrator's Payroll access with
+  it.** Where Payroll is off for the whole site, an administrator can switch it on for one
+  organization under Site Admin → Companies. Restoring that organization's backup used to
+  switch it on for the copy as well. The copy now starts with it off. An administrator can
+  switch it on for a copy that needs it. Copies restored earlier are not changed.
+
+- **The type of a transaction reads as words everywhere.** The Transactions report, the
+  journal and the message that an entry belongs to another record used to print an internal
+  name such as `CustomerReceipt`. They now say **Receipt**, **Bill payment** or **Payroll
+  cheque**, in either language. Saved filters on the Transactions report keep working.
+
+- **Amounts on the dashboard put the minus sign first.** A negative card showed `$-5,525`
+  next to `−$252` in recent activity. Both now read `-$5,525` and `-$252`, as Insights does.
+
+- **Dependencies updated.** `laravel/framework` 13.48.0, `laravel/passport` 13.14.0,
+  `symfony/yaml` 8.2.2, `openspout/openspout` 5.16.0, `setasign/fpdi` 2.6.12,
+  `resend/resend-php` 1.21.0 and Vite 8.4.4. The unused
+  `@rollup/rollup-linux-x64-gnu` package is gone: Vite builds with Rolldown.
 
 ### Fixed
 
@@ -612,7 +886,819 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fit. On MySQL a longer one was refused with "This document could not be posted." and no reason.
   It is now a `422` that names the field, and the OpenAPI spec gives the limit as 40. No migration.
 
+- **An invoice's discount now lowers its sales tax.** 1,000.00 less 10% was charged 13% HST on
+  1,000.00, so the customer paid 130.00 of tax instead of 117.00, and Box 1 of a UK VAT return
+  didn't agree with Box 6. The discount is now shared over every line by value and each line's
+  tax is worked out on what is left; tax sent in as charged is never reduced. Invoices saved
+  before this keep their tax and total, even when edited or reposted. To correct one, open it
+  and tick **Work out tax after the discount** under its totals (the API's
+  `document_discount_reduces_tax`), or change its discount. That is refused on an invoice
+  paid in full, because its total would drop below what was paid. For that one, or one in a
+  closed or filed period, give the tax back with a credit memo: the amount of the discount
+  with the invoice's tax, and a second line for the same amount with a quantity of -1 and no
+  tax. The general ledger of Sales Discounts lists every discounted invoice. Run the
+  migrations: `invoices` gets a `document_discount_reduces_tax` column.
+
+- **A credit memo started from a discounted invoice gives back what was charged.** It left the
+  discount out and credited the full price. Each line now comes with its share of the discount
+  already taken off. A line with a markup, which was left out too, comes as a quantity of 1 at
+  its final price.
+
+- **A bill keeps its discount and its tax when it is read and sent back over the API.** Bill
+  lines now return and accept `line_discount_pct`, `line_discount_cents`,
+  `tax_override_cents`, `secondary_tax_override_cents`, `class_id` and `location_id`. The API
+  left them out, so a bill with a discount or a typed tax amount changed its total and was
+  posted again at it. **If your client already sends these fields**, they were ignored and
+  take effect now.
+
+- **An API update no longer clears what it leaves out.** Updating an invoice over the API
+  wiped its customer message, ship date, ship via, FOB and tracking number, which the API
+  doesn't return, and the sales rep, PO number, terms, memo and discount if the request left
+  them out. On invoices, sales receipts, credit memos, sales orders and bills, a field that
+  isn't in the request now keeps its value. The lines are still replaced as a whole. An item
+  keeps its category the same way. **If your client clears a field by leaving it out, send
+  `null`.**
+
+- **An invoice template keeps an amount off a line.** Saving an invoice as a template dropped
+  a discount held as an amount, so every invoice started from the template charged too much.
+  The template now has it, and its form shows it. Run the migrations:
+  `invoice_template_lines` gets a `line_discount_cents` column.
+
+- **An invoice or bill made from an order comes to the order's total.** An invoice made from a
+  sales order, or a bill made from a purchase order, left out each line's discount and its
+  second tax code. It now has both, also where a tax code has been made inactive since. An
+  invoice also takes the order's service dates, classes, locations, sales rep, customer message
+  and shipping details. If you invoice or bill an order in parts, the parts now add up to the
+  order's total to the cent, even after one of them is edited, voided or deleted. Invoices and
+  bills that already exist are not changed: compare a draft made from an order before the
+  upgrade with its order before you post it. `POST /sales-orders/{id}/fulfill` does the same.
+
+- **A vendor credit takes back provincial and US sales tax from the expense.** Tax you can't
+  claim back, such as BC or Saskatchewan PST, Manitoba RST or US sales tax, is part of a bill's
+  cost. A vendor credit put it on the tax agency's account instead, as if you owed it, and left
+  it in the expense. It now undoes the bill exactly. Credits already posted are not changed: to
+  correct one, open it and choose **Save changes**. In a closed or filed period, use a journal
+  entry. The general ledger of PST Payable (or your sales tax account) shows which vendor
+  credits posted there.
+
+- **An AI assistant's preview of an invoice or bill is what gets saved.** The preview could
+  be a cent off and left out the tax and the total. It now shows the tax and total that
+  confirming saves, in the customer's or vendor's currency, and confirming is refused if the
+  total or the currency has changed since. A bill can only be proposed for a vendor and an
+  invoice for a customer, a name that matches several contacts asks which one, and an unknown
+  tax code is refused instead of left out.
+
+- **New Canadian organizations start with Nova Scotia HST at 14%.** They were given a 15%
+  code, although the rate has been 14% since April 1, 2025. Invoices already charged 15% are
+  not changed. If you charged 15% after that date, edit the invoice and choose a 14% code, or
+  give the difference back with a credit memo.
+
+- **A copied chart of accounts no longer gets the wrong province's tax.** Copying a British
+  Columbia organization's chart into a Manitoba one put Manitoba's agency and RST code on the
+  copied PST Payable account. A provincial tax account (2210) that was for another province's
+  tax now comes over without an agency or code; add your own province's under Settings → Lists
+  → Tax codes. Copying within a province still sets up its agency and code, whatever the account
+  is called. Organizations already created with the wrong agency are not changed.
+
+- **The Airy invoice layout prints the tax rate that was charged.** When a tax code's name
+  still showed an old rate, such as "PST (7%)" on a code that charges 8%, the Airy layout
+  printed only the name. It now prints the real rate beside it, as the classic layout and the
+  other documents do.
+
+- **The AI assistant gives Quebec's QST rate as 9.975%.** Reading an invoice, it said 9.97%.
+  The tax amounts were right.
+
+- **A filed sales tax return now also holds against journal entries.** An entry with a line
+  that uses the agency's tax code, or a line on its tax payable account, can't be posted,
+  edited, moved, voided or deleted on a date inside the filed period. This applies to the
+  journal, the API, the assistant, recurring entries, accrual reversals and imports. Entries
+  that don't touch that tax are not affected. To pay the agency on a date in that period, use
+  Record payment on the return.
+
+- **Taking the tax off a posted document in a filed period is refused.** The check looked
+  only at the tax left after the edit. It now looks at the tax before it too, on invoices,
+  sales receipts, credit memos, bills, vendor credits, cheques and deposits, including codes
+  that charge nothing, such as zero-rated.
+
+- **Voiding an entry gives back what the filed return claimed for it**, in the period of the
+  void, even if the line would be read differently today.
+
+- **Two returns that share a single day can no longer both be filed** for the same agency on
+  an SQLite database.
+
+- **A return filed or voided by somebody else can't be overwritten** from a page opened while
+  it was still a draft.
+
+- **Filed, posted, voided and completed times use the organization's time zone** on tax
+  returns, tax payments and bank reconciliations, including the reconciliation's PDF and
+  CSV. They were shown in UTC.
+
+- **Deleting a voided payment no longer brings a voided invoice or bill back.** One that the
+  payment had been applied to showed as open again, though the ledger was right. If that
+  happened to you, `integrity:check` now says so and `--fix` marks it void again. The QuickBooks
+  full-history import no longer applies payments to voided or draft documents either.
+
+- **An invoice or bill closed with "Close settled balance" opens again when the credit behind
+  it goes.** Until now that happened when a credit memo or vendor credit was voided, when a
+  credit was refunded, and when a credit memo, vendor credit or payment was deleted. Editing a
+  credit memo or vendor credit down, voiding an unapplied payment, applying that payment to
+  another document, or editing, voiding, reversing or deleting a write-off entry left the
+  invoice or bill marked paid while the ledger said money was owed. Now each of these opens it,
+  in any currency, by exactly the credit that is missing, the newest first when several were
+  closed, and its audit trail names the entry that did it. A new charge never opens one.
+  Documents an earlier version left closed stay as they are: `integrity:check` lists them.
+
+- **"Close settled balance" keeps currencies apart.** Credit in one currency no longer closes an
+  invoice or bill in another, nor does what is owed in another currency open one again.
+
+- **"Close settled balance" no longer counts an invoice or bill dated ahead as settled.** One
+  dated after today was on the document side of the comparison but not on the ledger side, so
+  it could be closed though nobody had paid it.
+
+- **Customer and vendor balances follow the ledger, whatever changes it.** The balance in the
+  Customers and Vendors lists, the contact list reports, the insights and the MCP tools
+  stayed as it was after a journal entry on Accounts Receivable or Accounts Payable was
+  posted, edited or voided, after an expense line coded to Accounts Payable, and after a
+  full-history QuickBooks import. When a posted invoice, credit memo, bill or vendor credit
+  was moved to another customer or vendor, both showed the amount. All of these are now
+  brought up to date in the same save. Reports read from the ledger, such as aging and
+  statements, were right all along. The upgrade corrects the balances already stored.
+
+- **A foreign-currency prepayment applied to a new invoice books its exchange gain or
+  loss.** With **Auto-apply customer credits on invoice post** on, the payment was applied
+  but the difference between its rate and the invoice's was never booked, so a
+  home-currency amount stayed on the foreign receivable with nothing owing. It now posts to
+  Exchange Gain or Loss in the payment's own entry, as it does when you apply the payment
+  yourself, and voiding or editing the payment takes it back out. Only payments in the
+  invoice's currency are used, and one dated in a closed period stays on the customer's
+  account unless it has the invoice's rate. For payments applied before this release, run a
+  period-end revaluation. Saving such a payment again after that books its difference a
+  second time, until the next revaluation corrects it.
+
+- **Paying a foreign invoice or bill in parts clears it to the cent.** Each payment rounded
+  by itself, so a cent or more could stay on the foreign receivable or payable after the
+  last one. The last payment now clears what is left, and the difference goes to Exchange
+  Gain or Loss. Run the migration: a nullable `home_amount_cents` column on
+  `receipt_applications` and `bill_payment_applications`.
+
+- **Revaluation clears what settled foreign balances left behind.** It skipped an account at
+  zero in its own currency, so leftover home-currency cents on a foreign receivable,
+  payable, bank or credit-card account never went away. **Settings → Currencies → Run
+  revaluation** now moves them to Exchange Gain or Loss, customer by customer and vendor by
+  vendor, dated the As of date and not reversed the next day. A customer or vendor who still
+  had an invoice or bill to settle on that date is estimated and reversed as before, even if
+  it has been settled since. An amount recorded without its foreign amount, such as a
+  home-currency cheque, is left alone because it may be a real balance, unless it is a
+  journal entry that took off part of what a settled customer or vendor had left.
+
+- **Running a revaluation in a closed period no longer ends in an error page.** The page
+  says the period is closed, and someone allowed to change a closed period can confirm and
+  run it anyway, as on other forms.
+
+- **When the exchange-rate service is down, you can type the rate.** An outage, a timeout or
+  a currency the service doesn't publish ended in an error page, and stopped an
+  organization's recurring documents for the day. You now get the usual "No exchange rate
+  available" message. Over the API it is a `422` that names the two currencies and the date,
+  and a recurring invoice with no rate is left as a draft.
+
+- **A bill's stock is worth exactly what the bill cost.** The cost of each unit was rounded
+  to the cent first, so 3 units for $10.00 were worth $9.99, and 1,000 screws at $0.50 plus
+  7% PST were $5.00 off. Stock now keeps the exact amount posted to the inventory account, so
+  selling everything takes the account to zero. The unit cost shown is still rounded. Stock
+  received before this version keeps the value it was given, and a difference it left stays in
+  the account until you correct it with a journal entry.
+
+- **A posted bill can be edited after some of its stock was sold.** Under FIFO every change was
+  refused, even to the memo. A change that leaves the items, quantities and costs alone now
+  saves, and leaves the stock alone. So does one that only moves a foreign bill's converted
+  cost by a few cents, such as adding a fee. Changing what the bill brought in is still
+  refused under FIFO once any of it is sold, with a message that says how much.
+
+- **Correcting the price of a bill whose stock was partly sold gives the right cost under
+  weighted average.** Receiving 10 at $10.00, selling 5 and correcting the price to $12.00 left
+  the other 5 at $24.00 each. They are now worth $12.00, and the $2.00 more that each sold unit
+  cost goes to cost of goods sold, on the bill's own journal entry. The result is the same in
+  whichever order bills are corrected and voided, and stock is never worth less than nothing.
+
+- **With nothing left of an item, its stock is worth nothing.** Under weighted average, an
+  edit in an older version could leave a distorted average behind, and the next purchase was
+  averaged with it. What the stock on hand is worth now comes from what was paid for it.
+
+- **A stock adjustment can take out the last units whatever they are worth.** With no value
+  left on the item, the adjustment was refused as unbalanced.
+
+- **Correcting a memo keeps the accounts a document was posted to.** After an item's inventory
+  or cost of goods sold account had changed, or the item was no longer tracked, saving an old
+  bill or sale moved its amounts to other accounts, or failed. An item that stops being
+  tracked now keeps its accounts.
+
+- **Editing a document from before an item was tracked leaves the item's stock alone.**
+  Correcting a memo on such a bill added its units to stock and moved their cost out of the
+  expense account. On a sale it was refused, or booked a cost of goods sold.
+
+- **Two sales saved at the same moment can't both sell the last unit under weighted average.**
+  The second one now waits for the first and is refused if nothing is left.
+
+- **Voiding a sale that had been edited returns its stock once.** Under FIFO an invoice or a
+  sales receipt edited after posting gave its stock back twice when it was voided. Stock
+  already returned twice is not corrected for you: count it, and record a stock adjustment.
+
+- **Editing a sale no longer changes its cost unless what was sold changes.** Under weighted
+  average, correcting a memo on a posted invoice or sales receipt booked its stock again at
+  today's average cost.
+
+- **An item with stock on hand can't stop being tracked.** Changing its type to one that isn't
+  tracked left the value of its stock in the inventory account for good. It is refused, in the
+  app and the API, until its stock is zero. An API update that leaves out
+  `inventory_asset_account_id` and `cogs_account_id` now keeps the item's accounts.
+
+- **An edit that can't be posted changes nothing.** Saving a posted document from the web
+  app wrote the document first and its journal entry second. When the second step was
+  refused (a closed period, a filed sales tax period, a total of zero, not enough stock),
+  the document kept the edit while the books kept the old amounts. Invoices, sales receipts,
+  credit memos, bills, vendor credits, reimbursements and journal entries were affected. Both
+  are now saved together or not at all: the form keeps what you typed and says why, and after
+  you unlock a closed period the same save goes through whole. Files you attach to a bill or
+  expense are stored only once the save is. **For older records:** a document left different
+  from its journal entry stays as it is. Open it, check it and save it again to bring the two
+  together.
+
+- **A stock adjustment that can't be posted no longer leaves a draft behind.** Saving one into a
+  closed period showed an error page and left an unposted adjustment in the list. The dialog
+  now stays open with the reason, and offers to unlock a closed period as other forms do.
+  Unposted adjustments left earlier can be deleted from the list.
+
+- **Editing a bill payment keeps what it left on account.** A payment can be larger than the
+  bills it pays when it was recorded through the REST API or imported from QuickBooks. Opening
+  one under **Bill payments** and saving it, even unchanged, cut it down to the part that was
+  applied: the bank entry shrank and the vendor's credit disappeared, without a message. The
+  form now shows the payment's amount and how much of it is left on account, and changing the
+  Apply column only moves money between the two. A payment that names the same bill twice is
+  no longer cut to the last of them, and a customer payment that names an invoice twice keeps
+  both amounts applied. **For older records:** a payment already cut down stays as it is, and
+  shows up as smaller than the bank's when you reconcile. To restore one, update it through the
+  REST API with its full amount, or record the missing part as a cheque coded to Accounts
+  Payable for that vendor.
+
+- **A paid bill can't be edited below its payments.** The web app and the REST API accepted a
+  lower total, which left more applied to the bill than it came to. It is now refused, as it
+  already was for invoices: reduce the amount applied on the payment first, or enter a vendor
+  credit. This includes employee reimbursements and bills imported from QuickBooks. A bill that
+  is already below its payments can still be edited, but not to a lower total.
+
+- **An unpaid invoice edited to less than zero gets the right message.** The edit was refused
+  because "Receipts have already applied 0.00 to this invoice", though nothing had been paid. It
+  now says that the invoice has no lines or a zero total.
+
+- **Invoices and bills made from an order keep their place on it.** Saving such an invoice from
+  the invoice form, or updating it through the REST API, dropped the link between its lines and
+  the order's, so the order showed the goods as still to invoice and could be invoiced twice.
+  Bills made from purchase orders did the same. The links are now kept; a line you remove, or
+  change to another item, goes back on order. **For older orders:** links already lost are not
+  restored, so check the invoices or bills listed on an order before you bill it again.
+
+- **Voiding an invoice frees the hours billed on it.** Hours from time tracking stayed marked as
+  billed after the invoice was voided, so they could be neither billed again nor edited. They
+  are billable again now, as they already were when the invoice was deleted. Hours on an invoice
+  voided before this version stay marked: delete that voided invoice to free them.
+
+- **One recurring document that can't be posted no longer stops the others.** An invoice the books
+  refused, because an item was out of stock or a tax period was filed, ended the night's run for
+  the whole organization, and it failed again every night. Now that invoice stays a draft and the
+  schedule shows Needs attention, with the reason and how many are waiting, until you post or
+  delete the last of them. If a draft can't be created at all, the schedule is paused instead. The
+  owners get one email about it, and every other schedule carries on. Recurring journal entries
+  work the same way. Schedules that were held back create what they missed, with the original
+  dates, on the first run after you upgrade.
+
+- **An invoice a schedule posts after its due date starts at the first overdue reminder.** When a
+  schedule caught up on missed dates, the customer could get a final notice the same morning for an
+  invoice they had never seen. Its reminders now count from the day it was posted. A schedule that
+  emails its invoices sends only the newest one that posted. The others reach the customer with
+  their first reminder, which attaches the invoice, if payment reminders are on for that customer.
+  If they are off, send those invoices yourself.
+
+- **A deleted recurring schedule stops creating documents.** It used to go on creating them after
+  it was deleted. Check for drafts or posted invoices you did not expect from a schedule you
+  deleted.
+
+- **Recurring documents and payment reminders follow your organization's own calendar day.** East
+  of UTC, which includes the United Kingdom in summer, they went out a day late. An estimate or a
+  membership is also good through the whole of its last day; west of UTC it ended a day early.
+
+- **Customers are never asked for more than they owe.** The portal's Total due, its card payment
+  and payment reminders ignored credit on the customer's account, such as a credit memo or a
+  payment not yet applied to an invoice. They now take it off, currency by currency, and a customer
+  whose credit covers everything gets no reminder.
+
+- **Customer emails and portal pages show the right currency.** Invoice emails, reminders, estimate
+  emails and receipts labelled a foreign-currency amount with your home currency's code. They now
+  use the document's own currency, and so do the portal's invoice and estimate pages and the
+  estimate PDF.
+
+- **A payment schedule whose percentages add up to exactly 100% is accepted.** Some combinations,
+  such as 41.06%, 52.4% and 6.54%, were refused as more than the invoice total, or left the
+  schedule a cent short.
+
+- **A journal entry can be taken out of the books only once.** A draft made with **Reverse**
+  still posted after its original had been voided, or after another reversal of it was posted,
+  and an entry with a posted reversal could still be voided. Each took the amount out twice.
+  All of these are now refused, on the page and over the API, and Reverse is no longer offered
+  on an entry that has been reversed. To undo a reversal, void the reversal itself. Entries
+  reversed twice before are not changed: look for two entries that reverse the same one, and
+  void the extra.
+
+- **An entry with a long number can be voided.** The reversing entry is numbered after the
+  entry, and past 21 characters the result was longer than the database allows, so the void
+  failed. Long numbers are now cut to fit and stay unique. The same goes for the next number
+  offered on a document, and for the numbers a QuickBooks import makes up.
+
+- **Recurring journal entries keep the fund.** Memorizing an entry, or saving a schedule,
+  dropped the fund from every line, so the drafts it made had none. It now goes from the entry
+  to the schedule to each draft, as the class, location and contact already did. Schedules
+  saved before have no fund: open each one and choose it.
+
+- **An asset corrected partway through its life is depreciated to the right total.** After its
+  cost, salvage value or useful life was changed, the months to come were worked out as if the
+  asset had started over, so the total came to too much or too little. What is left to
+  depreciate is now spread over the months still to come. Entries already drafted or posted
+  keep their amounts, months in a closed period count at the amount the page says to record by
+  hand, and an asset nobody corrected keeps its schedule to the cent. When no months are left
+  to take the difference, the asset's page says how much to record yourself.
+
+- **A deleted asset no longer depreciates.** The nightly run went on drafting its months, so
+  **check your "Monthly depreciation" drafts before you post them**, and the ones you have
+  posted. Each pair of lines starts with the number and name of its asset: take out the pair of
+  an asset that is no longer under Accounting → Fixed assets, or delete the draft if it has no
+  other. One already posted can be edited the same way.
+
+- **Depreciation is drafted once the month has ended where you are.** West of UTC, which is
+  all of Canada and the United States, a month was drafted on its last day instead of the day
+  after.
+
+- **A sales receipt, its refund and an expense post to the fund on their lines.** The fund was
+  saved on the line but left off the journal entry, so fund balances and fund reports missed
+  it. The income or expense now posts to it, and so does the cost of a tracked item. Entries
+  already posted are not changed: a sales receipt gets its fund when it is next edited and
+  saved, and an expense has to be voided and entered again. A refund takes its amount out of
+  the fund only if the sale went into it. If a receipt already has a refund when you edit it,
+  save the refund's credit memo again too.
+
+- **An amount too large to record is an error on its field.** It used to stop the page with a
+  server error. The largest amount is 9,999,999,999,999.99, and the calculator in amount
+  fields shows Error past it. One line of an invoice, bill or other document can come to
+  9,999,999,999.99, as over the API, and the form says so on the line.
+
+- **Two people voiding or reissuing one donation receipt at once cancel it once.** Each could
+  get a corrected receipt of their own. The second person now gets a message.
+
+- **Reports count foreign-currency sales and purchases in home currency.** The sales and
+  purchases reports, Open Invoices, Open Bills and the cash-flow forecast added US dollars
+  to Canadian dollars as if they were the same. Each invoice, bill, credit, receipt and
+  expense now counts at the exchange rate saved on it, and the totals match the ledger to
+  the cent. These reports and their Excel and PDF copies say **Amounts in CAD** (or your
+  home currency) when you use more than one currency, and Open Invoices and Open Bills also
+  show what is owed in the customer's or vendor's own currency. Only the reports change;
+  the books were right.
+
+- **No more credit a customer or vendor doesn't have.** Open Invoices, Open Bills, Receive
+  payment and Pay bills compared a foreign balance with a home-currency one, and could
+  show the difference as available credit. They now compare like with like.
+
+- **More screens no longer mix currencies.** The dashboard's recent transactions, an
+  invoice's credit-limit check, membership dues and revenue, and the cost filled in for a
+  new asset use home currency. Pay bills in a batch shows a total for each currency. Open
+  Purchase Orders, Voided/Deleted Transactions and a member's invoices name the currency
+  of a foreign amount. If you recorded an asset from a foreign bill or cheque, check its
+  cost.
+
+- **T4A and 1099 totals are right for a cheque moved from a foreign to a home-currency bank
+  account.** The slip kept the amount converted for the old account. If you moved a posted
+  cheque to a contractor that way, check the slips you have filed.
+
+- **An aging report for a past date shows what was owed that day, by due date.** A/R Aging
+  and A/P Aging put an invoice or bill that has been paid since then under Current, however
+  overdue it was, and Open Invoices and Open Bills left it out. Each document's balance is
+  now worked out for the date you pick, from the payments, credits and voids dated on or
+  before it, and the total still matches Accounts Receivable or Accounts Payable on the
+  balance sheet. A document in another currency counts at the rate saved on it. The
+  open-invoices statement and the API's `ar-aging` and `ap-aging` follow the same rule.
+  Reports as of today don't change, unless a payment is dated ahead: its invoice or bill
+  stays open until that day. Past-date agings you saved or printed may differ from a new
+  copy; nothing in the books changed.
+
+- **The cash-basis income statement takes discounts off and counts each credit once.** It
+  left out a discount on a whole invoice, so income was too high. When a credit memo or
+  vendor credit settled an invoice or bill, the credit was counted but the invoice or bill
+  was not. Sales tax you can't claim back on a bill was missing too. Once every document is
+  settled, net income is now the same on the cash basis as on the accrual basis. Voiding a
+  payment took its income or expense out of the year it was received or paid in; it now
+  comes off at the date of the void, and the earlier year stays as you reported it. If you
+  used cash-basis figures for a period with any of these, run the report again.
+
+- **On SQLite, reports include the first and the last day of the period.** The income
+  statement, cash flow, general ledger, budgets, customer and vendor statements and the
+  year-end reports built on them (T3010, GIFI, T2125 and others) left out entries dated on
+  the first day. The sales and purchases reports, T4A and 1099 totals left out documents of
+  an imported QuickBooks history dated on the last day. If you have filed T4A or 1099 slips
+  from such a history, check them. MySQL installs were not affected.
+
+- **On SQLite, the all-accounts General Ledger export lists each entry once.** With more
+  than 300 entries it could repeat some, and with 300 or more on one day it might never
+  finish. The totals at the top were right.
+
+- **The fiscal year changes at midnight where the organization is.** Away from UTC, the
+  year-to-date figures moved to the new year some hours early or late. In Vancouver, the
+  chart of accounts showed the new year's zero balances from the afternoon of the last day.
+  The fiscal quarter in the report date choices had the same problem.
+
+- **An invoice due today is not overdue.** The overdue-receivables insight counted it as
+  late for organizations away from UTC, and the open-invoices statement could show it one
+  day late. East of UTC, that insight also gave the oldest invoice a day too few, and the
+  record-month insight could miss a record.
+
+- **The dashboard's cash flow chart shows six different months.** On the 29th, 30th or 31st
+  a shorter month could be missing and another shown twice.
+
+- **Creating a combined report group with organizations whose Reports you can't open shows
+  a message.** It ended in an error page. No group was created then, and none is now.
+
+- **T2125: the first-year CCA follows the rules in force.** The schedule allowed CCA on only half
+  the cost of every addition. The accelerated investment incentive suspends that rule for
+  property acquired since November 21, 2018, and the law passed in March 2026 raised the
+  first-year amount again for property acquired after 2024. A $1,000 desk (Class 8) put in
+  service in 2026 now gives $300 of CCA instead of $100, and computers (Class 50), Class 12 and
+  manufacturing equipment (Class 53) are deducted in full. Each asset follows its own acquired
+  date, in-service date and class, up to the end of 2033, and older additions keep the half-year
+  rule. A new Base amount for CCA column shows what the rate applies to. Manufacturing
+  equipment acquired after 2025 moves to Class 43, as the CRA requires: keep it in a category set
+  to Class 53. If you have filed a return for an earlier year, the page can now show a
+  different amount of CCA for that year than you claimed, usually more. What you filed does not change: enter the opening UCC from
+  that return, and ask your accountant before you amend it.
+
+- **T2125: the schedule says what to check before you use it, and prorates a short year.** If
+  your business started or ended during the year, the CRA allows only part of the CCA: the claim
+  × the days in business ÷ 365. LineLedger doesn't know the day you started, so the usual
+  12-month period shows the full amount with a warning. Choose a period shorter than 12 months,
+  such as June 1 to December 31, and the most you can claim is shown under each figure. The
+  warning also covers property bought from a relative, personal use, property you sold,
+  recapture, terminal losses, the cost limit for a passenger vehicle, and Bill C-43, which was
+  not yet law in December 2026. It is on the page, the PDF and the CSV.
+
+- **T2125: the CCA schedule uses the fiscal period shown.** It read the calendar year the period
+  ends in, so an April-to-March business counted assets put in service after its year had ended
+  and missed those from its first nine months. Additions now come from the period on the report,
+  and choosing another year shows that year's opening UCC. Check the period before you print an
+  older schedule again: the figures may differ for a fiscal year that is not the calendar year.
+
+- **T2125: the opening UCC is checked before it is saved.** Text that isn't an amount was saved as
+  zero, "12,500.00" as $12.00, and a negative amount was accepted, each with a message saying it was
+  saved. The opening UCC for Class 10.1 and Class 14.1 could not be saved at all. Amounts are
+  now read as they are elsewhere, and an invalid one shows an error and changes nothing.
+  Compare the opening UCC of each class with last year's return, above all for Classes 10.1 and
+  14.1: LineLedger can't tell which saved figures were wrong.
+
+- **An employee who worked in two provinces gets a T4 for each.** They got one T4, with their
+  current province in box 10. Slips now follow the province on each posted pay run, as the CRA
+  asks: after a move from Ontario to Quebec, one T4 has the Ontario pay and CPP, the other the
+  Quebec pay and QPP, and the RL-1 covers the Quebec pay only. This applies to the T4 page, PDFs,
+  CSV, summary, CRA XML and the employee portal, which gives both slips in one PDF. A year
+  already finalized keeps its slips, and the T4 page says when they need correcting: if you
+  haven't filed them, unlock and finalize again; if you have, send the CRA amended or additional
+  slips. Run the migrations: a new column on `payroll_slip_filing_lines`.
+
+- **CPP and QPP share one yearly maximum when an employee moves to or from Quebec.** Each plan
+  had its own, so an employee earning $78,000 who moved to Quebec in April paid $214 too much. What
+  was withheld for the other plan now counts, converted at the ratio of the two rates, as the CRA and
+  Revenu Québec require; CPP2 and QPP2 count the same way. Posted pay runs don't change: the next
+  ones withhold only what is left, and an employee who already paid too much gets it back on
+  their tax return.
+
+- **EI stops at the right maximum after a move to or from Quebec.** It stopped at the new
+  province's maximum premium, which is lower in Quebec, so an employee earning $78,000 who moved in
+  April paid $69 too little to Quebec and $69 too much from Quebec. The maximum now follows where
+  the year's first insurable earnings were paid, each at its own rate, as the CRA's formulas say. The
+  employer's share follows. Posted pay runs don't change: the next ones catch up or stop.
+
+- **The CRA XML no longer marks an employee exempt for a year they paid into the plan.** The
+  CPP/QPP, EI and PPIP exempt codes followed today's payroll setup, even when the exemption was
+  turned on partway through the year. Moving an employee to or from Quebec also keeps their
+  CPT30 date and QPIP exemption, which the year's slips still need.
+
+- **T4 box 26 and RL-1 box G count small pays from earlier releases.** A pay at or under the
+  period's CPP exemption was stored without pensionable earnings, so the slip left it out. Slips
+  now add it back. The posted pay runs don't change.
+
+- **Pay statements show year-to-date amounts as of their own pay date.** Printing an older
+  statement again counted the pay runs after it. Two runs on one pay date count in the order
+  they were made.
+
+- **QPP stops on January 1 after the year an employee turns 72.** It was deducted with no upper
+  age. If you paid a Quebec employee past that age, ask Revenu Québec to refund the employer's
+  share, and correct or refund the employee's before you issue the RL-1. Posted pay runs don't
+  change.
+
+- **Cash pay marked as not taxable is left out of T4 box 14 and RL-1 box A.** No tax was withheld
+  on it, but the slips still reported it as income.
+
+- **Donation receipts, donations, grants and memberships keep their amounts when edited.** The
+  forms filled amounts in as "CA$50.00", which they could not read back. Editing a draft
+  receipt set its advantage to zero, so it could be issued for too much; editing a member
+  removed their dues override; editing a membership level set its dues to zero; and donations,
+  receipts, grants and Recognize revenue refused to save until the amount was typed again.
+  Amounts are now filled in plainly, and one that can't be read is an error on its field.
+  **Check your records:** receipts already issued are not changed. Use the new Advantage has no
+  value filter, compare each with your own records, and reissue any that state too much. A lost
+  dues override or level amount can't be found again by LineLedger: look for members and levels
+  whose dues are not what you expect.
+
+- **A non-profit that registers as a charity later can use the T3010 and issue receipts.**
+  Settings → Tax & filing said it files the T3010, but the report and the receipts refused it,
+  because its organization type is set once and wasn't Charity.
+
+- **A deferred contribution can't be recognized twice.** A release dated before an earlier one,
+  or the same grant released on its own page and on the Statement of Operations page, could take
+  the deferred account below zero and count the revenue twice. Both now check the account on
+  that date and every later one. Entries already posted are not changed: a deferred account
+  with a balance below zero on the Statement of Financial Position is the sign of one.
+
+- **A replacement donation receipt prints the number of the receipt it replaces**, as the CRA
+  requires. So do replacement receipts issued before, when they are printed again.
+
+- **Donation receipts print where they were issued and the whole address.** The place of issue
+  and the second address line of the charity and the donor were missing.
+
+- **UK and other day-first statements import on the right dates.** A CSV whose first rows fell
+  on days 1 to 12 was read month first, and 15/03/2026 became 3 March 2027. A PDF could mix
+  both orders, and one that closes in January put its December rows in the wrong year.
+  Statements already imported keep their dates: where they are wrong, use **Undo import** and
+  import the file again.
+
+- **Bank files with accented names import.** A CSV or OFX file saved as Windows-1252, common
+  with Excel and banks in Quebec, stopped with a server error when a payee had an accent.
+  Files in UTF-16 are read too, and an Excel file that is damaged or isn't one says so instead
+  of showing an error page.
+
+- **DR and CR next to an amount are read as signs.** "45.00DR" without a space came in as a
+  deposit, and an overdrawn balance such as "50.00DR" gave a PDF's transactions wrong
+  amounts. The same goes for "OD", "Dr.", a minus sign after the amount, "-£45.00" and the
+  longer minus sign some banks print.
+
+- **Files with a Debit or Credit column get the right signs.** Some banks, such as Capital One
+  360, print every amount without a sign and say Debit or Credit in another column. That
+  column is now read, in English and French, and you can pick it in the mapping step.
+
+- **PDF statements that print the balance or the date once a day are read.** A row's amount
+  could be taken for its balance, and rows without their own date were left out. Rows are now
+  checked against the next printed balance, and the ones that don't add up to it are listed as
+  unreadable. A bank statement with no opening balance, no running balance and no signs gives
+  nothing to check against, so look those over.
+
+- **Files without headings keep their first transaction.** It was taken for the headings. The
+  mapping step now shows each column's number and first value.
+
+- **Opening and closing balance rows are no longer imported as transactions** when the file
+  gives them a date and an amount.
+
+- **More ways of writing a date are read,** such as 2026-Jan-15, Jan-15-26 and 15/Jan/2026.
+
+- **The review screen lists transactions in the file's order.**
+
+- **Credit card statements keep charges and payments apart.** The mapping step now takes its
+  suggestion from the balance owed, so a month with more refunds than purchases isn't
+  suggested the wrong way round, and the reconciliation opens with what is owed as a negative
+  balance, as the books carry it. PDF card statements, which have no such question, imported
+  every charge as a payment; their plain amounts are now charges, and those with CR or a minus
+  are payments. Check card statements you imported from a PDF: where the signs are wrong, use
+  **Undo import** and import the file again.
+
+- **Amounts with a decimal comma are read in every format.** An OFX file with "-45,00" came in
+  as 4,500.00, and a CSV in which every amount was over a thousand ("-1.250,00") as 12.50. PDFs
+  with decimal commas are read too.
+
+- **A newest-first bank file no longer comes in with its signs reversed.** When two
+  transactions in a row had the same amount, the running balance was taken as proof that
+  withdrawals were positive, and every line was turned round. The closing balance of such a
+  file is also the one after the last transaction of the day, not the first.
+
+- **Two identical transactions on one bank statement are both imported.** Two coffees of the
+  same amount on the same day look alike in a CSV, Excel or PDF statement, and the second
+  was marked "Already imported" and left out of the books. The app now counts them, so both
+  come in, and importing the file again, or one that overlaps it, still recognizes every one.
+  If an earlier import skipped one, import the same file again: the missing transaction
+  comes up to be added, and the rest are skipped. If you entered it by hand since, skip it.
+
+- **A transaction on two overlapping statements is recorded once, whichever is imported
+  first.** With both statements waiting for review, importing one and then the other posted
+  the shared transaction twice. Each line is now compared with the account's other statements
+  when the file is uploaded, again when it is imported, and when it is added from
+  **For Review**. One that another statement already brought in is skipped, and the app says
+  how many were. That includes a statement imported again in another format, such as OFX
+  after CSV, as long as both show the transaction on the same date.
+
+- **The app asks when it can't tell whether two statements show the same transaction.** Two
+  files of one kind, such as two CSVs, can have a transaction of the same date and amount
+  with a different description: the bank changed it, or it is a second purchase. The line
+  comes up as a **Possible match** with the entry the other statement has. Confirm it to skip
+  the line, or choose **Not a match**, now also on the import screen, to add it.
+
+- **An entry in the books is matched to one statement line.** A second charge of the same
+  amount could be matched to an entry an earlier statement already had, or two lines of one
+  statement could be offered the same entry, so the second charge was never recorded. Each
+  entry now goes to one line, the closest in date. A payment recorded after the import is
+  offered to the closest line too. If the entry was voided, changed to another amount or taken
+  while a statement waited, the line takes another entry of its date and amount, or the import
+  stops and asks about it when there is none.
+
+- **Editing an entry keeps it matched to its bank statement line.** Saving a journal entry,
+  payment, deposit or cheque again, even to correct its memo, cut it off from the statement
+  line it was matched to, and the next charge of the same amount could be matched to it and
+  never recorded. The match now stays, as long as the entry is for the same amount on the
+  same bank account. Matches lost before are found again by date and amount the next time a
+  statement is uploaded or **For Review** is opened.
+
+- **A statement left waiting no longer ticks what another reconciliation has cleared.** If
+  you reconciled the month by hand and imported its statement later, its transactions were
+  counted a second time, and completing that reconciliation took them from the first one. A
+  reconciliation now counts only its own lines. Reconciliations already completed are not
+  changed.
+
+- **Correcting a reconciliation's service charge or interest keeps it in the statement's
+  month.** The old entry was reversed on the day you made the correction, so the statement's
+  month showed both the old charge and the new one, and the month of the correction a credit.
+  The same happened on cancelling or undoing a reconciliation. The reversal now takes the
+  entry's own date. Reversals already posted stay where they are: look for "Edit
+  reconciliation", "Cancel reconciliation" or "Undo reconciliation" in the journal, dated in
+  another month than the entry they reverse.
+
+- **Suggested transfers pair the closest dates.** In **For Review**, a withdrawal from a few
+  days earlier could be paired with a deposit that another withdrawal of the same amount
+  matched to the day, so a bill could be recorded as a credit card payment.
+
+- **A statement can be imported after some of its lines were added in For Review.** The
+  import stopped with "This transaction has already been added to your books." and could not
+  be finished. Those lines are now ticked on the reconciliation with the rest.
+
+- **CSV imports read amounts the way the spreadsheet wrote them.** `1234,56` came in as
+  123,456.00 and `1.234,56` as 1.23. The migration wizard, the Opening balances workspace and
+  the item import now read decimal commas, spaces and points between thousands, brackets, a
+  minus sign on either side and `$`, `£` or `€`. When `1,234` could mean two things, the other
+  figures in the file settle it. Opening balances brought in from such a file before this
+  release are still in your books as they were read: compare them with the old system and
+  import or enter them again where they differ.
+
+- **An amount that can't be read is an error on its row, never zero.** An opening trial
+  balance with `(2,350.00)` or a typing error in a cell skipped that row without a word and
+  removed the balance the account already had. The same cell made a fixed asset's accumulated
+  depreciation, an item's price or a transaction in a QuickBooks history zero. Each is now
+  named in the preview and nothing is changed. A history import still brings in the other
+  transactions, and its Review step lists the ones it left out.
+
+- **The inventory import reads a quantity of `1,200` as 1,200, not 1.** Useful life, reorder
+  points and discount percentages are read the same careful way: "5 years" is an error, not
+  5 months.
+
+- **Dates in CSV imports follow the file and your country, and the preview writes them out.**
+  `05/03/2026` was read as May 3, also in the United Kingdom, and February 30 became March 2.
+  The order is now taken from the other dates in the file. If none settles it, dates with
+  slashes follow your country and dates with dashes or points are read day first, with a
+  warning in the preview. A date that doesn't exist is an error. This covers outstanding
+  cheques, deposits in transit, fixed assets, open invoices and bills, and QuickBooks
+  histories.
+
+- **Importing a QuickBooks history again no longer posts it twice.** Transactions were
+  recognized by the date as the file wrote it, so the same history saved again by Excel was
+  added a second time. They are now recognized by the date itself, including those an earlier
+  version imported, and the preview shows which will be skipped. If the books seem to hold
+  the history with other dates or amounts, the import stops and asks first. A history that
+  was imported with wrong dates or amounts stays as it is: abandon that migration, which
+  removes the imported history, before you import the corrected file.
+
+- **Choosing another history file replaces the first one.** It was added to it, so a
+  corrected file was imported together with the one it corrected. Choose all the files of a
+  history at once.
+
+- **Identical transactions in a QuickBooks history are all imported.** Without the Trans #
+  column, two transactions with the same type, number, date, accounts and amounts were taken
+  for one, such as two coffees on one day. Each now goes in, and files that overlap are
+  still matched one for one. Histories imported earlier may lack the second one: import the
+  same file again, and the preview says how many it adds.
+
+- **A QuickBooks item list is imported without the rows LineLedger has no item for.** Sales
+  tax items and groups and fixed assets are left out and named in the preview. So are items
+  with a percentage for their price, such as a surcharge, which came in with a price of
+  zero. Discounts still keep their percentage.
+
+- **Files saved by Excel work in every import.** Plain "CSV" (accented names) and
+  "CSV UTF-8" (the first column) were misread by the template imports of the wizard and by the
+  Opening balances imports, so "Café Montréal" was not found. Row numbers in messages now
+  also count blank rows, so they match the spreadsheet.
+
+- **An amount typed with a decimal comma is read as it was meant.** `50,00` in an amount field
+  was read as 5,000.00, because every comma was taken for a thousands separator. `50,00`,
+  `1234,56`, `1 234,56` and `1.234,56` are now read with their cents, also inside a
+  calculation in the field and when pasted into the calculator. `1,234` is still one thousand
+  two hundred thirty-four. A comma that separates neither thousands nor cents, such as
+  `1,234,56`, is refused instead of guessed at. Amounts already saved are not changed: if you
+  type amounts with a comma, check for ones a hundred times too large.
+
+- **Deleting an organization's logo no longer deletes one that another organization still
+  uses.** Copies restored before 1.5.0 share their original's logo file. Permanently
+  deleting such a copy, or removing or replacing its logo, took the original's logo away
+  too. A file another organization still uses is now kept, and goes with the last one.
+
+- **Permanently deleting an organization also deletes the backup it was restored from.** A
+  backup uploaded for a restore is normally deleted as soon as the restore finishes. If
+  that file was still on the server, the purge left it there, with the organization's whole
+  books in it. Uploads left by failed or abandoned restores are still deleted after 7 days
+  (`RESTORE_UPLOAD_RETENTION_DAYS`), and one that could not be deleted is now tried again
+  every day.
+
+- **A finished restore is no longer reported as failed when its upload can't be deleted.**
+  With backups on object storage, an error while deleting the upload marked the restore
+  Failed although the organization had been restored.
+
+- **Backups from older versions are corrected as they are restored.** An upgrade corrects
+  some values in the organizations you have, but a backup made before that upgrade brought
+  the old values back. Now a restore puts a BC or Yukon organization backed up before 1.2
+  on its own province's time rather than US Pacific time, gives it English as its language
+  if the backup has none, and marks card payment methods as cards in a backup from before
+  1.4, so the US 1099 Summary leaves those payments out. Organizations already restored
+  from such a backup keep what they have: check the time zone and language on the
+  organization's settings page, and the card setting on its payment methods.
+
+- **A restored older backup also gets the data corrections `app:upgrade` makes.** They only
+  ran on organizations already on the server. Without them, a foreign invoice voided before
+  1.4 left its foreign amount on the books, and the next Home Currency Adjustment posted a
+  gain or loss on it. An invoice whose customer was deleted before 1.5 did not open. The
+  corrections now run on the new organization right after the restore. If one fails, the
+  restore stands and the restore page and the command say so; the next `app:upgrade` makes
+  it. `app:upgrade` also corrects copies restored earlier.
+
+- **A purge is recorded even when the storage refuses to delete a file.** On object storage
+  a refused delete made `companies:purge-deleted` report a purge that had gone through as
+  failed, and nothing was written to the security log. Now the purge is recorded, with the
+  files left behind named in the output, the log and the security log.
+  `backups:prune-expired` goes on with the other files, tries a refused one again the next
+  day, and exits with an error so the scheduler alerts you.
+
+- **Restored stock movements point at their own document's line.** They kept the line
+  number of the original organization's document. Nothing in the app reads it, so no
+  quantity, cost or report was wrong.
+
+- **An upgrade that is interrupted can be run again.** When `app:upgrade` was stopped half way
+  by a deploy timeout, a full disk or a restart, the next run failed at the first column that
+  was already there, and the Docker container, which runs it each time it starts, never
+  started again. From this release `app:upgrade` goes on from where it stopped. Two of its
+  data steps could also leave something out when they were stopped: a role made from a
+  member's old sections could be left with no permissions, and a customer or vendor brought
+  back as inactive could be missing from the audit trail. Each is now done completely or not
+  at all. If an earlier upgrade was cut short, look under **Settings → Users and roles** for
+  a role such as "Custom: Customers, Reports" with nothing ticked, and tick what it should
+  have.
+
+- **Error messages and confirmations are in French for people who work in French.** Some 430
+  messages were still in English: why a cheque, pay run, bank reconciliation, statement
+  import, tax return, grant or donation receipt was refused, why a record can't be voided or
+  edited, and problems found in an imported file or a backup. The confirmations on the cheque
+  pages, field errors such as "this field is required", login errors and the email about a
+  new sign-in are in French too. The REST API still answers in the server's default language.
+
+- **"Void" reads as a status in French.** Lists, filters and badges showed **Annuler**, the
+  name of the button. They now show **Annulée** or **Annulé**, to agree with the document.
+  A duplicate bank line reads **En double** rather than **Dupliquer**.
+
+- **Lists, pickers and dates follow the reader's language.** Report comparisons, the reports
+  in a management package, statuses, recurrence choices, account types, control accounts,
+  payment terms such as "Due on receipt", provinces, currencies, weekdays and month names
+  were in English on French pages. Accounts are shown by their French name on transfers,
+  deposits, expenses, bills and the other documents, as they already were in the chart of
+  accounts. Names you typed yourself are shown as you typed them.
+
+- **French pay statements use the French abbreviations.** CPP, EI, QPP, QPIP and SIN print
+  as RPC, AE, RRQ, RQAP and NAS, as the rest of the app already wrote them.
+
+- **Messages about someone else editing a record read correctly in French.** They now say
+  "cet enregistrement (facture)" rather than leaving out the article.
+
+- **Lapsed and Expired memberships read differently in French.** Both showed as a form of
+  "Expiré". The badges are now **Active**, **Échue**, **Expirée** and **Annulée**. A gift of
+  money on a donation or receipt reads **Don en argent** instead of **Caisse**.
+
+- **Why something stopped no longer depends on who set it off.** The note on opening balances
+  that could not be applied was saved in the language of the person who made the change. Notes
+  like this now show in each reader's language, or in the organization's document language when
+  they quote a name, a date or an amount. The same goes for paused recurring schedules, webhook
+  endpoints and report emails, and for bank statement, ledger and backup imports that failed.
+
 ### Security
+
+- **The all-accounts General Ledger adds up your organization's entries only.** On an
+  installation with more than one organization, the **Grand total** under the report and the
+  line count at the top of its Excel file also counted the entries of the others. They now
+  cover the entries the report lists. No names or entries of another organization were shown,
+  the rows and every other report were right, and nothing in the books changes. If you kept a
+  copy of that total, run the report again.
 
 - **Only a key's creator or an owner can add scopes to it.** A key acts with the
   permissions of the person who created it, so letting one do more, by adding scopes or
@@ -628,6 +1714,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each person, all of these prompts together, then a message that says how long to wait. The
   right password, or a confirmation from your identity provider, gives the tries back.
   Changing a password in the employee portal has the same limit of its own. No migration.
+
+- **The customer portal shows an invoice only once it has been issued.** The invoice page and its
+  PDF now answer "not found" for a draft.
+
+- **A restore takes only an organization's own settings from a backup.** The settings it
+  may bring back are now on a fixed list. Anything only the site administrator or the app
+  itself sets, now or in a later version, is left out.
+
+- **Livewire updated to 4.4.13.** Its release notes list security fixes and recommend
+  updating. People with a page open during the upgrade should refresh it.
 
 ## [1.5.8] - 2026-12-19
 

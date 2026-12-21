@@ -32,10 +32,14 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none). Each
-  backfill is idempotent, so a second run changes nothing. `--dry-run` runs the same
-  steps without writing anything; `--verify` ends with an `integrity:check` that reports
-  but never emails; `--company=<id-or-slug>` limits the backfills to one organization.
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none; 1.6.0
+  adds `contacts:recompute-balances`). Each backfill is idempotent, so a second run changes
+  nothing. `--dry-run` runs the same steps without writing anything; `--verify` ends with an
+  `integrity:check` that reports but never emails; `--company=<id-or-slug>` limits the
+  backfills to one organization.
+  **If an upgrade to 1.6.0 or later is interrupted** (a deploy timeout, a full disk, a
+  restart), fix what stopped it and run `php artisan app:upgrade` again: it goes on from
+  where it stopped.
   The Docker entrypoint runs it on every boot of the `app` container unless
   `MIGRATE_ON_BOOT=false`; the Forge deploy script calls it where `migrate --force`
   used to be. Run it by hand with `--verify` after every upgrade.
@@ -51,6 +55,84 @@ newest first.
   or roll back to 1.5.3 or earlier. If you moved by editing `docker-compose.yml`, set
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
+
+## 1.5.8 → 1.6.0 (not released yet)
+
+1.6.0 is still being worked on, on the `next` branch. This section lists what to know about
+the corrections already in it. The steps for each way of installing come with the release.
+
+Most of these corrections apply from the upgrade on. **No posted document and no filed return
+is changed by the upgrade.** What does change is below, with what to look at yourself.
+
+### What the upgrade does
+
+- **The migrations** add tables, columns and indexes. They change no posted entry. If the
+  upgrade is interrupted, run `php artisan app:upgrade` again.
+- **One new data step**, `contacts:recompute-balances`, corrects the customer and vendor
+  balances shown in lists. The ledger is not touched.
+- **The first night creates what stopped schedules missed.** Where one document that couldn't
+  be posted had held up an organization's recurring documents, the others are created on the
+  first run, with their original dates. Look at **Recurring** before that night if you don't
+  want them, and turn off the schedules you no longer need.
+
+### Reports that can show other figures for a past period
+
+The books are the same; these reports read them correctly now. Keep the copies you filed or
+sent.
+
+- **T2125:** CCA for property acquired since November 21, 2018, usually more than before; net
+  income no longer takes off book amortization as well as CCA; the schedule follows your
+  fiscal period.
+- **Income statement, cash basis:** discounts on whole invoices, credits and tax you can't
+  claim back. A voided payment now comes off at the date of the void.
+- **A/R and A/P Aging, Open Invoices and Open Bills** for a past date: what was owed that day,
+  by due date.
+- **Sales and purchases reports, Profit Insights and the cash-flow forecast:** foreign amounts
+  count in home currency, and sales are net of a discount on the whole invoice.
+- **Sales Tax report and open drafts:** a payment to an agency counts as a payment when it
+  includes interest or a penalty.
+- **T4 and RL-1** for a year you haven't finalized: one T4 for each province an employee
+  worked in. CPP, QPP and EI over two provinces catch up or stop on the next pay runs.
+- **Inventory Valuation** under weighted average: it used to show zero.
+- **On SQLite:** reports include the first and last day of the period.
+
+### Worth checking after the upgrade
+
+Run `php artisan integrity:check`. It has two new warnings, which don't fail the check or send
+an email: invoices and bills closed against credit that is gone, and a difference between the
+stock on hand and its inventory account. `--fix` opens those invoices and bills again, so look
+at them first.
+
+Then, if it applies to you:
+
+- **Discounts on a whole invoice:** invoices with one were charged tax on the full price. The
+  general ledger of Sales Discounts lists them.
+- **Provincial or US sales tax on vendor credits:** it was posted to the agency's account. The
+  general ledger of that account shows which ones.
+- **Nova Scotia HST:** the rate has been 14% since April 1, 2025. Settings → Lists → Tax codes
+  tells you if the only code you have for it is still at 15%.
+- **Invoices and bills made from an order with a discount or a second tax:** compare drafts
+  with their order before you post them, and orders billed in parts with what was billed.
+- **Donation receipts with an advantage:** the Status filter **Advantage has no value** finds
+  receipts that may state too much.
+- **Pay items whose tax boxes you changed:** look at each one before the next pay run.
+- **Monthly depreciation drafts:** take out the lines of assets you deleted.
+- **Amounts typed with a decimal comma,** such as `50,00`: they were read a hundred times too
+  large. So were opening balances and lists imported from such files.
+- **Bank statements:** two identical transactions on one statement, and PDF credit card
+  statements. Importing the same file again brings up a transaction that was skipped.
+- **Card payments from customers you bill in another currency:** compare the receipt with what
+  Stripe collected.
+
+### If you use the REST API
+
+- A field you leave out of an update of an invoice, sales receipt, credit memo, sales order or
+  bill is kept. **Send `null` to clear it.**
+- Quantity times price is rounded to the nearest cent; before, the fraction was dropped.
+- Changing the customer or vendor of a paid document, paying a document in another currency,
+  and naming a `currency_code` other than the contact's are a `422`.
+
+`docs/api-v1.md` → What's new in 1.6.0 has the rest.
 
 ## 1.5.7 → 1.5.8
 

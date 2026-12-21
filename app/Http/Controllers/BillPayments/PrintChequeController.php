@@ -14,7 +14,7 @@ class PrintChequeController extends Controller
     {
         abort_unless($payment->company_id === $company->id, 404);
         abort_unless((bool) $payment->paymentMethod?->is_cheque, 404);
-        abort_if(blank($payment->reference), 404, 'Cheque # is required to print a cheque.');
+        abort_if(blank($payment->reference), 404, __('Cheque # is required to print a cheque.'));
 
         $filename = 'cheque-'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $payment->reference).'.pdf';
 

@@ -4,6 +4,7 @@ use App\Enums\AccountSubtype;
 use App\Enums\AccountType;
 use App\Enums\TaxReturnPaymentDirection;
 use App\Enums\TaxReturnStatus;
+use App\Livewire\DocumentSave;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Company;
@@ -15,7 +16,6 @@ use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxReturnPaymentPoster;
 use App\Support\Money;
 use Flux\Flux;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -62,7 +62,7 @@ new #[Title('Record tax payment')] class extends NumberedDocumentForm {
     {
         $this->company = $company;
 
-        abort_if($tax_return->status !== TaxReturnStatus::Filed, 403, 'Payments can only be recorded against filed tax returns.');
+        abort_if($tax_return->status !== TaxReturnStatus::Filed, 403, __('Payments can only be recorded against filed tax returns.'));
 
         $this->taxReturn = $tax_return->load('taxAgency.payableAccount');
 
@@ -221,7 +221,7 @@ new #[Title('Record tax payment')] class extends NumberedDocumentForm {
         try {
             // Saved and posted together, or not at all: a payment that can't be
             // posted leaves nothing behind, and its number stays free.
-            $payment = DB::transaction(fn (): TaxReturnPayment => tap(
+            $payment = DocumentSave::whole($this, fn (): TaxReturnPayment => tap(
                 app(\App\Actions\Tax\SaveTaxReturnPayment::class)->handle($data),
                 fn (TaxReturnPayment $payment) => $poster->post($payment),
             ));

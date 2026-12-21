@@ -8,6 +8,7 @@ use App\Enums\DocumentLineType;
 use App\Enums\InvoiceStatus;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -98,15 +99,23 @@ class SalesOrderLine extends Model
     public function qtyInvoiced(): float
     {
         if ($this->relationLoaded('invoiceLines')) {
-            return (float) $this->invoiceLines
-                ->filter(fn (InvoiceLine $line): bool => $line->invoice !== null
-                    && $line->invoice->status !== InvoiceStatus::Void)
-                ->sum(fn (InvoiceLine $line): float => (float) $line->quantity);
+            return (float) $this->countedInvoiceLines()->sum(fn (InvoiceLine $line): float => (float) $line->quantity);
         }
 
         return (float) $this->invoiceLines()
             ->whereHas('invoice', fn ($query) => $query->where('status', '!=', InvoiceStatus::Void->value))
             ->sum('quantity');
+    }
+
+    /**
+     * The invoice lines that count toward this line: those of invoices not voided.
+     *
+     * @return Collection<int, InvoiceLine>
+     */
+    public function countedInvoiceLines(): Collection
+    {
+        return $this->invoiceLines->filter(fn (InvoiceLine $line): bool => $line->invoice !== null
+            && $line->invoice->status !== InvoiceStatus::Void)->values();
     }
 
     /**

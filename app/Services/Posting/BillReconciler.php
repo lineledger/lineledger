@@ -10,9 +10,15 @@ use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\JournalEntry;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
+use App\Support\Accounting\ContactCurrency;
+use App\Support\Accounting\ControlAccountBalances;
+use App\Support\Accounting\ControlAccountRoles;
+use App\Support\Accounting\HomeCurrency;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,31 +51,38 @@ class BillReconciler
      */
     public function reconcileBill(Bill $bill): int
     {
-        if ($bill->contact_id === null || ! $bill->status->isOpen() || $bill->bill_type !== BillType::Vendor) {
-            return 0;
-        }
-
-        $company = $bill->company;
-        $asOf = $company->currentDateTime();
-
-        $available = $this->availableToReconcile($company, (int) $bill->contact_id, $asOf);
-        $amount = min($bill->balanceCents(), $available);
+        $amount = $this->closableCents($bill);
 
         if ($amount <= 0) {
             return 0;
         }
 
         $this->applyReconciliation($bill, $amount);
-        $bill->contact?->recomputeApBalance();
 
         return $amount;
+    }
+
+    /**
+     * How much of this bill's balance the ledger has already settled for its vendor.
+     * Nothing for one in another currency than theirs: the credit they hold isn't
+     * in its currency.
+     */
+    public function closableCents(Bill $bill): int
+    {
+        $company = $bill->company;
+
+        if ($bill->contact_id === null || ! $bill->status->isOpen() || ! ContactCurrency::documents(Bill::query()->whereKey($bill->id), $company)->exists() || $bill->bill_type !== BillType::Vendor) {
+            return 0;
+        }
+
+        return min($bill->balanceCents(), $this->availableToReconcile($company, (int) $bill->contact_id, $company->currentDateTime()));
     }
 
     /**
      * Reconcile every vendor's ledger-settled balance across their open bills, oldest
      * first. One-pass cleanup for a migrated book.
      *
-     * @return array{bills: int, cents: int}
+     * @return array{bills: int, cents: int} cents: the total closed, in home currency
      */
     public function reconcileCompany(Company $company): array
     {
@@ -80,7 +93,7 @@ class BillReconciler
             return ['bills' => 0, 'cents' => 0];
         }
 
-        $openByContact = Bill::query()
+        $openByContact = ContactCurrency::documents(Bill::query(), $company)
             ->vendor()
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
             ->whereNotNull('contact_id')
@@ -98,8 +111,6 @@ class BillReconciler
             $gl = $this->glApForContact($company, $apAccountIds, (int) $contactId, $asOf, $foreign);
             $available = max(0, $openDoc - $gl);
 
-            $reconciledHere = false;
-
             foreach ($bills as $bill) {
                 if ($available <= 0) {
                     break;
@@ -114,13 +125,8 @@ class BillReconciler
                 $this->applyReconciliation($bill, $amount);
 
                 $available -= $amount;
-                $totalCents += $amount;
+                $totalCents += HomeCurrency::of($company, $bill, $amount);
                 $billCount++;
-                $reconciledHere = true;
-            }
-
-            if ($reconciledHere) {
-                $bills->first()->contact?->recomputeApBalance();
             }
         }
 
@@ -139,7 +145,7 @@ class BillReconciler
             return 0;
         }
 
-        $openDoc = (int) Bill::query()
+        $openDoc = (int) ContactCurrency::documents(Bill::query(), $company)
             ->vendor()
             ->where('contact_id', $contactId)
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
@@ -152,65 +158,104 @@ class BillReconciler
     }
 
     /**
-     * Release reconciled balance the ledger no longer supports — e.g. after the vendor
-     * credit (or write-off JE) that settled a bill is voided, raising the vendor's GL AP
-     * back above their open-document balance. Re-opens bills so their net balance never
-     * sits below GL AP. Returns the cents released. Mirror of
-     * {@see InvoiceReconciler::releaseExcessReconciliation}.
+     * Vendors whose bills are closed for more than the credit the ledger
+     * holds for them, and by how much: the vendor credit, payment or entry behind a
+     * close has since been made smaller or taken away.
+     *
+     * The credit a vendor holds is what the bills show owing, less the ledger's
+     * balance without the charges no bill stands for
+     * ({@see ControlAccountBalances::withoutCharges()}). A new charge uses up no
+     * credit, so it never counts against a close. Where a line can't be told apart
+     * from a charge, the bill stays closed.
+     *
+     * Every posted entry counts here, dated ahead or not, as every posted bill does:
+     * a payment dated next month has paid its bill already.
+     *
+     * @param  list<int>|null  $contactIds  null for every vendor
+     * @return array<int, int> contact id => cents, in the vendor's currency, lowest id first
      */
-    public function releaseExcessReconciliation(Company $company, int $contactId): int
+    public function excessReconciliation(Company $company, ?array $contactIds = null): array
     {
-        $apAccountIds = $this->apAccountIds($company);
+        // What a bill is closed for beyond its own balance (it was edited down
+        // afterwards) takes no credit, so it isn't counted.
+        $open = 'total_cents - amount_paid_cents';
 
-        if ($apAccountIds === []) {
-            return 0;
-        }
-
-        $asOf = $company->currentDateTime();
-        $foreign = $this->contactIsForeign($company, $contactId);
-        $gl = $this->glApForContact($company, $apAccountIds, $contactId, $asOf, $foreign);
-
-        $bills = Bill::query()
+        $closed = ContactCurrency::documents(Bill::query(), $company)
             ->vendor()
-            ->where('contact_id', $contactId)
+            ->where('company_id', $company->id)
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value, BillStatus::Paid->value])
-            ->orderByDesc('bill_date')
-            ->orderByDesc('id')
+            ->whereNotNull('contact_id')
+            ->when($contactIds !== null, fn ($query) => $query->whereIntegerInRaw('contact_id', $contactIds ?? []))
+            ->groupBy('contact_id')
+            ->havingRaw('SUM(reconciled_cents) > 0')
+            ->orderBy('contact_id')
+            // What the bills show owing before any close, and how much of it is closed.
+            ->selectRaw("contact_id, SUM({$open}) as owing_cents, SUM(CASE WHEN reconciled_cents > {$open} THEN {$open} ELSE reconciled_cents END) as closed_cents")
+            ->toBase()
             ->get();
 
-        $grossOpen = (int) $bills->sum(fn (Bill $b) => (int) $b->total_cents - (int) $b->amount_paid_cents);
-        $currentReconciled = (int) $bills->sum(fn (Bill $b) => (int) $b->reconciled_cents);
+        if ($closed->isEmpty()) {
+            return [];
+        }
 
-        $allowed = max(0, $grossOpen - $gl);
-        $excess = $currentReconciled - $allowed;
+        $ledger = ControlAccountBalances::withoutCharges($company, $closed->pluck('contact_id')->map(fn ($id): int => (int) $id)->values()->all());
+        $excess = [];
+
+        foreach ($closed as $row) {
+            $contactId = (int) $row->contact_id;
+            $unit = $this->contactIsForeign($company, $contactId) ? 'foreign' : 'home';
+            $credit = max(0, (int) $row->owing_cents - ($ledger[$contactId][ControlAccountRoles::VENDOR][$unit] ?? 0));
+
+            if ((int) $row->closed_cents > $credit) {
+                $excess[$contactId] = (int) $row->closed_cents - $credit;
+            }
+        }
+
+        return $excess;
+    }
+
+    /**
+     * Re-open bills closed for more than the credit the ledger holds, by exactly
+     * that much. Returns the cents released. The mirror of {@see reconcileBill}: that
+     * closes a balance the ledger has settled, this opens one whose credit has
+     * gone. {@see ContactBalances} calls it after an entry took credit away.
+     *
+     * The order is fixed: a bill that was itself what changed (moved to this vendor
+     * without its credit, or edited up again), then the newest first, by date and
+     * then id. {@see reconcileCompany} closes the oldest first, so the newest is the
+     * one the credit stopped reaching.
+     *
+     * @param  JournalEntry|null  $cause  the entry that took the credit away, for the audit trail
+     */
+    public function releaseExcessReconciliation(Company $company, int $contactId, ?JournalEntry $cause = null): int
+    {
+        $excess = $this->excessReconciliation($company, [$contactId])[$contactId] ?? 0;
 
         if ($excess <= 0) {
             return 0;
         }
 
+        $bills = ContactCurrency::documents(Bill::query(), $company)
+            ->vendor()
+            ->where('company_id', $company->id)
+            ->where('contact_id', $contactId)
+            ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value, BillStatus::Paid->value])
+            ->where('reconciled_cents', '>', 0)
+            ->orderByDesc('bill_date')
+            ->orderByDesc('id')
+            ->get()
+            ->sortByDesc(fn (Bill $bill): bool => $cause !== null && (int) $bill->journal_entry_id === (int) $cause->id);
+
         $released = 0;
 
         foreach ($bills as $bill) {
-            if ($excess <= 0) {
-                break;
+            $closed = min((int) $bill->reconciled_cents, (int) $bill->total_cents - (int) $bill->amount_paid_cents);
+            $release = min($closed, $excess - $released);
+
+            if ($release > 0) {
+                $this->applyReconciliation($bill, $closed - $release - (int) $bill->reconciled_cents, $cause);
+                $released += $release;
             }
-
-            $reconciled = (int) $bill->reconciled_cents;
-
-            if ($reconciled <= 0) {
-                continue;
-            }
-
-            $release = min($reconciled, $excess);
-
-            $this->applyReconciliation($bill, -$release);
-
-            $excess -= $release;
-            $released += $release;
-        }
-
-        if ($released > 0) {
-            Contact::find($contactId)?->recomputeApBalance();
         }
 
         return $released;
@@ -218,9 +263,9 @@ class BillReconciler
 
     /**
      * Apply a reconciliation delta (positive closes the phantom, negative releases an
-     * over-reconciliation) and re-derive the bill status from what is settled.
+     * over-reconciliation, because of $cause) and re-derive the bill status from what is settled.
      */
-    private function applyReconciliation(Bill $bill, int $amount): void
+    private function applyReconciliation(Bill $bill, int $amount, ?JournalEntry $cause = null): void
     {
         AuditMute::silence(function () use ($bill, $amount): void {
             $bill->reconciled_cents = max(0, (int) $bill->reconciled_cents + $amount);
@@ -248,6 +293,7 @@ class BillReconciler
                 'released' => $amount < 0,
                 'new_status' => $bill->status->value,
             ],
+            $cause,
         );
     }
 
@@ -269,14 +315,25 @@ class BillReconciler
         // a reversing entry (which stays posted) and flags the original voided_at, so the
         // original + reversal net to zero. Excluding the voided original here while its
         // reversal remains would skew GL AP by the voided amount.
-        return (int) DB::table('journal_lines as jl')
+        $balance = (int) DB::table('journal_lines as jl')
             ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
             ->where('je.company_id', $company->id)
             ->where('je.is_posted', true)
             ->whereIn('jl.account_id', $apAccountIds)
             ->where('jl.contact_id', $contactId)
             ->where('je.entry_date', '<=', $asOf)
+            ->tap(fn (Builder $lines) => ContactCurrency::controlLines($lines, $company, 'jl'))
             ->sum(DB::raw($expression));
+
+        // A payment, or a close, an earlier version made across currencies: counted
+        // where the documents count it, so no other document looks settled by it.
+        $balance += ContactCurrency::settledAcross($company, ControlAccountRoles::VENDOR, [$contactId], $asOf, closes: true)[$contactId]['cents'] ?? 0;
+
+        // A bill dated ahead is among the documents, so it is counted here too.
+        // Closing it would take credit this vendor doesn't hold.
+        $ahead = ControlAccountBalances::withoutCharges($company, [$contactId]);
+
+        return max($balance, $ahead[$contactId][ControlAccountRoles::VENDOR][$foreign ? 'foreign' : 'home'] ?? 0);
     }
 
     /**

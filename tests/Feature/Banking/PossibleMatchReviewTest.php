@@ -170,8 +170,12 @@ it('will not let two statement lines take the same entry', function () {
     $first = possibleMatchLine();
     $second = possibleMatchLine(date: '2026-03-10');
 
-    expect($second->matched_journal_line_id)->toBe($first->matched_journal_line_id);
+    // An entry is suggested to one line at a time.
+    expect($first->isPossibleMatch())->toBeTrue()
+        ->and($second->match_status)->toBe(StatementLineMatchStatus::Unmatched);
 
+    // Suggested to both by an earlier version, it goes to the one confirmed first.
+    $second->forceFill(['match_status' => StatementLineMatchStatus::Suggested->value, 'matched_journal_line_id' => $first->matched_journal_line_id])->save();
     app(ResolvePossibleMatch::class)->confirm($first);
 
     expect(fn () => app(ResolvePossibleMatch::class)->confirm($second))->toThrow(PostingValidationException::class);

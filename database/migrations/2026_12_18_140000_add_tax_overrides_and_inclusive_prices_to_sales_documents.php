@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -23,14 +23,14 @@ return new class extends Migration
     public function up(): void
     {
         foreach (['invoice_lines', 'sales_receipt_lines', 'credit_memo_lines'] as $lineTable) {
-            Schema::table($lineTable, function (Blueprint $table) {
+            RestartableSchema::table($lineTable, function (Blueprint $table) {
                 $table->bigInteger('tax_override_cents')->nullable()->after('line_tax_cents');
                 $table->bigInteger('secondary_tax_override_cents')->nullable()->after('secondary_tax_cents');
             });
         }
 
         foreach (['invoices', 'sales_receipts', 'credit_memos'] as $documentTable) {
-            Schema::table($documentTable, function (Blueprint $table) {
+            RestartableSchema::table($documentTable, function (Blueprint $table) {
                 $table->boolean('prices_include_tax')->default(false)->after('total_cents');
             });
         }
@@ -39,13 +39,13 @@ return new class extends Migration
     public function down(): void
     {
         foreach (['invoice_lines', 'sales_receipt_lines', 'credit_memo_lines'] as $lineTable) {
-            Schema::table($lineTable, function (Blueprint $table) {
+            RestartableSchema::table($lineTable, function (Blueprint $table) {
                 $table->dropColumn(['tax_override_cents', 'secondary_tax_override_cents']);
             });
         }
 
         foreach (['invoices', 'sales_receipts', 'credit_memos'] as $documentTable) {
-            Schema::table($documentTable, function (Blueprint $table) {
+            RestartableSchema::table($documentTable, function (Blueprint $table) {
                 $table->dropColumn('prices_include_tax');
             });
         }

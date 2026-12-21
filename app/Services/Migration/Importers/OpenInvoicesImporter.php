@@ -2,16 +2,18 @@
 
 namespace App\Services\Migration\Importers;
 
+use App\Enums\Country;
 use App\Enums\InvoiceStatus;
 use App\Models\Account;
 use App\Models\Contact;
 use App\Models\Invoice;
 use App\Services\Accounting\OpeningBalanceAccountResolver;
+use App\Services\Migration\Csv\CsvDates;
 use App\Services\Migration\Csv\CsvParser;
 use App\Services\Migration\ImportContext;
 use App\Services\Migration\ImportResult;
+use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\InvoicePoster;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -66,7 +68,7 @@ class OpenInvoicesImporter implements Importer
     protected function run(string $csvPath, ImportContext $ctx, bool $dryRun): ImportResult
     {
         try {
-            $rows = $this->normalizedRows($csvPath);
+            [$rows, $dates] = $this->normalizedRows($csvPath, $ctx->company->jurisdiction);
         } catch (Throwable $e) {
             return new ImportResult(isDryRun: $dryRun, previewRows: [], errors: [['row' => 0, 'message' => $e->getMessage()]]);
         }
@@ -76,6 +78,7 @@ class OpenInvoicesImporter implements Importer
         $createdIds = [];
         $created = 0;
         $totalCents = 0;
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['balance_remaining']));
 
         $obe = $this->openingBalanceEquityAccount($ctx->company->id);
 
@@ -83,7 +86,7 @@ class OpenInvoicesImporter implements Importer
             return new ImportResult(
                 isDryRun: $dryRun,
                 previewRows: [],
-                errors: [['row' => 0, 'message' => "Missing 'Opening Balance Equity' account — chart of accounts must include an Equity account named 'Opening Balance Equity'."]],
+                errors: [['row' => 0, 'message' => __('Missing \'Opening Balance Equity\' account — chart of accounts must include an Equity account named \'Opening Balance Equity\'.')]],
             );
         }
 
@@ -93,21 +96,34 @@ class OpenInvoicesImporter implements Importer
             ->get(['id', 'display_name'])
             ->keyBy('display_name');
 
-        $runner = function () use ($rows, $ctx, $obe, $contactByName, &$errors, &$preview, &$createdIds, &$created, &$totalCents, $dryRun): void {
+        $runner = function () use ($rows, $dates, $mark, $ctx, $obe, $contactByName, &$errors, &$preview, &$createdIds, &$created, &$totalCents, $dryRun): void {
             foreach ($rows as $i => $row) {
                 $rowNum = $i + 2;
                 $name = $row['customer_display_name'];
                 $invoiceNo = $row['invoice_no'];
-                $balanceCents = CsvParser::parseCents($row['balance_remaining']);
+                $balanceCents = CsvParser::parseCents($row['balance_remaining'], $mark);
 
                 if (! $name || ! $invoiceNo || $balanceCents === null) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'customer_display_name, invoice_no and balance_remaining are required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => CsvParser::unreadable($row, ['balance_remaining' => $balanceCents]) ?? __('customer_display_name, invoice_no and balance_remaining are required.')];
 
                     continue;
                 }
 
                 if ($balanceCents <= 0) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'balance_remaining must be greater than zero.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('balance_remaining must be greater than zero.')];
+
+                    continue;
+                }
+
+                $invoiceDate = $ctx->useOriginalDates && $row['invoice_date']
+                    ? $dates->read($row['invoice_date'])
+                    : $ctx->conversionDate;
+
+                $dueDate = $row['due_date'] ? $dates->read($row['due_date']) : $invoiceDate;
+
+                if ($invoiceDate === null || $dueDate === null) {
+                    $column = $invoiceDate === null ? 'invoice_date' : 'due_date';
+                    $errors[] = ['row' => $rowNum, 'message' => CsvDates::error($column, $row[$column])];
 
                     continue;
                 }
@@ -118,7 +134,7 @@ class OpenInvoicesImporter implements Importer
                     // Native template: require the customer to exist (catches typos).
                     // QuickBooks report: the customer name is authoritative — create it.
                     if (! $this->autoCreateMissingCustomers) {
-                        $errors[] = ['row' => $rowNum, 'message' => "Customer '{$name}' not found. Import customers before open invoices."];
+                        $errors[] = ['row' => $rowNum, 'message' => __('Customer \':name\' not found. Import customers before open invoices.', ['name' => $name])];
 
                         continue;
                     }
@@ -134,19 +150,12 @@ class OpenInvoicesImporter implements Importer
                     }
                 }
 
-                $invoiceDate = $ctx->useOriginalDates && $row['invoice_date']
-                    ? CarbonImmutable::parse($row['invoice_date'])
-                    : $ctx->conversionDate;
-
-                $dueDate = $row['due_date']
-                    ? CarbonImmutable::parse($row['due_date'])
-                    : $invoiceDate;
-
                 $preview[] = [
                     'row' => $rowNum,
                     'customer' => $name,
                     'invoice_no' => $invoiceNo,
-                    'invoice_date' => $invoiceDate->toDateString(),
+                    'invoice_date' => CsvDates::label($invoiceDate),
+                    'due_date' => CsvDates::label($dueDate),
                     'balance' => CsvParser::centsLabel($balanceCents),
                 ];
 
@@ -195,7 +204,7 @@ class OpenInvoicesImporter implements Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 
@@ -209,6 +218,7 @@ class OpenInvoicesImporter implements Importer
                 'rows' => count($rows),
                 'total_ar_cents' => $totalCents,
             ],
+            warnings: $dates->warnings(),
         );
     }
 
@@ -218,26 +228,24 @@ class OpenInvoicesImporter implements Importer
      * an Open Balance; we net each customer's credits against their invoices (oldest
      * first) so a customer whose invoices and payments cancel out imports nothing.
      *
-     * @return list<array<string, ?string>>
+     * @return array{0: array<int, array<string, ?string>>, 1: CsvDates} The rows, keyed by {@see CsvParser::parse()}, and what reads their dates.
      */
-    protected function normalizedRows(string $csvPath): array
+    protected function normalizedRows(string $csvPath, Country $country): array
     {
         if ($this->isQuickBooksFormat($csvPath)) {
             $this->autoCreateMissingCustomers = true;
 
-            return $this->parseQuickBooks($csvPath);
+            return $this->parseQuickBooks($csvPath, $country);
         }
 
-        return $this->parser->parse($csvPath, ['customer_display_name', 'invoice_no', 'balance_remaining'], $this->templateHeaders());
+        $rows = $this->parser->parse($csvPath, ['customer_display_name', 'invoice_no', 'balance_remaining'], $this->templateHeaders());
+
+        return [$rows, CsvDates::inRows($country, $rows, ['invoice_date', 'due_date'])];
     }
 
     protected function isQuickBooksFormat(string $csvPath): bool
     {
-        $handle = @fopen($csvPath, 'r');
-
-        if ($handle === false) {
-            return false;
-        }
+        $handle = CsvParser::open($csvPath);
 
         try {
             $n = 0;
@@ -259,19 +267,17 @@ class OpenInvoicesImporter implements Importer
     }
 
     /**
-     * @return list<array<string, ?string>>
+     * @return array{0: array<int, array<string, ?string>>, 1: CsvDates}
      */
-    protected function parseQuickBooks(string $csvPath): array
+    protected function parseQuickBooks(string $csvPath, Country $country): array
     {
-        $handle = @fopen($csvPath, 'r');
-
-        if ($handle === false) {
-            throw new \RuntimeException("Cannot open CSV file at: {$csvPath}");
-        }
+        $handle = CsvParser::open($csvPath);
 
         try {
             $cols = null;
+            $line = 0;
             while (($row = fgetcsv($handle, escape: '')) !== false) {
+                $line++;
                 if ($row === [null] || $row === false) {
                     continue;
                 }
@@ -283,7 +289,7 @@ class OpenInvoicesImporter implements Importer
             }
 
             if ($cols === null) {
-                throw new \RuntimeException('Could not find a header row. Use the template (customer_display_name, invoice_no, balance_remaining) or a QuickBooks "Open Invoices" report.');
+                throw new \RuntimeException(__('Could not find a header row. Use the template (customer_display_name, invoice_no, balance_remaining) or a QuickBooks "Open Invoices" report.'));
             }
 
             // Group rows under their customer section header (the leftmost column).
@@ -291,6 +297,7 @@ class OpenInvoicesImporter implements Importer
             $current = null;
 
             while (($cells = fgetcsv($handle, escape: '')) !== false) {
+                $line++;
                 if ($cells === [null] || $cells === false) {
                     continue;
                 }
@@ -307,13 +314,14 @@ class OpenInvoicesImporter implements Importer
                     continue;
                 }
 
-                $open = CsvParser::parseCents($this->col($cells, $cols, 'open balance'));
+                $open = $this->col($cells, $cols, 'open balance');
 
-                if ($open === null || $open === 0) {
+                if ($open === null) {
                     continue;
                 }
 
                 $groups[$current][] = [
+                    'line' => $line,
                     'num' => $this->col($cells, $cols, 'num'),
                     'date' => $this->col($cells, $cols, 'date'),
                     'due' => $this->col($cells, $cols, 'due date'),
@@ -321,7 +329,10 @@ class OpenInvoicesImporter implements Importer
                 ];
             }
 
-            return $this->netOpenItems($groups);
+            $items = array_merge(...array_values($groups));
+            $dates = new CsvDates($country, [...array_column($items, 'date'), ...array_column($items, 'due')]);
+
+            return [$this->netOpenItems($groups, $dates, CsvParser::decimalMark(array_column($items, 'open'))), $dates];
         } finally {
             fclose($handle);
         }
@@ -329,20 +340,35 @@ class OpenInvoicesImporter implements Importer
 
     /**
      * Net each customer's credits (negative balances) against their open items
-     * (positive balances), oldest first, and emit the remaining open invoices.
+     * (positive balances), oldest first, and emit the remaining open invoices. A
+     * balance that can't be read is emitted as it stands, to be reported on its row.
      *
-     * @param  array<string, list<array{num: ?string, date: ?string, due: ?string, open: int}>>  $groups
-     * @return list<array<string, ?string>>
+     * @param  array<string, list<array{line: int, num: ?string, date: ?string, due: ?string, open: string}>>  $groups
+     * @return array<int, array<string, ?string>>
      */
-    protected function netOpenItems(array $groups): array
+    protected function netOpenItems(array $groups, CsvDates $dates, string $mark): array
     {
         $rows = [];
 
-        foreach ($groups as $customer => $items) {
+        foreach ($groups as $customer => $lines) {
+            $items = [];
+
+            foreach ($lines as $item) {
+                $open = CsvParser::parseCents($item['open'], $mark);
+
+                if ($open === null) {
+                    $rows[$item['line'] - 2] = $this->openInvoiceRow((string) $customer, $item['num'], $item, $item['open']);
+
+                    continue;
+                }
+
+                $items[] = ['open' => $open] + $item;
+            }
+
             $positives = array_values(array_filter($items, fn ($i) => $i['open'] > 0));
             $credit = array_sum(array_map(fn ($i) => -$i['open'], array_filter($items, fn ($i) => $i['open'] < 0)));
 
-            usort($positives, fn ($a, $b) => ($this->sortableDate($a['date'])) <=> ($this->sortableDate($b['date'])));
+            usort($positives, fn ($a, $b) => $dates->read($a['date'])?->toDateString() <=> $dates->read($b['date'])?->toDateString());
 
             foreach ($positives as $idx => $item) {
                 $applied = min($credit, $item['open']);
@@ -353,31 +379,50 @@ class OpenInvoicesImporter implements Importer
                     continue;
                 }
 
-                $rows[] = [
-                    'customer_display_name' => $customer,
-                    'invoice_no' => ($item['num'] ?? '') !== '' ? $item['num'] : 'OB-'.$customer.'-'.($idx + 1),
-                    'invoice_date' => $item['date'],
-                    'due_date' => $item['due'],
-                    'balance_remaining' => number_format($remaining / 100, 2, '.', ''),
-                    'memo' => null,
-                ];
+                $rows[$item['line'] - 2] = $this->openInvoiceRow(
+                    (string) $customer,
+                    ($item['num'] ?? '') !== '' ? $item['num'] : $this->openItemNumber((string) $customer, $idx + 1),
+                    $item,
+                    number_format($remaining / 100, 2, '.', ''),
+                );
             }
         }
 
         return $rows;
     }
 
-    protected function sortableDate(?string $value): string
+    /**
+     * The number for an open item the report lists without one: OB-, the
+     * customer and a count. A long name is cut to fit the column, with a short
+     * hash of it so that two names starting alike don't get the same number.
+     */
+    protected function openItemNumber(string $customer, int $count): string
     {
-        if ($value === null || trim($value) === '') {
-            return '';
+        $number = 'OB-'.$customer.'-'.$count;
+
+        if (mb_strlen($number) <= DocumentNumberGenerator::MAX_LENGTH) {
+            return $number;
         }
 
-        try {
-            return CarbonImmutable::parse(trim($value))->format('Y-m-d');
-        } catch (Throwable) {
-            return $value;
-        }
+        $end = '-'.substr(md5($customer), 0, 6).'-'.$count;
+
+        return 'OB-'.mb_substr($customer, 0, DocumentNumberGenerator::MAX_LENGTH - strlen('OB-'.$end)).$end;
+    }
+
+    /**
+     * @param  array{date: ?string, due: ?string, ...}  $item
+     * @return array<string, ?string>
+     */
+    protected function openInvoiceRow(string $customer, ?string $invoiceNo, array $item, string $balance): array
+    {
+        return [
+            'customer_display_name' => $customer,
+            'invoice_no' => $invoiceNo,
+            'invoice_date' => $item['date'],
+            'due_date' => $item['due'],
+            'balance_remaining' => $balance,
+            'memo' => null,
+        ];
     }
 
     /**
@@ -388,7 +433,7 @@ class OpenInvoicesImporter implements Importer
     {
         $map = [];
         foreach ($row as $i => $cell) {
-            $header = strtolower(trim($this->toUtf8((string) ($cell ?? ''))));
+            $header = strtolower(trim(CsvParser::toUtf8((string) ($cell ?? ''))));
             if ($header !== '' && ! isset($map[$header])) {
                 $map[$header] = $i;
             }
@@ -411,23 +456,7 @@ class OpenInvoicesImporter implements Importer
      */
     protected function valueAt(array $cells, int $index): ?string
     {
-        $value = $cells[$index] ?? null;
-        $value = $value === null ? '' : trim($this->toUtf8((string) $value));
-
-        return $value === '' ? null : $value;
-    }
-
-    protected function toUtf8(string $value): string
-    {
-        if (! mb_check_encoding($value, 'UTF-8')) {
-            $value = mb_convert_encoding($value, 'UTF-8', 'Windows-1252');
-        }
-
-        if (str_starts_with($value, "\u{FEFF}")) {
-            $value = substr($value, 3);
-        }
-
-        return mb_scrub($value, 'UTF-8');
+        return CsvParser::cell($cells[$index] ?? null);
     }
 
     protected function openingBalanceEquityAccount(int $companyId): ?Account

@@ -3,14 +3,18 @@
 namespace App\Services\Banking\Import\Parsers;
 
 use App\Enums\BankStatementFormat;
+use App\Enums\StatementRowProblem;
 use App\Services\Banking\Import\Contracts\StatementParser;
 use App\Services\Banking\Import\DTO\ParsedStatement;
 use App\Services\Banking\Import\DTO\ParsedTransaction;
 use App\Services\Banking\Import\DTO\ParseOptions;
 use App\Services\Banking\Import\DTO\StatementProbe;
+use App\Services\Banking\Import\DTO\UnreadRow;
 use App\Services\Banking\Import\Support\AmountParser;
+use App\Services\Banking\Import\Support\NumberFormatGuesser;
+use App\Services\Banking\Import\Support\StatementDateParser;
+use App\Services\Banking\Import\Support\TextEncoding;
 use Carbon\CarbonImmutable;
-use Throwable;
 
 /**
  * Parses the OFX family (OFX, QFX, QBO) with no external dependency. These formats
@@ -29,9 +33,9 @@ final class OfxStatementParser implements StatementParser
         return $format->isOfxFamily();
     }
 
-    public function sniff(string $absolutePath, BankStatementFormat $format): StatementProbe
+    public function sniff(string $absolutePath, BankStatementFormat $format, ParseOptions $options = new ParseOptions): StatementProbe
     {
-        $statement = $this->parse($absolutePath, $format, new ParseOptions);
+        $statement = $this->parse($absolutePath, $format, $options);
 
         return new StatementProbe(
             format: $format,
@@ -44,7 +48,7 @@ final class OfxStatementParser implements StatementParser
 
     public function parse(string $absolutePath, BankStatementFormat $format, ParseOptions $options): ParsedStatement
     {
-        $content = (string) file_get_contents($absolutePath);
+        $content = TextEncoding::toUtf8((string) file_get_contents($absolutePath));
 
         // Isolate the transaction list so statement-level fields (e.g. LEDGERBAL)
         // can't bleed into the last transaction when SGML omits closing tags.
@@ -53,14 +57,34 @@ final class OfxStatementParser implements StatementParser
         $chunks = preg_split('/<STMTTRN>/i', $listRegion) ?: [];
         array_shift($chunks); // drop the preamble before the first transaction
 
-        $transactions = [];
-        foreach ($chunks as $chunk) {
-            $chunk = $this->untilTransactionEnd($chunk);
+        $chunks = array_map($this->untilTransactionEnd(...), $chunks);
+        $ledger = $this->between($content, 'LEDGERBAL');
+        $balance = $ledger !== null ? $this->field($ledger, 'BALAMT') : null;
 
-            $amount = AmountParser::toCents($this->field($chunk, 'TRNAMT'));
-            $date = $this->date($this->field($chunk, 'DTPOSTED'));
+        // Some banks write decimal commas ("-45,00"). An amount that doesn't show
+        // which mark is which ("1,250") follows the rest of the file.
+        $decimalSeparator = NumberFormatGuesser::guess([
+            ...array_map(fn (string $chunk): string => (string) $this->field($chunk, 'TRNAMT'), $chunks),
+            (string) $balance,
+        ])['decimalSeparator'];
+
+        $transactions = [];
+        $unread = [];
+        foreach ($chunks as $i => $chunk) {
+            $amountText = $this->field($chunk, 'TRNAMT');
+            $dateText = $this->field($chunk, 'DTPOSTED');
+            $amount = $this->cents($amountText, $decimalSeparator);
+            $date = $this->date($dateText);
 
             if ($amount === null || $date === null) {
+                $unread[] = new UnreadRow(
+                    problem: $date === null ? StatementRowProblem::Date : StatementRowProblem::Amount,
+                    row: $i + 1,
+                    date: (string) $dateText,
+                    description: $this->description($chunk),
+                    amount: (string) $amountText,
+                );
+
                 continue;
             }
 
@@ -74,17 +98,15 @@ final class OfxStatementParser implements StatementParser
             );
         }
 
-        $ledger = $this->between($content, 'LEDGERBAL');
-        $endBalance = $ledger !== null ? AmountParser::toCents($this->field($ledger, 'BALAMT')) : null;
-
         return new ParsedStatement(
             transactions: $transactions,
             beginDate: $this->date($this->field($content, 'DTSTART')),
             endDate: $this->date($this->field($content, 'DTEND'))
                 ?? ($ledger !== null ? $this->date($this->field($ledger, 'DTASOF')) : null),
-            endBalanceCents: $endBalance,
+            endBalanceCents: $this->cents($balance, $decimalSeparator),
             currency: $this->field($content, 'CURDEF'),
             meta: ['parser' => 'ofx', 'format' => $format->value, 'ai_used' => false],
+            unreadRows: $unread,
         );
     }
 
@@ -140,16 +162,13 @@ final class OfxStatementParser implements StatementParser
         return $chunk;
     }
 
+    private function cents(?string $value, string $decimalSeparator): ?int
+    {
+        return AmountParser::toCents($value, AmountParser::decimalSeparatorIn($value) ?? $decimalSeparator);
+    }
+
     private function date(?string $value): ?CarbonImmutable
     {
-        if ($value === null || strlen($value) < 8) {
-            return null;
-        }
-
-        try {
-            return CarbonImmutable::createFromFormat('!Ymd', substr($value, 0, 8)) ?: null;
-        } catch (Throwable) {
-            return null;
-        }
+        return StatementDateParser::inFormat(substr((string) $value, 0, 8), 'Ymd');
     }
 }

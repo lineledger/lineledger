@@ -17,6 +17,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -183,8 +184,13 @@ class PurgeSoftDeletedCommand extends Command
                 $counts['restored']++;
 
                 if (! $dryRun) {
-                    $row->forceFill(['is_active' => false]);
-                    $row->restore();
+                    // With its audit row and the API's record of the change: an
+                    // upgrade run again after a stop finds the row restored and
+                    // would not add them.
+                    DB::transaction(function () use ($row): void {
+                        $row->forceFill(['is_active' => false]);
+                        $row->restore();
+                    });
                 }
             }
         }

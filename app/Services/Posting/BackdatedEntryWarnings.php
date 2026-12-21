@@ -32,7 +32,7 @@ class BackdatedEntryWarnings
         foreach ($this->reconciledThrough($company, $accountIds, $entryDate) as $row) {
             $warnings[] = __('This entry is dated on or before the :account reconciliation through :date. Its :account line will show as an uncleared item on your next reconciliation of that account.', [
                 'account' => $row->account_name,
-                'date' => CarbonImmutable::parse($row->statement_date)->toFormattedDateString(),
+                'date' => CarbonImmutable::parse($row->statement_date)->isoFormat('ll'),
             ]);
         }
 
@@ -43,7 +43,7 @@ class BackdatedEntryWarnings
 
         if ($entryDate->lessThan($fiscalYearStart)) {
             $warnings[] = __('This entry posts to a prior fiscal year (the current one began :date). Prior-year figures, including reports already shared with your accountant, will change.', [
-                'date' => $fiscalYearStart->toFormattedDateString(),
+                'date' => $fiscalYearStart->isoFormat('ll'),
             ]);
         }
 

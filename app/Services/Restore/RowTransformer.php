@@ -4,6 +4,10 @@ namespace App\Services\Restore;
 
 use App\Actions\Documents\PromoteInboxItem;
 use App\Enums\McpProposalStatus;
+use App\Models\Bill;
+use App\Models\Invoice;
+use App\Models\SalesReceipt;
+use App\Models\StockAdjustment;
 use App\Services\Backup\BackupTableRegistry;
 use App\Services\Backup\ReferencedUsersExporter;
 use Carbon\CarbonImmutable;
@@ -39,7 +43,8 @@ use Throwable;
  *     every table is in. If its table has already been restored, the row it
  *     names isn't in the bundle: it is an **orphan**, inserted as null and
  *     reported. A source id is never copied through, since on this instance it
- *     names another organization's row, or none.
+ *     names another organization's row, or none. `stock_movements.source_line_id`
+ *     is resolved the same way, in the lines of the movement's source document.
  *  6. Per-table quirks (`companies`, `attachments`, `company_api_keys`,
  *     `company_invitations`, `customer_receipts`, `mcp_write_proposals`,
  *     `document_folders`, `company_members`) are applied last. They include
@@ -481,6 +486,9 @@ final class RowTransformer
             'item_id' => 'items',
             'journal_entry_id' => 'journal_entries',
             'reversal_of_movement_id' => 'stock_movements',
+            'inventory_account_id' => 'accounts',
+            'cogs_account_id' => 'accounts',
+            'item_account_id' => 'accounts',
         ],
         'stock_layers' => [
             'item_id' => 'items',
@@ -935,6 +943,72 @@ final class RowTransformer
     ];
 
     /**
+     * Where `stock_movements.source_line_id` points, by the movement's
+     * `source_type`: the lines of the document the stock moved for.
+     *
+     * @var array<class-string, string>
+     */
+    public const SOURCE_LINE_TABLES = [
+        Bill::class => 'bill_lines',
+        Invoice::class => 'invoice_lines',
+        SalesReceipt::class => 'sales_receipt_lines',
+        StockAdjustment::class => 'stock_adjustment_lines',
+    ];
+
+    /**
+     * The `companies` columns a restore brings back: what the organization's
+     * own people set. Anyone who can restore can edit the bundle first, so a
+     * column that isn't listed is left out, and a new one stays out until
+     * someone decides (an arch test fails on a column in neither this list nor
+     * {@see self::COMPANY_COLUMNS_LEFT_OUT}).
+     *
+     * @var list<string>
+     */
+    public const COMPANY_COLUMNS = [
+        'name', 'is_personal', 'legal_name', 'industry', 'organization_type', 'legal_structure',
+        'charity_registration_number', 'company_registration_number', 'contribution_method', 'setup_completed_at',
+        'phone', 'website', 'email', 'tax_number',
+        'address_line1', 'address_line2', 'address_city', 'address_region', 'address_postal_code', 'address_country',
+        'currency_code', 'multicurrency_enabled', 'exchange_gain_loss_account_id', 'unrealized_gain_loss_account_id',
+        'fiscal_year_start_month', 'lock_date', 'lock_mode', 'timezone', 'locale', 'paper_size', 'money_format',
+        'brand_name', 'brand_initials', 'brand_text_color', 'brand_background_color', 'document_logo_max_height',
+        'auto_apply_customer_credits', 'warn_duplicate_bill_no', 'cheque_offset_x', 'cheque_offset_y', 'require_two_factor',
+        'costing_method', 'default_inventory_asset_account_id', 'default_cogs_account_id',
+        'features_employees', 'features_payroll', 'features_inventory', 'features_fixed_assets', 'features_estimates',
+        'features_sales_orders', 'features_purchase_orders', 'features_recurring_invoices', 'features_recurring_bills',
+        'features_classes', 'features_locations', 'features_funds', 'features_budgets', 'features_membership', 'features_fundraising',
+        'qhsf_rate_bp', 'cnesst_rate_bp', 'wsdrf_applicable', 'portal_team_calendar',
+        'payroll_standard_annual_hours', 'payroll_overtime_weekly_threshold_hours', 'payroll_banked_overtime_liability',
+        'payroll_business_number', 'payroll_rp_account', 'payroll_dental_benefits_code', 'payroll_cra_rep_id',
+        'payroll_rq_identification_number', 'payroll_rq_file_number', 'payroll_contact_name', 'payroll_contact_email',
+        'payroll_contact_phone', 'payroll_work_location', 'payroll_federally_regulated', 'payroll_remittance_frequency',
+        'settings', 'created_at',
+    ];
+
+    /**
+     * The `companies` columns a restore never takes from a bundle, and why.
+     * The importer sets the ones a copy needs; the rest keep their defaults.
+     *
+     * @var array<string, string>
+     */
+    public const COMPANY_COLUMNS_LEFT_OUT = [
+        'id' => 'the copy has its own',
+        'slug' => 'the copy has its own address',
+        'logo_path' => 'set once the logo file is copied',
+        'document_logo_path' => 'set once the logo file is copied',
+        'stripe_account_id' => 'a Stripe connection never crosses; the owner reconnects the copy',
+        'stripe_connected_at' => 'as stripe_account_id',
+        'stripe_disconnected_at' => 'as stripe_account_id',
+        'inbound_email_token' => 'the original\'s forwarding address',
+        'inbound_email_enabled' => 'the copy has no forwarding address yet',
+        'payroll_admin_enabled_at' => 'only the site administrator lets one organization use Payroll',
+        'payroll_admin_enabled_by' => 'as payroll_admin_enabled_at',
+        'purge_at' => 'a copy never inherits its original\'s scheduled purge',
+        'deleted_at' => 'a backup of a deleted organization restores as a live one',
+        'updated_at' => 'when it was restored',
+    ];
+
+    /**
      * Cross-cycle FK columns that cannot satisfy forward-topological order
      * in {@see BackupTableRegistry::tables()} — they reference a table that
      * comes LATER in the import sequence (e.g. estimates.converted_invoice_id
@@ -1147,6 +1221,8 @@ final class RowTransformer
         // 5. Polymorphic pair remap.
         $row = $this->remapPolymorphicPairs($table, $row);
 
+        $row = $this->remapSourceLine($table, $row);
+
         // 6. Strip cross-cycle FKs for later post-pass UPDATE.
         $this->extractDeferredForeignKeys($table, $row);
 
@@ -1229,10 +1305,20 @@ final class RowTransformer
 
     /**
      * The table a reference column on `$table` points at, from
-     * {@see self::PARENT_FK_MAP} or {@see self::DEFERRED_FK_COLUMNS}.
+     * {@see self::PARENT_FK_MAP} or {@see self::DEFERRED_FK_COLUMNS}. `$row` is
+     * the bundle row, for the one column whose target depends on it
+     * ({@see self::SOURCE_LINE_TABLES}).
+     *
+     * @param  array<string, mixed>  $row
      */
-    public static function referenceTarget(string $table, string $column): ?string
+    public static function referenceTarget(string $table, string $column, array $row = []): ?string
     {
+        if ($table === 'stock_movements' && $column === 'source_line_id') {
+            $type = $row['source_type'] ?? null;
+
+            return is_string($type) ? (self::SOURCE_LINE_TABLES[$type] ?? null) : null;
+        }
+
         return self::PARENT_FK_MAP[$table][$column]
             ?? self::DEFERRED_FK_COLUMNS[$table][$column]
             ?? null;
@@ -1387,6 +1473,39 @@ final class RowTransformer
 
             $row[$idCol] = $this->resolveReference($table, $idCol, $targetTable, $id);
         }
+
+        return $row;
+    }
+
+    /**
+     * The document line a stock movement came from. A kind of document with no
+     * lines here leaves nothing to point at, so the id is dropped.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function remapSourceLine(string $table, array $row): array
+    {
+        if ($table !== 'stock_movements') {
+            return $row;
+        }
+
+        $lineId = BundleRowGuard::id($table, 'source_line_id', $row['source_line_id'] ?? null);
+
+        if ($lineId === null) {
+            return $row;
+        }
+
+        $lineTable = self::referenceTarget($table, 'source_line_id', $row);
+
+        if ($lineTable === null) {
+            $this->orphans['source_line_id'] = ['table' => (string) ($row['source_type'] ?? ''), 'id' => $lineId];
+            $row['source_line_id'] = null;
+
+            return $row;
+        }
+
+        $row['source_line_id'] = $this->resolveReference($table, 'source_line_id', $lineTable, $lineId);
 
         return $row;
     }

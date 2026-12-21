@@ -47,7 +47,7 @@ it('has a French catalog entry for every static translation key', function () {
     $identity = array_fill_keys(KeyExtractor::identityKeys(), true);
     $missing = [];
 
-    foreach (KeyExtractor::keys() as $key) {
+    foreach (KeyExtractor::referencedKeys() as $key) {
         if (array_key_exists($key, $catalog)) {
             continue;
         }

@@ -12,10 +12,10 @@ use App\Exceptions\Posting\PeriodLockedException;
 use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\UnbalancedJournalException;
 use App\Models\Account;
-use App\Models\Contact;
 use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Models\ReceiptApplication;
 use App\Scopes\CompanyScope;
 use App\Services\Audit\AccountingAuditRecorder;
@@ -48,11 +48,11 @@ class ReceiptPoster
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
         protected CustomerRefundGuard $refundGuard,
-        protected InvoiceReconciler $invoiceReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
         protected DepositedReceipts $depositedReceipts,
         protected ReceiptRowLocks $locks,
         protected RefundedCredit $refundedCredit,
+        protected DocumentCurrencyGuard $currencies,
     ) {}
 
     public function post(CustomerReceipt $receipt): JournalEntry
@@ -75,7 +75,7 @@ class ReceiptPoster
 
             $this->assertAmountValid($receipt);
             $this->refundGuard->assertWithinSource($receipt);
-            $this->ensureApplicationsPayable((int) $receipt->company_id, (int) $receipt->contact_id, $receipt->applications, $receipt);
+            $this->ensureApplicationsPayable((int) $receipt->company_id, (int) $receipt->contact_id, $receipt->currency_code, $receipt->applications, $receipt);
 
             $ar = $this->controlAccounts->resolve($receipt->company, AccountSubtype::AccountsReceivable, $receipt->currency_code);
 
@@ -100,15 +100,6 @@ class ReceiptPoster
             ])->save();
 
             $this->applyToInvoices($receipt);
-
-            // A refund raises the customer's GL AR. If the credit it pays back had
-            // closed an invoice via "Close settled balance", re-open that invoice,
-            // the way voiding a credit memo does.
-            if ($receipt->isRefund()) {
-                $this->invoiceReconciler->releaseExcessReconciliation($receipt->company, (int) $receipt->contact_id);
-            }
-
-            $receipt->contact->recomputeArBalance();
 
             $entry = $entry->fresh();
 
@@ -146,7 +137,7 @@ class ReceiptPoster
      *   3. Safety net: recompute any other invoice of the contact(s) involved
      *      whose cached paid amount disagrees with its live applications, so
      *      historic drift heals the next time the receipt is touched.
-     *   4. Recompute affected account balances and the contact's AR balance.
+     *   4. Recompute affected account balances.
      *
      * Lock-date is enforced on both the original posting date and the (possibly
      * new) receipt date — neither side can fall in a closed period. All of it
@@ -158,11 +149,11 @@ class ReceiptPoster
             $receipt->loadMissing('applications.invoice', 'company', 'journalEntry.lines', 'contact');
 
             if (! $receipt->journal_entry_id) {
-                throw new RuntimeException('Receipt has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Receipt has not been posted yet — call post() instead.'));
             }
 
             if ($receipt->status === ReceiptStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided receipt.');
+                throw new RuntimeException(__('Cannot repost a voided receipt.'));
             }
 
             InvoicePaymentLineSync::ensureChangedThroughInvoice($receipt);
@@ -215,7 +206,7 @@ class ReceiptPoster
                 'memo' => 'Receipt '.$receipt->receipt_no.' — '.$receipt->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->buildReceiptLines($entry, $receipt, $ar);
 
@@ -252,11 +243,6 @@ class ReceiptPoster
             // left behind before previous applications were tracked).
             $contactIds = [(int) $receipt->contact_id, $receipt->previousContactId()];
             $this->recomputeDriftedInvoicesForContacts((int) $receipt->company_id, $contactIds);
-
-            $receipt->contact->recomputeArBalance();
-            if ($receipt->previousContactId() !== null && $receipt->previousContactId() !== (int) $receipt->contact_id) {
-                Contact::withoutGlobalScopes()->find($receipt->previousContactId())?->recomputeArBalance();
-            }
 
             $entry = $entry->fresh();
 
@@ -310,15 +296,18 @@ class ReceiptPoster
      * invoice of the receipt's own organization and customer, never another
      * organization's or another customer's, for a positive amount no larger
      * than the invoice still has open for this receipt ({@see openBalancesFor()});
-     * an invoice named twice is held to the two amounts together. Used by
+     * an invoice named twice is held to the two amounts together. Nor can it be
+     * in another currency than the receipt ({@see DocumentCurrencyGuard}), except
+     * for what this receipt already pays of one since an earlier release. Used by
      * SaveReceipt before anything is written, and by post() for a draft saved
      * earlier, whose invoice may have been paid since.
      *
+     * @param  ?string  $currencyCode  the receipt's; null for the home currency
      * @param  iterable<array<string, mixed>|ReceiptApplication>  $applications
      *
      * @throws PostingValidationException
      */
-    public function ensureApplicationsPayable(int $companyId, int $contactId, iterable $applications, ?CustomerReceipt $receipt = null): void
+    public function ensureApplicationsPayable(int $companyId, int $contactId, ?string $currencyCode, iterable $applications, ?CustomerReceipt $receipt = null): void
     {
         $amounts = [];
 
@@ -364,6 +353,16 @@ class ReceiptPoster
 
             if (! in_array($invoice->status, [InvoiceStatus::Posted, InvoiceStatus::Partial, InvoiceStatus::Paid], true)) {
                 throw new PostingValidationException(__('Invoice :no is not open for payment.', $no));
+            }
+
+            $otherCurrency = $this->currencies->refusal($invoice->company, $invoice, $currencyCode);
+
+            if ($otherCurrency !== null) {
+                $already = $receipt?->exists ? $this->liveAppliedCentsByInvoice([$invoiceId], (int) $receipt->id)[$invoiceId] ?? 0 : 0;
+
+                if ($cents > $already) {
+                    throw new PostingValidationException($otherCurrency);
+                }
             }
 
             $available = $open[$invoiceId] ?? 0;
@@ -447,12 +446,17 @@ class ReceiptPoster
      */
     public function recomputeInvoicePaidFromAllReceipts(Invoice $invoice): void
     {
+        // A voided invoice stays void, and a draft a draft, whatever happens to
+        // the payments once applied to it.
+        if (in_array($invoice->status, [InvoiceStatus::Draft, InvoiceStatus::Void], true)) {
+            return;
+        }
+
         $invoice->forceFill([
             'amount_paid_cents' => $this->expectedPaidCents($invoice),
         ])->save();
 
         $this->refreshInvoiceStatus($invoice);
-        $invoice->contact?->recomputeArBalance();
     }
 
     /**
@@ -474,6 +478,24 @@ class ReceiptPoster
         return (int) $this->liveApplications()
             ->where('ra.invoice_id', $invoice->id)
             ->sum('ra.amount_cents');
+    }
+
+    /**
+     * The numbers of the receipts those applications come from, without the
+     * ones the invoice's own Payment lines recorded.
+     *
+     * @return list<string>
+     */
+    public function separateReceiptNumbers(Invoice $invoice): array
+    {
+        return $this->liveApplications()
+            ->where('ra.invoice_id', $invoice->id)
+            ->where(fn (Builder $query) => $query->whereNull('r.paid_on_invoice_id')->orWhere('r.paid_on_invoice_id', '!=', $invoice->id))
+            ->orderBy('r.id')
+            ->pluck('r.receipt_no')
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**
@@ -506,10 +528,21 @@ class ReceiptPoster
             ->sum('ra.amount_cents')
             + DocumentLineSequence::paymentTotal($invoice->lines()->get());
 
-        if ((int) $invoice->total_cents < $applied) {
+        // A total below zero with nothing applied is not about receipts:
+        // InvoicePoster::repost() says what is wrong with it.
+        if ($applied > 0 && (int) $invoice->total_cents < $applied) {
             throw new PostingValidationException(__(
                 'Receipts have already applied :amount to this invoice, so its total can\'t go below that. Reduce the amount applied on the receipt first, or issue a credit memo to give the difference back.',
                 ['amount' => Money::fromCents($applied)->toDecimalString()],
+            ));
+        }
+
+        // Nor to nothing at all while a credit memo or a write-off has closed
+        // part of it: the invoice would be left owing the customer that much.
+        if ((int) $invoice->total_cents === 0 && (int) $invoice->reconciled_cents > 0) {
+            throw new PostingValidationException(__(
+                'A credit or a journal entry has already settled :amount of this invoice, so its total can\'t go down to 0.00.',
+                ['amount' => Money::fromCents((int) $invoice->reconciled_cents)->toDecimalString()],
             ));
         }
     }
@@ -651,11 +684,11 @@ class ReceiptPoster
             $receipt->loadMissing('journalEntry', 'applications.invoice');
 
             if (! $receipt->journal_entry_id) {
-                throw new RuntimeException('Receipt is not posted.');
+                throw new RuntimeException(__('Receipt is not posted.'));
             }
 
             if ($receipt->status === ReceiptStatus::Void) {
-                throw new RuntimeException('Receipt is already voided.');
+                throw new RuntimeException(__('Receipt is already voided.'));
             }
 
             InvoicePaymentLineSync::ensureChangedThroughInvoice($receipt);
@@ -696,8 +729,6 @@ class ReceiptPoster
                     $this->recomputeInvoicePaidFromAllReceipts($app->invoice);
                 }
             }
-
-            $receipt->contact->recomputeArBalance();
 
             $this->auditRecorder->record(
                 (int) $receipt->company_id,
@@ -744,7 +775,8 @@ class ReceiptPoster
 
     protected function refreshInvoiceStatus(Invoice $invoice): void
     {
-        if ($invoice->balanceCents() <= 0 && $invoice->settledCents() > 0) {
+        // With nothing settled only a total of 0.00 leaves no balance: paid too.
+        if ($invoice->balanceCents() <= 0) {
             $invoice->status = InvoiceStatus::Paid;
         } elseif ($invoice->settledCents() > 0) {
             $invoice->status = InvoiceStatus::Partial;
@@ -770,29 +802,29 @@ class ReceiptPoster
         $amount = (int) $receipt->amount_cents;
 
         if ($amount === 0) {
-            throw PostingValidationException::zeroTotal('Receipt amount cannot be zero.');
+            throw PostingValidationException::zeroTotal(__('Receipt amount cannot be zero.'));
         }
 
         if ($receipt->isRefund()) {
             if ($amount > 0) {
-                throw new RuntimeException('Refund receipt amount must be negative.');
+                throw new RuntimeException(__('Refund receipt amount must be negative.'));
             }
 
             if ($receipt->applications->isNotEmpty()) {
-                throw new RuntimeException('A refund receipt cannot be applied to invoices.');
+                throw new RuntimeException(__('A refund receipt cannot be applied to invoices.'));
             }
 
             return;
         }
 
         if ($amount < 0) {
-            throw new RuntimeException('Receipt amount must be positive.');
+            throw new RuntimeException(__('Receipt amount must be positive.'));
         }
 
         $totalApplied = (int) $receipt->applications->sum('amount_cents');
 
         if ($totalApplied > $amount) {
-            throw new RuntimeException('Applied amount exceeds receipt total.');
+            throw new RuntimeException(__('Applied amount exceeds receipt total.'));
         }
     }
 
@@ -843,7 +875,8 @@ class ReceiptPoster
      * Deposit debits the home value received at the receipt rate (with the
      * foreign memo when the deposit account is in the receipt's currency); AR is
      * credited per application at each invoice's locked rate (plus the unapplied
-     * remainder at the receipt rate). A refund of a credit memo debits AR at the
+     * remainder at the receipt rate), the last payment of an invoice clearing
+     * what is left of it to the cent. A refund of a credit memo debits AR at the
      * credit memo's locked rate instead, since that is what the credit was
      * booked at ({@see RefundedCredit}). The home-cents residual balances to
      * Exchange Gain/Loss.
@@ -875,6 +908,22 @@ class ReceiptPoster
             ...$depositMemo,
         ]);
 
+        $this->buildForeignReceivableLines($entry, $receipt, $arAccount, $ratePay, $depositHome);
+    }
+
+    /**
+     * The rest of a foreign receipt's entry, after the line for the money: the
+     * receivable each application clears, the remainder left on account, and
+     * the realized gain or loss that balances them against $depositHome, what
+     * the money was worth. Each application remembers the home cents it cleared
+     * ({@see SettledHomeCents}).
+     */
+    private function buildForeignReceivableLines(JournalEntry $entry, CustomerReceipt $receipt, Account $arAccount, string $ratePay, int $depositHome): void
+    {
+        $amount = (int) $receipt->amount_cents;
+        $currency = mb_strtoupper((string) $receipt->currency_code);
+        $settled = $this->settledByOthers($receipt);
+
         $order = 1;
         $arNetCreditHome = 0; // home cents credited to AR (negative = net debit)
         $appliedForeign = 0;
@@ -882,14 +931,16 @@ class ReceiptPoster
         foreach ($receipt->applications as $application) {
             $foreign = (int) $application->amount_cents;
             $invoiceRate = (string) ($application->invoice?->fx_rate ?? $ratePay);
-            $home = Currency::toHomeCents($foreign, $invoiceRate);
+            $home = $settled->clear((int) $application->invoice_id, $invoiceRate, $foreign);
             $appliedForeign += $foreign;
             $arNetCreditHome += $home;
 
+            $application->forceFill(['home_amount_cents' => $home])->save();
+
             $entry->lines()->create([
                 'account_id' => $arAccount->id,
-                'debit_cents' => 0,
-                'credit_cents' => $home,
+                'debit_cents' => max(-$home, 0),
+                'credit_cents' => max($home, 0),
                 'memo' => 'AR — '.$receipt->contact->display_name,
                 'contact_id' => $receipt->contact_id,
                 'line_order' => $order++,
@@ -937,6 +988,127 @@ class ReceiptPoster
     }
 
     /**
+     * What the other posted receipts have cleared on the invoices this one pays.
+     */
+    private function settledByOthers(CustomerReceipt $receipt): SettledHomeCents
+    {
+        return new SettledHomeCents($this->liveApplications()
+            ->whereIn('ra.invoice_id', $receipt->applications->pluck('invoice_id')->all())
+            ->where('ra.customer_receipt_id', '!=', $receipt->id)
+            ->get(['ra.invoice_id as document_id', 'ra.amount_cents', 'ra.home_amount_cents']));
+    }
+
+    /**
+     * Apply some of the credit a posted receipt left on account to an invoice,
+     * without anybody editing the receipt. Runs inside the caller's
+     * transaction, with the receipt's row locked; the caller brings the
+     * invoice's paid amount up to date.
+     *
+     * A home-currency receipt's entry says the same either way. A foreign one
+     * credited the receivable at its own rate, so its entry changes with the
+     * application. One whose entry can't change (it is dated in a closed
+     * period, say) is applied only at the invoice's own rate, which leaves no
+     * exchange difference to book.
+     *
+     * @return bool false when the credit has to stay on account
+     */
+    public function applyPostedCredit(CustomerReceipt $receipt, Invoice $invoice, int $cents): bool
+    {
+        $foreign = $receipt->isForeignCurrency();
+        $resplit = $foreign && $this->canResplitReceivable($receipt);
+
+        if ($foreign && ! $resplit && Currency::normalizeRate($receipt->fx_rate) !== Currency::normalizeRate($invoice->fx_rate)) {
+            return false;
+        }
+
+        ReceiptApplication::create([
+            'customer_receipt_id' => $receipt->id,
+            'invoice_id' => $invoice->id,
+            'amount_cents' => $cents,
+        ]);
+
+        if ($resplit) {
+            $this->resplitReceivable($receipt);
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether a posted foreign receipt's entry is the one this poster writes
+     * and is in an open period.
+     */
+    private function canResplitReceivable(CustomerReceipt $receipt): bool
+    {
+        $entry = $receipt->journalEntry;
+
+        if ($entry === null || $receipt->company->isLockedFor(CarbonImmutable::parse($entry->entry_date))) {
+            return false;
+        }
+
+        $settlement = [
+            (int) $this->controlAccounts->resolve($receipt->company, AccountSubtype::AccountsReceivable, $receipt->currency_code)->id,
+            $this->exchangeGainLossAccountId($receipt),
+        ];
+        [$money, $rest] = $entry->lines->partition(fn (JournalLine $line): bool => (int) $line->account_id === (int) $receipt->deposit_to_account_id);
+
+        return $money->count() === 1
+            && $rest->every(fn (JournalLine $line): bool => in_array((int) $line->account_id, $settlement, true));
+    }
+
+    /**
+     * Bring a posted foreign receipt's entry in step with an application added
+     * to it: the receivable comes off at the invoice's rate and the difference
+     * is realized, as if the receipt had been saved with the application. The
+     * line for the money doesn't change, so a receipt whose bank line is
+     * reconciled can still be applied.
+     */
+    private function resplitReceivable(CustomerReceipt $receipt): void
+    {
+        $receipt->load('applications.invoice', 'journalEntry.lines');
+
+        $entry = $receipt->journalEntry;
+        $journalBefore = AccountingAuditRecorder::snapshotJournalEntry($entry);
+        $accountIds = $entry->lines->pluck('account_id')->all();
+        $money = $entry->lines->where('account_id', $receipt->deposit_to_account_id)->sole();
+
+        $entry->lines()->whereKeyNot($money->getKey())->delete();
+
+        $this->buildForeignReceivableLines(
+            $entry,
+            $receipt,
+            $this->controlAccounts->resolve($receipt->company, AccountSubtype::AccountsReceivable, $receipt->currency_code),
+            $this->lockReceiptRate($receipt),
+            (int) $money->debit_cents - (int) $money->credit_cents,
+        );
+
+        $entry->refresh();
+
+        if (! $entry->isBalanced()) {
+            throw UnbalancedJournalException::from($entry->totalDebitsCents(), $entry->totalCreditsCents());
+        }
+
+        $this->journalPoster->ensureLineAccountsInCompany($entry);
+        $this->journalPoster->recomputeAccounts([...$accountIds, ...$entry->lines->pluck('account_id')->all()]);
+
+        // What the receipt leaves on account has changed, for anyone holding it open.
+        $receipt->bumpRowVersion();
+
+        $this->auditRecorder->record(
+            (int) $receipt->company_id,
+            AuditAction::CustomerReceiptReposted,
+            $receipt,
+            [
+                'receipt_no' => $receipt->receipt_no,
+                'amount_cents' => (int) $receipt->amount_cents,
+                'journal_before' => $journalBefore,
+                'journal_after' => AccountingAuditRecorder::snapshotJournalEntry($entry),
+            ],
+            $entry,
+        );
+    }
+
+    /**
      * The receipt's exchange rate, with its home value kept beside it. A rate
      * already on the receipt wins: the one the user typed, or the one locked
      * at an earlier post, so a repost converts at the same rate until someone
@@ -972,7 +1144,7 @@ class ReceiptPoster
         $accountId = $receipt->company->exchange_gain_loss_account_id;
 
         if ($accountId === null) {
-            throw new RuntimeException("Company {$receipt->company_id} has no Exchange Gain/Loss account; enable a foreign currency first.");
+            throw new RuntimeException(__('Company :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $receipt->company_id]));
         }
 
         return (int) $accountId;

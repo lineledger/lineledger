@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 enum PayRunStatus: string
 {
     /** Header + employee list chosen; everything editable. */
@@ -26,7 +28,7 @@ enum PayRunStatus: string
             self::Calculated => __('Calculated'),
             self::Posted => __('Posted'),
             self::Paid => __('Paid'),
-            self::Void => __('Void'),
+            self::Void => StatusCopy::void(),
         };
     }
 

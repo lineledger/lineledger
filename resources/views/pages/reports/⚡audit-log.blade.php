@@ -244,7 +244,7 @@ new #[Title('Audit Logs')] class extends Component {
                     @forelse ($rows as $row)
                         <tr data-test="audit-row">
                             <td class="px-3 py-2 font-mono text-xs">{{ $row->sequence }}</td>
-                            <td class="px-3 py-2 whitespace-nowrap">{{ $row->recorded_at->copy()->setTimezone($company->timezone ?: 'UTC')->toDayDateTimeString() }}</td>
+                            <td class="px-3 py-2 whitespace-nowrap">{{ $row->recorded_at->copy()->setTimezone($company->timezone ?: 'UTC')->isoFormat('llll') }}</td>
                             <td class="px-3 py-2 font-mono text-xs">{{ $row->action->value }}</td>
                             <td class="px-3 py-2 text-xs">
                                 @if ($row->auditable_type === \App\Models\DeletedTransaction::class && ($deletedType = \App\Enums\DeletableDocumentType::tryFrom((string) ($row->payload['document_type'] ?? ''))))
@@ -301,7 +301,7 @@ new #[Title('Audit Logs')] class extends Component {
                 <tbody class="divide-y divide-border">
                     @forelse ($rows as $row)
                         <tr data-test="security-row">
-                            <td class="px-3 py-2 whitespace-nowrap">{{ $row->recorded_at->copy()->setTimezone($company->timezone ?: 'UTC')->toDayDateTimeString() }}</td>
+                            <td class="px-3 py-2 whitespace-nowrap">{{ $row->recorded_at->copy()->setTimezone($company->timezone ?: 'UTC')->isoFormat('llll') }}</td>
                             <td class="px-3 py-2 font-mono text-xs">{{ $row->event->value }}</td>
                             <td class="px-3 py-2">
                                 @if ($row->user)

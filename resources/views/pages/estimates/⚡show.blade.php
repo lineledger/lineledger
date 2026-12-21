@@ -425,7 +425,7 @@ new #[Title('Estimate')] class extends Component {
                             @endif
                         </td>
                         @if ($fieldVisibility['account_column'])
-                            <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->name }}@endif</td>
+                            <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->displayName() }}@endif</td>
                         @endif
                         @if ($fieldVisibility['qty_column'])
                             <td class="px-4 py-2 text-right">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => rtrim(rtrim((string) $q, '0'), '.')) }}</td>

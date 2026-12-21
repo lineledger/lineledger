@@ -79,7 +79,7 @@ class ItemCategoriesImporter implements CompanyCsvImporter, Importer
                 $name = $row['name'];
 
                 if (! $name) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'name is required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('name is required.')];
 
                     continue;
                 }
@@ -98,7 +98,7 @@ class ItemCategoriesImporter implements CompanyCsvImporter, Importer
                     $parentKey = mb_strtolower($row['parent_name']);
 
                     if (! isset($idByName[$parentKey])) {
-                        $errors[] = ['row' => $rowNum, 'message' => "Parent category '{$row['parent_name']}' not found. List the parent before its children."];
+                        $errors[] = ['row' => $rowNum, 'message' => __('Parent category \':parent\' not found. List the parent before its children.', ['parent' => $row['parent_name']])];
 
                         continue;
                     }
@@ -135,7 +135,7 @@ class ItemCategoriesImporter implements CompanyCsvImporter, Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 

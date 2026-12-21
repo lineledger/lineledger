@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Enums\SalesDocumentKind;
 use App\Models\Company;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -50,12 +51,17 @@ class UpdateInvoiceRequest extends FormRequest
             // The customer's purchase-order number, the invoice's "Customer PO #".
             'customer_po' => ['nullable', 'string', 'max:100'],
             'contract_contact' => ['nullable', 'string', 'max:100'],
+            // Must be the currency the invoice was created in: see DocumentCurrencyGuard.
+            'currency_code' => ['nullable', 'string'],
             // A foreign-currency invoice's own exchange rate (see SaveInvoice).
             'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
             // A discount on the whole invoice, off the lines' subtotal. A
             // percentage, like a line's (see SalesLineRules::validatePercentages()).
             'document_discount_pct' => ['nullable', 'numeric', 'between:0,100', 'decimal:0,4'],
-            'document_discount_cents' => ['nullable', 'integer', 'min:0', 'max:'.SalesLineRules::MAX_ADJUSTMENT_CENTS],
+            'document_discount_cents' => SalesLineRules::documentDiscountCents((bool) ($this->input('prices_include_tax') ?? $this->route('invoice')?->prices_include_tax)),
+            // True works the tax out after that discount on an invoice from
+            // before 1.6.0, which charged it before (see DocumentDiscount).
+            'document_discount_reduces_tax' => ['nullable', 'boolean'],
             // The lines' prices are gross, with the tax taken out of them.
             'prices_include_tax' => SalesLineRules::pricesIncludeTax(),
 
@@ -81,7 +87,7 @@ class UpdateInvoiceRequest extends FormRequest
         return [
             fn (Validator $validator) => SalesLineRules::validatePercentages($validator, (array) $this->input('lines', []), withMarkup: true, amountDiscounts: true),
             fn (Validator $validator) => SalesLineRules::validateAmountsFit($validator, (array) $this->input('lines', []), withMarkup: true),
-            fn (Validator $validator) => SalesLineRules::validateDocumentDiscountFits($validator, $this->input('document_discount_pct'), (array) $this->input('lines', [])),
+            fn (Validator $validator) => SalesLineRules::validateDocumentDiscountFits($validator, $this->documentDiscountPct(), (array) $this->input('lines', [])),
             fn (Validator $validator) => SalesLineRules::validateExchangeRateGivesHomeValue($validator, $this->input('fx_rate'), (array) $this->input('lines', []), withMarkup: true),
             function (Validator $validator): void {
                 if (SalesLineRules::amountWithoutPercentage($this->all(), 'document_discount')) {
@@ -91,10 +97,21 @@ class UpdateInvoiceRequest extends FormRequest
                     );
                 }
             },
-            fn (Validator $validator) => InvoiceLineRules::validatePositiveTotal(
+            fn (Validator $validator) => InvoiceLineRules::validateTotal(
                 $validator,
                 (array) $this->input('lines', []),
+                SalesDocumentKind::Invoice,
+                (bool) ($this->input('prices_include_tax') ?? $this->route('invoice')?->prices_include_tax),
+                'The invoice total can\'t be below zero. Use a credit memo for a net credit.',
             ),
         ];
+    }
+
+    /** The percentage the invoice will have: left out, with its amount, the saved one stays. */
+    private function documentDiscountPct(): mixed
+    {
+        return $this->hasAny(['document_discount_pct', 'document_discount_cents'])
+            ? $this->input('document_discount_pct')
+            : $this->route('invoice')?->document_discount_pct;
     }
 }

@@ -56,7 +56,7 @@ final class ConvertEstimateToSalesOrder
                     'class_id' => $line->class_id,
                     'location_id' => $line->location_id,
                 ])->all(),
-            ]);
+            ], madeFrom: $estimate);
 
             $estimate->forceFill([
                 'status' => EstimateStatus::Converted,

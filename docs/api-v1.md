@@ -47,7 +47,8 @@ in these cases only:
   date, class and location fields of a sales line and an invoice's own discount
   ("Line discounts"); `metadata` ("`metadata` on every record", also refused with a
   `422` when it breaks the rules in [§2.8](#28-metadata)); a stated tax, `prices_include_tax` or a discount amount on an
-  invoice or credit memo ("Tax as it was charged"); `qty_ordered` on a sales order
+  invoice or credit memo ("Tax as it was charged"); `currency_code` on an invoice or
+  bill, which must be its customer's or vendor's currency ([§5.3](#53-invoice--payment-end-to-end)); `qty_ordered` on a sales order
   line with no `quantity`; `class_id`, `location_id` and `sales_receipt_id` on a
   deposit line (a line that names a sales receipt is a receipt line, whatever
   `account_id` it also carries); or an `If-Match` or `Idempotency-Key` header.
@@ -64,14 +65,36 @@ in these cases only:
   1.5.8). Both used to succeed and leave the books wrong (see "A receipt on a deposit").
 - **It moved a refunded credit memo to another customer.** A new `contact_id` is a
   `422` until the refund is removed. It used to leave the refund with the old customer.
+- **It moved a paid invoice or bill to another customer or vendor, or any document to
+  one who uses another currency.** Both are a `422` on `contact_id`. The first used to
+  leave the payments with the old customer or vendor, the second let an amount in one
+  currency be paid with the same amount in another (see
+  [§5.3](#53-invoice--payment-end-to-end)).
+- **It applied a payment to an invoice or bill in another currency than the payment's.**
+  That is a `422` naming both currencies. It used to count one currency's cents as the
+  other's. New invoices and bills are in their customer's or vendor's currency, as their
+  payments are, so only one an earlier version left in another currency is affected.
 - **It refunded a credit memo in a foreign currency.** The refund now posts in that
   currency, and out of Undeposited Funds it is a `422`. It used to book the foreign
   amount as home currency (see "Refunding a foreign-currency credit memo"). Already so
   in 1.5.8.
 - **It put tax on a tax code that has no tax agency, or saved such a code.** Both are a
   `422` now (see "Tax codes need an agency"). Already so in 1.5.8.
+- **It took a journal entry out of the books a second time.** A second reversal, or a
+  void of an entry whose reversal is posted, is a `422` (see "A journal entry is
+  reversed once").
 - **Its lines were saved in another order than it sent them** (see "Lines keep the
   order you send them").
+- **It ticked a line that another bank reconciliation had already cleared**, or took back
+  a reconciliation whose service charge or interest is dated in a closed period. Both are a
+  `422` now (see "Bank reconciliations").
+- **It sent a transfer with two different amounts between accounts in the same
+  currency.** That is a `422` now. The difference used to post as an exchange gain or
+  loss. Between accounts in different currencies the two amounts still differ.
+- **It invoiced a sales order that has discounts or a second tax code.** The invoice has
+  them now (see "An invoice made from a sales order").
+- **It discounted a whole invoice, or sent a quantity and a price that come to a fraction
+  of a cent** (see "An invoice's discount lowers its tax" and "Quantity × unit price").
 
 The spec also got stricter and more complete. Everything that changed:
 
@@ -266,6 +289,42 @@ The spec also got stricter and more complete. Everything that changed:
   or an amount with no percentage where only a percentage is taken (see the next
   item), is a `422`. See
   [What a sales line carries](#what-a-sales-line-carries).
+- **A bill line's discount, tax, class and location.** Bill lines accept and return
+  `line_discount_pct` / `line_discount_cents`, `tax_override_cents`,
+  `secondary_tax_override_cents`, `class_id` and `location_id`. The web app has always
+  saved these, but the API neither returned nor accepted them, so a bill with a discount
+  or a typed tax amount changed its total, and was posted again at it, when a client read
+  it and sent it back. **If you already send any of these fields**, they were ignored
+  before: they take effect now. See [Bill lines](#bill-lines).
+- **An invoice made from a sales order says what the order says.**
+  `POST /sales-orders/{id}/fulfill` left out each line's `line_discount_pct`, second tax
+  code, `service_date`, `class_id` and `location_id`, so an order with a discount or two
+  taxes was invoiced at another amount. The invoice has them all now, and the order's
+  customer message. An order invoiced in parts comes to exactly its `total_cents`: each
+  invoice is worked out on its own quantities, and a line's amount or tax can be a cent or
+  two off what its quantity, price and rate round to, to make the parts add up.
+  **If you added the discount or the tax yourself** by updating the invoice, stop: it is
+  already there. Invoices already made are not changed.
+- **An invoice's discount lowers its tax.** `document_discount_pct` came off an invoice's
+  total but not its tax: 1,000.00 less 10% with 13% HST was charged 130.00 of HST
+  instead of 117.00. The discount is now shared over the lines and each line's tax worked
+  out on what is left. **An invoice saved before this keeps its tax and total** when you
+  read it and send it back; `document_discount_reduces_tax` says which way an invoice was
+  worked out, and sending it as `true` on an update moves an older one. See
+  [What a sales line carries](#what-a-sales-line-carries).
+- **An update keeps the header fields it leaves out.** On an invoice, sales receipt,
+  credit memo, sales order or bill, an optional field of the document itself that isn't in
+  the request stays as it was, and `null` clears it. Before, leaving one out cleared it, and
+  so did every update of what only the web app has: an invoice's or credit memo's customer
+  message, an invoice's and sales order's shipping date, method, FOB and tracking number,
+  and a sales order's sales rep, customer PO number and contract contact. An item keeps its
+  category the same way. **If you clear a field by leaving it out, send `null`.** A line is
+  still replaced whole. See [§7](#7-things-v1-does-not-do).
+- **Quantity × unit price is rounded to the cent.** On every document, half a cent rounds
+  up (away from zero when it is negative); before, the fraction was dropped, so
+  2.5 × 33.33 was 83.32 and is now 83.33. **Check this if you work totals out yourself.**
+  A document saved before keeps its amounts when you send it back with everything you read:
+  only a line whose quantity or price is new to it is rounded.
 - **Tax as it was charged.** For a sale another system has already taxed, such as an
   online order, invoices, sales receipts and credit memos take the tax as that system
   worked it out. A line's `tax_override_cents` and `secondary_tax_override_cents` are
@@ -276,6 +335,18 @@ The spec also got stricter and more complete. Everything that changed:
   All three are returned on every read. **If you already send any of these fields** on
   an invoice or a credit memo, they were ignored before: they take effect now. See
   [Recording tax as it was charged](#recording-tax-as-it-was-charged).
+- **A sale can come to 0.00.** An invoice or a sales receipt whose total is exactly 0.00
+  posts, where it was refused: an order a coupon covered in full (a discount on its lines), a
+  free sample, an order paid with a gift card. Stock leaves the shelf and its cost is
+  recorded, the invoice is `paid` at once, and the sales receipt brings no money to deposit or
+  refund. A total below zero is still a `422`, and its message on `lines` now says so ("The
+  invoice total can't be below zero. Use a credit memo for a net credit."). The check now
+  counts tax, so a gift card that covers the tax too is accepted, and a taxed coupon that takes
+  an exempt sale below zero is refused before anything is saved. So that nothing is given away
+  by mistake, a sale that comes to 0.00 because a line left out the price of an item with no
+  default one is still a `422`, now on that line's `unit_price_cents`: send `0` to give the
+  item away. Bills, credit memos and other documents still need a total above zero. See
+  [An order that comes to 0.00](#an-order-that-comes-to-000).
 - **Tax codes need an agency (since 1.5.8).** Tax posts to the payable account of its code's tax
   agency. On a code with no agency it used to post to income on a sale, and to one of
   the expense accounts on a purchase, and no tax return showed it. Now posting an invoice,
@@ -296,12 +367,26 @@ The spec also got stricter and more complete. Everything that changed:
   Before, those requests succeeded and left the bank holding money for a sale that
   was gone or another size. `row_version` and `updated_at` now move when a deposit
   takes or releases a receipt, so `If-Match`, `updated_since` and webhooks see it.
+- **A sales receipt line's `fund_id` reaches the ledger.** The income of the line posts to
+  its fund, and so do the cost of a tracked item and the credit memo of a refund. Before,
+  the fund was kept with the line only. A receipt posted before this keeps its entry as it
+  was until it is updated, and until then its refunds post outside the fund too.
+- **A journal entry is reversed once.** Posting a draft made with **Reverse** is a
+  `422` when the entry it reverses has been voided or another reversal of it is posted,
+  and so is voiding an entry while its reversal is posted: void the reversal first.
+  Before, each went through and took the entry out of the books twice.
 - **Foreign-currency receipts don't go through Undeposited Funds (since 1.5.8).** Putting
   a foreign-currency payment or sales receipt on a deposit is a `422`: the deposit
   could only clear the foreign figure, not the home value Undeposited Funds holds, and
   the difference stayed there for good. Receive foreign money straight into the bank
   account. A sales receipt into a bank account in a foreign currency must be in that
   currency.
+- **Bank reconciliations keep to their own lines and period.** `marked_line_ids` refuses
+  (`422`) a line that another reconciliation has cleared, or that isn't posted; it used to
+  accept one, and completing then took the line from the reconciliation that cleared it.
+  `DELETE /bank-reconciliations/{id}` reverses the service charge and interest on their
+  own dates instead of today's, and answers `422` when one is dated in a closed period
+  (`period-locked`) or is on a filed tax return (`tax-period-filed`).
 - **Sales orders can be sent back as read.** A sales order line takes `qty_ordered`
   (what a read returns) as its quantity when `quantity` is left out; before, an item
   line sent back fell to a quantity of 1. On sales orders and credit memos a Discount
@@ -309,17 +394,31 @@ The spec also got stricter and more complete. Everything that changed:
 - **Impossible figures are a `422`, not a `500`.** On invoices, sales receipts, credit
   memos and sales orders: a quantity × unit price above 9,999,999,999.99; a line
   discount, markup or invoice discount that comes to more than 21,474,836.47; and an
-  `fx_rate` that gives the document no home value. Each names the field.
+  `fx_rate` that gives the document no home value. Each names the field. A bill line too
+  large to work out is a `422` on `lines`.
+- **Invoices and bills made from an order keep their links.** Updating an invoice made by
+  `POST /sales-orders/{id}/fulfill`, or a bill made from a purchase order in the web app,
+  used to rewrite its lines without their link to the order's lines, so the order showed
+  those quantities as not yet invoiced or billed. The links are now kept. See
+  [What a sales line carries](#what-a-sales-line-carries).
+- **A paid bill can't go below its payments.** Updating a bill to a total below what its
+  payments have applied is a `422`, as it already was for an invoice. Reduce the amount
+  applied on the bill payment first.
 - **Lines keep the order you send them.** On an invoice, bill, credit memo, sales
   order or deposit, a line that left out the first optional field (`description`,
   on the documents with priced lines) was saved after the lines that sent it. With a
   Subtotal or percentage Discount line, which work on the lines above them, that
   could change the amounts. Lines are now saved in the order of the request.
+- **A missing exchange rate says so.** A document in a foreign currency with no
+  `fx_rate`, when no rate is on file and none can be fetched, is a `422`
+  `posting-rejected` with the message "No exchange rate available for USD→CAD on or
+  before 2026-12-01." Send `fx_rate` to post it. It used to be a generic `422`, or a
+  `500` when the rate service was down.
 - **Three refusals got clearer.** An account's type change refused because it's a
   system account or has transactions is now a validation error on `subtype`
-  (still `422`, same message, now with `errors`). A zero-total invoice, sales
-  receipt, credit memo or cheque reaching the poster is a client-safe `zero-total`
-  problem rather than the generic "This document could not be posted." text.
+  (still `422`, same message, now with `errors`). A zero-total credit memo or cheque, or
+  an invoice or sales receipt with nothing on it, reaching the poster is a client-safe
+  `zero-total` problem rather than the generic "This document could not be posted." text.
 - **Spec corrections.** The list `meta` now documents everything it always
   returned (`from`, `to`, `path` and the pager `links`); a `409` refusing a delete
   documents its `blockers`; and an item's `income_account_id` is documented as
@@ -485,8 +584,8 @@ coded to Accounts Receivable or Payable now needs `lines.*.contact_id` to post (
   take no edit lock; and a wrong-role contact (`/vendors/{id}` on a customer) still
   answers `404`, not `423`. See [Being edited (423)](#being-edited-423).
 - **Negative invoice lines.** `unit_price_cents` may be negative on an invoice line
-  (a discount or credit). The invoice must still net **above zero**, or the request
-  fails with `422` — a net credit is a credit memo. Credit memos and sales orders
+  (a discount or credit). The invoice must still net **above zero** (since 1.6.0, exactly
+  zero is fine too), or the request fails with `422` — a net credit is a credit memo. Credit memos and sales orders
   keep `unit_price_cents >= 0`. See [§2](#2-conventions).
 - **`balance_cents` on invoices, `unapplied_cents` on receipts.** The server's own
   figures for what is still owed and what a receipt has not yet applied — stop
@@ -984,7 +1083,7 @@ and ask them to revoke the old one.
 | Content type | `application/json` for both request and response |
 | Money | All money fields are **integer cents** (e.g. `total_cents: 10500` = $105.00). Never floats. |
 | Quantities | Strings, up to 4 decimal places (e.g. `"quantity": "1.5"`). |
-| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total must stay above zero**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price, except when you edit the credit memo of a [refunded sales receipt](#refunding-a-sales-receipt), which has that sale's lines. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
+| Negative lines | `unit_price_cents` may be **negative** on an invoice or sales receipt line to record a discount or credit as its own line (e.g. a coupon, or a member discount posted to a contra-revenue account). `quantity` stays positive — the sign lives on the price. The document's **total can be 0.00 but not below it**; a net credit is a credit memo, not an invoice. Credit memos and sales orders reject a negative price, except when you edit the credit memo of a [refunded sales receipt](#refunding-a-sales-receipt), which has that sale's lines. For a discount on one line, see [What a sales line carries](#what-a-sales-line-carries). |
 | Negative quantities | `quantity` may be **negative** on a credit memo line, but not zero (`"0"` and `"0.00"` are both refused). Use it when a credit memo refunds one item and re-charges the customer for a substituted one: `"quantity": "-1"` × `unit_price_cents: 19500` is a −$195.00 line, Sales by Item counts it as one sold, and it posts as a **credit** to its account (and to tax payable, if it is taxed). `unit_price_cents` stays at 0 or above. The credit memo **total must stay above zero**; the check runs on the lines' pre-tax subtotal, draft or not. |
 | Prices that include tax | On an invoice, sales receipt or credit memo, `prices_include_tax: true` makes every `unit_price_cents` a price **including** tax. A line's total is then exactly quantity × price (plus its markup, less its discount), the tax is taken out of that amount instead of added to it, and `amount_cents` is the gross amount. `line_subtotal_cents`, `subtotal_cents`, `tax_cents` and `total_cents` mean what they always do. Default `false`; an update that leaves it out keeps the document's setting. See [Recording tax as it was charged](#recording-tax-as-it-was-charged). |
 | Tax as charged | On a line of those three documents, `tax_override_cents` and `secondary_tax_override_cents` are the tax for `tax_code_id` and `secondary_tax_code_id` exactly as another system charged it, used in place of the computed amount. A non-zero amount needs its tax code on the same line, and that tax code needs a tax agency to post to; it takes the line's sign. Zero is always allowed: on a line with no tax code it means nothing was stated, and reads back `null`. Left out, the tax is worked out from the rate, as it always was. |
@@ -1234,7 +1333,8 @@ curl -s -X PATCH "https://your-host/api/v1/invoices/901" \
   saving it in the web app, the request is stopped and nothing is saved: a `412` when it
   carried `If-Match`, otherwise a `503`. Send it again.
 - Posting in a foreign currency with no `fx_rate`, and no rate on file, looks the rate up
-  first, and your other writes wait for that. Send `fx_rate` if you have it.
+  first, and your other writes wait for that. Send `fx_rate` if you have it. With no rate
+  to be found, the write is a `422` that names the two currencies and the date.
 - The check runs when the request starts and again inside the write's transaction
   with the record locked, so a change that lands in between is still caught.
 - Two API clients, or an API client and someone in the web app, are covered alike —
@@ -1779,8 +1879,7 @@ and `POST /invoices/{id}/refund`, which return a refund receipt,
 `POST /sales-receipts/{id}/refund`, which returns a credit memo and a refund receipt and
 puts the map on **both**, and `POST /sales-orders/{id}/fulfill`, which returns an invoice.
 The map goes on what comes back, not on the record in the path. Send it then: a refund
-receipt can't be updated afterwards, and updating an invoice made from a sales order
-reopens the order.
+receipt can't be updated afterwards.
 Other actions (`post`, `void` and so on) create nothing and ignore it.
 
 Every response that carries the record has it: a create, an update, a read, a list, an
@@ -1939,7 +2038,9 @@ of the fiscal year that contains `end`.
 
 Each report runs the same calculation as the MCP tool of the same name; the agings
 use the same buckets as the web A/R and A/P aging reports (current, 1–30, 31–60,
-61–90 and over 90 days past due). The general ledger keeps its running balance right
+61–90 and over 90 days past due). With an `as_of` in the past, an aging shows what was
+owed that day: an invoice or bill paid since then is still there, aged by its due date.
+The general ledger keeps its running balance right
 across pages, and shows a payroll line's memo as `Payroll` unless the key's creator
 may open pay runs. `/invoice-lines` totals every match per currency in
 `meta.totals`, not just the page.
@@ -2026,11 +2127,12 @@ curl -X POST https://your-host/api/v1/sales-receipts \
   [Card payouts](#card-payouts)). It takes the accounts the web form offers, and a
   receipt being updated may keep the one it has; anything else is a `422`.
 - **Lines are invoice lines.** `unit_price_cents` may be negative for a coupon or fee
-  taken off as its own line, the total must stay above zero, and Subtotal and
+  taken off as its own line, the total can come to 0.00 but not below it
+  ([An order that comes to 0.00](#an-order-that-comes-to-000)), and Subtotal and
   Discount item lines work as they do on an invoice (a Payment item is refused). A
   line also takes everything in
-  [What a sales line carries](#what-a-sales-line-carries), plus `fund_id`, which is
-  kept with the line and returned but does not split the ledger entry by fund.
+  [What a sales line carries](#what-a-sales-line-carries), plus `fund_id`: the line's
+  income posts to that fund, and so does the cost of a tracked item on it.
 - **Foreign currency.** `currency_code` on create is the home currency or a foreign
   currency the organization has turned on; left out, it is the customer's currency,
   or the home currency when there is no customer. A receipt keeps its currency: an
@@ -2042,8 +2144,8 @@ curl -X POST https://your-host/api/v1/sales-receipts \
   received into a USD bank account must be a USD receipt (`422` otherwise). A foreign
   receipt may also go into a home-currency account, where it lands at its home value.
 - **The rest is the lifecycle above.** `"post": false` leaves a draft,
-  `PATCH`/`PUT` is a full update that reposts a posted receipt in place,
-  `POST …/void` reverses it, and `DELETE …?permanent=true` removes it.
+  `PATCH`/`PUT` takes the whole receipt ([§7](#7-things-v1-does-not-do)) and reposts a
+  posted one in place, `POST …/void` reverses it, and `DELETE …?permanent=true` removes it.
 - **While a deposit holds it, the money has moved.** `deposit_id` names the deposit
   (a draft or posted one). Until the receipt is taken off that deposit, or the
   deposit is deleted, it can't be voided (`422`), its total and
@@ -2258,26 +2360,31 @@ The sales receipt then shows what has gone back and which documents did it:
   shelf. When the goods come back too, record a stock adjustment
   (`POST /stock-adjustments`) for the quantity at what it cost: that puts it back on
   hand and takes its cost out of cost of goods sold.
-- **What can't be refunded this way.** A draft or voided sales receipt (`409`), and
-  one in a foreign currency (`422`): the card refund pays back in the home currency
-  only.
+- **What can't be refunded this way.** A draft or voided sales receipt (`409`), one in a
+  foreign currency (`422`), because the card refund pays back in the home currency only,
+  and one that came to 0.00 (`422`), because there is no money to give back. If its goods
+  came back, void it: that returns them to stock.
 
 ### What a sales line carries
 
 Besides its quantity, price, account, item and tax codes, a line on an invoice,
 sales receipt, credit memo or sales order stores the fields below. Each is returned
 on every read and accepted on create and update, so a document you read and send
-back with its lines unchanged stays exactly as it was. Leave one out of an update
-and it is cleared, like any other optional field.
+back with its lines unchanged stays exactly as it was. An update replaces the lines, so
+one you leave out of a line is cleared.
 
-> **One exception: an invoice that came from a sales order** (`sales_order_id` is
-> set). Each of its lines is tied to the order line it invoices. The API neither
-> returns nor accepts that tie, and any update of the invoice rewrites its lines
-> without it: the order then shows those quantities as not yet invoiced and can be
-> fulfilled a second time. **Don't update the lines of an invoice made by
-> `POST /sales-orders/{id}/fulfill`.** Post it as it is, or delete it (void it, once
-> posted) and fulfil the order again. (Editing such an invoice in the web app does
-> the same.)
+> **An invoice that came from a sales order** (`sales_order_id` is set). Each of its
+> lines is tied to the order line it invoices, which is how the order knows what is
+> left to invoice. The API neither returns nor accepts that tie; an update keeps it.
+> Each line takes the tie of the line it replaces, the closest match first: the same
+> `item_id`, `description`, `quantity` and `unit_price_cents`, then fewer of these, down
+> to the same `item_id` alone (or, on a line without an item, the same place and
+> account). So lines can be sent in any order. Split a line, say 10 into 6 and 4, and
+> every piece is tied to the same order line, as long as the pieces come to no more than
+> the line had; a piece that goes past that is taken as new and isn't tied. Two lines
+> merged into one keep the tie of only one of them, so the other's quantity is on order
+> again. So is a line you drop, or that now sells another item. A bill made from a
+> purchase order works the same way.
 
 | Field | On | Meaning |
 |---|---|---|
@@ -2287,13 +2394,32 @@ and it is cleared, like any other optional field.
 | `service_date` | all four | When the work or goods on the line were provided. |
 | `class_id`, `location_id` | all four | The class and location the line is tracked under. No endpoint lists classes or locations yet, so use ids read from lines that already have them. |
 | `line_markup_pct`, `line_markup_cents` | invoices | A markup added before the discount and tax: a percentage (up to 999.9999), and the amount it works out to, on the same terms as the discount. |
-| `fund_id` | sales receipts | The fund recorded on the line. |
+| `fund_id` | sales receipts | The fund the line's income, and the cost of a tracked item on it, posts to. |
 
 `line_subtotal_cents` is already net of the discount and includes the markup, and tax
 is worked out on that. An invoice also has a discount on the whole document:
 `document_discount_pct`, a percentage of the lines' subtotal, with
 `document_discount_cents` the amount it works out to. It comes off `total_cents`,
-not `subtotal_cents`, and posts to Sales Discounts.
+not `subtotal_cents`, and posts to Sales Discounts. It also lowers the tax: the discount
+is shared over the lines by value, to the cent, and each line's tax is worked out on its
+amount less its share. A line with no tax takes its part of the discount too, and tax sent
+as `tax_override_cents` is what was charged, so it is never reduced. The line's
+`line_subtotal_cents` stays the amount before the discount.
+
+An invoice discounted before version 1.6.0 had its tax worked out on the amounts before
+the discount. It is returned with `document_discount_reduces_tax: false` and keeps that
+tax and total, through an update too, until its discount changes or an update sends
+`document_discount_reduces_tax: true`. An update that sends `false`, or leaves it out,
+changes nothing, and an invoice never moves back. A new invoice is always `true`.
+
+An update that leaves `document_discount_pct` and `document_discount_cents` out keeps the
+invoice's discount, as a percentage of the lines it sends. `document_discount_pct: null`
+takes it off.
+
+Quantity × unit price is rounded to the cent, half a cent up and away from zero when it
+is negative: 2.5 × 33.33 is 83.33. Versions before 1.6.0 dropped the fraction. A document
+saved then keeps its amounts when it is updated; only a line whose quantity or price it
+did not have before is rounded.
 
 **A discount as an amount.** An online shop's coupon is an amount off a line, and no
 percentage reproduces it to the cent. On an invoice, sales receipt or credit memo, send
@@ -2324,13 +2450,30 @@ Quantity × unit price can't come to more than 9,999,999,999.99 on one line, and
 discount or markup percentage can't come to more than 21,474,836.47; either is a
 `422` naming the field.
 
+#### Bill lines
+
+A bill or reimbursement line takes and returns these fields under the same names, and a
+line you send back as you read it keeps its amounts:
+
+- `line_discount_pct`, with `line_discount_cents` the amount it works out to. Only a
+  percentage is taken, as on the web form: an amount with no percentage is a `422`.
+- `tax_override_cents` and `secondary_tax_override_cents`: the tax as the vendor's bill
+  shows it, zero or more, in place of the computed amount. A non-zero amount needs its tax
+  code on the same line. The line may come to 0.00, for a bill of tax alone, such as a
+  customs broker's. With `business_use_percent`, it is the whole bill's tax, and the line
+  books its share.
+- `class_id` and `location_id`.
+
+An update replaces the lines, so one you leave out of a line is cleared.
+
 ### Recording tax as it was charged
 
 An online shop has already charged its customer by the time the order reaches
 LineLedger. Worked out again from net prices, the tax can land a cent away from what
 the shop charged, and a price that includes tax may have no exact net price to send.
 Invoices, sales receipts and credit memos therefore take the shop's own figures, in
-three fields. Sales orders, and everything on the purchase side, are unchanged.
+three fields. Sales orders don't. A bill takes the tax as the vendor charged it, but no
+prices that include tax: see [Bill lines](#bill-lines).
 
 - **`prices_include_tax`** on the document, default `false`. Each `unit_price_cents`
   is the price the customer paid, tax included. A line's amount (quantity × price,
@@ -2341,7 +2484,11 @@ three fields. Sales orders, and everything on the purchase side, are unchanged.
   what is left. (So where two equal rates split an odd number of cents, the extra cent
   is the second's: 11.11 at 5% + 5% is 10.10 + 0.50 + 0.51.) To hold each tax to the
   shop's own figure, state it. Subtotal and Discount item lines work on
-  the gross amounts, and so does an invoice's `document_discount_pct`. What is stored
+  the gross amounts, and so does an invoice's `document_discount_pct`: the tax is taken
+  out of what is left, and `document_discount_cents` is the part of the discount that
+  isn't tax (10% off 113.00 with 13% tax in it: subtotal 100.00, discount 10.00, tax
+  11.70, total 101.70). It is negative when the tax falls by more than the whole discount,
+  as it can where a large line without tax has a negative price. What is stored
   and posted is what it always was: `line_subtotal_cents` is the net, and
   `line_tax_cents` and `secondary_tax_cents` the tax. Reports and tax returns read
   those, so they need nothing new. `amount_cents` is the gross amount, and the printed
@@ -2497,12 +2644,28 @@ Three consequences worth designing around:
   recreate."`). Two more `409`s to expect: a voided document of any type can't be
   edited, and a journal entry another document owns (an invoice's, a bill's, …)
   can't be edited from `/journal-entries` — edit the source document instead.
+- **A bill whose stock has been sold can still be edited, up to a point (since 1.6.0).**
+  While its items, quantities and costs stay the same, anything else can change: the
+  memo, the dates, other lines. Changing what it brought in, or voiding it, is refused
+  with `422 insufficient-stock` once the stock is needed elsewhere: under FIFO when any of
+  it has been sold, under weighted average when less than that is left on hand. The same
+  goes for voiding a stock adjustment. Void the sales that used it first.
+- **A bill or sale from before its item was tracked stays out of stock (since 1.6.0).** An
+  edit doesn't start moving stock for a line's item that was on the document already.
+- **An item with stock on hand keeps its type and its inventory account (since 1.6.0).**
+  `PUT /items/{id}` with another `type`, `track_inventory: false` or another
+  `inventory_asset_account_id` is a `422 validation-failed` until its stock is zero.
+  Documents posted before a change keep the old account; when one is voided or edited, the
+  value of the units that come back is moved to the new account on the document's own
+  entry. Such a document can be voided, not deleted. `cogs_account_id` can always change.
+  An update that leaves the two accounts out keeps them, and so does one that stops
+  tracking the item. Both are required when you send `track_inventory: true`.
 - **A record open in the web app is off-limits.** While a member is editing an
   invoice, contact, account, … in LineLedger, writes to that record through the API
   return `423` with a `Retry-After` header. Reads and creates are never affected.
 
 Posting is atomic with creation: if the post fails (locked period, unbalanced
-entry, zero total), the document the request just created is rolled back too.
+entry, nothing on the document), the document the request just created is rolled back too.
 Nothing partial persists.
 
 ### Payroll entries
@@ -2784,7 +2947,7 @@ curl -s "https://your-host/api/v1/invoices/$INVOICE_ID" \
 
 An invoice also takes an optional `customer_po` — the customer's purchase-order
 number, up to 100 characters, shown as "Customer PO #" on the invoice — on create and
-update, and returns it. Like every optional field on `PATCH`, leaving it out clears it.
+update, and returns it. Leave it out of an update and it stays; `null` clears it.
 
 An invoice reports `balance_cents` — what is still owed by the server's own
 arithmetic (total, less receipts applied, less anything reconciled away by a
@@ -2844,6 +3007,21 @@ part or in full, until the refund is voided. On a home-currency document `fx_rat
 `home_total_cents` on invoices, bills and credit memos, `home_amount_cents` on cheques
 and deposits.
 
+**A document stays in the currency it was created in**, that of its customer or vendor.
+A new `contact_id` on an invoice, bill, credit memo, receipt or bill payment, posted or
+draft, must therefore be somebody who uses the same currency, or it is a `422` on
+`contact_id`: record it again for the other one instead. An invoice or bill can't move
+at all while payments recorded separately are applied to it (`422`, with their numbers).
+Take it off those payments first; the payments an invoice's own Payment lines recorded
+move with it.
+
+On an invoice or bill you may send `currency_code`, the currency your amounts are in, as
+a check: it is a `422` when the customer or vendor uses another one, or on an update when
+the document is in another one. Nothing is converted. Left out, the amounts are taken to
+be in that currency. A receipt or bill payment is in the currency of its customer or
+vendor too, and applying it to an invoice or bill in another is a `422`: void that
+document and enter it again for a contact who uses its currency.
+
 ### 5.4 Retries and idempotency
 
 A network error after you send a `POST` leaves you not knowing whether it ran.
@@ -2877,7 +3055,8 @@ curl -s -X POST "https://your-host/api/v1/invoices" \
 - **Keys last 24 hours** and belong to the API key that sent them: two API keys
   can use the same value without meeting.
 - **Format:** 1 to 255 visible ASCII characters (`!` through `~`, no spaces). A UUID
-  is ideal. Anything else is a `422` `validation-failed` on `Idempotency-Key`.
+  is ideal. Anything else is a `422` `validation-failed` on `Idempotency-Key`. Upper
+  and lower case count: `Order-1` and `order-1` are two keys.
 - **Only `POST` takes it.** `PATCH`, `PUT` and `DELETE` ignore the header; send the
   full payload again (an update with the same payload is harmless), and see
   [§4](#4-document-lifecycle) for deletes.
@@ -3083,8 +3262,11 @@ curl -s "https://your-host/api/v1/payment-methods?is_active=true&per_page=100" \
 
 {"id":5,"code":"EX","name":"Exempt"}
 {"id":1,"code":"GST","name":"GST (5%)"}
-{"id":3,"code":"HST-NS","name":"HST Nova Scotia (15%)"}
+{"id":6,"code":"HST-NB","name":"HST New Brunswick (15%)"}
+{"id":7,"code":"HST-NL","name":"HST Newfoundland and Labrador (15%)"}
+{"id":3,"code":"HST-NS","name":"HST Nova Scotia (14%)"}
 {"id":2,"code":"HST-ON","name":"HST Ontario (13%)"}
+{"id":8,"code":"HST-PE","name":"HST Prince Edward Island (15%)"}
 {"id":11,"code":"PST-BC","name":"PST British Columbia (7%)"}
 {"id":4,"code":"ZR","name":"Zero-rated (0%)"}
 
@@ -3112,6 +3294,12 @@ curl -s "https://your-host/api/v1/payment-methods?is_active=true&per_page=100" \
 - **A line has room for two tax codes**, which is enough for GST and PST or GST and QST.
   If the shop charges three rates on one line, map two that are owed to the same agency
   to one tax code and send their sum.
+
+- **Gift cards**, if the shop takes them, need an account for what is still owed on the cards:
+  a liability, not income. List them with `?type=liability`. If there is none, ask for one to
+  be added (Accounting → Chart of accounts). Account 99 is Gift cards below.
+- **An order with nothing left to pay** has no gateway: its `payment_method` is empty. Choose
+  an account for that too. No money goes into it, so Undeposited Funds is fine.
 
 #### Customers
 
@@ -3299,6 +3487,8 @@ differ, something was mapped wrong.
     LineLedger counts the stock; a sale then takes it off the shelf, and is refused with
     `insufficient-stock` when there isn't enough.
 - `coupon_lines[]` → nothing. The lines' `total` already has the coupons taken off.
+- `gift_cards[]`, if the shop uses the Gift Cards extension → a negative line
+  ([below](#an-order-that-comes-to-000)).
 - `total` → nothing. Compare it with the `total_cents` you get back.
 
 **The amounts.** On a line they never include tax: not a product's `subtotal` and `total`,
@@ -3366,6 +3556,13 @@ function lineledgerSalesReceipt(array $order, array $map): array
         }
     }
 
+    // A gift card pays after tax, so it comes off as a line of its own, with no tax code.
+    foreach ($order['gift_cards'] ?? [] as $card) {
+        $used = lineledgerCents((string) $card['amount']);
+        $lines[] = ['description' => 'Gift card', 'quantity' => '1', 'unit_price_cents' => -$used, 'account_id' => $map['accounts']['gift_cards']];
+        $total -= $used;
+    }
+
     // The shop may round the order as a whole: settle a stray cent or two on a
     // line of its own. More than that is a mistake, not rounding.
     $difference = lineledgerCents($order['total']) - $total;
@@ -3395,16 +3592,16 @@ function lineledgerSalesReceipt(array $order, array $map): array
 
 $map = [
     'timezone' => 'America/New_York',                      // GET /me
-    'accounts' => ['line_items' => 34, 'shipping_lines' => 36, 'fee_lines' => 34],
-    'gateways' => ['stripe' => ['deposit_to_account_id' => 4, 'payment_method_id' => 6]],
+    'accounts' => ['line_items' => 34, 'shipping_lines' => 36, 'fee_lines' => 34, 'gift_cards' => 99],
+    'gateways' => [
+        'stripe' => ['deposit_to_account_id' => 4, 'payment_method_id' => 6],
+        '' => ['deposit_to_account_id' => 4, 'payment_method_id' => null],  // nothing left to pay
+    ],
     'tax_codes' => [3 => 1, 4 => 11, 5 => 2],              // the shop's rate id => tax_code_id
     'contacts' => [25 => 18],                              // the shop's customer id => contact_id
     'guests' => 19,                                        // for refunds, see "A refund"
 ];
 ```
-
-An order that comes to 0.00, paid entirely by a coupon, has nothing to record. LineLedger
-refuses it, so skip it.
 
 ##### When the shop's prices include tax
 
@@ -3438,6 +3635,130 @@ curl -s -X POST https://your-host/api/v1/sales-receipts \
 ```text
 {"id":2,"sales_receipt_no":"WC-1044","subtotal_cents":1325,"tax_cents":172,"total_cents":1497}
 ```
+
+##### An order that comes to 0.00
+
+Send it like any other. Nobody paid anything, but goods left the shop, and the books should
+show it. WooCommerce sets `date_paid_gmt` on these orders too and leaves `payment_method`
+empty. The function above handles all three kinds.
+
+**Paid entirely by a coupon.** The line keeps its price, and the discount is all of it.
+Order 1045 is two mugs with a 100% coupon:
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1045-1" \
+  -d '{
+    "sales_receipt_no": "WC-1045",
+    "contact_id": 18,
+    "receipt_date": "2026-12-14",
+    "deposit_to_account_id": 4,
+    "payment_method_id": null,
+    "reference": "",
+    "currency_code": "CAD",
+    "memo": "WooCommerce order 1045",
+    "metadata": {"woo_order_id": "1045"},
+    "prices_include_tax": false,
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":2400,"line_discount_cents":4800,"account_id":34,"tax_code_id":1,"tax_override_cents":0,"secondary_tax_code_id":11,"secondary_tax_override_cents":0}
+    ]
+  }' | jq -c '.data | {sales_receipt_no, status, subtotal_cents, tax_cents, total_cents}'
+```
+
+```text
+{"sales_receipt_no":"WC-1045","status":"posted","subtotal_cents":0,"tax_cents":0,"total_cents":0}
+```
+
+**A free sample** is the same with a price of 0: `"unit_price_cents": 0`, and no discount.
+
+For either one, put the product's `item_id` on the line if LineLedger counts its stock.
+Posting then takes the goods off the shelf and records what they cost in the item's cost of
+goods sold account, as for any other sale. Without it the sale is on file, and nothing
+moves.
+
+**Paid with a gift card.** This order isn't free. The shop made a sale and owes the tax on
+it; the card only paid for it. With WooCommerce's Gift Cards extension the order's `total` is
+what was still to pay after the card, and the card is in `gift_cards`:
+
+```json
+{
+  "id": 1046,
+  "number": "1046",
+  "currency": "CAD",
+  "prices_include_tax": false,
+  "customer_id": 25,
+  "payment_method": "",
+  "transaction_id": "",
+  "date_paid_gmt": "2026-12-14T18:20:41",
+  "total": "0.00",
+  "line_items": [
+    {
+      "name": "Ceramic mug",
+      "quantity": 2,
+      "subtotal": "48.00",
+      "subtotal_tax": "5.76",
+      "total": "48.00",
+      "total_tax": "5.76",
+      "taxes": [{ "id": 3, "total": "2.40" }, { "id": 4, "total": "3.36" }]
+    }
+  ],
+  "shipping_lines": [],
+  "fee_lines": [],
+  "gift_cards": [{ "id": 20, "code": "7LCJ-JXXC-8ZWZ-SVET", "amount": 53.76 }]
+}
+```
+
+Send the sale in full, and the card as a negative line on the gift card account, with no
+tax code. That account goes down by what the customer used up:
+
+```bash
+curl -s -X POST https://your-host/api/v1/sales-receipts \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1046-1" \
+  -d '{
+    "sales_receipt_no": "WC-1046",
+    "contact_id": 18,
+    "receipt_date": "2026-12-14",
+    "deposit_to_account_id": 4,
+    "payment_method_id": null,
+    "reference": "",
+    "currency_code": "CAD",
+    "memo": "WooCommerce order 1046",
+    "metadata": {"woo_order_id": "1046"},
+    "prices_include_tax": false,
+    "lines": [
+      {"description":"Ceramic mug","quantity":"2","unit_price_cents":2400,"line_discount_cents":0,"account_id":34,"tax_code_id":1,"tax_override_cents":240,"secondary_tax_code_id":11,"secondary_tax_override_cents":336},
+      {"description":"Gift card","quantity":"1","unit_price_cents":-5376,"account_id":99}
+    ]
+  }' | jq -c '.data | {sales_receipt_no, status, subtotal_cents, tax_cents, total_cents}'
+```
+
+```text
+{"sales_receipt_no":"WC-1046","status":"posted","subtotal_cents":-576,"tax_cents":576,"total_cents":0}
+```
+
+- **A card that pays for part of an order** works the same way. The total is then what the
+  customer paid by other means, and matches the payout.
+- **When the shop sells a gift card**, put that product's line on the gift card account
+  instead of the sales account. It isn't income until somebody spends the card. Without this
+  step the account goes below zero as cards are used.
+- **Don't send the card's code.** Anyone who has it can spend it.
+- **Other gift card extensions** keep the card somewhere else on the order, or count it as a
+  coupon before tax. Make a test order and look before you map one.
+
+**Or treat the card as money the customer already paid you.** This fits when the customer who
+bought the card is the one who uses it. Record the sale of the card as a payment with no
+`applications` (`POST /receipts`): it stays on the customer's account as credit. Send the
+order as an invoice for the full 53.76, with no gift card line, and then apply the credit to
+it: send the payment again with the invoice in `applications`
+([§5.3](#53-invoice--payment-end-to-end)). The invoice is then `paid`.
+
+**Taking one back.** There is no money to refund, so LineLedger refuses a refund of a 0.00
+sale. If the order is cancelled, void the sale (`POST /sales-receipts/{id}/void`): the goods
+go back to stock, and the gift card account owes the amount again.
 
 ##### Sending it again
 
@@ -3597,8 +3918,8 @@ received into, here Undeposited Funds. Your `metadata` is on both. Store both `i
 the receipt's for [the card payout](#the-card-payout).
 
 **The whole order at once:** leave `lines` out, and LineLedger gives back exactly what it
-recorded. Do that when the refund's `amount` is the order's `total`. Don't send an empty
-list, which is refused.
+recorded. Do that when the refund's `amount` is the order's `total` and no gift card paid for
+part of it. Don't send an empty list, which is refused.
 
 **A guest's order** needs one thing more. A credit memo is always somebody's, so make one
 customer for all guests, once, and keep its `id` with your other choices:
@@ -3653,7 +3974,8 @@ function lineledgerRefund(array $order, array $refund, array $map): array
     }
 
     // The whole order at once: no lines, so LineLedger gives back what it recorded.
-    if (lineledgerCents($refund['amount']) === lineledgerCents($order['total'])) {
+    // Not when a gift card paid part of it: that would give back the card's part too.
+    if (empty($order['gift_cards']) && lineledgerCents($refund['amount']) === lineledgerCents($order['total'])) {
         return $body;
     }
 
@@ -3673,7 +3995,7 @@ function lineledgerRefund(array $order, array $refund, array $map): array
         }
     });
 
-    $body['lines'] = lineledgerSalesReceipt([...$order, ...$kinds, ...$lines, 'total' => $refund['amount']], $map)['lines'];
+    $body['lines'] = lineledgerSalesReceipt([...$order, 'gift_cards' => [], ...$kinds, ...$lines, 'total' => $refund['amount']], $map)['lines'];
 
     return $body;
 }
@@ -3681,11 +4003,17 @@ function lineledgerRefund(array $order, array $refund, array $map): array
 
 - **An amount with no lines.** In WooCommerce someone can type in an amount and pick no
   products. Then nobody can tell how much of it was tax, or what it was for. Ask a person,
-  unless it is the whole order.
+  unless it is the whole order and no gift card paid for part of it.
 - **Where the money came from.** Left alone, it leaves the account the sale was received
   into. If the shop paid it back some other way, such as cash for a card sale, name the
   account in `deposit_to_account_id`. `refunded_payment: false` is the hint: the gateway
   didn't send it.
+- **A gift card gets its money back separately.** WooCommerce refunds the card and the
+  payment in two steps, and only the second is a refund here. Left without `lines`, a refund
+  takes back the whole sale and puts what the card paid back on the gift card account, so the
+  function never sends it that way for an order with a gift card: it sends the lines, or stops
+  when they don't come to the amount. When the shop gave back both in full, leave `lines` out
+  yourself.
 - **Never more than was paid.** LineLedger adds up what each sale has given back
   (`refunded_cents`) and refuses more than is left with a `422` on `lines`.
 - **Sending it again** works [as for an order](#sending-it-again) for 24 hours. After that no
@@ -4005,12 +4333,12 @@ The spec lists the types each error response can carry in `x-problem-types`.
 | `409` | `deletion-blocked` | Something still depends on the record; the body may list `blockers`. |
 | `422` | `validation-failed` | Fields missing or invalid; see `errors`. |
 | `422` | `period-locked` | The date is on or before the organization's closing date. |
-| `422` | `tax-period-filed` | A filed tax return covers the date. |
+| `422` | `tax-period-filed` | A filed tax return covers the date, and the record uses that agency's tax codes or (a journal entry) has a line on its tax payable account. An edit that takes the tax off is refused too. |
 | `422` | `unbalanced-entry` | Debits and credits differ. |
-| `422` | `zero-total` | No lines, or a total of zero. |
+| `422` | `zero-total` | Nothing on the document, or a total it can't be posted with: below zero, or zero on anything but an invoice or a sales receipt. |
 | `422` | `posting-rejected` | Another posting rule, named in `detail`. |
 | `422` | `posting-failed` | Posting failed for an internal reason; `detail` is generic. |
-| `422` | `insufficient-stock` | Not enough of a tracked item on hand. |
+| `422` | `insufficient-stock` | Not enough of a tracked item on hand: for a sale, or to change or void a bill or stock adjustment whose stock has been sold since. |
 | `422` | `reconciliation-out-of-balance` | The marked items don't match the statement. |
 | `422` | `reconciled-line` | The transaction has a reconciled bank line. |
 | `422` | `tax-return-out-of-balance` | The return doesn't agree with the tax payable account. |
@@ -4067,11 +4395,15 @@ Common causes:
 - A document number that already exists in the organization (`invoice_no`,
   `bill_no`, `deposit_no`, … — [§2.2](#22-document-numbers)).
 - `bank_account_id` on a cheque that isn't a `bank`-subtype account.
-- `applications.*.invoice_id` doesn't belong to the same `contact_id`, or is in
-  `draft` / `void` / `paid`.
+- `applications.*.invoice_id` doesn't belong to the same `contact_id`, is in another
+  currency than the payment, or is in `draft` / `void` / `paid`.
 - Sum of `applications[].amount_cents` exceeds `amount_cents`.
-- Invoice lines that net to zero or to a credit (`lines`: `"The invoice total must
-  be greater than zero. Use a credit memo for a net credit."`).
+- Invoice or sales receipt lines that come to less than zero, tax included (`lines`:
+  `"The invoice total can't be below zero. Use a credit memo for a net credit."` or
+  `"The sales receipt total can't be below zero."`). Exactly 0.00 is fine.
+- An invoice or sales receipt that comes to 0.00 with a line that has an `item_id` and no
+  `unit_price_cents`, when the item's default price is 0 (`lines.N.unit_price_cents`). Send
+  `0` to give it away.
 - Credit memo lines that net to zero or less (`lines`: `"The credit memo total must
   be greater than zero."`), or a credit memo line with a quantity of zero
   (`lines.N.quantity`).
@@ -4196,6 +4528,14 @@ others) are collected for an API v2 and won't arrive in v1.
   documents `lines` is **required and replaces the entire set** — the existing lines
   are deleted and rebuilt from what you send. Read the record first, modify, send it
   back whole.
+- **What an update does with a field you leave out.** On invoices, sales receipts, credit
+  memos, sales orders and bills, an optional field outside `lines` keeps its value, and
+  `null` clears it (since 1.6.0; before, leaving it out cleared it). So does what somebody
+  typed in the web app and the API has no field for, such as an invoice's customer message
+  or tracking number. A `due_date` you leave out stays too, unless the update changes the
+  document's date or its terms: then it is worked out from them again, as it is when you
+  send `null`. Inside `lines`, and on every other record, send everything you read: a field
+  you leave out can be cleared.
 
 ---
 

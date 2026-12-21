@@ -93,7 +93,7 @@ new #[Title('Expenses')] class extends Component {
                     @switch($expense->status->value)
                         @case('draft') <flux:badge size="sm" color="amber">{{ __('Draft') }}</flux:badge> @break
                         @case('posted') <flux:badge size="sm" color="green">{{ __('Posted') }}</flux:badge> @break
-                        @case('void') <flux:badge size="sm" color="zinc">{{ __('Void') }}</flux:badge> @break
+                        @case('void') <flux:badge size="sm" color="zinc">{{ \App\Enums\ExpenseStatus::Void->label() }}</flux:badge> @break
                     @endswitch
                 </div>
                 <div class="mt-1 text-xs text-muted-foreground">{{ optional($expense->paymentAccount)->displayName() }}@if ($expense->paymentMethod) &middot; {{ $expense->paymentMethod->displayName() }} @endif</div>
@@ -133,14 +133,14 @@ new #[Title('Expenses')] class extends Component {
                                 {{ $expense->payee_name }}
                             @endif
                         </td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ optional($expense->paymentAccount)->name }}</td>
+                        <td class="px-4 py-2 text-muted-foreground">{{ optional($expense->paymentAccount)->displayName() }}</td>
                         <td class="px-4 py-2 text-muted-foreground">{{ optional($expense->paymentMethod)->name ?: '—' }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($expense->amount_cents / 100, 2) }}</td>
                         <td class="px-4 py-2">
                             @switch($expense->status->value)
                                 @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                                 @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
-                                @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                @case('void') <flux:badge color="zinc">{{ \App\Enums\ExpenseStatus::Void->label() }}</flux:badge> @break
                             @endswitch
                         </td>
                     </tr>

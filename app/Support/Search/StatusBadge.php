@@ -2,6 +2,7 @@
 
 namespace App\Support\Search;
 
+use App\Support\Translation\StatusCopy;
 use BackedEnum;
 
 /**
@@ -22,7 +23,7 @@ final class StatusBadge
             'posted' => [__('Posted'), 'green'],
             'partial' => [__('Partial'), 'indigo'],
             'paid' => [__('Paid'), 'green'],
-            'void' => [__('Void'), 'zinc'],
+            'void' => [is_object($status) && method_exists($status, 'label') ? $status->label() : StatusCopy::void(), 'zinc'],
             'filed' => [__('Filed'), 'green'],
             'open' => [__('Open'), 'blue'],
             'closed' => [__('Closed'), 'zinc'],

@@ -58,7 +58,7 @@ new #[Title('Budget Overview')] class extends Component {
         $labels = [];
 
         for ($index = 1; $index <= 12; $index++) {
-            $labels[$index] = $budget->monthStart($index)->format('M');
+            $labels[$index] = $budget->monthStart($index)->isoFormat('MMM');
         }
 
         return $labels;

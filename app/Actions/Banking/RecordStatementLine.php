@@ -15,6 +15,7 @@ use App\Models\Bill;
 use App\Models\Contact;
 use App\Models\JournalEntry;
 use App\Models\TaxCode;
+use App\Services\Banking\Import\KnownTransactions;
 use App\Services\Banking\Import\OpenBillMatcher;
 use App\Services\Banking\Import\OpenInvoiceMatcher;
 use App\Services\Banking\StatementLineCategoryGuard;
@@ -22,7 +23,6 @@ use App\Services\Banking\StatementLineCurrencyGuard;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\ExpensePoster;
 use App\Services\Posting\ReceiptPoster;
-use App\Support\Database\LockedRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -52,7 +52,9 @@ use Illuminate\Support\Facades\DB;
  * amount_includes_tax), so the payment leg still equals the statement to the cent.
  *
  * A line that is a possible match to an entry already in the books is refused
- * until someone confirms or rejects the match ({@see ResolvePossibleMatch}).
+ * until someone confirms or rejects the match ({@see ResolvePossibleMatch}), and
+ * so is one that another statement already brought into the books
+ * ({@see KnownTransactions}).
  *
  * The amount is in the bank account's currency. On a foreign-currency account
  * every path books home cents at the transaction date's rate and keeps the
@@ -74,6 +76,7 @@ final class RecordStatementLine
         private readonly OpenInvoiceMatcher $invoices,
         private readonly StatementLineCategoryGuard $categories,
         private readonly StatementLineCurrencyGuard $currencyGuard,
+        private readonly KnownTransactions $known,
     ) {}
 
     /**
@@ -94,13 +97,14 @@ final class RecordStatementLine
     ): JournalEntry {
         return DB::transaction(function () use ($line, $accountId, $contactId, $billId, $rememberVendorDefault, $taxCodeId, $secondaryTaxCodeId, $billAllocations, $invoiceAllocations): JournalEntry {
             // Somebody else may have added it since it was read.
-            LockedRecord::reload($line);
+            $this->known->lock($line);
 
             if ($line->created_journal_entry_id !== null) {
                 throw new PostingValidationException(__('This transaction has already been added to your books.'));
             }
 
             $line->ensureNotPossibleMatch();
+            $this->known->ensureNotInBooks($line);
 
             /** @var Account $account */
             $account = $line->account()->firstOrFail();

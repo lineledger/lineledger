@@ -13,14 +13,14 @@
 
 @if ($actionUrl)
 <x-mail::button :url="$actionUrl">
-{{ __('View & pay invoice') }}
+{{ $actionLabel ?? __('View & pay invoice') }}
 </x-mail::button>
 @endif
 
 {{-- The button's address, for mail apps where the button doesn't work. --}}
 @if ($actionUrl)
 <x-slot:subcopy>
-<x-mail::button-fallback :url="$actionUrl" :action="__('View & pay invoice')" />
+<x-mail::button-fallback :url="$actionUrl" :action="$actionLabel ?? __('View & pay invoice')" />
 </x-slot:subcopy>
 @endif
 

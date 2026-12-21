@@ -2,6 +2,8 @@
 
 namespace App\Services\Restore;
 
+use App\Enums\ScheduledWork;
+
 /**
  * What a restore did, kept for whoever needs to check its work: the backup
  * verifier pairs every bundle row with its copy through it.
@@ -34,6 +36,14 @@ final class RestoreTrace
     public int $companyId = 0;
 
     /**
+     * The scheduled work on hold in the copy because its original is here too
+     * ({@see CopiedSchedules}), or null when the restore changed nothing about it.
+     *
+     * @var list<ScheduledWork>|null
+     */
+    public ?array $pausedScheduledWork = null;
+
+    /**
      * Bundle rows left out on purpose, per table (old ids).
      *
      * @var array<string, list<int>>
@@ -54,9 +64,15 @@ final class RestoreTrace
      *                                   work falls to the importing user. The backup
      *                                   verifier's trial restore does this, so it
      *                                   never touches a real user's rows.
+     * @param  bool  $correctOlderData  False leaves the corrections an older backup needs to the
+     *                                  caller ({@see OlderBundleCorrections::run()}): right after the
+     *                                  import, every row is still what the backup holds, and the
+     *                                  verifier compares them then.
      */
-    public function __construct(public readonly bool $matchUsersByEmail = true)
-    {
+    public function __construct(
+        public readonly bool $matchUsersByEmail = true,
+        public readonly bool $correctOlderData = true,
+    ) {
         $this->ids = new IdMapper;
     }
 }

@@ -24,7 +24,7 @@ it('shows the address under the button as a link, and alone in the plain-text pa
     $url = 'https://pay.test/a_b_c?one=1&two=_2_';
     $this->company->forceFill(['locale' => $locale])->save();
     $contact = Contact::factory()->create(['is_customer' => true]);
-    $invoice = fn () => Invoice::create(['contact_id' => $contact->id, 'invoice_no' => 'INV-1', 'invoice_date' => '2026-05-01', 'due_date' => '2026-05-31']);
+    $invoice = fn () => Invoice::create(['contact_id' => $contact->id, 'invoice_no' => 'INV-1', 'invoice_date' => '2026-05-01', 'due_date' => '2026-05-31', 'total_cents' => 10000]);
 
     app()->setLocale($locale);
     $sent = deliveredEmail(match ($email) {

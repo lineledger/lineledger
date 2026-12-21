@@ -48,7 +48,7 @@ class TaxReturn extends Model
         // both as well (TaxReturnDeletionHandler), and gets no way through.
         static::deleting(function (TaxReturn $return): void {
             if ($return->getAttribute('status') !== TaxReturnStatus::Draft) {
-                throw new PostedDocumentDeletionException("TaxReturn #{$return->getKey()} has been filed and cannot be deleted; a filed return is voided, and a voided one is kept.");
+                throw new PostedDocumentDeletionException(__('TaxReturn #:id has been filed and cannot be deleted; a filed return is voided, and a voided one is kept.', ['id' => $return->getKey()]));
             }
         });
     }

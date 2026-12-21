@@ -109,6 +109,7 @@ final class SaveCheque
                 ]);
             }
 
+            $cheque->rememberTaxCodesBeingReplaced();
             $cheque->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $cheque->wasRecentlyCreated) {

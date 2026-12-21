@@ -14,13 +14,7 @@ class InsufficientStockException extends RuntimeException implements ClientSafeE
         public readonly string $requestedQty,
         public readonly string $availableQty,
     ) {
-        parent::__construct(sprintf(
-            'Insufficient stock for %s (SKU %s): requested %s, on hand %s.',
-            $item->name,
-            $item->sku ?? '—',
-            $requestedQty,
-            $availableQty,
-        ));
+        parent::__construct(__('Insufficient stock for :name (SKU :sku): requested :requested, on hand :available.', ['name' => $item->name, 'sku' => $item->sku ?? '—', 'requested' => $requestedQty, 'available' => $availableQty]));
     }
 
     public static function for(Item $item, string $requestedQty, string $availableQty): self
@@ -30,7 +24,7 @@ class InsufficientStockException extends RuntimeException implements ClientSafeE
 
     public function clientSafeMessage(): string
     {
-        return 'Insufficient stock to complete this transaction.';
+        return __('Insufficient stock to complete this transaction.');
     }
 
     public function problemType(): ProblemType

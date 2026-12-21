@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Purchasing\SaveVendorCredit;
 use App\Enums\AccountSubtype;
 use App\Enums\BillStatus;
 use App\Models\Account;
@@ -7,6 +8,8 @@ use App\Models\Bill;
 use App\Models\Company;
 use App\Models\CompanyApiKey;
 use App\Models\Contact;
+use App\Services\Posting\BillReconciler;
+use App\Services\Posting\VendorCreditPoster;
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -175,4 +178,28 @@ it('keeps bill lines in the order they were sent, whatever each one leaves out',
     ]), billAuthHeader())->assertStatus(201);
 
     expect(array_column($response->json('data.lines'), 'unit_price_cents'))->toBe([1000, 2000, 3000]);
+});
+
+it('answers with the bill as it is once a save has opened it again', function () {
+    $id = $this->postJson('/api/v1/bills', billPayload(), billAuthHeader())->assertStatus(201)->json('data.id');
+
+    app()->instance('current_company', $this->company);
+    $total = (int) Bill::query()->findOrFail($id)->total_cents;
+    $credit = app(SaveVendorCredit::class)->handle([
+        'contact_id' => $this->vendor->id, 'vendor_credit_date' => '2026-05-21',
+        'lines' => [['account_id' => $this->expense->id, 'quantity' => '1', 'unit_price_cents' => $total]],
+    ]);
+    app(VendorCreditPoster::class)->post($credit->fresh());
+    expect(app(BillReconciler::class)->reconcileBill(Bill::query()->findOrFail($id)))->toBe($total);
+    $other = Contact::create(['display_name' => 'The Right Vendor', 'is_vendor' => true]);
+    app()->forgetInstance('current_company');
+
+    // The credit stays with the vendor the bill leaves.
+    $response = $this->patchJson("/api/v1/bills/{$id}", billPayload(['contact_id' => $other->id]), billAuthHeader())
+        ->assertOk()
+        ->assertJsonPath('data.status', 'posted');
+
+    $stored = Bill::withoutGlobalScopes()->findOrFail($id);
+    expect($stored->status)->toBe(BillStatus::Posted)
+        ->and($response->headers->get('ETag'))->toBe('"'.$stored->row_version.'"');
 });

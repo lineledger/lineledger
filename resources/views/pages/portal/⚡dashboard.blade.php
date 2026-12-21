@@ -1,9 +1,9 @@
 <?php
 
-use App\Enums\InvoiceStatus;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
+use App\Services\Sales\CustomerAmountDue;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -31,19 +31,44 @@ new #[Layout('layouts.portal')] #[Title('Your invoices')] class extends Componen
     #[Computed]
     public function openInvoices(): Collection
     {
-        return Invoice::query()
-            ->where('contact_id', $this->customer->id)
-            ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
-            ->whereRaw('total_cents - amount_paid_cents - reconciled_cents > 0')
-            ->orderBy('due_date')
-            ->orderBy('invoice_date')
-            ->get();
+        return app(CustomerAmountDue::class)->openInvoices($this->company, [(int) $this->customer->id]);
     }
 
+    /**
+     * What the customer owes per currency, their credit on account taken off.
+     *
+     * @return array<string, array{open: int, credit: int, due: int}>
+     */
+    #[Computed]
+    public function amountsDue(): array
+    {
+        $home = $this->company->currencyCodeFor(null);
+
+        return app(CustomerAmountDue::class)->totals($this->company, $this->customer)
+            ?: [$home => ['open' => 0, 'credit' => 0, 'due' => 0]];
+    }
+
+    /**
+     * What Pay now charges: the home-currency amount, the only one taken by card.
+     */
     #[Computed]
     public function totalDue(): int
     {
-        return $this->openInvoices->sum(fn (Invoice $invoice) => $invoice->balanceCents());
+        return $this->amountsDue[$this->company->currencyCodeFor(null)]['due'] ?? 0;
+    }
+
+    /**
+     * The other currencies something is owed in, which can't be paid by card.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function foreignCurrenciesDue(): array
+    {
+        return array_values(array_filter(
+            array_keys($this->amountsDue),
+            fn (string $code): bool => ! $this->company->isHomeCurrency($code) && $this->amountsDue[$code]['due'] > 0,
+        ));
     }
 }; ?>
 
@@ -68,10 +93,15 @@ new #[Layout('layouts.portal')] #[Title('Your invoices')] class extends Componen
     <flux:card class="flex flex-wrap items-center justify-between gap-4">
         <div>
             <flux:subheading>{{ __('Total due') }}</flux:subheading>
-            <flux:heading size="2xl" class="font-mono" data-test="portal-total-due">
-                {{ number_format($this->totalDue / 100, 2) }}
-                <span class="text-base text-muted-foreground">{{ $company->currency_code }}</span>
-            </flux:heading>
+            @foreach ($this->amountsDue as $code => $amount)
+                <flux:heading size="2xl" class="font-mono" data-test="portal-total-due">
+                    {{ number_format($amount['due'] / 100, 2) }}
+                    <span class="text-base text-muted-foreground">{{ $code }}</span>
+                </flux:heading>
+                @if ($amount['credit'] > 0)
+                    <flux:text size="sm" data-test="portal-credit">{{ __('After :amount of credit on your account.', ['amount' => number_format($amount['credit'] / 100, 2).' '.$code]) }}</flux:text>
+                @endif
+            @endforeach
         </div>
 
         @if ($this->totalDue > 0)
@@ -86,6 +116,10 @@ new #[Layout('layouts.portal')] #[Title('Your invoices')] class extends Componen
             </flux:button>
         @endif
     </flux:card>
+
+    @if ($this->foreignCurrenciesDue !== [] && $company->canAcceptCardPayments())
+        <flux:text data-test="portal-foreign-balance">{{ __('A balance in :currency can’t be paid by card here. Please contact :company to arrange payment.', ['currency' => implode(', ', $this->foreignCurrenciesDue), 'company' => $company->brandDisplayName()]) }}</flux:text>
+    @endif
 
     <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-sm">
@@ -106,7 +140,7 @@ new #[Layout('layouts.portal')] #[Title('Your invoices')] class extends Componen
                         <td class="px-4 py-2 whitespace-nowrap">{{ $invoice->invoice_date?->toDateString() }}</td>
                         <td class="px-4 py-2 whitespace-nowrap">{{ $invoice->due_date?->toDateString() }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->total_cents / 100, 2) }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->balanceCents() / 100, 2) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->balanceCents() / 100, 2) }}@unless ($company->isHomeCurrency($invoice->currency_code)) {{ $invoice->currency_code }}@endunless</td>
                         <td class="px-4 py-2 text-right">
                             <flux:button
                                 size="xs"

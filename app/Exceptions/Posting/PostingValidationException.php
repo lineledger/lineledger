@@ -12,16 +12,19 @@ use RuntimeException;
  * identifiers, so it is surfaced to API clients verbatim — unlike a bare
  * RuntimeException, which the API treats as internal and returns generically.
  *
- * Most guards are `posting-rejected` problems; a document with no lines or a
- * zero total is the more specific `zero-total` (zeroTotal()), and one voided by
- * somebody else in the meantime `already-voided` (alreadyVoided()).
+ * Most guards are `posting-rejected` problems; a document with no lines, or a
+ * total it can't be posted with, is the more specific `zero-total`
+ * (zeroTotal()), and one voided by somebody else in the meantime
+ * `already-voided` (alreadyVoided()).
  */
 class PostingValidationException extends RuntimeException implements ClientSafeException
 {
     private ProblemType $problemType = ProblemType::PostingRejected;
 
     /**
-     * The document has no lines or adds up to zero, so there is nothing to post.
+     * The document has nothing on it, or adds up to a total it can't be posted
+     * with: zero, or below zero on an invoice or a sales receipt, which do post
+     * at 0.00.
      */
     public static function zeroTotal(string $message): self
     {

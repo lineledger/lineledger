@@ -42,7 +42,7 @@ class CompanyBackupDownloadController extends Controller
             403,
         );
 
-        abort_unless($backup->isReady(), 409, 'Backup not ready');
+        abort_unless($backup->isReady(), 409, __('Backup not ready'));
 
         $diskName = $backup->storageDisk();
         $disk = Storage::disk($diskName);
@@ -50,7 +50,7 @@ class CompanyBackupDownloadController extends Controller
         abort_unless(
             $backup->file_path !== null && $disk->exists($backup->file_path),
             410,
-            'Backup file no longer exists',
+            __('Backup file no longer exists'),
         );
 
         $filename = "lineledger-backup-{$company->slug}-{$backup->id}.zip";

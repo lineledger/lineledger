@@ -1,10 +1,14 @@
 <?php
 
+use App\Actions\Inventory\SaveStockAdjustment;
 use App\Enums\AccountSubtype;
 use App\Models\Account;
 use App\Models\Company;
+use App\Models\Item;
+use App\Models\StockAdjustment;
 use App\Models\TaxAgency;
 use App\Services\Migration\SystemAccountMapper;
+use App\Services\Posting\StockAdjustmentPoster;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -140,4 +144,30 @@ test('Retained Earnings can be pointed at an imported equity account, re-typing 
         ->and($fresh->is_system)->toBeTrue()
         ->and($seededRe->fresh()->is_system)->toBeFalse();
     expect(systemAccountOf($this->company, AccountSubtype::RetainedEarnings)->id)->toBe($qbRetained->id);
+});
+
+test('items with stock keep the inventory account its value is in, and the others move', function () {
+    app()->instance('current_company', $this->company);
+    $seeded = (int) $this->company->fresh()->default_inventory_asset_account_id;
+    $imported = makeImportedAccount($this->company, '12100', 'Inventory Asset (QB)', AccountSubtype::Inventory);
+    [$inStock, $gone] = array_map(fn (string $name): Item => Item::factory()->tracked()->create(['name' => $name, 'inventory_asset_account_id' => null]), ['In stock', 'Gone']);
+
+    foreach ([[$inStock, 5], [$gone, 5], [$gone, -5]] as [$item, $qty]) {
+        app(StockAdjustmentPoster::class)->post(app(SaveStockAdjustment::class)->handle([
+            'adjustment_date' => '2026-03-01',
+            'reason' => 'recount',
+            'lines' => [['item_id' => $item->id, 'qty_change' => $qty, 'unit_cost_cents' => 900]],
+        ]));
+    }
+
+    app(SystemAccountMapper::class)->commit($this->company->fresh(), ['inventory' => $imported->id]);
+
+    expect((int) $this->company->fresh()->default_inventory_asset_account_id)->toBe((int) $imported->id)
+        ->and((int) $inStock->fresh()->inventory_asset_account_id)->toBe($seeded)
+        ->and($gone->fresh()->inventory_asset_account_id)->toBeNull();
+
+    // What comes back of the one that moved goes to the new account.
+    app(StockAdjustmentPoster::class)->void(StockAdjustment::query()->latest('id')->first());
+    $worth = fn (int $accountId): int => (int) Account::query()->find($accountId)->balance_cents;
+    expect([$worth($seeded), $worth((int) $imported->id)])->toBe([4500, 4500]);
 });
