@@ -139,6 +139,7 @@ final class RoutePermissionMap
         'deadlines' => Activity::Deadlines,
         'reports.sales-tax' => Activity::TaxReturns,
         'reports.vat-return' => Activity::TaxReturns,
+        'reports.gst-qst-return' => Activity::TaxReturns,
         'reports.budget-vs-actual' => Activity::Budgets,
         'reports.budget-overview' => Activity::Budgets,
         'reports.budget-vs-actual-by-month' => Activity::Budgets,
