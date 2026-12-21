@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0-rc.1] - 2026-12-20
+
+**Highlights.** The first release candidate for 1.6.0, on the next channel only. It
+brings payroll for 2027 (Canada only, experimental), single sign-on through your own
+identity provider, webhooks, and Subtotal, Discount and Payment items on sales forms.
+The REST API gains what a WooCommerce plug-in needs to send a store's sales to
+LineLedger; that integration is a **beta**. Many corrections to reports, sales tax, T4
+and RL-1 slips, stock costing, foreign currency, bank statement reading and imports apply
+from the upgrade on, and an upgrade that is interrupted can now be run again. 28
+migrations and one new `app:upgrade` step, `contacts:recompute-balances`. See
+`UPGRADING.md`.
+
 ### Added
 
 - **Single sign-on for self-hosted installs (#343).** People can log in through your own
@@ -93,6 +105,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     minute (retries) and `webhooks:prune` daily (delivery log older than 30 days). Deliveries
     are queued jobs, so the queue worker and the scheduler must be running. Don't change
     `APP_KEY` afterwards: stored signing secrets would have to be rotated.
+
+- **Subtotal, Discount and Payment items on sales forms, as in QuickBooks Desktop.** Three
+  new item types shape the lines around them on invoices, estimates, sales orders, sales
+  receipts, credit memos, recurring invoices and invoice templates, never on purchases. A
+  **Subtotal** adds up the lines above it and posts nothing. A **Discount** takes an amount
+  or a percentage off the line just above it, often a subtotal, and posts to its own
+  account with its own tax code, so a taxable discount also lowers the tax. A **Payment**,
+  on invoices only, records money paid at the time of sale: posting the invoice turns it
+  into a customer payment applied to that invoice. They print on documents and go through
+  the REST API, and sales reports leave Subtotal and Payment lines out. Run the migrations:
+  items gain a default rate, deposit account and payment method; the sales line tables gain
+  a line type and a rate, and a line's account may be empty (a Subtotal has none); customer
+  receipts gain a link to the invoice and Payment item they came from.
 
 - **The REST API's OpenAPI spec is now an enforced contract.** Every request and
   response in the API test suite is checked against the served spec
@@ -4885,7 +4910,8 @@ general ledger as the single source of truth.
   set them only if you're moving to object storage, then run
   `php artisan storage:check`. See the README's **Object storage** section.
 
-[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.5.8...HEAD
+[Unreleased]: https://github.com/lineledger/lineledger/compare/v1.6.0-rc.1...HEAD
+[1.6.0-rc.1]: https://github.com/lineledger/lineledger/compare/v1.5.8...v1.6.0-rc.1
 [1.5.8]: https://github.com/lineledger/lineledger/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/lineledger/lineledger/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/lineledger/lineledger/compare/v1.5.5...v1.5.6

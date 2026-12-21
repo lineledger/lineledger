@@ -37,8 +37,8 @@ newest first.
   nothing. `--dry-run` runs the same steps without writing anything; `--verify` ends with an
   `integrity:check` that reports but never emails; `--company=<id-or-slug>` limits the
   backfills to one organization.
-  **If an upgrade to 1.6.0 or later is interrupted** (a deploy timeout, a full disk, a
-  restart), fix what stopped it and run `php artisan app:upgrade` again: it goes on from
+  **If an upgrade to 1.6.0-rc.1 or later is interrupted** (a deploy timeout, a full disk,
+  a restart), fix what stopped it and run `php artisan app:upgrade` again: it goes on from
   where it stopped.
   The Docker entrypoint runs it on every boot of the `app` container unless
   `MIGRATE_ON_BOOT=false`; the Forge deploy script calls it where `migrate --force`
@@ -56,17 +56,37 @@ newest first.
   `MYSQL_VERSION` to match before your next upgrade. `README.md` → MySQL version has
   the steps.
 
-## 1.5.8 → 1.6.0 (not released yet)
+## 1.5.8 → 1.6.0-rc.1
 
-1.6.0 is still being worked on, on the `next` branch. This section lists what to know about
-the corrections already in it. The steps for each way of installing come with the release.
+Released 2026-12-20, on the **next channel** only (see How upgrades work → Channels).
+The first release candidate for 1.6.0: payroll for 2027 (Canada only, experimental),
+single sign-on, webhooks, Subtotal, Discount and Payment items on sales forms, and the
+REST API parts a WooCommerce plug-in needs, which are a **beta**. It also carries many
+corrections, listed below with what to check. Run it on an install you can restore from a
+backup.
+
+PHP `^8.5` is the same as in 1.5.8. Laravel moves from 13.46 to 13.48 and Livewire from
+4.4.12 to 4.4.13; `CHANGELOG.md` lists the rest. **No config or env changes are required:** single sign-on stays
+off until you set `SSO_ENABLED=true`, and webhooks do nothing until an organization adds
+an endpoint. `backup.sh` and `restore.sh` are unchanged. `docker-compose.yml` gives
+webhooks a queue of their own, and your 1.5.8 file still works (see Docker below).
+**28 migrations and one new data step**, both run by `app:upgrade`.
+
+**Coming from 1.5.7 or earlier?** 1.6.0-rc.1 contains everything in 1.5.8. Read the
+sections below for each release you skip, then come straight here.
 
 Most of these corrections apply from the upgrade on. **No posted document and no filed return
 is changed by the upgrade.** What does change is below, with what to look at yourself.
 
+### Before you start
+
+Take a backup as usual. Docker: `./backup.sh`. Forge / bare metal: the `mysqldump` and
+`storage/` commands under 1.1.0 → 1.2.0, with `1.6.0-rc.1` in the filenames. Keep it until
+you know you're staying on 1.6.
+
 ### What the upgrade does
 
-- **The migrations** add tables, columns and indexes. They change no posted entry. If the
+- **28 migrations** add tables, columns and indexes. They change no posted entry. If the
   upgrade is interrupted, run `php artisan app:upgrade` again.
 - **One new data step**, `contacts:recompute-balances`, corrects the customer and vendor
   balances shown in lists. The ledger is not touched.
@@ -96,6 +116,71 @@ sent.
 - **Inventory Valuation** under weighted average: it used to show zero.
 - **On SQLite:** reports include the first and last day of the period.
 
+### If you use the REST API
+
+- A field you leave out of an update of an invoice, sales receipt, credit memo, sales order or
+  bill is kept. **Send `null` to clear it.**
+- Quantity times price is rounded to the nearest cent; before, the fraction was dropped.
+- Changing the customer or vendor of a paid document, paying a document in another currency,
+  and naming a `currency_code` other than the contact's are a `422`.
+
+`docs/api-v1.md` → What's new in 1.6.0 has the rest.
+
+### Docker
+
+```bash
+./backup.sh
+# In .env, set LINELEDGER_VERSION=1.6.0-rc.1, or LINELEDGER_VERSION=next to take each
+# release candidate (and then 1.6.0) as it ships.
+docker compose pull && docker compose up -d
+docker compose exec app php artisan app:upgrade --verify
+```
+
+Your 1.5.8 `docker-compose.yml` works with 1.6.0-rc.1; webhooks then go on the default
+queue. The 1.6.0-rc.1 file gives them a queue of their own, which the queue service takes
+last, so a receiver that never answers doesn't hold up mail or backups. To use it, fetch it
+before `docker compose up -d`, and carry over any change you made to yours by hand:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/lineledger/lineledger/v1.6.0-rc.1/docker/docker-compose.yml
+```
+
+The new optional settings (`SSO_ENABLED`, `SSO_ONLY`, `CONNECT_LINK_ENABLED` and the
+`WEBHOOKS_*` switches) are in the 1.6.0-rc.1 `.env.example`.
+
+### DigitalOcean Droplet
+
+```bash
+lineledger upgrade 1.6.0-rc.1   # backs up, takes the new compose file, runs app:upgrade --verify
+lineledger channel next         # optional: later candidates arrive with lineledger upgrade
+```
+
+### DigitalOcean App Platform
+
+In the app's spec (Settings → App Spec, or `doctl apps spec get` and
+`doctl apps update --spec`), change every component's image tag from `latest` to `next`,
+then deploy. The pre-deploy job runs `app:upgrade`. With the spec you have, webhooks go on
+the default queue. To give them their own, as a new app does, also change the queue
+worker's `run_command` to `--queue=default,webhooks` and add `WEBHOOKS_QUEUE=webhooks` to
+the app-level environment, in the same change. A new app: `./deploy.sh --tag next`.
+
+### Forge / bare metal
+
+Check out `v1.6.0-rc.1`, or point the site at the `next` branch, and deploy with the
+unchanged deploy script. Then run `php artisan app:upgrade --verify` and
+`php artisan queue:restart`. Webhooks go on the default queue unless you give them their
+own: change the worker's command to
+`php artisan queue:work --queue=default,webhooks --tries=3 --timeout=120 --sleep=3` first,
+then set `WEBHOOKS_QUEUE=webhooks` (README → Laravel Forge, step 6).
+
+### Check it worked
+
+- The footer of every page shows `v1.6.0-rc.1`.
+- Settings → Lists → Items offers the types Subtotal, Discount and Payment, and
+  Settings → Security links to **Webhooks** from the API keys panel.
+- `php artisan integrity:check` reports `Ledger integrity OK.` It may also print the two
+  new warnings described next.
+
 ### Worth checking after the upgrade
 
 Run `php artisan integrity:check`. It has two new warnings, which don't fail the check or send
@@ -124,15 +209,31 @@ Then, if it applies to you:
 - **Card payments from customers you bill in another currency:** compare the receipt with what
   Stripe collected.
 
-### If you use the REST API
+### Rolling back
 
-- A field you leave out of an update of an invoice, sales receipt, credit memo, sales order or
-  bill is kept. **Send `null` to clear it.**
-- Quantity times price is rounded to the nearest cent; before, the fraction was dropped.
-- Changing the customer or vendor of a paid document, paying a document in another currency,
-  and naming a `currency_code` other than the contact's are a `422`.
+Going back to 1.5.8 needs no restore if you have only upgraded and looked around: 1.5.8
+runs on the upgraded database as it is, and no migration needs rolling back. Don't run
+`migrate:rollback`: it drops the new columns, and gives single sign-on users a random
+password.
 
-`docs/api-v1.md` → What's new in 1.6.0 has the rest.
+Once you have done real work in 1.6.0, go back with the backup you took before upgrading.
+On 1.6.0's data, 1.5.8:
+
+- can't read the new Subtotal, Discount and Payment items, so its items list fails and it
+  can't back up that organization;
+- can't show the new security events (single sign-on, API connect, webhook endpoints) on
+  the admin Security page or an organization's security log;
+- changes the amounts of a tax-inclusive invoice or sales receipt when you save it, and of
+  an invoice with Subtotal, Discount or Payment lines;
+- stops its nightly recurring invoices at one with a Subtotal line or a total of 0.00, and
+  resumes the schedules 1.6.0 paused on a restored copy;
+- can void a partly refunded sales receipt, so the refund counts twice;
+- doesn't send webhooks. Let the queue empty before you switch, or the waiting deliveries
+  fail.
+
+Single sign-on users have no password on 1.5.8: they need a password reset.
+
+To put everything back exactly as it was, restore the backup you took before upgrading.
 
 ## 1.5.7 → 1.5.8
 
