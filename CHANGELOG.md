@@ -726,6 +726,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **For Review: typing a decimal point in a split amount no longer shows an error.**
+  Typing an amount such as "12." in the Split dialog showed an "Invalid money string"
+  error (#107). An amount still being typed now counts as nothing in the running total
+  until it reads as a number. **Add split** with an amount it can't read, such as
+  "4o.00", now says so on that line and posts nothing. No migration.
+
 - **A credit memo started from an invoice keeps the invoice's tax codes.** **Actions →
   Credit Memo** on an invoice put the customer's default tax code on every line the
   invoice had left untaxed, so the credit came to more than the invoice: an invoice of
