@@ -36,6 +36,9 @@ use Illuminate\Support\Facades\Schema;
  *   audit row. One still in use (the contact API used to hide contacts with
  *   history) is brought back as inactive, so the documents naming it open.
  *
+ * A deleted organization is skipped and said so; the next run after it is
+ * restored finishes it.
+ *
  * Idempotent; part of `app:upgrade`.
  */
 class PurgeSoftDeletedCommand extends Command
@@ -80,6 +83,16 @@ class PurgeSoftDeletedCommand extends Command
         }
 
         foreach ($companies as $company) {
+            // A deleted organization is left as it is: deleting a document
+            // looks its organization up like the app does, which doesn't find
+            // a deleted one. If it is restored, the next app:upgrade finishes
+            // its deletes.
+            if ($company->trashed()) {
+                $this->line(sprintf('Company %s — skipped: the organization is deleted. Its deletes are finished if it is restored.', $company->slug));
+
+                continue;
+            }
+
             app()->instance('current_company', $company);
 
             try {
