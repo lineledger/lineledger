@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`app:upgrade` no longer stops when a deleted organization still has a draft that a
+  release before 1.5 only hid.** Since 1.5.0, the step that finishes those deletes looked the
+  organization up the way the app does, which doesn't find a deleted one. The upgrade ended
+  with "No query results for model [App\Models\Company]" before it corrected the customer
+  and vendor balances, every time it ran; on Docker, where it runs at start-up, the app
+  container didn't start. The step now skips a deleted organization and says so. If the
+  organization is restored, the next `app:upgrade` finishes its deletes. No migration.
+
 ## [1.6.0-rc.1] - 2026-12-20
 
 **Highlights.** The first release candidate for 1.6.0, on the next channel only. It
