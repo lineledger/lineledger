@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Settings → Currencies lists exchange rates in one scrolling box.** It has one row per
+  date, newest first, and a column for each of your foreign currencies. About a week shows
+  at a glance, and you scroll down for older days. The list starts with about three months
+  of rates, not the latest 25; Show older rates at its foot adds more. Fetched rates for
+  currencies you haven't enabled are no longer listed. A manual rate from before those dates
+  still shows, under Older manual rates, and can still be removed. No migration.
+
 ## [1.6.0-rc.1] - 2026-12-20
 
 **Highlights.** The first release candidate for 1.6.0, on the next channel only. It
