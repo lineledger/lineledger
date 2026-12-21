@@ -89,7 +89,7 @@ new #[Title('Payroll calculation verification')] class extends Component {
                     <tbody class="divide-y divide-border">
                         @foreach ($check['components'] as $component)
                             <tr>
-                                <td class="px-4 py-1.5">{{ $component['label'] }}</td>
+                                <td class="px-4 py-1.5">{{ \App\Support\Locales::name($component['label']) }}</td>
                                 <td class="px-4 py-1.5 text-right font-mono">{{ $this->money($component['expected']) }}</td>
                                 <td class="px-4 py-1.5 text-right font-mono">{{ $this->money($component['actual']) }}</td>
                                 <td class="px-4 py-1.5 text-center">

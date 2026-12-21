@@ -31,6 +31,26 @@ final class ReportCopy
             __('Last Fiscal Quarter'),
             __('Last Fiscal Year'),
             __('Last Fiscal Year-to-date'),
+
+            // App\Support\Reporting\ComparisonPeriod::options()
+            __('Off'),
+            __('Prior period'),
+            __('Prior year'),
+
+            // App\Support\Reporting\RenderableReports::all()
+            __('Account List'),
+            __('AP Aging'),
+            __('AR Aging'),
+            __('Balance Sheet'),
+            __('Cash Flow Statement'),
+            __('Cash on Hand'),
+            __('Customer Contact List'),
+            __('General Ledger'),
+            __('Income Statement'),
+            __('Membership List'),
+            __('Transactions'),
+            __('Trial Balance'),
+            __('Vendor Contact List'),
         ];
     }
 }

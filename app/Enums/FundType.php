@@ -15,9 +15,9 @@ enum FundType: string
     public function label(): string
     {
         return match ($this) {
-            self::General => 'General fund',
-            self::Restricted => 'Restricted fund',
-            self::Endowment => 'Endowment fund',
+            self::General => __('General fund'),
+            self::Restricted => __('Restricted fund'),
+            self::Endowment => __('Endowment fund'),
         };
     }
 

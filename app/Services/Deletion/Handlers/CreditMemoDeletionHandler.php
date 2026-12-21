@@ -3,9 +3,6 @@
 namespace App\Services\Deletion\Handlers;
 
 use App\Enums\DeletableDocumentType;
-use App\Models\Company;
-use App\Services\Deletion\DeletionWork;
-use App\Services\Posting\InvoiceReconciler;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -16,8 +13,6 @@ use Illuminate\Support\Facades\DB;
  */
 final class CreditMemoDeletionHandler extends DocumentDeletionHandler
 {
-    public function __construct(private readonly InvoiceReconciler $reconciler) {}
-
     public function type(): DeletableDocumentType
     {
         return DeletableDocumentType::CreditMemo;
@@ -41,16 +36,5 @@ final class CreditMemoDeletionHandler extends DocumentDeletionHandler
         }
 
         return $blockers;
-    }
-
-    public function afterPurge(DeletionWork $work, int $companyId): void
-    {
-        $company = Company::query()->find($companyId);
-
-        if ($company !== null) {
-            foreach (array_keys($work->contactIds) as $contactId) {
-                $this->reconciler->releaseExcessReconciliation($company, $contactId);
-            }
-        }
     }
 }

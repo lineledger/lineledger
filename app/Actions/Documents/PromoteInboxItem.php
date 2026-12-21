@@ -31,7 +31,10 @@ use RuntimeException;
  *                               back to the item's suggested contact)
  *   payment_account_id: ?int   (expense: account paid from — see Account::scopeExpensePaymentSources)
  *   account_id:         ?int   (default line category/expense account)
- *   vendor / amount_cents / currency / date: scalar overrides of `extracted`
+ *   currency:           ?string (the currency the amounts are in. A bill or reimbursement is
+ *                               refused unless it is the contact's: see SaveBill. Passing null
+ *                               means nobody knows, and the contact's is taken)
+ *   vendor / amount_cents / date: scalar overrides of `extracted`
  *   lines: ?list<array{account_id?: ?int, description?: ?string, amount_cents?: ?int,
  *                      tax_code_id?: ?int, secondary_tax_code_id?: ?int,
  *                      tax_override_cents?: ?int, secondary_tax_override_cents?: ?int}>
@@ -56,14 +59,14 @@ final class PromoteInboxItem
             LockedRecord::reload($item);
 
             if ($item->status === InboxItemStatus::Promoted) {
-                throw new RuntimeException('This inbox item has already been promoted.');
+                throw new RuntimeException(__('This inbox item has already been promoted.'));
             }
 
             $extracted = (array) ($item->extracted ?? []);
 
             $vendor = $overrides['vendor'] ?? ($extracted['vendor'] ?? null);
             $amountCents = (int) ($overrides['amount_cents'] ?? ($extracted['amount_cents'] ?? 0));
-            $currency = $overrides['currency'] ?? ($extracted['currency'] ?? null);
+            $currency = array_key_exists('currency', $overrides) ? $overrides['currency'] : ($extracted['currency'] ?? null);
             $date = $overrides['date'] ?? ($extracted['date'] ?? null) ?? now()->toDateString();
             $lines = $this->resolveLines($overrides, $extracted, $amountCents);
 
@@ -97,8 +100,8 @@ final class PromoteInboxItem
 
         if ($contactId === null) {
             throw new RuntimeException($billType === BillType::Reimbursement
-                ? 'An employee is required to create a reimbursement from this document.'
-                : 'A vendor is required to create a bill from this document.');
+                ? __('An employee is required to create a reimbursement from this document.')
+                : __('A vendor is required to create a bill from this document.'));
         }
 
         $data = [
@@ -130,7 +133,7 @@ final class PromoteInboxItem
         $paymentAccountId = $overrides['payment_account_id'] ?? $this->defaultPaymentAccount()?->id;
 
         if ($paymentAccountId === null) {
-            throw new RuntimeException('A payment account is required to create an expense from this document.');
+            throw new RuntimeException(__('A payment account is required to create an expense from this document.'));
         }
 
         $contactId = $this->resolveContactId($item, $overrides);
@@ -278,7 +281,7 @@ final class PromoteInboxItem
             ->first();
 
         if ($account === null) {
-            throw new RuntimeException('No expense account is available to categorize this document.');
+            throw new RuntimeException(__('No expense account is available to categorize this document.'));
         }
 
         return $account;

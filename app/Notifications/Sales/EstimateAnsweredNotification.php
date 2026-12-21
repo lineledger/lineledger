@@ -43,7 +43,7 @@ class EstimateAnsweredNotification extends Notification implements ShouldQueue
             'customer' => $estimate->contact->display_name,
             'company' => $this->company->name,
             'name' => $this->email->responder_name,
-            'amount' => DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number((int) $this->email->response_total_cents / 100, 2)).' '.$this->company->currency_code,
+            'amount' => DocumentNumbers::using($this->company, fn (): string => DocumentNumbers::number((int) $this->email->response_total_cents / 100, 2)).' '.$estimate->currencyCode(),
         ];
 
         return (new MailMessage)

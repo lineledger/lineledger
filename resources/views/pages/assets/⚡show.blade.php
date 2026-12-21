@@ -5,6 +5,7 @@ use App\Livewire\Attributes\GuardsEditLock;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\ShowsEditLock;
 use App\Models\Asset;
+use App\Models\AssetDepreciationEntry;
 use App\Models\Attachment;
 use App\Models\Bill;
 use App\Models\Cheque;
@@ -102,25 +103,28 @@ new #[Title('Asset')] class extends Component {
 
     /**
      * The straight-line schedule merged with what the generator has produced:
-     * one pass over DepreciationSchedule::for() against the asset's pivot rows
+     * one pass over DepreciationSchedule::for(), given the asset's pivot rows
      * (with their journal entries) keyed by period. Returns the per-month rows,
      * the depreciation recorded before the asset was registered, and the
      * accumulated total: that prior depreciation plus months whose entry is
      * posted and not voided. A month the prior depreciation fully covers is
      * 'prior'; with automatic depreciation off, a month nothing has been
-     * booked for is only 'projected'.
+     * booked for is only 'projected'. gap_cents is what the months come short
+     * of the depreciable base (negative: go over it) once none of them is left
+     * to draft, which only a correction can cause. A month in a closed period
+     * counts at its amount: that is what the page says to record by hand.
      *
-     * @return array{rows: list<array{period: \Carbon\CarbonImmutable, amount_cents: int, prior_cents: int, cumulative_cents: int, status: string, journal_entry_id: ?int}>, prior_cents: int, accumulated_cents: int}
+     * @return array{rows: list<array{period: \Carbon\CarbonImmutable, amount_cents: int, prior_cents: int, cumulative_cents: int, status: string, journal_entry_id: ?int}>, prior_cents: int, accumulated_cents: int, gap_cents: int}
      */
     #[Computed]
     public function depreciationData(): array
     {
-        $schedule = DepreciationSchedule::for($this->asset);
-
         $entries = $this->asset->depreciationEntries()
             ->with('journalEntry')
             ->get()
             ->keyBy(fn ($entry) => $entry->period->format('Y-m-d'));
+
+        $schedule = DepreciationSchedule::for($this->asset, AssetDepreciationEntry::byMonth($entries));
 
         $prior = (int) $this->asset->prior_depreciation_cents;
 
@@ -146,7 +150,16 @@ new #[Title('Asset')] class extends Component {
             return $row + ['status' => $status, 'journal_entry_id' => $journalEntry?->id];
         }, $schedule);
 
-        return ['rows' => $rows, 'prior_cents' => $prior, 'accumulated_cents' => $accumulated];
+        $toDraft = collect($rows)->contains(fn (array $row): bool => $row['amount_cents'] > 0 && in_array($row['status'], ['pending', 'projected'], true));
+
+        return [
+            'rows' => $rows,
+            'prior_cents' => $prior,
+            'accumulated_cents' => $accumulated,
+            'gap_cents' => $rows === [] || $toDraft || $this->asset->status->isRetired()
+                ? 0
+                : $this->asset->netCostCents() - (int) end($rows)['cumulative_cents'],
+        ];
     }
 }; ?>
 
@@ -261,7 +274,7 @@ new #[Title('Asset')] class extends Component {
             <flux:heading size="sm" class="mb-3">{{ __('GL accounts') }}</flux:heading>
             <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                 <dt class="text-muted-foreground">{{ __('Asset') }}</dt>
-                <dd>{{ optional($asset->assetAccount)->code }} — {{ optional($asset->assetAccount)->name }}</dd>
+                <dd>{{ optional($asset->assetAccount)->code }} — {{ optional($asset->assetAccount)->displayName() }}</dd>
                 <dt class="text-muted-foreground">{{ __('Accumulated depreciation') }}</dt>
                 <dd>{{ optional($asset->accumulatedDepreciationAccount)->code }} {{ optional($asset->accumulatedDepreciationAccount)->displayName() ? '— '.$asset->accumulatedDepreciationAccount->displayName() : '—' }}</dd>
                 <dt class="text-muted-foreground">{{ __('Depreciation expense') }}</dt>
@@ -303,6 +316,13 @@ new #[Title('Asset')] class extends Component {
                 @if (! $asset->auto_depreciate && $asset->remainingDepreciableCents() > 0)
                     <flux:text class="mb-3 text-sm">{{ __('Automatic depreciation is off, so this schedule is a projection: no journal entries are created from it.') }}</flux:text>
                 @endif
+                @if ($dep['gap_cents'] !== 0)
+                    <flux:callout variant="warning" icon="exclamation-triangle" class="mb-3" data-test="asset-depreciation-gap">
+                        {{ $dep['gap_cents'] > 0
+                            ? __('No months are left to depreciate, and the ones recorded come to :amount less than the cost minus the salvage value. Record the rest with a journal entry, or lengthen the useful life.', ['amount' => number_format($dep['gap_cents'] / 100, 2)])
+                            : __('The depreciation recorded is :amount more than the cost minus the salvage value, so no more is drafted. Correct it with a journal entry.', ['amount' => number_format(-$dep['gap_cents'] / 100, 2)]) }}
+                    </flux:callout>
+                @endif
                 @if ($dep['rows'] !== [])
                     <div class="overflow-x-auto rounded-lg border border-border">
                         <table class="w-full text-sm" data-test="asset-depreciation-schedule">
@@ -317,7 +337,7 @@ new #[Title('Asset')] class extends Component {
                             <tbody class="divide-y divide-border">
                                 @foreach ($dep['rows'] as $row)
                                     <tr wire:key="dep-{{ $row['period']->format('Y-m') }}" data-test="asset-depreciation-row">
-                                        <td class="px-4 py-2 whitespace-nowrap">{{ $row['period']->format('F Y') }}</td>
+                                        <td class="px-4 py-2 whitespace-nowrap">{{ $row['period']->isoFormat('MMMM YYYY') }}</td>
                                         <td class="px-4 py-2 text-right font-mono">{{ number_format(($row['status'] === 'prior' ? $row['prior_cents'] : $row['amount_cents']) / 100, 2) }}</td>
                                         <td class="px-4 py-2">
                                             @switch($row['status'])

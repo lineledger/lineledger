@@ -414,23 +414,23 @@ new class extends Component
 
             if ($this->logo instanceof TemporaryUploadedFile) {
                 if ($company->logo_path) {
-                    Storage::disk($logoDisk)->delete($company->logo_path);
+                    $company->deleteLogoFile($company->logo_path);
                 }
 
                 $attributes['logo_path'] = $this->logo->store('company-logos', $logoDisk);
             } elseif ($this->removeLogo && $company->logo_path) {
-                Storage::disk($logoDisk)->delete($company->logo_path);
+                $company->deleteLogoFile($company->logo_path);
                 $attributes['logo_path'] = null;
             }
 
             if ($this->documentLogo instanceof TemporaryUploadedFile) {
                 if ($company->document_logo_path) {
-                    Storage::disk($logoDisk)->delete($company->document_logo_path);
+                    $company->deleteLogoFile($company->document_logo_path);
                 }
 
                 $attributes['document_logo_path'] = $this->documentLogo->store('company-logos', $logoDisk);
             } elseif ($this->removeDocumentLogo && $company->document_logo_path) {
-                Storage::disk($logoDisk)->delete($company->document_logo_path);
+                $company->deleteLogoFile($company->document_logo_path);
                 $attributes['document_logo_path'] = null;
             }
 
@@ -710,7 +710,9 @@ new class extends Component
     #[Computed]
     public function currencyOptions(): array
     {
-        $options = Currency::selectable();
+        $options = collect(Currency::selectable())
+            ->map(fn (string $label, string $code): string => $code.' — '.Currency::name($code))
+            ->all();
         $current = mb_strtoupper((string) $this->companyModel->currency_code);
 
         if ($current !== '' && ! isset($options[$current])) {
@@ -800,7 +802,7 @@ new class extends Component
                                     <flux:select wire:model="region" :label="$jurisdiction->regionLabel()" data-test="company-region-select">
                                         <flux:select.option value="">{{ __('—') }}</flux:select.option>
                                         @foreach ($regionOptions as $code => $name)
-                                            <flux:select.option value="{{ $code }}">{{ $name }}</flux:select.option>
+                                            <flux:select.option value="{{ $code }}">{{ \App\Support\Locales::name($name) }}</flux:select.option>
                                         @endforeach
                                     </flux:select>
                                 @else
@@ -1270,14 +1272,14 @@ new class extends Component
                                         <flux:subheading>{{ __('Your legal tier and how you account for restricted contributions.') }}</flux:subheading>
                                     </div>
 
-                                    <flux:select wire:model.live="legalStructure" :label="__('Legal structure')" data-test="company-legal-structure-select">
+                                    <flux:select wire:model.live="legalStructure" :label="__('Legal structure')" :description="$companyModel->jurisdiction === Country::Canada && $companyModel->organization_type !== OrganizationType::Charity ? __('Only Registered charity, with its CRA number, turns on the T3010 and official donation receipts.') : null" data-test="company-legal-structure-select">
                                         <flux:select.option value="">{{ __('Not specified') }}</flux:select.option>
                                         @foreach (LegalStructure::options() as $option)
                                             <flux:select.option value="{{ $option['value'] }}">{{ $option['label'] }}</flux:select.option>
                                         @endforeach
                                     </flux:select>
 
-                                    @if (LegalStructure::tryFrom($legalStructure)?->requiresCharityRegistration())
+                                    @if ($companyModel->isSetUpAsCharity() || LegalStructure::tryFrom($legalStructure)?->requiresCharityRegistration())
                                         <flux:input
                                             wire:model="charityRegistrationNumber"
                                             :label="__('CRA charity registration number')"

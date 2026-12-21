@@ -5,7 +5,8 @@
 
 {{--
     A standard line's discount held as an amount instead of a percentage (an
-    online shop's coupon, sent over the API): the amount, and a button that
+    online shop's coupon, sent over the API, or an order line's, on the invoice
+    or bill made from it): the amount, and a button that
     takes it off the line. Shown under Disc %, or under the unit price on a
     form whose Disc % column is switched off, so the line's amount is never
     lower than its price without a reason in sight. See ComputesSalesLines.

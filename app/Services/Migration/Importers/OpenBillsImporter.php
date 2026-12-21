@@ -8,11 +8,11 @@ use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Contact;
 use App\Services\Accounting\OpeningBalanceAccountResolver;
+use App\Services\Migration\Csv\CsvDates;
 use App\Services\Migration\Csv\CsvParser;
 use App\Services\Migration\ImportContext;
 use App\Services\Migration\ImportResult;
 use App\Services\Posting\BillPoster;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -70,6 +70,8 @@ class OpenBillsImporter implements Importer
         $createdIds = [];
         $created = 0;
         $totalCents = 0;
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['balance_remaining']));
+        $dates = CsvDates::inRows($ctx->company->jurisdiction, $rows, ['bill_date', 'due_date']);
 
         $obe = $this->openingBalanceEquityAccount($ctx->company->id);
 
@@ -77,7 +79,7 @@ class OpenBillsImporter implements Importer
             return new ImportResult(
                 isDryRun: $dryRun,
                 previewRows: [],
-                errors: [['row' => 0, 'message' => "Missing 'Opening Balance Equity' account."]],
+                errors: [['row' => 0, 'message' => __('Missing \'Opening Balance Equity\' account.')]],
             );
         }
 
@@ -87,21 +89,21 @@ class OpenBillsImporter implements Importer
             ->get(['id', 'display_name'])
             ->keyBy('display_name');
 
-        $runner = function () use ($rows, $ctx, $obe, $contactByName, &$errors, &$preview, &$createdIds, &$created, &$totalCents, $dryRun): void {
+        $runner = function () use ($rows, $dates, $mark, $ctx, $obe, $contactByName, &$errors, &$preview, &$createdIds, &$created, &$totalCents, $dryRun): void {
             foreach ($rows as $i => $row) {
                 $rowNum = $i + 2;
                 $name = $row['vendor_display_name'];
                 $billNo = $row['bill_no'];
-                $balanceCents = CsvParser::parseCents($row['balance_remaining']);
+                $balanceCents = CsvParser::parseCents($row['balance_remaining'], $mark);
 
                 if (! $name || ! $billNo || $balanceCents === null) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'vendor_display_name, bill_no and balance_remaining are required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => CsvParser::unreadable($row, ['balance_remaining' => $balanceCents]) ?? __('vendor_display_name, bill_no and balance_remaining are required.')];
 
                     continue;
                 }
 
                 if ($balanceCents <= 0) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'balance_remaining must be greater than zero.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('balance_remaining must be greater than zero.')];
 
                     continue;
                 }
@@ -109,24 +111,30 @@ class OpenBillsImporter implements Importer
                 $contact = $contactByName->get($name);
 
                 if (! $contact) {
-                    $errors[] = ['row' => $rowNum, 'message' => "Vendor '{$name}' not found. Import vendors before open bills."];
+                    $errors[] = ['row' => $rowNum, 'message' => __('Vendor \':name\' not found. Import vendors before open bills.', ['name' => $name])];
 
                     continue;
                 }
 
                 $billDate = $ctx->useOriginalDates && $row['bill_date']
-                    ? CarbonImmutable::parse($row['bill_date'])
+                    ? $dates->read($row['bill_date'])
                     : $ctx->conversionDate;
 
-                $dueDate = $row['due_date']
-                    ? CarbonImmutable::parse($row['due_date'])
-                    : $billDate;
+                $dueDate = $row['due_date'] ? $dates->read($row['due_date']) : $billDate;
+
+                if ($billDate === null || $dueDate === null) {
+                    $column = $billDate === null ? 'bill_date' : 'due_date';
+                    $errors[] = ['row' => $rowNum, 'message' => CsvDates::error($column, $row[$column])];
+
+                    continue;
+                }
 
                 $preview[] = [
                     'row' => $rowNum,
                     'vendor' => $name,
                     'bill_no' => $billNo,
-                    'bill_date' => $billDate->toDateString(),
+                    'bill_date' => CsvDates::label($billDate),
+                    'due_date' => CsvDates::label($dueDate),
                     'balance' => CsvParser::centsLabel($balanceCents),
                 ];
 
@@ -177,7 +185,7 @@ class OpenBillsImporter implements Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 
@@ -191,6 +199,7 @@ class OpenBillsImporter implements Importer
                 'rows' => count($rows),
                 'total_ap_cents' => $totalCents,
             ],
+            warnings: $dates->warnings(),
         );
     }
 

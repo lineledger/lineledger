@@ -5,8 +5,10 @@ namespace App\Jobs;
 use App\Enums\CompanyRestoreStatus;
 use App\Models\CompanyRestore;
 use App\Services\Restore\CompanyImporter;
+use App\Support\Locales;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -50,7 +52,11 @@ class RestoreCompanyDataJob implements ShouldQueue
             'started_at' => $this->restore->started_at ?? now(),
         ])->save();
 
-        $importer->import($this->restore);
+        // Only the person who asked for the restore sees why it failed.
+        Locales::using(
+            $this->restore->requestedBy?->preferredLocale() ?? App::getLocale(),
+            fn () => $importer->import($this->restore),
+        );
     }
 
     public function failed(Throwable $e): void
@@ -58,7 +64,17 @@ class RestoreCompanyDataJob implements ShouldQueue
         // Belt-and-suspenders: the importer's catch block already writes
         // Failed + error_message before re-throwing, but if the worker is
         // killed (timeout, OOM) we still flip the row here.
-        $this->restore->forceFill([
+        $restore = $this->restore->fresh() ?? $this->restore;
+
+        // The organization is in: only corrections to older data were still
+        // running, and the row says which of them are missing.
+        if ($restore->company_id !== null && $restore->status === CompanyRestoreStatus::Running) {
+            $restore->forceFill(['status' => CompanyRestoreStatus::Completed, 'completed_at' => now()])->save();
+
+            return;
+        }
+
+        $restore->forceFill([
             'status' => CompanyRestoreStatus::Failed,
             'error_message' => Str::limit($e->getMessage(), 65000),
         ])->save();

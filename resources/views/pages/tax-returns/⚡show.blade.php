@@ -214,7 +214,7 @@ new #[Title('Tax return')] class extends Component {
                 @switch($taxReturn->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('filed') <flux:badge color="blue">{{ __('Filed') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\TaxReturnStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($taxReturn->filing_reference)
@@ -222,7 +222,7 @@ new #[Title('Tax return')] class extends Component {
                 @endif
 
                 @if ($taxReturn->filed_at)
-                    <span class="text-xs text-muted-foreground">{{ __('Filed') }} {{ $taxReturn->filed_at->toDateTimeString() }} {{ optional($taxReturn->filedBy)->name ? __('by').' '.$taxReturn->filedBy->name : '' }}</span>
+                    <span class="text-xs text-muted-foreground">{{ __('Filed') }} {{ $company->localTime($taxReturn->filed_at) }} {{ optional($taxReturn->filedBy)->name ? __('by').' '.$taxReturn->filedBy->name : '' }}</span>
                 @endif
             </div>
         </div>
@@ -321,7 +321,7 @@ new #[Title('Tax return')] class extends Component {
         <div class="mb-6 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm dark:border-rose-900 dark:bg-rose-950">
             <div class="font-medium">{{ __('This return has been voided.') }}</div>
             <div class="mt-1 text-muted-foreground">
-                {{ $taxReturn->voided_at?->toDateTimeString() }}
+                {{ $company->localTime($taxReturn->voided_at) }}
                 {{ optional($taxReturn->voidedBy)->name ? __('by').' '.$taxReturn->voidedBy->name : '' }}
                 — {{ $taxReturn->void_reason }}
             </div>
@@ -351,7 +351,7 @@ new #[Title('Tax return')] class extends Component {
                                 {{ $line['entry_no'] }}
                             @endif
                         </td>
-                        <td class="px-4 py-2">{{ $line['doc_label'] }}</td>
+                        <td class="px-4 py-2">{{ \App\Support\Translation\RecordCopy::taxDocument($line['doc_label']) }}</td>
                         <td class="px-4 py-2">
                             <x-tax-return.bucket-badge :bucket="$line['bucket']" />
                             @if (FlatRateTreatment::tryFrom((string) ($line['scheme'] ?? ''))?->isOutside())
@@ -462,7 +462,7 @@ new #[Title('Tax return')] class extends Component {
                                     @switch($payment->status->value)
                                         @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                                         @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
-                                        @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                        @case('void') <flux:badge color="zinc">{{ \App\Enums\TaxReturnPaymentStatus::Void->label() }}</flux:badge> @break
                                     @endswitch
                                 </td>
                             </tr>

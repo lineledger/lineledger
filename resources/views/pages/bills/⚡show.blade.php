@@ -71,14 +71,7 @@ new #[Title('Bill')] class extends Component {
     #[Computed]
     public function reconcilableCents(): int
     {
-        if ($this->bill->contact_id === null || ! $this->bill->status->isOpen()) {
-            return 0;
-        }
-
-        $available = app(BillReconciler::class)
-            ->availableToReconcile($this->company, (int) $this->bill->contact_id, $this->company->currentDateTime());
-
-        return min($this->bill->balanceCents(), $available);
+        return app(BillReconciler::class)->closableCents($this->bill);
     }
 
     #[Requires(null, PermissionAction::Modify)]
@@ -202,7 +195,7 @@ new #[Title('Bill')] class extends Component {
                     @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
                     @case('partial') <flux:badge color="indigo">{{ __('Partial') }}</flux:badge> @break
                     @case('paid') <flux:badge color="green">{{ __('Paid') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\BillStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($bill->journal_entry_id)
@@ -304,7 +297,7 @@ new #[Title('Bill')] class extends Component {
                             {{ $line->description }}
                             <x-business-use-note :percent="$line->business_use_percent" :receipt-cents="$line->full_amount_cents" />
                         </td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ optional($line->account)->code }} — {{ optional($line->account)->name }}</td>
+                        <td class="px-4 py-2 text-muted-foreground">{{ optional($line->account)->code }} — {{ optional($line->account)->displayName() }}</td>
                         <td class="px-4 py-2 text-right">{{ rtrim(rtrim((string) $line->quantity, '0'), '.') }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($line->unit_price_cents / 100, 2) }}</td>
                         <td class="px-4 py-2 text-muted-foreground">

@@ -94,7 +94,7 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
             <li>{{ __('Select Create invoice in the top-right corner (on a phone, choose it from the Actions menu). A panel titled “Create invoice for these quantities” opens, listing each line with its Ordered, Invoiced, and Backordered counts.') }}</li>
             <li>{{ __('In the Invoice now column, adjust each quantity. It is prefilled with the amount still outstanding, so leave it to bill everything owed or lower it to bill only what you are delivering now. A line that is already fully invoiced shows a dash instead of a box.') }}</li>
             <li>{{ __('Select Create draft invoice. The app builds a single Draft invoice linked back to the order and its lines, then opens it for you to review.') }}</li>
-            <li>{{ __('Check the draft, fill in anything the order did not carry over (see below), and post the invoice when you are ready.') }}</li>
+            <li>{{ __('Check the draft, and post the invoice when you are ready.') }}</li>
         </ol>
 
         <x-docs.figure
@@ -112,15 +112,19 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
             {{ __('The draft is a starting point, not a copy of the whole order. It is dated today, numbered with your next invoice number, and its due date comes from the terms (or matches the invoice date if there are none). From the order it takes:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Header — the Customer, the Terms, the Customer PO #, Contract signed with, and the Memo.') }}</li>
-            <li>{{ __('Each line — the Item, the Account, the Description, the quantity you entered under Invoice now, the Unit price, and the first Tax code.') }}</li>
+            <li>{{ __('Header — the Customer, the Terms, the Customer PO #, Contract signed with, the Sales rep, Ship via, FOB, the Memo and the Customer message. The first invoice also takes the Ship date and Tracking #. A later one is for another shipment, so enter its own.') }}</li>
+            <li>{{ __('Each line — the Item, the Account, the Description, the Service date, the quantity you entered under Invoice now, the Unit price, the Disc %, both Tax codes, and the Class and Location.') }}</li>
         </ul>
         <flux:text>
-            {{ __('It does not carry the Sales rep, the Customer message, or the shipping fields, and on each line it drops the second tax code, the Disc %, the Service date, and the Class and Location.') }}
+            {{ __('If you invoice an order in parts, each invoice is worked out on its own quantities. Rounding can leave the parts a cent or two off the order, so the app evens those cents out: together the invoices come to exactly the order’s total. Edit, void or delete one of them, and the next invoice takes what is left.') }}
         </flux:text>
 
-        <x-docs.callout type="warning" heading="{{ __('Re-enter these on the draft before you post') }}">
-            {{ __('If an order line carries two tax codes, the draft invoice bills only the first one, so a GST-plus-PST order needs its provincial tax ticked again on the invoice. Likewise, add the Sales rep back if you rely on the Sales by Rep report, re-apply any line discount, and set Class or Location again if you slice your reports by them. Do this while the invoice is still a Draft — it is far easier than voiding and re-issuing.') }}
+        <x-docs.callout type="warning" heading="{{ __('Invoices created before version 1.6.0') }}">
+            {{ __('Earlier versions left the Disc %, the second tax code, the Service date, the Class and Location, the Sales rep, the Customer message and the shipping fields off the invoice. The app does not change an invoice that already exists. If you have a draft created from an order before the upgrade, compare it with the order before you post it.') }}
+        </x-docs.callout>
+
+        <x-docs.callout type="note" heading="{{ __('The order follows its invoices') }}">
+            {{ __('Each line on the invoice stays linked to the order line it came from, however often you edit the invoice. Change a quantity and the order’s Invoiced and Backordered quantities follow; remove a line, or pick another item on it, and that quantity is on order again. Versions before 1.6.0 dropped the link when the invoice was saved from the invoice form, so an older order can still show quantities as backordered that you have already invoiced: check its Invoices table before you invoice it again.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('What posting the invoice does') }}">
@@ -179,7 +183,7 @@ new #[Title('Documentation — Sales orders')] class extends Component {}; ?>
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Sales by Customer and Sales by Item — revenue from the invoices you generated, once posted.') }}</li>
-            <li>{{ __('Sales by Rep — revenue per sales rep, if you re-entered the rep on each invoice.') }}</li>
+            <li>{{ __('Sales by Rep — revenue per sales rep. Each invoice takes the rep from its order.') }}</li>
             <li>{{ __('AR Aging — the open balance of each posted invoice by how overdue it is.') }}</li>
         </ul>
         <flux:text>

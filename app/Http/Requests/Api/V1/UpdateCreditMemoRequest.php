@@ -91,6 +91,8 @@ class UpdateCreditMemoRequest extends FormRequest
             fn (Validator $validator) => CreditMemoLineRules::validatePositiveTotal(
                 $validator,
                 (array) $this->input('lines', []),
+                // Where prices include tax, the prices already count it.
+                withStatedTax: ! ($this->input('prices_include_tax') ?? ($creditMemo instanceof CreditMemo && $creditMemo->prices_include_tax)),
             ),
         ];
     }

@@ -20,6 +20,7 @@ use App\Models\Item;
 use App\Models\PaymentTerm;
 use App\Models\RecurringDocument;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Support\Money;
 use App\Support\Quantity;
@@ -174,6 +175,8 @@ new #[Title('Recurring')] class extends Component {
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     public function updatedLines(mixed $value, ?string $key = null): void
@@ -350,7 +353,7 @@ new #[Title('Recurring')] class extends Component {
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
             'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.line_type' => ['nullable', 'string'],
             'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
@@ -546,7 +549,7 @@ new #[Title('Recurring')] class extends Component {
             <flux:select wire:model="terms_id" :label="__('Terms')">
                 <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                 @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                 @endforeach
             </flux:select>
         </div>

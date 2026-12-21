@@ -17,8 +17,12 @@
  * zero — to `decimals` places, so the committed value is the plain literal
  * App\Support\Money::tryFromString expects. Intermediates are never rounded
  * (10/3*3 must be 10.00, not 9.99). Division by zero yields a non-finite
- * total: the result is flagged `ok: false` and the caller must not commit it.
+ * total, and the server refuses a total past MAX_AMOUNT: either is flagged
+ * `ok: false` and the caller must not commit it.
  */
+
+/** App\Support\Money::MAX_CENTS, in dollars. */
+const MAX_AMOUNT = 9999999999999.99;
 
 const OP_GLYPH = { '+': '+', '-': '−', '*': '×', '/': '÷' };
 
@@ -30,10 +34,28 @@ const TOKEN = /\d+\.?\d*|\.\d+|[+\-*\/]/y;
 
 const SYNTAX = Symbol('amount-expression:syntax');
 
-function normalize(text) {
+/**
+ * A number in a text without spaces whose decimals follow a comma: "50,00",
+ * "1234,56", "1.234,56". Thousands always come in threes, so one comma with one
+ * or two digits after it can't be anything else.
+ */
+const DECIMAL_COMMA = /(^|[^\d.,])(\d{1,3}(?:\.\d{3})+|\d*),(\d{1,2})(?![\d.,])/g;
+
+/**
+ * Amounts without spaces or thousands separators, their decimals after a point.
+ * App\Support\Money::tryFromString reads them the same way. A comma that is
+ * neither ("1,234,56") is left in, so the text is not a number.
+ */
+export function withDecimalPoints(text) {
     return (text ?? '')
         .toString()
-        .replace(/[\s,]/g, '')
+        .replace(/\s/g, '')
+        .replace(DECIMAL_COMMA, (_, before, whole, cents) => `${before}${whole.replace(/\./g, '')}.${cents}`)
+        .replace(/,(?=\d{3}(?!\d))/g, '');
+}
+
+function normalize(text) {
+    return withDecimalPoints(text)
         .replace(/[×xX]/g, '*')
         .replace(/÷/g, '/')
         .replace(/−/g, '-');
@@ -176,7 +198,7 @@ function parse(tokens, decimals) {
  *
  * Returns null when the text is empty or not a valid expression (no tape, and
  * the caller leaves the input untouched). Otherwise:
- *   ok      — total is finite (false for ÷0); never commit when false
+ *   ok      — total is finite (false for ÷0) and within MAX_AMOUNT; never commit when false
  *   total   — rounded number
  *   plain   — `total.toFixed(decimals)`, the string to hand to wire:model (null when !ok)
  *   display — formatted total for the tape's result row ('Error' when !ok)
@@ -204,7 +226,7 @@ export function evaluateAmountExpression(text, decimals = 2) {
     }
 
     const total = roundHalfUp(parsed.total, decimals);
-    const ok = Number.isFinite(total);
+    const ok = Number.isFinite(total) && Math.abs(total) <= MAX_AMOUNT;
 
     return {
         ok,

@@ -4,6 +4,7 @@ namespace App\Livewire\Concerns;
 
 use App\Models\OpeningBalanceState;
 use App\Services\OpeningBalances\OpeningBalanceJournalSynchronizer;
+use App\Support\Locales;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 
@@ -51,7 +52,7 @@ trait InteractsWithOpeningBalances
         $this->obState->refresh();
 
         if ($this->obState->apply_error) {
-            Flux::toast(variant: 'danger', text: $this->obState->apply_error);
+            Flux::toast(variant: 'danger', text: Locales::name($this->obState->apply_error));
         } else {
             Flux::toast(variant: 'success', text: __('Books updated to match the draft.'));
         }

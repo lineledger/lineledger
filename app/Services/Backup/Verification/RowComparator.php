@@ -5,6 +5,7 @@ namespace App\Services\Backup\Verification;
 use App\Services\Backup\BackupScopes;
 use App\Services\Backup\BackupTableRegistry;
 use App\Services\Backup\JsonlTableWriter;
+use App\Services\Restore\OlderBundleFixups;
 use App\Services\Restore\RestoreTrace;
 use App\Services\Restore\RowTransformer;
 use App\Support\Gifi\GifiCodeCorrections;
@@ -51,6 +52,7 @@ final class RowComparator
             fallbackUserIds: $trace->fallbackUserIds,
         );
         $correctGifi = GifiCodeCorrections::bundleNeedsCorrection($bundle->manifest());
+        $fixups = new OlderBundleFixups($bundle->manifest());
         $skipped = array_map(static fn (array $ids): array => array_flip($ids), $trace->skipped);
 
         foreach (BackupTableRegistry::tables() as $entry) {
@@ -75,7 +77,7 @@ final class RowComparator
 
                     return $oldId === null ? null : $trace->ids->get($table, $oldId);
                 },
-                expected: fn (array $source): array => $this->expectedRestoredRow($table, $source, $trace, $transformer, $correctGifi),
+                expected: fn (array $source): array => $this->expectedRestoredRow($table, $fixups->apply($table, $source), $trace, $transformer, $correctGifi),
                 rules: RestoreExpectations::RESTORE[$table] ?? [],
                 extrasAllowed: in_array($table, self::EXTRA_ROWS_ALLOWED, true),
                 checkColumnCoverage: false,
@@ -254,7 +256,7 @@ final class RowComparator
                 continue;
             }
 
-            $target = RowTransformer::referenceTarget($table, $column);
+            $target = RowTransformer::referenceTarget($table, $column, $source);
 
             if ($target !== null) {
                 $expected[$column] = $this->mapped($trace, $table, $column, $target, $value);
@@ -304,6 +306,12 @@ final class RowComparator
                 }
                 break;
 
+            case 'stock_movements':
+                if (RowTransformer::referenceTarget($table, 'source_line_id', $source) === null) {
+                    $expected['source_line_id'] = null;
+                }
+                break;
+
             case 'accounts':
                 if ($correctGifi && isset($source['gifi_code'])) {
                     $expected['gifi_code'] = GifiCodeCorrections::correct((string) $source['gifi_code']);
@@ -311,7 +319,9 @@ final class RowComparator
                 break;
         }
 
-        return array_replace($expected, $transformer->remapJsonIds($table, $source));
+        $expected = array_replace($expected, $transformer->remapJsonIds($table, $source));
+
+        return $table === 'companies' ? RestoreExpectations::withPausedSchedules($expected, $trace) : $expected;
     }
 
     /**
@@ -393,6 +403,11 @@ final class RowComparator
     private static function normalize(mixed $value): mixed
     {
         if (is_array($value)) {
+            // MySQL stores a JSON object's keys in an order of its own.
+            if (! array_is_list($value)) {
+                ksort($value);
+            }
+
             return array_map(self::normalize(...), $value);
         }
 

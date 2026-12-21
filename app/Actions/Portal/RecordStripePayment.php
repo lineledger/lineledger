@@ -65,8 +65,11 @@ final class RecordStripePayment
                 'payment_method_id' => $ledger['method']->id,
                 'reference' => $paymentIntentId,
                 'amount_cents' => $amountCents,
+                // The portal charges in the home currency, whatever currency the
+                // customer is otherwise billed in.
+                'currency_code' => $company->currency_code,
                 'memo' => __('Online card payment'),
-                'applications' => $this->allocate($contactId, $invoiceIds, $amountCents),
+                'applications' => $this->allocate($company, $contactId, $invoiceIds, $amountCents),
             ]);
 
             $receipt->update([
@@ -89,12 +92,15 @@ final class RecordStripePayment
     /**
      * Tile the received amount across the customer's named open invoices, oldest
      * first, capping each at its open balance — the figure SaveReceipt holds
-     * every application to. Anything left over stays on account as credit.
+     * every application to. Anything left over stays on account as credit. A
+     * customer with credit pays less than their invoices add up to, so the
+     * newest may keep a balance, which that credit covers. An invoice in a
+     * foreign currency takes nothing: the money was not in its currency.
      *
      * @param  array<int, int>  $invoiceIds
      * @return array<int, array{invoice_id: int, amount_cents: int}>
      */
-    private function allocate(int $contactId, array $invoiceIds, int $amountCents): array
+    private function allocate(Company $company, int $contactId, array $invoiceIds, int $amountCents): array
     {
         $invoices = Invoice::query()
             ->where('contact_id', $contactId)
@@ -102,7 +108,8 @@ final class RecordStripePayment
             ->whereIn('status', [InvoiceStatus::Posted->value, InvoiceStatus::Partial->value])
             ->orderBy('due_date')
             ->orderBy('invoice_date')
-            ->get();
+            ->get()
+            ->filter(fn (Invoice $invoice): bool => $company->isHomeCurrency($invoice->currency_code));
 
         $open = $this->receiptPoster->openBalancesFor($invoices);
         $remaining = $amountCents;

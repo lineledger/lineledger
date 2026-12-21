@@ -13,6 +13,7 @@ use App\Models\Donation;
 use App\Models\DonationReceipt;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Posting\JournalPoster;
+use App\Support\Tax\FilingProfile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -20,7 +21,10 @@ use InvalidArgumentException;
 /**
  * Issues, voids, and reissues official donation receipts.
  *
- *  - issue():     draft → issued. Freezes the eligible amount, runs CRA validations,
+ *  - issue():     draft → issued, for a registered charity only
+ *                 ({@see Company::isRegisteredCharity()}). Freezes the eligible
+ *                 amount, the registration number and the place of issue, runs
+ *                 CRA validations,
  *                 and (for a stand-alone in-kind gift) posts DR asset/expense / CR
  *                 donation revenue at fair market value. Cash gifts post no GL (the
  *                 money is already booked elsewhere) to avoid double-counting revenue.
@@ -53,7 +57,13 @@ final class DonationReceiptIssuer
     public function issue(DonationReceipt $receipt): DonationReceipt
     {
         if (! $receipt->isDraft()) {
-            throw new InvalidArgumentException('Only draft donation receipts can be issued.');
+            throw new InvalidArgumentException(__('Only draft donation receipts can be issued.'));
+        }
+
+        $company = app('current_company');
+
+        if (! $company->isRegisteredCharity()) {
+            throw new InvalidArgumentException((string) FilingProfile::for($company)->whyNotRegisteredCharity());
         }
 
         if ($receipt->isLinkedToDonation()) {
@@ -64,13 +74,12 @@ final class DonationReceiptIssuer
             $receipt = $this->saver->syncFromDonation($receipt);
         }
 
-        $company = app('current_company');
         $eligible = $receipt->amount_cents - $receipt->advantage_cents;
 
         $this->assertReceiptIsIssuable($receipt, $eligible);
 
         return DB::transaction(function () use ($receipt, $company, $eligible): DonationReceipt {
-            $this->assertStillDraft($receipt);
+            $this->assertStill(DonationReceiptStatus::Draft, $receipt);
 
             $entry = null;
 
@@ -91,6 +100,8 @@ final class DonationReceiptIssuer
             $receipt->forceFill([
                 'status' => DonationReceiptStatus::Issued,
                 'issued_date' => $company->currentDateTime()->toDateString(),
+                'charity_registration_number' => $company->charity_registration_number,
+                'issued_place' => DonationReceiptPdfRenderer::placeOf($company),
                 'eligible_amount_cents' => $eligible,
                 'journal_entry_id' => $entry?->id,
                 'issued_by_user_id' => Auth::id(),
@@ -109,10 +120,12 @@ final class DonationReceiptIssuer
     public function void(DonationReceipt $receipt, string $reason): DonationReceipt
     {
         if (! $receipt->isIssued()) {
-            throw new InvalidArgumentException('Only issued donation receipts can be voided.');
+            throw new InvalidArgumentException(__('Only issued donation receipts can be voided.'));
         }
 
         return DB::transaction(function () use ($receipt, $reason): DonationReceipt {
+            $this->assertStill(DonationReceiptStatus::Issued, $receipt);
+
             if ($receipt->journal_entry_id !== null && $receipt->journalEntry !== null) {
                 $this->poster->void($receipt->journalEntry);
             }
@@ -142,11 +155,11 @@ final class DonationReceiptIssuer
     public function voidDraft(DonationReceipt $receipt, string $reason): DonationReceipt
     {
         if (! $receipt->isDraft()) {
-            throw new InvalidArgumentException('Only draft donation receipts can be voided as drafts.');
+            throw new InvalidArgumentException(__('Only draft donation receipts can be voided as drafts.'));
         }
 
         return DB::transaction(function () use ($receipt, $reason): DonationReceipt {
-            $this->assertStillDraft($receipt);
+            $this->assertStill(DonationReceiptStatus::Draft, $receipt);
 
             $receipt->forceFill([
                 'status' => DonationReceiptStatus::Void,
@@ -168,7 +181,7 @@ final class DonationReceiptIssuer
     public function reissue(DonationReceipt $original, ?string $reason = null): DonationReceipt
     {
         if (! $original->isIssued()) {
-            throw new InvalidArgumentException('Only issued donation receipts can be reissued.');
+            throw new InvalidArgumentException(__('Only issued donation receipts can be reissued.'));
         }
 
         if ($original->isLinkedToDonation()) {
@@ -213,16 +226,17 @@ final class DonationReceiptIssuer
      * Issue and a draft's Void are both offered on the same page: without
      * this, a draft void could land on a receipt someone had just issued and
      * leave the entry it posted unreversed, or an issue could revive a receipt
-     * just voided. Whichever commits second finds the receipt changed and stops.
+     * just voided. Two people reissuing one receipt would each get a corrected
+     * receipt for it. Whichever commits second finds the receipt changed and stops.
      */
-    protected function assertStillDraft(DonationReceipt $receipt): void
+    protected function assertStill(DonationReceiptStatus $expected, DonationReceipt $receipt): void
     {
         $status = $receipt->newQuery()->whereKey($receipt->getKey())->lockForUpdate()->value('status');
 
-        if ($status !== DonationReceiptStatus::Draft) {
-            throw new InvalidArgumentException(__('Receipt :number is no longer a draft, so nothing was changed. Check where it stands and try again.', [
-                'number' => $receipt->receipt_no,
-            ]));
+        if ($status !== $expected) {
+            throw new InvalidArgumentException($expected === DonationReceiptStatus::Draft
+                ? __('Receipt :number is no longer a draft, so nothing was changed. Check where it stands and try again.', ['number' => $receipt->receipt_no])
+                : __('Receipt :number is no longer issued, so nothing was changed. Check where it stands and try again.', ['number' => $receipt->receipt_no]));
         }
     }
 
@@ -253,21 +267,31 @@ final class DonationReceiptIssuer
     protected function assertReceiptIsIssuable(DonationReceipt $receipt, int $eligible): void
     {
         if ($eligible <= 0) {
-            throw new InvalidArgumentException('The eligible amount must be greater than zero (the advantage cannot equal or exceed the gift).');
+            throw new InvalidArgumentException(__('The eligible amount must be greater than zero (the advantage cannot equal or exceed the gift).'));
         }
 
         if ($receipt->hasAdvantage() && blank($receipt->advantage_description)) {
-            throw new InvalidArgumentException('A description of the advantage is required when an advantage is present.');
+            throw new InvalidArgumentException(__('A description of the advantage is required when an advantage is present.'));
+        }
+
+        // It would raise the eligible amount above the gift.
+        if ($receipt->advantage_cents < 0) {
+            throw new InvalidArgumentException(__('The advantage can’t be less than zero.'));
+        }
+
+        // Most likely the value was lost, and the receipt would state too much.
+        if ($receipt->describesAdvantageWithoutValue()) {
+            throw new InvalidArgumentException(__('This receipt describes an advantage but gives it no value. Enter the value, or clear the description if the donor received nothing to deduct.'));
         }
 
         if ($receipt->isInKind()) {
             if (blank($receipt->in_kind_description)) {
-                throw new InvalidArgumentException('A description of the property is required for an in-kind receipt.');
+                throw new InvalidArgumentException(__('A description of the property is required for an in-kind receipt.'));
             }
 
             if ($receipt->amount_cents >= self::APPRAISAL_THRESHOLD_CENTS
                 && (blank($receipt->appraised_by) || $receipt->appraisal_date === null)) {
-                throw new InvalidArgumentException('An appraisal (appraiser and date) is required for an in-kind gift over $1,000.');
+                throw new InvalidArgumentException(__('An appraisal (appraiser and date) is required for an in-kind gift over $1,000.'));
             }
         }
     }
@@ -278,7 +302,7 @@ final class DonationReceiptIssuer
             ?? Account::withoutGlobalScopes()->where('company_id', $company->id)->where('type', AccountType::Income->value)->orderBy('code')->first();
 
         if ($account === null) {
-            throw new InvalidArgumentException('No donation income account is available to post the in-kind gift.');
+            throw new InvalidArgumentException(__('No donation income account is available to post the in-kind gift.'));
         }
 
         return $account->id;

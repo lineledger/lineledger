@@ -115,7 +115,7 @@ new #[Title('Payment terms')] class extends Component {
                 <tbody class="divide-y divide-border">
                     @foreach ($this->terms as $t)
                         <tr data-test="term-row" class="@if(! $t->is_active) opacity-50 @endif">
-                            <td class="px-4 py-2">{{ $t->name }}</td>
+                            <td class="px-4 py-2">{{ \App\Support\Locales::name($t->name) }}</td>
                             <td class="px-4 py-2 text-right">{{ $t->days }}</td>
                             <td class="px-4 py-2 text-right">
                                 <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openEdit({{ $t->id }})" />

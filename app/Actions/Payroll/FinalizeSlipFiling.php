@@ -16,7 +16,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Finalizes a year's slips (T4 / RL-1 / T4A): runs the matching calculator one
  * last time over the posted year and freezes the result — the filing row holds
- * the summary, one line per recipient holds the slip's associative array.
+ * the summary, one line per slip (a T4 for each employee and province of
+ * employment) holds the slip's associative array.
  * From then on the report page and the employee portal read the snapshot, so
  * later pay runs in the same year cannot silently change an issued slip.
  * {@see UnlockSlipFiling} reverses this to allow amending.
@@ -83,6 +84,7 @@ final class FinalizeSlipFiling
                 $filing->lines()->create([
                     'company_id' => $company->id,
                     'contact_id' => $slip['contact_id'],
+                    'province' => $slip['province'] ?? '',
                     'data' => $slip,
                 ]);
             }

@@ -138,6 +138,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <x-docs.callout type="tip" heading="{{ __('Accrual or cash basis') }}">
             {{ __('The Basis control switches the Income Statement between Accrual — the default, read straight from the ledger, where an invoice counts as revenue on the day you post it — and Cash, where revenue and expenses count only when the money actually moves, as a payment is applied to the invoice or bill. Cash basis stamps “Cash basis” into the subtitle and the export file name so the two views are never confused, and the setting is saved with a memorized report. Use Cash when your accountant files on a cash basis or you want to see what the period really collected and paid.') }}
+            {{ __('On the cash basis, a discount on a whole invoice comes off as the invoice is paid, and a credit memo or vendor credit counts on its own date. Once every invoice and bill is settled, both bases report the same net income.') }}
         </x-docs.callout>
 
         <flux:heading size="md" class="mt-6">{{ __('Cash Flow Statement') }}</flux:heading>
@@ -285,6 +286,9 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         <flux:text>
             {{ __('Open customer (AR) and vendor (AP) balances bucketed by how overdue they are — Current, 1–30, 31–60, 61–90, and 90+. Use AR Aging to chase receivables and AP Aging to plan upcoming payments. Set an As of date and sort by any column. Contacts with a zero balance are always left out. Owing only is on by default and also hides contacts with a credit balance — a customer whose unapplied payments or credits are more than they owe, or a vendor whose credits are more than your open bills — so only the balances actually owed remain. Switch it off to include those credit balances; the grand total then ties to the Accounts Receivable or Accounts Payable balance on the Balance Sheet. The View toggle switches between Summary — one row per customer or vendor, with a Columns picker — and Detail, which re-titles the report AR Aging Detail or AP Aging Detail and lists every open invoice or bill individually inside its bucket, each linked to the document. Each customer or vendor name is a link to their full statement, and both views export to Excel or PDF.') }}
         </flux:text>
+        <flux:text>
+            {{ __('An As of date in the past shows what was owed that day. An invoice or bill paid since then is still listed and aged by its due date, and only the payments, credits, and voids dated on or before that day are counted. Open Invoices and Open Bills work the same way.') }}
+        </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/reports/ar-aging.png') }}"
@@ -306,6 +310,10 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         <flux:heading size="md" class="mt-6">{{ __('Open Bills') }}</flux:heading>
         <flux:text>
             {{ __('The vendor-side mirror of Open Invoices: every unpaid vendor bill as of a chosen date, with document and due dates, days overdue, total, amount paid, and balance owing. Sort any way you like and export to Excel or PDF. Both Open Invoices and Open Bills include a Close ledger-settled action for the case where a balance was already cleared by a manual journal entry rather than a normal receipt or payment. It marks those documents settled to match the ledger, without posting anything new, so the open list stops showing balances the GL no longer carries.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('Amounts are in home currency, each invoice or bill at the exchange rate saved on it. Under the balance of one in another currency, you see what it still owes in that currency. These lists hold invoices and bills only: an amount a journal entry charges to a customer, or owes to a vendor, is in AR Aging or AP Aging but not here, so the totals there can be higher.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Vendor Activity') }}</flux:heading>
@@ -391,6 +399,10 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             <li>{{ __('Inventory Valuation — the current carrying value of every inventory item still on hand.') }}</li>
             <li>{{ __('Stock Status — on-hand quantities and reorder points so you know what to restock.') }}</li>
         </ul>
+
+        <flux:text>
+            {{ __('The sales and purchases reports are before tax and in home currency: a sale or purchase in another currency counts at the exchange rate saved on it. Sales are net of a discount on a whole invoice, which comes off that invoice’s customer and sales rep. Sales by Item shows these discounts on a row of their own, Invoice discounts, because they belong to no single item. A report filtered by class or location leaves them out, as the Income Statement does.') }}
+        </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Sales by Rep drill-down') }}</flux:heading>
         <flux:text>

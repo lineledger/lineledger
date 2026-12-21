@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\DonationReceipt;
 use App\Services\Charity\DonationReceiptIssuer;
 use App\Support\Money;
+use App\Support\Tax\FilingProfile;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\Title;
@@ -32,7 +33,8 @@ new #[Title('Donation receipt')] class extends Component {
     {
         $this->company = $company;
 
-        abort_unless($company->isRegisteredCharity(), 403);
+        // No registered-charity check: a receipt on file has to stay readable,
+        // printable and voidable. Issuing and reissuing ask for one.
         abort_unless($donationReceipt->company_id === $company->id, 404);
 
         $this->receipt = $donationReceipt->load('contact', 'journalEntry', 'reissuedFrom', 'donation');
@@ -91,6 +93,13 @@ new #[Title('Donation receipt')] class extends Component {
     #[GuardsEditLock]
     public function reissue(): void
     {
+        // Reissuing voids the receipt first, and nothing could replace it.
+        if (! $this->company->isRegisteredCharity()) {
+            Flux::toast(variant: 'danger', text: (string) FilingProfile::for($this->company)->whyNotRegisteredCharity());
+
+            return;
+        }
+
         try {
             $draft = app(DonationReceiptIssuer::class)->reissue($this->receipt);
         } catch (\InvalidArgumentException $e) {
@@ -131,19 +140,25 @@ new #[Title('Donation receipt')] class extends Component {
                 @reaches('donation-receipts.edit')
                 <flux:button variant="ghost" icon="pencil" :href="route('donation-receipts.edit', ['company' => $company, 'donationReceipt' => $receipt])" wire:navigate data-test="donation-receipt-edit-button">{{ __('Edit') }}</flux:button>
                 @endreaches
-                @callable($this, 'issue')
-                <flux:button variant="primary" icon="check" wire:click="issue" data-test="donation-receipt-issue-button">{{ __('Issue receipt') }}</flux:button>
-                @endcallable
+                @if ($company->isRegisteredCharity())
+                    @callable($this, 'issue')
+                    <flux:button variant="primary" icon="check" wire:click="issue" data-test="donation-receipt-issue-button">{{ __('Issue receipt') }}</flux:button>
+                    @endcallable
+                @endif
                 @callable($this, 'void')
                 <flux:modal.trigger name="void-receipt">
                     <flux:button variant="danger" icon="x-mark" data-test="donation-receipt-void-button">{{ __('Void') }}</flux:button>
                 </flux:modal.trigger>
                 @endcallable
             @elseif ($receipt->isIssued())
-                <flux:button variant="ghost" icon="printer" :href="route('donation-receipts.print', ['company' => $company, 'donationReceipt' => $receipt])" target="_blank" data-test="donation-receipt-print-button">{{ __('Print') }}</flux:button>
-                @callable($this, 'reissue')
-                <flux:button variant="ghost" icon="arrow-path" wire:click="reissue" data-test="donation-receipt-reissue-button">{{ __('Reissue') }}</flux:button>
-                @endcallable
+                @if ($receipt->whyNotPrintable($company) === null)
+                    <flux:button variant="ghost" icon="printer" :href="route('donation-receipts.print', ['company' => $company, 'donationReceipt' => $receipt])" target="_blank" data-test="donation-receipt-print-button">{{ __('Print') }}</flux:button>
+                @endif
+                @if ($company->isRegisteredCharity())
+                    @callable($this, 'reissue')
+                    <flux:button variant="ghost" icon="arrow-path" wire:click="reissue" data-test="donation-receipt-reissue-button">{{ __('Reissue') }}</flux:button>
+                    @endcallable
+                @endif
                 <flux:modal.trigger name="void-receipt">
                     <flux:button variant="danger" icon="x-mark" data-test="donation-receipt-void-button">{{ __('Void') }}</flux:button>
                 </flux:modal.trigger>
@@ -153,6 +168,8 @@ new #[Title('Donation receipt')] class extends Component {
         </div>
     </div>
 
+    <x-charity-notice :company="$company" always class="mb-4" />
+
     <div class="space-y-4 rounded-lg border border-border p-6">
         <div class="grid grid-cols-2 gap-4 text-sm">
             <div>
@@ -161,7 +178,7 @@ new #[Title('Donation receipt')] class extends Component {
             </div>
             <div>
                 <div class="text-muted-foreground">{{ __('Gift date') }}</div>
-                <div>{{ $receipt->gift_date?->format('M j, Y') }}</div>
+                <div>{{ $receipt->gift_date?->isoFormat('ll') }}</div>
             </div>
             <div>
                 <div class="text-muted-foreground">{{ __('Fair market value') }}</div>
@@ -170,6 +187,9 @@ new #[Title('Donation receipt')] class extends Component {
             <div>
                 <div class="text-muted-foreground">{{ __('Advantage') }}</div>
                 <div class="font-mono">{{ Money::fromCents($receipt->advantage_cents, $receipt->currency_code ?? $company->currency_code) }}</div>
+                @if (filled($receipt->advantage_description))
+                    <div class="text-muted-foreground" data-test="donation-receipt-advantage-description">{{ $receipt->advantage_description }}</div>
+                @endif
             </div>
             <div>
                 <div class="text-muted-foreground">{{ __('Eligible amount') }}</div>
@@ -178,10 +198,26 @@ new #[Title('Donation receipt')] class extends Component {
             @if ($receipt->issued_date)
                 <div>
                     <div class="text-muted-foreground">{{ __('Issued') }}</div>
-                    <div>{{ $receipt->issued_date->format('M j, Y') }}</div>
+                    <div>{{ $receipt->issued_date->isoFormat('ll') }}</div>
                 </div>
             @endif
         </div>
+
+        @if ($receipt->isIssued() && ($notPrintable = $receipt->whyNotPrintable($company)) !== null)
+            <flux:callout variant="warning" icon="exclamation-triangle" data-test="donation-receipt-not-printable">
+                <flux:callout.text>{{ $notPrintable }}</flux:callout.text>
+            </flux:callout>
+        @endif
+
+        @if ($receipt->describesAdvantageWithoutValue() && ! $receipt->isVoid())
+            <flux:callout variant="warning" icon="exclamation-triangle" data-test="donation-receipt-check-advantage">
+                <flux:callout.text>
+                    {{ $receipt->isDraft()
+                        ? __('This receipt describes an advantage but gives it no value. Enter the value, or clear the description if the donor received nothing to deduct.')
+                        : __('This receipt describes an advantage but takes nothing off the gift for it, so it may state too much. If it is wrong, reissue it with the value filled in.') }}
+                </flux:callout.text>
+            </flux:callout>
+        @endif
 
         @if ($receipt->isInKind())
             <flux:separator />
@@ -189,7 +225,7 @@ new #[Title('Donation receipt')] class extends Component {
                 <div class="text-muted-foreground">{{ __('Property description') }}</div>
                 <div>{{ $receipt->in_kind_description ?: '—' }}</div>
                 @if ($receipt->appraised_by)
-                    <div class="mt-2 text-muted-foreground">{{ __('Appraised by :who on :when', ['who' => $receipt->appraised_by, 'when' => $receipt->appraisal_date?->format('M j, Y')]) }}</div>
+                    <div class="mt-2 text-muted-foreground">{{ __('Appraised by :who on :when', ['who' => $receipt->appraised_by, 'when' => $receipt->appraisal_date?->isoFormat('ll')]) }}</div>
                 @endif
             </div>
         @endif

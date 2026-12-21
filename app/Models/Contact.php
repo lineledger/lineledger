@@ -313,12 +313,14 @@ class Contact extends Model implements AuthenticatableContract, HasLocalePrefere
 
     /**
      * Whether this contact's transacting currency can still be changed: only
-     * while it has no invoices, bills, receipts, or payments on the books.
+     * while it has no invoices, bills, credits, receipts, or payments on the books.
      */
     public function canChangeCurrency(): bool
     {
         return ! $this->invoices()->exists()
             && ! $this->bills()->exists()
+            && ! $this->creditMemos()->exists()
+            && ! $this->vendorCredits()->exists()
             && ! $this->customerReceipts()->exists()
             && ! $this->billPayments()->exists();
     }

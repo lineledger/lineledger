@@ -15,8 +15,8 @@ use App\Models\Account;
 use App\Models\Bill;
 use App\Models\BillPayment;
 use App\Models\BillPaymentApplication;
-use App\Models\Contact;
 use App\Models\JournalEntry;
+use App\Models\JournalLine;
 use App\Scopes\CompanyScope;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
@@ -47,6 +47,7 @@ class BillPaymentPoster
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
+        protected DocumentCurrencyGuard $currencies,
     ) {}
 
     public function post(BillPayment $payment): JournalEntry
@@ -66,16 +67,16 @@ class BillPaymentPoster
             }
 
             if ((int) $payment->amount_cents <= 0) {
-                throw new RuntimeException('Payment amount must be positive.');
+                throw new RuntimeException(__('Payment amount must be positive.'));
             }
 
             $totalApplied = (int) $payment->applications->sum('amount_cents');
 
             if ($totalApplied > (int) $payment->amount_cents) {
-                throw new RuntimeException('Applied amount exceeds payment total.');
+                throw new RuntimeException(__('Applied amount exceeds payment total.'));
             }
 
-            $this->ensureApplicationsPayable((int) $payment->company_id, (int) $payment->contact_id, $payment->getAttribute('payment_type'), $payment->applications, $payment);
+            $this->ensureApplicationsPayable((int) $payment->company_id, (int) $payment->contact_id, $payment->getAttribute('currency_code'), $payment->getAttribute('payment_type'), $payment->applications, $payment);
 
             $control = $this->controlAccount($payment);
 
@@ -100,8 +101,6 @@ class BillPaymentPoster
             ])->save();
 
             $this->applyToBills($payment);
-
-            $payment->contact->recomputeApBalance();
 
             $entry = $entry->fresh();
 
@@ -137,11 +136,11 @@ class BillPaymentPoster
             $payment->loadMissing('applications.bill', 'contact', 'company', 'journalEntry.lines');
 
             if (! $payment->journal_entry_id) {
-                throw new RuntimeException('Payment has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Payment has not been posted yet — call post() instead.'));
             }
 
             if ($payment->status === BillPaymentStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided payment.');
+                throw new RuntimeException(__('Cannot repost a voided payment.'));
             }
 
             $entry = $payment->journalEntry;
@@ -160,13 +159,13 @@ class BillPaymentPoster
             }
 
             if ((int) $payment->amount_cents <= 0) {
-                throw new RuntimeException('Payment amount must be positive.');
+                throw new RuntimeException(__('Payment amount must be positive.'));
             }
 
             $totalApplied = (int) $payment->applications->sum('amount_cents');
 
             if ($totalApplied > (int) $payment->amount_cents) {
-                throw new RuntimeException('Applied amount exceeds payment total.');
+                throw new RuntimeException(__('Applied amount exceeds payment total.'));
             }
 
             // Every bill whose paid amount this edit can change: the ones the
@@ -190,7 +189,7 @@ class BillPaymentPoster
                 'memo' => 'Payment '.$payment->payment_no.' — '.$payment->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->buildPaymentLines($entry, $payment, $control);
 
@@ -223,11 +222,6 @@ class BillPaymentPoster
             // Safety net for anything the explicit list missed.
             $this->recomputeDriftedBillsForContacts((int) $payment->company_id, [(int) $payment->contact_id, $payment->previousContactId()]);
 
-            $payment->contact->recomputeApBalance();
-            if ($payment->previousContactId() !== null && $payment->previousContactId() !== (int) $payment->contact_id) {
-                Contact::withoutGlobalScopes()->find($payment->previousContactId())?->recomputeApBalance();
-            }
-
             $entry = $entry->fresh();
 
             $this->auditRecorder->record(
@@ -253,15 +247,18 @@ class BillPaymentPoster
      * organization's or another payee's, of the kind the payment pays (a vendor
      * bill, or an employee's reimbursement), for a positive amount no larger
      * than the bill still has open for this payment ({@see openBalancesFor()});
-     * a bill named twice is held to the two amounts together. Used by
+     * a bill named twice is held to the two amounts together. Nor can it be in
+     * another currency than the payment ({@see DocumentCurrencyGuard}), except for
+     * what this payment already pays of one since an earlier release. Used by
      * SaveBillPayment before anything is written, and by post() for a draft
      * saved earlier, whose bill may have been paid since.
      *
+     * @param  ?string  $currencyCode  the payment's; null for the home currency
      * @param  iterable<array<string, mixed>|BillPaymentApplication>  $applications
      *
      * @throws PostingValidationException
      */
-    public function ensureApplicationsPayable(int $companyId, int $contactId, BillType $type, iterable $applications, ?BillPayment $payment = null): void
+    public function ensureApplicationsPayable(int $companyId, int $contactId, ?string $currencyCode, BillType $type, iterable $applications, ?BillPayment $payment = null): void
     {
         $amounts = [];
 
@@ -311,6 +308,16 @@ class BillPaymentPoster
 
             if (! in_array($bill->getAttribute('status'), [BillStatus::Posted, BillStatus::Partial, BillStatus::Paid], true)) {
                 throw new PostingValidationException(__('Bill :no is not open for payment.', $no));
+            }
+
+            $otherCurrency = $this->currencies->refusal($bill->company, $bill, $currencyCode);
+
+            if ($otherCurrency !== null) {
+                $already = $payment?->exists ? $this->liveAppliedCentsByBill([$billId], (int) $payment->id)[$billId] ?? 0 : 0;
+
+                if ($cents > $already) {
+                    throw new PostingValidationException($otherCurrency);
+                }
             }
 
             $available = $open[$billId] ?? 0;
@@ -387,12 +394,17 @@ class BillPaymentPoster
      */
     public function recomputeBillPaidFromAllPayments(Bill $bill): void
     {
+        // A voided bill stays void, and a draft a draft, whatever happens to the
+        // payments once applied to it.
+        if (in_array($bill->getAttribute('status'), [BillStatus::Draft, BillStatus::Void], true)) {
+            return;
+        }
+
         $bill->forceFill([
             'amount_paid_cents' => $this->expectedPaidCents($bill),
         ])->save();
 
         $this->refreshBillStatus($bill);
-        $bill->contact?->recomputeApBalance();
     }
 
     /**
@@ -410,6 +422,22 @@ class BillPaymentPoster
     }
 
     /**
+     * The numbers of the payments those applications come from.
+     *
+     * @return list<string>
+     */
+    public function paymentNumbers(Bill $bill): array
+    {
+        return $this->liveApplications()
+            ->where('a.bill_id', $bill->id)
+            ->orderBy('p.id')
+            ->pluck('p.payment_no')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
      * Bill-payment applications that count against a bill: those of posted,
      * non-deleted payments. The one definition every paid-amount figure uses.
      */
@@ -419,6 +447,53 @@ class BillPaymentPoster
             ->join('bill_payments as p', 'p.id', '=', 'a.bill_payment_id')
             ->where('p.status', BillPaymentStatus::Posted->value)
             ->whereNull('p.deleted_at');
+    }
+
+    /**
+     * Refuse a bill total below what its payments already apply, as
+     * {@see ReceiptPoster::ensureTotalCoversApplications()} does for an invoice:
+     * by SaveBill before anything is written, and by BillPoster::repost() for
+     * callers that skip the Action. A bill an older version let below its
+     * payments can still be edited, as long as it goes no lower than it is
+     * posted at.
+     */
+    public function ensureTotalCoversApplications(Bill $bill): void
+    {
+        $total = (int) $bill->total_cents;
+        $applied = (int) $this->liveApplications()->where('a.bill_id', $bill->id)->sum('a.amount_cents');
+
+        // A total of zero or less with nothing applied is not about payments:
+        // BillPoster::repost() says what is wrong with it.
+        if ($applied <= 0 || $total >= $applied) {
+            return;
+        }
+
+        $posted = $this->postedTotalCents($bill);
+
+        if ($posted > 0 && $total >= $posted) {
+            return;
+        }
+
+        throw new PostingValidationException(__(
+            'Payments have already applied :amount to this bill, so its total can\'t go below that. Reduce the amount applied on the payment first, or enter a vendor credit for the difference.',
+            ['amount' => Money::fromCents($applied)->toDecimalString()],
+        ));
+    }
+
+    /**
+     * The total a bill's journal entry still carries, in the bill's currency: what
+     * it credits to the account the bill is owed on. 0 when it has no such line.
+     * The contact doesn't tell that line apart: an imported entry has the vendor
+     * on every line.
+     */
+    private function postedTotalCents(Bill $bill): int
+    {
+        return (int) JournalLine::query()
+            ->where('journal_entry_id', $bill->journal_entry_id)
+            ->whereHas('account', fn ($account) => $bill->getAttribute('bill_type') === BillType::Reimbursement
+                ? $account->employeeReimbursementsPayable()
+                : $account->where('subtype', AccountSubtype::AccountsPayable->value))
+            ->sum($bill->isForeignCurrency() ? 'foreign_credit_cents' : 'credit_cents');
     }
 
     /**
@@ -505,11 +580,11 @@ class BillPaymentPoster
             $payment->loadMissing('journalEntry', 'applications.bill');
 
             if (! $payment->journal_entry_id) {
-                throw new RuntimeException('Payment is not posted.');
+                throw new RuntimeException(__('Payment is not posted.'));
             }
 
             if ($payment->status === BillPaymentStatus::Void) {
-                throw new RuntimeException('Payment is already voided.');
+                throw new RuntimeException(__('Payment is already voided.'));
             }
 
             $this->journalPoster->void($payment->journalEntry, $voidDate, "Void of payment {$payment->payment_no}");
@@ -529,8 +604,6 @@ class BillPaymentPoster
                 }
             }
 
-            $payment->contact->recomputeApBalance();
-
             $this->auditRecorder->record(
                 (int) $payment->company_id,
                 AuditAction::BillPaymentVoided,
@@ -547,7 +620,8 @@ class BillPaymentPoster
 
     /**
      * Build the payment's journal lines: debit the AP control, credit the bank.
-     * For a foreign payment the AP is cleared at each bill's locked rate while the
+     * For a foreign payment the AP is cleared at each bill's locked rate, the last
+     * payment of a bill clearing what is left of it to the cent, while the
      * bank is credited the home value at the payment rate (with the foreign memo
      * when the bank is in the payment's currency); the home-cents residual is the
      * realized exchange gain/loss.
@@ -583,18 +657,21 @@ class BillPaymentPoster
         $order = 0;
         $apNetDebitHome = 0;
         $appliedForeign = 0;
+        $settled = $this->settledByOthers($payment);
 
         foreach ($payment->applications as $application) {
             $foreign = (int) $application->amount_cents;
             $billRate = (string) ($application->bill?->fx_rate ?? $ratePay);
-            $home = Currency::toHomeCents($foreign, $billRate);
+            $home = $settled->clear((int) $application->bill_id, $billRate, $foreign);
             $appliedForeign += $foreign;
             $apNetDebitHome += $home;
 
+            $application->forceFill(['home_amount_cents' => $home])->save();
+
             $entry->lines()->create([
                 'account_id' => $control->id,
-                'debit_cents' => $home,
-                'credit_cents' => 0,
+                'debit_cents' => max($home, 0),
+                'credit_cents' => max(-$home, 0),
                 'memo' => $payment->payment_type->label().' — '.$payment->contact->display_name,
                 'contact_id' => $payment->contact_id,
                 'line_order' => $order++,
@@ -652,6 +729,17 @@ class BillPaymentPoster
     }
 
     /**
+     * What the other posted payments have cleared on the bills this one pays.
+     */
+    private function settledByOthers(BillPayment $payment): SettledHomeCents
+    {
+        return new SettledHomeCents($this->liveApplications()
+            ->whereIn('a.bill_id', $payment->applications->pluck('bill_id')->all())
+            ->where('a.bill_payment_id', '!=', $payment->id)
+            ->get(['a.bill_id as document_id', 'a.amount_cents', 'a.home_amount_cents']));
+    }
+
+    /**
      * The payment's exchange rate, with its home value kept beside it. A rate
      * already on the payment wins: the one the user typed, or the one locked
      * at an earlier post, so a repost converts at the same rate until someone
@@ -687,7 +775,7 @@ class BillPaymentPoster
         $accountId = $payment->company->exchange_gain_loss_account_id;
 
         if ($accountId === null) {
-            throw new RuntimeException("Company {$payment->company_id} has no Exchange Gain/Loss account; enable a foreign currency first.");
+            throw new RuntimeException(__('Company :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $payment->company_id]));
         }
 
         return (int) $accountId;
@@ -747,7 +835,7 @@ class BillPaymentPoster
             ->first();
 
         if (! $account) {
-            throw new RuntimeException("Missing system control account for payment type [{$payment->payment_type->value}].");
+            throw new RuntimeException(__('Missing system control account for payment type [:type].', ['type' => $payment->payment_type->value]));
         }
 
         return $account;

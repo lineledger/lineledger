@@ -3,14 +3,12 @@
 namespace App\Services\Deletion\Handlers;
 
 use App\Enums\DeletableDocumentType;
-use App\Models\Company;
 use App\Models\CustomerReceipt;
 use App\Models\Invoice;
 use App\Services\Deletion\DeletionBlocker;
 use App\Services\Deletion\DeletionHandler;
 use App\Services\Deletion\DeletionWork;
 use App\Services\Deletion\SnapshotValue;
-use App\Services\Posting\InvoiceReconciler;
 use App\Services\Posting\ReceiptPoster;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -26,10 +24,7 @@ use InvalidArgumentException;
  */
 final class CustomerReceiptDeletionHandler implements DeletionHandler
 {
-    public function __construct(
-        private readonly ReceiptPoster $receipts,
-        private readonly InvoiceReconciler $reconciler,
-    ) {}
+    public function __construct(private readonly ReceiptPoster $receipts) {}
 
     public function type(): DeletableDocumentType
     {
@@ -198,16 +193,6 @@ final class CustomerReceiptDeletionHandler implements DeletionHandler
     {
         foreach (Invoice::withoutGlobalScopes()->whereIn('id', array_keys($work->invoiceIds))->get() as $invoice) {
             $this->receipts->recomputeInvoicePaidFromAllReceipts($invoice);
-        }
-
-        // AR went up: an invoice "Close settled balance" closed against this
-        // payment's credit opens again.
-        $company = Company::query()->find($companyId);
-
-        if ($company !== null) {
-            foreach (array_keys($work->contactIds) as $contactId) {
-                $this->reconciler->releaseExcessReconciliation($company, $contactId);
-            }
         }
     }
 

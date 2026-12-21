@@ -13,12 +13,14 @@ use Illuminate\Support\Facades\DB;
  *
  * Box map (Revenu Québec, RL-1.G-V (2026-10), "How to complete the RL-1 slip"):
  *   A    Employment income          → gross plus the taxable benefits paid in kind
- *                                       (bases-only earnings), as T4 box 14 (5.3.1)
+ *                                       (bases-only earnings), less earnings not taxable
+ *                                       in Quebec, as T4 box 14 (5.3.1)
  *   B.A  QPP contribution           → qpp_employee: base + first additional (5.4)
  *   B.B  Additional QPP contribution → qpp2_employee: second additional (5.4)
  *   C    EI premium                 → ei_employee (5.5)
  *   E    Quebec income tax withheld → quebec_tax (5.7)
- *   G    QPP pensionable salary     → cpp_pensionable (the QPP base; reused column) (5.9)
+ *   G    QPP pensionable salary     → cpp_pensionable (the QPP base; reused column), plus the small
+ *                                       pays older releases stored without it (5.9)
  *   H    QPIP premium               → qpip_employee (5.10)
  *   I    QPIP eligible salary       → qpip_insurable (5.11)
  * Deductions are the effective (override-or-computed) amounts.
@@ -36,6 +38,8 @@ class Rl1SlipCalculator
 
     /** WSDRF rate: 1% of Quebec payroll, in basis points. */
     private const WSDRF_RATE_BP = 100;
+
+    public function __construct(private SmallPayPensionableEarnings $smallPays) {}
 
     /**
      * @return array<int, array{
@@ -71,7 +75,8 @@ class Rl1SlipCalculator
         }
 
         $contactIds = $lineTotals->keys()->all();
-        $benefits = $this->taxableBenefitsByContact($company, $year, $contactIds);
+        $adjustments = $this->incomeAdjustments($company, $year, $contactIds);
+        $smallPays = $this->smallPays->forYear($company, $year);
 
         $contacts = DB::table('contacts')
             ->leftJoin('employee_payroll_profiles as epp', 'epp.contact_id', '=', 'contacts.id')
@@ -89,12 +94,12 @@ class Rl1SlipCalculator
                 'contact_id' => (int) $contactId,
                 'name' => (string) ($contact->display_name ?? ''),
                 'sin_last4' => $contact->sin_last4 ?? null,
-                'boxA' => (int) $row->box_a + ($benefits[(int) $contactId] ?? 0),
+                'boxA' => (int) $row->box_a + ($adjustments[(int) $contactId] ?? 0),
                 'boxBA' => (int) $row->box_ba,
                 'boxBB' => (int) $row->box_bb,
                 'boxC' => (int) $row->box_c,
                 'boxE' => (int) $row->box_e,
-                'boxG' => (int) $row->box_g,
+                'boxG' => (int) $row->box_g + ($smallPays[(int) $contactId]['QC'] ?? 0),
                 'boxH' => (int) $row->box_h,
                 'boxI' => (int) $row->box_i,
             ];
@@ -102,7 +107,39 @@ class Rl1SlipCalculator
 
         usort($slips, fn ($a, $b) => strcmp($a['name'], $b['name']));
 
-        return $slips;
+        return $this->withoutEmptySlips($company, $year, $slips);
+    }
+
+    /**
+     * Leave out a slip with nothing on it (a Quebec pay run line with no pay) for an
+     * employee paid in another province that year, as {@see T4SlipCalculator} does.
+     *
+     * @param  array<int, array<string, mixed>>  $slips
+     * @return array<int, array<string, mixed>>
+     */
+    private function withoutEmptySlips(Company $company, int $year, array $slips): array
+    {
+        $empty = array_column(array_filter(
+            $slips,
+            fn (array $slip): bool => array_filter($slip, fn ($value, string $key): bool => str_starts_with($key, 'box') && $value !== 0, ARRAY_FILTER_USE_BOTH) === [],
+        ), 'contact_id');
+
+        if ($empty === []) {
+            return $slips;
+        }
+
+        $elsewhere = DB::table('pay_run_lines as prl')
+            ->join('pay_runs as pr', 'pr.id', '=', 'prl.pay_run_id')
+            ->where('prl.company_id', $company->id)
+            ->where('prl.province_of_employment', '!=', 'QC')
+            ->whereIn('pr.status', self::POSTED)
+            ->whereYear('pr.pay_date', $year)
+            ->whereIn('prl.contact_id', $empty)
+            ->distinct()
+            ->pluck('prl.contact_id')
+            ->all();
+
+        return array_values(array_filter($slips, fn (array $slip): bool => ! in_array($slip['contact_id'], $elsewhere)));
     }
 
     /**
@@ -161,17 +198,16 @@ class Rl1SlipCalculator
     }
 
     /**
-     * Taxable benefits granted in kind per Quebec employee: the bases-only
-     * earnings that feed the source-deduction bases but are excluded from
-     * gross_cents. They are employment income, so box A adds them back, as
-     * {@see T4SlipCalculator} does for box 14. Boxes G and I need nothing added:
-     * the pensionable and QPIP-insurable columns already follow each benefit's
-     * own flags.
+     * What box A adds to or takes from gross pay per Quebec employee: taxable
+     * benefits granted in kind (bases-only earnings, left out of gross_cents) go
+     * in, and cash pay not taxable in Quebec comes out, as {@see T4SlipCalculator}
+     * does for box 14 with the federal flag. Boxes G and I need nothing: the
+     * pensionable and QPIP-insurable columns already follow each item's own flags.
      *
      * @param  array<int, int>  $contactIds
      * @return array<int, int>
      */
-    private function taxableBenefitsByContact(Company $company, int $year, array $contactIds): array
+    private function incomeAdjustments(Company $company, int $year, array $contactIds): array
     {
         return DB::table('pay_run_line_earnings as e')
             ->join('pay_run_lines as prl', 'prl.id', '=', 'e.pay_run_line_id')
@@ -180,11 +216,9 @@ class Rl1SlipCalculator
             ->where('prl.province_of_employment', 'QC')
             ->whereIn('pr.status', self::POSTED)
             ->whereYear('pr.pay_date', $year)
-            ->where('e.add_to_bases_only', true)
-            ->where('e.is_taxable', true)
             ->whereIn('prl.contact_id', $contactIds)
             ->groupBy('prl.contact_id')
-            ->selectRaw('prl.contact_id AS contact_id, COALESCE(SUM(e.amount_cents), 0) AS amount')
+            ->selectRaw('prl.contact_id AS contact_id, COALESCE(SUM('.T4SlipCalculator::incomeAdjustmentSql('taxable_provincial').'), 0) AS amount')
             ->pluck('amount', 'contact_id')
             ->map(fn ($a) => (int) $a)
             ->all();

@@ -71,6 +71,32 @@ it('folds the rounding remainder into the last milestone when the schedule cover
         ->and([$rows[0]->amount_cents, $rows[1]->amount_cents])->toBe([167, 166]);
 });
 
+it('accepts percentages that add up to exactly 100 and foots them to the invoice', function (array $percents, int $total) {
+    $invoice = invoiceWithTotal($total);
+
+    $rows = app(SaveInvoicePaymentRequests::class)->handle($invoice, array_map(
+        fn (string $percent): array => ['label' => $percent.'%', 'type' => 'percent', 'percent' => (float) $percent],
+        $percents,
+    ));
+
+    expect(array_sum(array_map(fn ($row): int => (int) $row->amount_cents, $rows)))->toBe($total)
+        ->and(array_map(fn ($row): string => rtrim(rtrim((string) $row->fresh()->percent, '0'), '.'), $rows))->toBe($percents);
+})->with([
+    // Added up as floats these come to 100.00000000000001 and 99.999999999999986.
+    'a hair over, refused before' => [['41.06', '52.4', '6.54'], 100009],
+    'a hair under, left a cent short before' => [['56.47', '38.73', '4.8'], 100009],
+    'four decimals' => [['33.3333', '33.3333', '33.3334'], 100000],
+    'three parts' => [['33.33', '33.33', '33.34'], 10001],
+]);
+
+it('does not shrink a fixed milestone to make room for percentages that already cover the invoice', function () {
+    app(SaveInvoicePaymentRequests::class)->handle(invoiceWithTotal(10000), [
+        ['label' => 'Half', 'type' => 'percent', 'percent' => 50],
+        ['label' => 'Half', 'type' => 'percent', 'percent' => 50],
+        ['label' => 'Extra', 'type' => 'fixed', 'amount_cents' => 1000],
+    ]);
+})->throws(PostingValidationException::class);
+
 it('rejects a schedule that exceeds the invoice total', function () {
     $invoice = invoiceWithTotal(10000);
 

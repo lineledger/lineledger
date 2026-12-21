@@ -32,7 +32,7 @@ class StatutoryAccountsPdfController extends Controller
 
         $start = $this->date($request->query('start')) ?? $defaultStart;
         $end = $this->date($request->query('end')) ?? $defaultEnd;
-        abort_if($end->lt($start), 422, 'The period ends before it starts.');
+        abort_if($end->lt($start), 422, __('The period ends before it starts.'));
 
         // A range spanning several years produces the accounts for the latest.
         [$start, $end] = $profile->documentPeriod($start, $end);

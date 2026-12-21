@@ -7,6 +7,7 @@ use App\Enums\ItemType;
 use App\Models\Company;
 use App\Models\Item;
 use App\Support\Currency;
+use App\Support\Sales\DocumentDiscount;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Validation\Rule;
 
@@ -103,6 +104,18 @@ final class SalesLineRules
     public static function pricesIncludeTax(): array
     {
         return ['nullable', 'boolean'];
+    }
+
+    /**
+     * The rules for an invoice's `document_discount_cents`. Zero or more, except where
+     * prices include tax: the part of a discount that isn't tax can be negative there
+     * ({@see DocumentDiscount}), and has to be accepted back as it was read.
+     *
+     * @return array<int, string>
+     */
+    public static function documentDiscountCents(bool $pricesIncludeTax): array
+    {
+        return ['nullable', 'integer', 'min:'.($pricesIncludeTax ? -self::MAX_ADJUSTMENT_CENTS : 0), 'max:'.self::MAX_ADJUSTMENT_CENTS];
     }
 
     /**
@@ -325,7 +338,7 @@ final class SalesLineRules
     }
 
     /**
-     * Whether "{$field}_cents" is above zero while "{$field}_pct" is absent.
+     * Whether "{$field}_cents" is an amount while "{$field}_pct" is absent.
      *
      * @param  array<array-key, mixed>  $values
      */
@@ -333,6 +346,6 @@ final class SalesLineRules
     {
         $cents = $values["{$field}_cents"] ?? null;
 
-        return is_numeric($cents) && (int) $cents > 0 && blank($values["{$field}_pct"] ?? null);
+        return is_numeric($cents) && (int) $cents !== 0 && blank($values["{$field}_pct"] ?? null);
     }
 }

@@ -40,7 +40,7 @@ final class TrialRestore
     /**
      * @template T
      *
-     * @param  Closure(RestoreTrace): T  $inspect  Runs while the copy exists.
+     * @param  Closure(RestoreTrace, CompanyRestore): T  $inspect  Runs while the copy exists.
      * @return T
      */
     public function run(string $zipPath, Closure $inspect): mixed
@@ -91,10 +91,10 @@ final class TrialRestore
                 'sha256' => (string) hash_file('sha256', $zipPath),
             ]);
 
-            $trace = new RestoreTrace(matchUsersByEmail: false);
+            $trace = new RestoreTrace(matchUsersByEmail: false, correctOlderData: false);
             $this->importer->import($restore, $trace);
 
-            return $inspect($trace);
+            return $inspect($trace, $restore);
         } finally {
             try {
                 DB::rollBack();

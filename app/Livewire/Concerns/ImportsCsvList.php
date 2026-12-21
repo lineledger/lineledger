@@ -145,7 +145,7 @@ trait ImportsCsvList
     {
         $this->importPreviewRows = $result->previewRows;
         $this->importErrors = $result->errors;
-        $this->importSummary = $result->summary;
+        $this->importSummary = ['warnings' => $result->warnings] + $result->summary;
     }
 
     /**

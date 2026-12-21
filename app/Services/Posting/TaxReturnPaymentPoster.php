@@ -63,7 +63,7 @@ class TaxReturnPaymentPoster
             $payable = $payment->taxReturn->taxAgency->payableAccount;
 
             if (! $payable) {
-                throw new RuntimeException('Tax agency has no payable account configured.');
+                throw new RuntimeException(__('Tax agency has no payable account configured.'));
             }
 
             $entry = JournalEntry::create([
@@ -194,11 +194,11 @@ class TaxReturnPaymentPoster
             $payment->loadMissing('journalEntry');
 
             if (! $payment->journal_entry_id) {
-                throw new RuntimeException('Tax return payment is not posted.');
+                throw new RuntimeException(__('Tax return payment is not posted.'));
             }
 
             if ($payment->status === TaxReturnPaymentStatus::Void) {
-                throw new RuntimeException('Tax return payment is already voided.');
+                throw new RuntimeException(__('Tax return payment is already voided.'));
             }
 
             $this->journalPoster->void(
@@ -230,42 +230,42 @@ class TaxReturnPaymentPoster
     protected function validate(TaxReturnPayment $payment): void
     {
         if ((int) $payment->net_amount_cents < 0) {
-            throw new RuntimeException('Net amount must be zero or positive.');
+            throw new RuntimeException(__('Net amount must be zero or positive.'));
         }
 
         if ((int) $payment->net_amount_cents === 0
             && (int) $payment->penalty_cents === 0
             && (int) $payment->interest_cents === 0
             && (int) $payment->commission_cents === 0) {
-            throw new RuntimeException('Payment has zero amount; nothing to post.');
+            throw new RuntimeException(__('Payment has zero amount; nothing to post.'));
         }
 
         if ($payment->direction === TaxReturnPaymentDirection::Outgoing) {
             if ((int) $payment->penalty_cents > 0 && ! $payment->penalty_account_id) {
-                throw new RuntimeException('Penalty account is required when penalty amount is set.');
+                throw new RuntimeException(__('Penalty account is required when penalty amount is set.'));
             }
 
             if ((int) $payment->interest_cents > 0 && ! $payment->interest_account_id) {
-                throw new RuntimeException('Interest account is required when interest amount is set.');
+                throw new RuntimeException(__('Interest account is required when interest amount is set.'));
             }
 
             if ((int) $payment->commission_cents > 0 && ! $payment->commission_account_id) {
-                throw new RuntimeException('Commission account is required when commission amount is set.');
+                throw new RuntimeException(__('Commission account is required when commission amount is set.'));
             }
         } else {
             if ((int) $payment->penalty_cents > 0 || (int) $payment->commission_cents > 0) {
-                throw new RuntimeException('Penalty and commission are only valid on outgoing payments.');
+                throw new RuntimeException(__('Penalty and commission are only valid on outgoing payments.'));
             }
 
             if ((int) $payment->interest_cents > 0 && ! $payment->interest_account_id) {
-                throw new RuntimeException('Interest income account is required when interest amount is set.');
+                throw new RuntimeException(__('Interest income account is required when interest amount is set.'));
             }
         }
 
         $bank = Account::withoutGlobalScopes()->find($payment->bank_account_id);
 
         if (! $bank) {
-            throw new RuntimeException('Bank account not found.');
+            throw new RuntimeException(__('Bank account not found.'));
         }
     }
 

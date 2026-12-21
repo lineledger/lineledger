@@ -158,6 +158,7 @@ it('migrates and runs every backfill, and a second run has nothing left to do', 
         ->expectsOutputToContain('5. Reversal currency memos')
         ->expectsOutputToContain('6. Users and roles')
         ->expectsOutputToContain('7. Soft-deleted records')
+        ->expectsOutputToContain('8. Customer and vendor balances')
         ->expectsOutputToContain('copied the foreign-currency memo onto 0 line(s) of 0 reversal(s)')
         ->doesntExpectOutputToContain('Integrity check')
         ->assertSuccessful();
@@ -200,12 +201,53 @@ it('copies the foreign-currency memo onto old void reversals, after which --veri
     Notification::assertNothingSent();
 });
 
+it('corrects the customer and vendor balances old releases left behind, once, after which --verify passes', function () {
+    $contact = Contact::factory()->customer()->create(['company_id' => $this->company->id]);
+    DB::table('contacts')->where('id', $contact->id)->update(['ar_balance_cents' => 5000]);
+    $cached = fn (): int => (int) DB::table('contacts')->where('id', $contact->id)->value('ar_balance_cents');
+
+    $this->artisan('app:upgrade', ['--dry-run' => true])
+        ->expectsOutputToContain("Company {$this->company->slug} — would correct 1 customer/vendor balance(s).")
+        ->assertSuccessful();
+    expect($cached())->toBe(5000);
+
+    $this->artisan('app:upgrade', ['--verify' => true])
+        ->expectsOutputToContain("Company {$this->company->slug} — corrected 1 customer/vendor balance(s).")
+        ->expectsOutputToContain('Ledger integrity OK.')
+        ->assertSuccessful();
+    expect($cached())->toBe(0);
+
+    $this->artisan('app:upgrade')
+        ->expectsOutputToContain("Company {$this->company->slug} — corrected 0 customer/vendor balance(s).")
+        ->assertSuccessful();
+});
+
+it('passes --verify with an invoice an old release left closed, and says so', function () {
+    $customer = Contact::factory()->customer()->create(['company_id' => $this->company->id]);
+    app()->instance('current_company', $this->company);
+    $invoice = Invoice::create(['contact_id' => $customer->id, 'invoice_no' => 'INV-LEFT', 'invoice_date' => '2026-03-01', 'due_date' => '2026-03-31']);
+    $invoice->lines()->create([
+        'account_id' => Account::query()->where('subtype', AccountSubtype::Income->value)->orderBy('code')->value('id'),
+        'description' => 'Work', 'quantity' => '1', 'unit_price_cents' => 10000, 'line_subtotal_cents' => 10000, 'line_tax_cents' => 0, 'line_total_cents' => 10000, 'line_order' => 0,
+    ]);
+    app(InvoicePoster::class)->post($invoice);
+    app()->forgetInstance('current_company');
+    DB::table('invoices')->where('id', $invoice->id)->update(['reconciled_cents' => 10000, 'status' => 'paid']);
+
+    $this->artisan('app:upgrade', ['--verify' => true])
+        ->expectsOutputToContain("Warning: Customer #{$customer->id} has invoices closed")
+        ->expectsOutputToContain('Passed.')
+        ->assertSuccessful();
+
+    expect(DB::table('invoices')->where('id', $invoice->id)->value('status'))->toBe('paid');
+});
+
 it('runs integrity:check with --verify and never emails ops', function () {
     Notification::fake();
     upgradeTestBareDeposit($this->company);
 
     $this->artisan('app:upgrade', ['--verify' => true])
-        ->expectsOutputToContain('8. Integrity check')
+        ->expectsOutputToContain('9. Integrity check')
         ->expectsOutputToContain('Ledger integrity OK.')
         ->expectsOutputToContain('Passed.')
         ->assertSuccessful();
@@ -247,7 +289,7 @@ it('stops at the first failing step, skips the rest, and returns its exit code',
         ->doesntExpectOutputToContain('6. Users and roles')
         ->doesntExpectOutputToContain('7. Soft-deleted records')
         ->doesntExpectOutputToContain('foreign-currency memo onto')
-        ->doesntExpectOutputToContain('8. Integrity check')
+        ->doesntExpectOutputToContain('9. Integrity check')
         ->doesntExpectOutputToContain('Ledger integrity')
         ->assertExitCode(3);
 

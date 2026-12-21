@@ -267,11 +267,11 @@ class CustomerOpeningBalanceSync
         $obe = $this->openingBalanceAccounts->resolveOrFail((int) $company->id);
 
         if (OpeningDocumentNumber::isTooLong($documentNumber)) {
-            throw new RuntimeException('Credit memo number is too long — '.OpeningDocumentNumber::MAX_LENGTH.' characters maximum.');
+            throw new RuntimeException(__('Credit memo number is too long — :max characters maximum.', ['max' => OpeningDocumentNumber::MAX_LENGTH]));
         }
 
         if ($documentNumber !== null && $this->numbers->isTaken($company, CreditMemo::class, 'credit_memo_no', $documentNumber)) {
-            throw new RuntimeException("Credit memo number {$documentNumber} is already in use.");
+            throw new RuntimeException(__('Credit memo number :number is already in use.', ['number' => $documentNumber]));
         }
 
         $memo = CreditMemo::create([
@@ -313,11 +313,11 @@ class CustomerOpeningBalanceSync
     protected function guardNumberFree(string $modelClass, string $column, Invoice|CreditMemo $document, string $number, string $label): void
     {
         if (OpeningDocumentNumber::isTooLong($number)) {
-            throw new RuntimeException($label.' number is too long — '.OpeningDocumentNumber::MAX_LENGTH.' characters maximum.');
+            throw new RuntimeException(__(':label number is too long — :max characters maximum.', ['label' => __($label), 'max' => OpeningDocumentNumber::MAX_LENGTH]));
         }
 
         if ($this->numbers->isTaken($document->company, $modelClass, $column, $number, (int) $document->id)) {
-            throw new RuntimeException("{$label} number {$number} is already in use.");
+            throw new RuntimeException(__(':label number :number is already in use.', ['label' => __($label), 'number' => $number]));
         }
     }
 
@@ -329,7 +329,7 @@ class CustomerOpeningBalanceSync
     {
         if ($invoice->settledCents() > 0) {
             throw new RuntimeException(
-                "Opening invoice {$invoice->invoice_no} already has payments applied — adjust it from the invoice screen instead.",
+                __('Opening invoice :number already has payments applied — adjust it from the invoice screen instead.', ['number' => $invoice->invoice_no]),
             );
         }
     }

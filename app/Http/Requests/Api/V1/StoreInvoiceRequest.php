@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Api\V1;
 
+use App\Enums\SalesDocumentKind;
 use App\Models\Company;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -52,12 +53,17 @@ class StoreInvoiceRequest extends FormRequest
             // The customer's purchase-order number, the invoice's "Customer PO #".
             'customer_po' => ['nullable', 'string', 'max:100'],
             'contract_contact' => ['nullable', 'string', 'max:100'],
+            // Must be the customer's own currency: see DocumentCurrencyGuard.
+            'currency_code' => ['nullable', 'string'],
             // A foreign-currency invoice's own exchange rate (see SaveInvoice).
             'fx_rate' => ['nullable', 'numeric', 'decimal:0,8', 'gt:0', 'max:9999999999'],
             // A discount on the whole invoice, off the lines' subtotal. A
             // percentage, like a line's (see SalesLineRules::validatePercentages()).
             'document_discount_pct' => ['nullable', 'numeric', 'between:0,100', 'decimal:0,4'],
-            'document_discount_cents' => ['nullable', 'integer', 'min:0', 'max:'.SalesLineRules::MAX_ADJUSTMENT_CENTS],
+            'document_discount_cents' => SalesLineRules::documentDiscountCents((bool) $this->input('prices_include_tax')),
+            // Accepted so an invoice can be sent as one was read; a new
+            // invoice's tax is always worked out after the discount.
+            'document_discount_reduces_tax' => ['nullable', 'boolean'],
             // The lines' prices are gross, with the tax taken out of them.
             'prices_include_tax' => SalesLineRules::pricesIncludeTax(),
 
@@ -93,9 +99,12 @@ class StoreInvoiceRequest extends FormRequest
                     );
                 }
             },
-            fn (Validator $validator) => InvoiceLineRules::validatePositiveTotal(
+            fn (Validator $validator) => InvoiceLineRules::validateTotal(
                 $validator,
                 (array) $this->input('lines', []),
+                SalesDocumentKind::Invoice,
+                (bool) $this->input('prices_include_tax'),
+                'The invoice total can\'t be below zero. Use a credit memo for a net credit.',
             ),
         ];
     }

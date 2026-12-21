@@ -2,6 +2,7 @@
 
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
+use App\Enums\ScheduledWork;
 use App\Livewire\Attributes\GuardsEditLock;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\ShowsEditLock;
@@ -9,9 +10,9 @@ use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Models\RecurringJournalEntry;
 use App\Services\Recurring\RecurringJournalEntryGenerator;
+use App\Services\Recurring\ScheduleRefusal;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -60,14 +61,10 @@ new #[Title('Recurring journal entry')] class extends Component {
     {
         try {
             $entry = $generator->generateOne($this->recurring);
-        } catch (RuntimeException $e) {
-            Flux::toast(variant: 'danger', text: $e->getMessage());
-
-            return;
-        } catch (ValidationException $e) {
+        } catch (Throwable $e) {
             // The draft could not be built, e.g. a foreign-currency line with no
             // exchange rate on file for the date.
-            Flux::toast(variant: 'danger', text: (string) (collect($e->errors())->flatten()->first() ?? $e->getMessage()));
+            Flux::toast(variant: 'danger', text: ScheduleRefusal::reasonOrThrow($e));
 
             return;
         }
@@ -162,9 +159,15 @@ new #[Title('Recurring journal entry')] class extends Component {
         </div>
     </div>
 
+    @if ($recurring->is_active)
+    <x-paused-scheduled-work :company="$company" :work="ScheduledWork::RecurringJournalEntries">
+        <flux:link :href="route('recurring-journal.index', ['company' => $company->slug])" wire:navigate>{{ __('Turn them on from the list of schedules') }}</flux:link>
+    </x-paused-scheduled-work>
+    @endif
+
     @if ($recurring->paused_reason)
         <flux:callout variant="warning" icon="exclamation-triangle" class="mb-6" :heading="__('Paused — needs attention')">
-            {{ $recurring->paused_reason }}
+            {{ \App\Support\Locales::name($recurring->paused_reason) }}
         </flux:callout>
     @endif
 
@@ -188,7 +191,7 @@ new #[Title('Recurring journal entry')] class extends Component {
                     {{ __('Needs attention') }}
                 @elseif ($recurring->hasEnded())
                     {{ __('Ended') }}
-                @elseif (! $recurring->is_active)
+                @elseif (! $recurring->is_active || $company->pausesScheduledWork(ScheduledWork::RecurringJournalEntries))
                     {{ __('Paused') }}
                 @else
                     {{ __('Active') }}
@@ -212,7 +215,7 @@ new #[Title('Recurring journal entry')] class extends Component {
             <tbody class="divide-y divide-border">
                 @foreach ($recurring->lines as $line)
                     <tr>
-                        <td class="px-4 py-2">{{ optional($line->account)->code }} — {{ optional($line->account)->name }}</td>
+                        <td class="px-4 py-2">{{ optional($line->account)->code }} — {{ optional($line->account)->displayName() }}</td>
                         <td class="px-4 py-2 text-muted-foreground">{{ $line->memo }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ $line->debit_cents > 0 ? number_format($line->debit_cents / 100, 2) : '' }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ $line->credit_cents > 0 ? number_format($line->credit_cents / 100, 2) : '' }}</td>

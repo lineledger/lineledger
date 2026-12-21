@@ -542,7 +542,8 @@ new #[Title('Employee payroll setup')] class extends Component {
             'td1_provincial_code' => $validated['td1_provincial_code'] ?: null,
             'cpp_exempt' => $this->cpp_exempt,
             'ei_exempt' => $this->ei_exempt,
-            'qpip_exempt' => $this->province_of_employment === 'QC' ? $this->qpip_exempt : false,
+            // Outside Quebec the saved value is kept: the year's Quebec slip still needs it.
+            'qpip_exempt' => $this->province_of_employment === 'QC' ? $this->qpip_exempt : (bool) $this->contact->payrollProfile?->qpip_exempt,
             'dental_benefits_code' => ($validated['dental_benefits_code'] ?? '') !== '' ? (int) $validated['dental_benefits_code'] : null,
             'additional_tax_per_period_cents' => $validated['additional_tax_per_period'] ? Money::fromString($validated['additional_tax_per_period'])->cents : 0,
             'vacation_policy' => $validated['vacation_policy'],
@@ -557,7 +558,8 @@ new #[Title('Employee payroll setup')] class extends Component {
             'indian_act_exempt' => $this->indian_act_exempt,
             'workers_comp_exempt' => $this->workers_comp_exempt,
             'workers_comp_rate_bp' => $this->workers_comp_rate !== '' ? (int) round((float) $this->workers_comp_rate * 100) : null,
-            'cpt30_election_date' => $this->province_of_employment === 'QC' ? null : ($validated['cpt30_election_date'] ?: null),
+            // Kept in Quebec, where it has no effect: it still says why pay before the move had no CPP.
+            'cpt30_election_date' => $validated['cpt30_election_date'] ?: null,
             'authorized_annual_deductions_cents' => $validated['authorized_annual_deductions'] ? Money::fromString($validated['authorized_annual_deductions'])->cents : 0,
         ];
 
@@ -757,7 +759,7 @@ new #[Title('Employee payroll setup')] class extends Component {
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <flux:select wire:model.live="province_of_employment" :label="__('Province of employment')" :description="$province_of_employment === 'QC' ? __('Quebec uses QPP, QPIP and Revenu Québec tax.') : null">
                     @foreach ($this->provinceOptions as $code => $name)
-                        <flux:select.option value="{{ $code }}">{{ $name }}</flux:select.option>
+                        <flux:select.option value="{{ $code }}">{{ \App\Support\Locales::name($name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
 
@@ -973,6 +975,8 @@ new #[Title('Employee payroll setup')] class extends Component {
                             @endif
                         </div>
 
+                        {{-- Only the boxes a pay run or slip reads. Insurable hours, primary earnings
+                             and the stat holiday flags are stored but nothing calculates from them. --}}
                         @if (in_array($kind, ['earning', 'deduction', 'contribution']))
                             <div class="mt-3 rounded-md border border-border/60 p-3">
                                 <flux:text class="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{{ __('Tax treatment') }}</flux:text>
@@ -988,13 +992,9 @@ new #[Title('Employee payroll setup')] class extends Component {
                                         <flux:checkbox wire:model="recurring_items.{{ $i }}.ei_insurable_earnings" :label="__('EI insurable — earnings')" />
                                         <flux:checkbox wire:model="recurring_items.{{ $i }}.wcb_eligible" :label="__('WCB eligible')" />
                                         @if ($kind === 'earning')
-                                            <flux:checkbox wire:model="recurring_items.{{ $i }}.ei_insurable_hours" :label="__('EI insurable — hours')" />
                                             <flux:checkbox wire:model="recurring_items.{{ $i }}.add_to_net_pay_only" :label="__('Add to net pay only')" />
                                             <flux:checkbox wire:model="recurring_items.{{ $i }}.tax_as_bonus" :label="__('Tax as bonus')" />
-                                            <flux:checkbox wire:model="recurring_items.{{ $i }}.primary_earnings" :label="__('Primary earnings')" />
                                             <flux:checkbox wire:model="recurring_items.{{ $i }}.subtract_from_salary" :label="__('Subtract from salary')" />
-                                            <flux:checkbox wire:model="recurring_items.{{ $i }}.stat_holiday_eligible" :label="__('Stat holiday eligible')" />
-                                            <flux:checkbox wire:model="recurring_items.{{ $i }}.stat_holiday_payout" :label="__('Stat holiday payout')" />
                                         @endif
                                     @endif
                                 </div>

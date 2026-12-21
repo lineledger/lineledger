@@ -14,6 +14,8 @@ use App\Models\DeadlineOccurrence;
 use App\Models\User;
 use App\Services\Deadlines\DeadlineFeed;
 use App\Services\Deadlines\DeadlineRuleDescriber;
+use App\Services\Deadlines\Suggestions\DeadlineSuggester;
+use App\Services\Deadlines\Suggestions\SuggestedDeadline;
 use App\Support\Access\CurrentViewer;
 use App\Support\Deadlines\DeadlineDates;
 use App\Support\Money;
@@ -359,6 +361,17 @@ new #[Title('Deadlines')] class extends Component {
         return $deadlines->each(fn (Deadline $deadline) => $deadline->setAttribute('next_due', $next->get($deadline->id)));
     }
 
+    /**
+     * Deadlines for a return the organization no longer files, and the ones it does.
+     *
+     * @return array{outdated: Collection<int, Deadline>, applies: list<array{suggestion: SuggestedDeadline, deadline: ?Deadline}>}|null
+     */
+    #[Computed]
+    public function filingMismatch(): ?array
+    {
+        return DeadlineSuggester::filingMismatch($this->company);
+    }
+
     public function stateOf(DeadlineOccurrence $occurrence): DeadlineState
     {
         return $occurrence->stateOn($this->today);
@@ -450,6 +463,36 @@ new #[Title('Deadlines')] class extends Component {
             @endreaches
         </div>
     </div>
+
+    @if ($this->filingMismatch !== null)
+        <flux:callout variant="warning" icon="exclamation-triangle" class="mb-4" data-test="deadline-filing-mismatch">
+            <flux:callout.text>
+                <p>
+                    {{ __('Going by your organization settings, these deadlines no longer apply. They stay on your list, with their reminders, until you archive them:') }}
+                    @foreach ($this->filingMismatch['outdated'] as $outdated)
+                        <a href="{{ route('deadlines.show', ['company' => $company, 'deadline' => $outdated]) }}" wire:navigate class="underline">{{ $outdated->title }}</a>@if (! $loop->last), @endif
+                    @endforeach
+                </p>
+                @if ($this->filingMismatch['applies'] !== [])
+                    <p class="mt-1">
+                        {{ __('These returns do:') }}
+                        @foreach ($this->filingMismatch['applies'] as ['suggestion' => $fits, 'deadline' => $existing])
+                            @if ($existing !== null)
+                                <a href="{{ route('deadlines.show', ['company' => $company, 'deadline' => $existing]) }}" wire:navigate class="underline">{{ $existing->title }}</a>{{ $existing->isArchived() ? ' ('.mb_strtolower(__('Archived')).')' : ($existing->is_active ? '' : ' ('.mb_strtolower(__('Paused')).')') }}@if (! $loop->last), @endif
+                            @else
+                                {{ $fits->title }} ({{ __('not on your list yet') }})@if (! $loop->last), @endif
+                            @endif
+                        @endforeach
+                        @if (collect($this->filingMismatch['applies'])->contains('deadline', null))
+                            @reaches('deadlines.suggestions')
+                                <a href="{{ route('deadlines.suggestions', ['company' => $company]) }}" wire:navigate class="underline">{{ __('Add suggested deadlines') }}</a>
+                            @endreaches
+                        @endif
+                    </p>
+                @endif
+            </flux:callout.text>
+        </flux:callout>
+    @endif
 
     <div class="mb-4 flex gap-1 overflow-x-auto border-b border-border" role="tablist" data-test="deadline-tabs">
         @foreach ($this->tabs as $key => $label)

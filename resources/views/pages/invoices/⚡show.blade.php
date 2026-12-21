@@ -33,6 +33,7 @@ use App\Support\Access\CurrentViewer;
 use App\Support\Accounting\RealizedExchange;
 use App\Support\Currency;
 use App\Support\Money;
+use App\Support\Sales\DocumentDiscount;
 use App\Support\Tax\LineTaxBreakdown;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -120,7 +121,7 @@ new #[Title('Invoice')] class extends Component {
         $settings = $company->invoiceSettingsOrNew();
         $this->sendToEmail = (string) ($this->invoice->contact->email ?? '');
         $this->sendCcSelf = (bool) $settings->email_cc_self;
-        $this->sendMessage = $company->invoiceEmailMessageFor($this->invoice->contact);
+        $this->sendMessage = $company->invoiceEmailMessageFor($this->invoice->contact, nothingToPay: (int) $this->invoice->total_cents === 0);
 
         $this->loadMilestones();
     }
@@ -291,14 +292,7 @@ new #[Title('Invoice')] class extends Component {
     #[Computed]
     public function reconcilableCents(): int
     {
-        if ($this->invoice->contact_id === null || ! $this->invoice->status->isOpen()) {
-            return 0;
-        }
-
-        $available = app(InvoiceReconciler::class)
-            ->availableToReconcile($this->company, (int) $this->invoice->contact_id, $this->company->currentDateTime());
-
-        return min($this->invoice->balanceCents(), $available);
+        return app(InvoiceReconciler::class)->closableCents($this->invoice);
     }
 
     #[Requires(null, PermissionAction::Modify)]
@@ -547,7 +541,7 @@ new #[Title('Invoice')] class extends Component {
                     @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
                     @case('partial') <flux:badge color="indigo">{{ __('Partial') }}</flux:badge> @break
                     @case('paid') <flux:badge color="green">{{ __('Paid') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\InvoiceStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($invoice->journal_entry_id)
@@ -715,7 +709,7 @@ new #[Title('Invoice')] class extends Component {
                             @endif
                         </td>
                         @if ($fieldVisibility['account_column'])
-                            <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->name }}@endif</td>
+                            <td class="px-4 py-2 text-muted-foreground">@if ($line->account){{ $line->account->code }} — {{ $line->account->displayName() }}@endif</td>
                         @endif
                         @if ($fieldVisibility['qty_column'])
                             <td class="px-4 py-2 text-right">{{ \App\Support\Sales\LineDisplay::quantity($line, fn ($q) => rtrim(rtrim((string) $q, '0'), '.')) }}</td>
@@ -755,6 +749,12 @@ new #[Title('Invoice')] class extends Component {
                     <td colspan="{{ $this->lineLeadingColspan }}" class="px-4 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
                     <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->subtotal_cents / 100, 2) }}</td>
                 </tr>
+                @if ((int) $invoice->document_discount_cents !== 0)
+                    <tr data-test="invoice-document-discount">
+                        <td colspan="{{ $this->lineLeadingColspan }}" class="px-4 py-2 text-right font-medium">{{ __('Discount') }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ DocumentDiscount::shown((int) $invoice->document_discount_cents) }}</td>
+                    </tr>
+                @endif
                 @php
                     $taxRows = LineTaxBreakdown::forLines($invoice->lines);
                 @endphp
@@ -882,8 +882,8 @@ new #[Title('Invoice')] class extends Component {
         :stripe-source="$this->selectedRefundSource?->stripe_payment_intent_id !== null"
     />
 
-    {{-- Milestone / deposit payment schedule --}}
-    @if ($invoice->status !== InvoiceStatus::Void)
+    {{-- Milestone / deposit payment schedule. An invoice for 0.00 asks for nothing. --}}
+    @if ($invoice->status !== InvoiceStatus::Void && (int) $invoice->total_cents !== 0)
         <div class="mt-6 rounded-lg border border-border" data-test="payment-schedule">
             <div class="flex items-center justify-between border-b border-border bg-muted px-4 py-2">
                 <span class="font-medium">{{ __('Payment schedule') }}</span>

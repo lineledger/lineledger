@@ -179,7 +179,7 @@ new #[Title('Bank rules')] class extends Component {
                         <td class="px-4 py-2 font-mono">{{ $r->priority }}</td>
                         <td class="px-4 py-2">{{ $r->name }}</td>
                         <td class="px-4 py-2 text-muted-foreground">{{ $r->match_type->label() }} “{{ $r->match_pattern }}”</td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ optional($r->actionAccount)->code }} — {{ optional($r->actionAccount)->name }}</td>
+                        <td class="px-4 py-2 text-muted-foreground">{{ optional($r->actionAccount)->code }} — {{ optional($r->actionAccount)->displayName() }}</td>
                         <td class="px-4 py-2 text-muted-foreground" data-test="bank-rule-vendor">{{ $r->actionContact?->display_name ?? '—' }}</td>
                         <td class="px-4 py-2 text-right">
                             <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openEdit({{ $r->id }})" />

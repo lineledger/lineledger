@@ -13,6 +13,7 @@ use App\Enums\DepositStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\PermissionAction;
 use App\Enums\ReceiptStatus;
+use App\Enums\ScheduledWork;
 use App\Livewire\Attributes\Requires;
 use App\Models\Account;
 use App\Models\Bill;
@@ -27,7 +28,9 @@ use App\Models\JournalLine;
 use App\Services\Reporting\FinancialMetrics;
 use App\Services\Reporting\ReportCalculator;
 use App\Support\Access\CurrentViewer;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Reporting\ChartContext;
+use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\ReportChartBuilder;
 use App\Support\Reporting\ReportDatePresets;
 use App\Support\Reporting\StatementLabels;
@@ -77,6 +80,20 @@ new #[Title('Dashboard')] class extends Component {
         $this->company->forceFill(['settings' => $settings])->save();
 
         unset($this->resumableImport);
+    }
+
+    /**
+     * What a restored copy has on hold, of the pages this viewer can open.
+     *
+     * @return list<ScheduledWork>
+     */
+    #[Computed]
+    public function pausedScheduledWork(): array
+    {
+        return array_values(array_filter(
+            $this->company->pausedScheduledWork(),
+            fn (ScheduledWork $work): bool => CurrentViewer::reaches($work->routeName()),
+        ));
     }
 
     /**
@@ -155,7 +172,7 @@ new #[Title('Dashboard')] class extends Component {
             ->whereIn('status', [BillStatus::Posted->value, BillStatus::Partial->value])
             ->where('bill_date', '<=', $today)
             ->whereRaw('total_cents - amount_paid_cents > 0')
-            ->whereBetween('due_date', [$today->startOfDay(), $today->startOfDay()->addDays(7)])
+            ->whereBetween('due_date', DateBounds::between($today, $today->addDays(7)))
             ->count();
 
         return ['cents' => $cents, 'dueThisWeek' => $dueThisWeek];
@@ -204,7 +221,7 @@ new #[Title('Dashboard')] class extends Component {
         $rows = [];
 
         for ($i = 5; $i >= 0; $i--) {
-            $monthStart = $now->subMonths($i)->startOfMonth();
+            $monthStart = $now->startOfMonth()->subMonths($i);
             $monthEnd = $monthStart->endOfMonth();
 
             // Net each entry's cash lines so transfers between cash accounts
@@ -214,7 +231,7 @@ new #[Title('Dashboard')] class extends Component {
                 ->whereIn('account_id', $accountIds)
                 ->whereHas('journalEntry', fn ($q) => $q
                     ->where('is_posted', true)
-                    ->whereBetween('entry_date', [$monthStart, $monthEnd])
+                    ->whereBetween('entry_date', DateBounds::between($monthStart, $monthEnd))
                 )
                 ->selectRaw('journal_entry_id, SUM(debit_cents - credit_cents) AS net')
                 ->groupBy('journal_entry_id')
@@ -234,7 +251,7 @@ new #[Title('Dashboard')] class extends Component {
             }
 
             $rows[] = [
-                'label' => $monthStart->format('M'),
+                'label' => $monthStart->isoFormat('MMM'),
                 'inflow' => $inflow,
                 'outflow' => $outflow,
             ];
@@ -327,6 +344,7 @@ new #[Title('Dashboard')] class extends Component {
     /**
      * Unified, most-recent feed across invoices, bills, cheques, payments and
      * receipts. Inflows are positive in spirit; the sign is derived from `direction`.
+     * Amounts are home-currency cents, like every other figure on the dashboard.
      *
      * @return array<int, array{label: string, date: CarbonImmutable, cents: int, direction: 'in'|'out'}>
      */
@@ -342,9 +360,9 @@ new #[Title('Dashboard')] class extends Component {
             ->with('contact')
             ->latest('invoice_date')->limit($limit)->get()
             ->map(fn (Invoice $i) => [
-                'label' => trim('Invoice '.$i->invoice_no.' — '.($i->contact?->display_name ?? __('Customer'))),
+                'label' => trim(__('Invoice').' '.$i->invoice_no.' — '.($i->contact?->display_name ?? __('Customer'))),
                 'date' => CarbonImmutable::parse($i->invoice_date),
-                'cents' => (int) $i->total_cents,
+                'cents' => HomeCurrency::of($this->company, $i, (int) $i->total_cents),
                 'direction' => 'in',
                 'url' => route('invoices.show', ['company' => $this->company->slug, 'invoice' => $i->id]),
             ]);
@@ -356,9 +374,9 @@ new #[Title('Dashboard')] class extends Component {
             ->with('contact')
             ->latest('bill_date')->limit($limit)->get()
             ->map(fn (Bill $b) => [
-                'label' => trim('Bill '.$b->bill_no.' — '.($b->contact?->display_name ?? __('Vendor'))),
+                'label' => trim(__('Bill').' '.$b->bill_no.' — '.($b->contact?->display_name ?? __('Vendor'))),
                 'date' => CarbonImmutable::parse($b->bill_date),
-                'cents' => (int) $b->total_cents,
+                'cents' => HomeCurrency::of($this->company, $b, (int) $b->total_cents),
                 'direction' => 'out',
                 'url' => $b->bill_type === BillType::Reimbursement
                     ? route('reimbursements.show', ['company' => $this->company->slug, 'bill' => $b->id])
@@ -367,12 +385,12 @@ new #[Title('Dashboard')] class extends Component {
 
         $cheques = ! $permissions->canView(Activity::Cheques) ? $none() : Cheque::query()
             ->where('status', ChequeStatus::Posted->value)
-            ->with('payee')
+            ->with(['payee', 'bankAccount'])
             ->latest('cheque_date')->limit($limit)->get()
             ->map(fn (Cheque $c) => [
-                'label' => trim('Cheque '.$c->cheque_no.' — '.($c->payee?->display_name ?? $c->payee_name ?? '')),
+                'label' => trim(__('Cheque').' '.$c->cheque_no.' — '.($c->payee?->display_name ?? $c->payee_name ?? '')),
                 'date' => CarbonImmutable::parse($c->cheque_date),
-                'cents' => (int) $c->amount_cents,
+                'cents' => HomeCurrency::of($this->company, $c, (int) $c->amount_cents),
                 'direction' => 'out',
                 'url' => route('cheques.show', ['company' => $this->company->slug, 'cheque' => $c->id]),
             ]);
@@ -382,9 +400,9 @@ new #[Title('Dashboard')] class extends Component {
             ->with('contact')
             ->latest('payment_date')->limit($limit)->get()
             ->map(fn (BillPayment $p) => [
-                'label' => trim('Payment '.$p->payment_no.' — '.($p->contact?->display_name ?? __('Vendor'))),
+                'label' => trim(__('Payment').' '.$p->payment_no.' — '.($p->contact?->display_name ?? __('Vendor'))),
                 'date' => CarbonImmutable::parse($p->payment_date),
-                'cents' => (int) $p->amount_cents,
+                'cents' => HomeCurrency::of($this->company, $p, (int) $p->amount_cents),
                 'direction' => 'out',
                 'url' => route('bill-payments.show', ['company' => $this->company->slug, 'payment' => $p->id]),
             ]);
@@ -394,20 +412,21 @@ new #[Title('Dashboard')] class extends Component {
             ->with('contact')
             ->latest('receipt_date')->limit($limit)->get()
             ->map(fn (CustomerReceipt $r) => [
-                'label' => trim('Receipt '.$r->receipt_no.' — '.($r->contact?->display_name ?? __('Customer'))),
+                'label' => trim(__('Receipt').' '.$r->receipt_no.' — '.($r->contact?->display_name ?? __('Customer'))),
                 'date' => CarbonImmutable::parse($r->receipt_date),
-                'cents' => (int) $r->amount_cents,
+                'cents' => HomeCurrency::of($this->company, $r, (int) $r->amount_cents),
                 'direction' => 'in',
                 'url' => route('receipts.show', ['company' => $this->company->slug, 'receipt' => $r->id]),
             ]);
 
         $deposits = ! $permissions->canView(Activity::Deposits) ? $none() : Deposit::query()
             ->where('status', DepositStatus::Posted->value)
+            ->with('bankAccount')
             ->latest('deposit_date')->limit($limit)->get()
             ->map(fn (Deposit $d) => [
-                'label' => trim('Deposit '.$d->deposit_no.($d->memo ? ' — '.$d->memo : '')),
+                'label' => trim(__('Deposit').' '.$d->deposit_no.($d->memo ? ' — '.$d->memo : '')),
                 'date' => CarbonImmutable::parse($d->deposit_date),
-                'cents' => (int) $d->amount_cents,
+                'cents' => HomeCurrency::of($this->company, $d, (int) $d->amount_cents),
                 'direction' => 'in',
                 'url' => route('deposits.show', ['company' => $this->company->slug, 'deposit' => $d->id]),
             ]);
@@ -436,10 +455,13 @@ new #[Title('Dashboard')] class extends Component {
 
     /**
      * Whole-unit string in the home currency, e.g. "$248,910" or "£248,910".
+     * A negative amount puts the minus sign first: "-$252".
      */
     public function formatWhole(int $cents): string
     {
-        return $this->company->currencySymbol().number_format(round($cents / 100));
+        $units = round($cents / 100);
+
+        return ($units < 0 ? '-' : '').$this->company->currencySymbol().number_format(abs($units));
     }
 
     private function pctChange(int $old, int $new): ?float
@@ -484,6 +506,21 @@ new #[Title('Dashboard')] class extends Component {
             />
             @endcallable
         </div>
+    @endif
+
+    {{-- A restored copy next to its original starts with its schedules on hold --}}
+    @if ($this->pausedScheduledWork !== [])
+        <flux:callout variant="warning" icon="pause-circle" class="mb-5" data-test="paused-scheduled-work">
+            <flux:callout.heading>{{ __('Paused in this copy') }}</flux:callout.heading>
+            <flux:callout.text>
+                {{ __('This organization is a copy restored from a backup. These don’t run on their own until you turn them on:') }}
+                <ul class="mt-1 list-disc ps-5">
+                    @foreach ($this->pausedScheduledWork as $work)
+                        <li><flux:link :href="route($work->routeName(), ['company' => $company->slug])" wire:navigate>{{ $work->label() }}</flux:link></li>
+                    @endforeach
+                </ul>
+            </flux:callout.text>
+        </flux:callout>
     @endif
 
     {{-- Getting-started tips for newly created companies (self-hides when done/dismissed) --}}
@@ -616,8 +653,8 @@ new #[Title('Dashboard')] class extends Component {
                             class="shrink-0 {{ $txn['direction'] === 'in' ? 'text-emerald-600 dark:text-emerald-500' : 'text-muted-foreground' }}"
                         />
                         <span class="flex-1 truncate">{{ $txn['label'] }}</span>
-                        <span class="shrink-0 text-muted-foreground">{{ $txn['date']->format('M j') }}</span>
-                        <span class="w-24 shrink-0 text-right tabular-nums">{{ $txn['direction'] === 'out' ? '−' : '' }}{{ $this->formatWhole($txn['cents']) }}</span>
+                        <span class="shrink-0 text-muted-foreground">{{ \App\Support\Deadlines\DeadlineDates::short($txn['date']) }}</span>
+                        <span class="w-24 shrink-0 text-right tabular-nums">{{ $this->formatWhole($txn['direction'] === 'out' ? -$txn['cents'] : $txn['cents']) }}</span>
                     </a>
                 @endforeach
             </div>

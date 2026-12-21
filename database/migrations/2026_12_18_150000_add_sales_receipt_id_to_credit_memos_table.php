@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 /**
  * A sales receipt is refunded with a credit memo that is paid back at once
@@ -19,7 +19,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('credit_memos', function (Blueprint $table) {
+        RestartableSchema::table('credit_memos', function (Blueprint $table) {
             $table->unsignedBigInteger('sales_receipt_id')->nullable()->after('contact_id');
             $table->index(['company_id', 'sales_receipt_id']);
         });
@@ -27,7 +27,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('credit_memos', function (Blueprint $table) {
+        RestartableSchema::table('credit_memos', function (Blueprint $table) {
             $table->dropIndex(['company_id', 'sales_receipt_id']);
             $table->dropColumn('sales_receipt_id');
         });

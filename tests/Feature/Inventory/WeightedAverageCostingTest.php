@@ -2,6 +2,7 @@
 
 use App\Enums\AccountSubtype;
 use App\Exceptions\Inventory\InsufficientStockException;
+use App\Exceptions\Inventory\StockInUseException;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Item;
@@ -56,9 +57,9 @@ it('records an issue at the current average cost and decrements qty', function (
 
     $result = $this->wa->recordIssue($this->item, '120', MovementContext::for($this->today));
 
-    expect($result['cost_cents'])->toBe(63960); // 120 * 533
+    expect($result['cost_cents'])->toBe(64000); // 80000 * 120 / 150, not 120 * the rounded 533
     expect($result['movement']->unit_cost_cents)->toBe(533);
-    expect($result['movement']->total_cost_cents)->toBe(-63960);
+    expect($result['movement']->total_cost_cents)->toBe(-64000);
     expect((float) $result['movement']->qty_change)->toBe(-120.0);
 
     $this->item->refresh();
@@ -96,4 +97,35 @@ it('reverses an issue and restores qty without disturbing the average', function
     $this->item->refresh();
     expect((float) $this->item->qty_on_hand_cached)->toBe(100.0);
     expect($this->item->unit_cost_cents_cached)->toBe(500);
+});
+
+it('gives back exactly what a receipt cost when all of it is sold', function () {
+    $this->wa->recordReceipt($this->item, '3', 333, MovementContext::for($this->today), 1000);
+
+    expect($this->item->fresh()->unit_cost_cents_cached)->toBe(333)
+        ->and($this->wa->recordIssue($this->item, '1', MovementContext::for($this->today))['cost_cents'])->toBe(333)
+        ->and($this->wa->recordIssue($this->item, '1', MovementContext::for($this->today))['cost_cents'])->toBe(334)
+        ->and($this->wa->recordIssue($this->item, '1', MovementContext::for($this->today))['cost_cents'])->toBe(333);
+
+    // With nothing left, the last cost is still shown.
+    expect((float) $this->item->fresh()->qty_on_hand_cached)->toBe(0.0)
+        ->and($this->item->fresh()->unit_cost_cents_cached)->toBe(333);
+});
+
+it('refuses to reverse a receipt that would leave less than nothing on hand', function () {
+    $receipt = $this->wa->recordReceipt($this->item, '10', 500, MovementContext::for($this->today));
+    $this->wa->recordIssue($this->item, '4', MovementContext::for($this->today));
+
+    expect(fn () => $this->wa->reverse($receipt))->toThrow(StockInUseException::class, 'the quantity on hand is 6');
+    expect((float) $this->item->fresh()->qty_on_hand_cached)->toBe(6.0);
+});
+
+it('refuses to reverse the same movement twice', function () {
+    $this->wa->recordReceipt($this->item, '10', 500, MovementContext::for($this->today));
+    $issue = $this->wa->recordIssue($this->item, '4', MovementContext::for($this->today))['movement'];
+
+    $this->wa->reverse($issue);
+
+    expect(fn () => $this->wa->reverse($issue))->toThrow(RuntimeException::class, 'already been reversed');
+    expect((float) $this->item->fresh()->qty_on_hand_cached)->toBe(10.0);
 });

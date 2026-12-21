@@ -10,6 +10,7 @@ use App\Models\DataMigrationRun;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
 use App\Services\Audit\AuditMute;
+use App\Services\Posting\ContactBalances;
 use App\Support\Database\OrganizationTurn;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,8 @@ use RuntimeException;
  */
 class QuickBooksMigrationService
 {
+    public function __construct(protected ContactBalances $contactBalances) {}
+
     /**
      * Find the in-progress run for the company, or start a new one.
      *
@@ -138,7 +141,7 @@ class QuickBooksMigrationService
 
     /**
      * Hard-delete every journal entry the full-history replay created and recompute
-     * affected account balances. Guarded: only while the run is in progress and the
+     * affected account, customer and vendor balances. Guarded: only while the run is in progress and the
      * company is unlocked.
      *
      * @return int the number of entries removed
@@ -146,11 +149,11 @@ class QuickBooksMigrationService
     public function rollbackFullHistory(DataMigrationRun $run): int
     {
         if ($run->status !== DataMigrationStatus::InProgress) {
-            throw new RuntimeException('Can only roll back a full-history import while the migration is in progress.');
+            throw new RuntimeException(__('Can only roll back a full-history import while the migration is in progress.'));
         }
 
         if ($run->company->lock_date !== null) {
-            throw new RuntimeException('Cannot roll back: the company is locked.');
+            throw new RuntimeException(__('Cannot roll back: the company is locked.'));
         }
 
         $companyId = (int) $run->company->id;
@@ -186,6 +189,8 @@ class QuickBooksMigrationService
         foreach ($accountIds as $id) {
             Account::withoutGlobalScopes()->find($id)?->recomputeBalance();
         }
+
+        $this->contactBalances->deleted($companyId, null);
 
         // Clear the recorded GL step so the wizard lets the user re-import.
         $results = $run->step_results ?? [];

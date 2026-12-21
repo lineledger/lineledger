@@ -207,7 +207,7 @@ class RoeXmlGenerator
         $region = mb_strtoupper(trim((string) $employee->billing_region));
         $regionName = $country?->regions()[$region] ?? $region;
 
-        return implode(', ', array_filter([$regionName, $country?->label() ?? trim((string) $employee->billing_country)]));
+        return implode(', ', array_filter([$regionName, ($country !== null ? Locales::using('en', fn (): string => $country->label()) : null) ?? trim((string) $employee->billing_country)]));
     }
 
     /**

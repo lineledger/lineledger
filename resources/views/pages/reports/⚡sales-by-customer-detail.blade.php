@@ -11,6 +11,9 @@ use App\Models\CreditMemo;
 use App\Models\Invoice;
 use App\Models\SalesReceipt;
 use App\Services\Reporting\CsvExporter;
+use App\Services\Reporting\SalesPurchaseReportBuilder;
+use App\Support\Reporting\DateBounds;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -30,8 +33,8 @@ new #[Title('Sales by Customer (Detail)')] class extends Component {
 
     /**
      * Every sales document (invoice, pay-now sales receipt, less credit memos)
-     * in the period, as one row per document. Pre-tax subtotals, matching the
-     * Sales by Customer summary.
+     * in the period, as one row per document. Pre-tax, in home currency and net
+     * of a discount on the whole invoice, matching the Sales by Customer summary.
      *
      * @return Collection<int, array{contact_id: ?int, contact: string, date: string, type: string, no: string, amount_cents: int}>
      */
@@ -40,9 +43,16 @@ new #[Title('Sales by Customer (Detail)')] class extends Component {
     {
         $rows = collect();
 
+        $builder = app(SalesPurchaseReportBuilder::class);
+        $start = CarbonImmutable::parse($this->startDate);
+        $end = CarbonImmutable::parse($this->endDate);
+        $invoices = $builder->salesByDocument($this->company, $start, $end, 'invoices');
+        $receipts = $builder->salesByDocument($this->company, $start, $end, 'sales_receipts');
+        $memos = $builder->salesByDocument($this->company, $start, $end, 'credit_memos');
+
         Invoice::query()->with('contact:id,display_name')
             ->whereNotIn('status', [InvoiceStatus::Draft->value, InvoiceStatus::Void->value])
-            ->whereBetween('invoice_date', [$this->startDate, $this->endDate])
+            ->whereBetween('invoice_date', DateBounds::between($this->startDate, $this->endDate))
             ->get()
             ->each(fn ($i) => $rows->push([
                 'contact_id' => $i->contact_id,
@@ -50,12 +60,12 @@ new #[Title('Sales by Customer (Detail)')] class extends Component {
                 'date' => $i->invoice_date->toDateString(),
                 'type' => __('Invoice'),
                 'no' => (string) $i->invoice_no,
-                'amount_cents' => (int) $i->subtotal_cents,
+                'amount_cents' => $invoices[$i->id] ?? 0,
             ]));
 
         SalesReceipt::query()->with('contact:id,display_name')
             ->where('status', SalesReceiptStatus::Posted->value)
-            ->whereBetween('receipt_date', [$this->startDate, $this->endDate])
+            ->whereBetween('receipt_date', DateBounds::between($this->startDate, $this->endDate))
             ->get()
             ->each(fn ($r) => $rows->push([
                 'contact_id' => $r->contact_id,
@@ -63,12 +73,12 @@ new #[Title('Sales by Customer (Detail)')] class extends Component {
                 'date' => $r->receipt_date->toDateString(),
                 'type' => __('Sales receipt'),
                 'no' => (string) $r->sales_receipt_no,
-                'amount_cents' => (int) $r->subtotal_cents,
+                'amount_cents' => $receipts[$r->id] ?? 0,
             ]));
 
         CreditMemo::query()->with('contact:id,display_name')
             ->whereNotIn('status', [CreditMemoStatus::Draft->value, CreditMemoStatus::Void->value])
-            ->whereBetween('credit_memo_date', [$this->startDate, $this->endDate])
+            ->whereBetween('credit_memo_date', DateBounds::between($this->startDate, $this->endDate))
             ->get()
             ->each(fn ($c) => $rows->push([
                 'contact_id' => $c->contact_id,
@@ -76,7 +86,7 @@ new #[Title('Sales by Customer (Detail)')] class extends Component {
                 'date' => $c->credit_memo_date->toDateString(),
                 'type' => __('Credit memo'),
                 'no' => (string) $c->credit_memo_no,
-                'amount_cents' => -(int) $c->subtotal_cents,
+                'amount_cents' => -($memos[$c->id] ?? 0),
             ]));
 
         return $rows->sortBy([['contact', 'asc'], ['date', 'asc']])->values();
@@ -111,6 +121,7 @@ new #[Title('Sales by Customer (Detail)')] class extends Component {
     <x-reports.control-bar
         :title="__('Sales by Customer (Detail)')"
         :subtitle="$company->name.' · '.$startDate.' '.__('to').' '.$endDate"
+        :note="\App\Support\Accounting\HomeCurrency::note($company)"
         mode="range"
         :exports="['csv']"
         :exports-disabled="$this->rows->isEmpty()"

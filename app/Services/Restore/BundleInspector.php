@@ -60,7 +60,7 @@ final class BundleInspector
 
         if ($openResult !== true) {
             throw new BundleValidationException(
-                "Unable to open backup ZIP at {$zipPath} (ZipArchive error code: {$openResult})."
+                __('Unable to open backup ZIP at :path (ZipArchive error code: :code).', ['path' => $zipPath, 'code' => $openResult])
             );
         }
 
@@ -83,11 +83,10 @@ final class BundleInspector
             $appVersionMismatch = $bundleAppVersion !== $targetAppVersion;
 
             if ($appVersionMismatch) {
-                $warnings[] = sprintf(
-                    'Bundle was created by app version %s; this instance is on version %s. Restore will proceed but be aware of behavioral differences.',
-                    $bundleAppVersion !== '' ? $bundleAppVersion : '(unknown)',
-                    $targetAppVersion,
-                );
+                $warnings[] = __('Bundle was created by app version :bundle; this instance is on version :current. Restore will proceed but be aware of behavioral differences.', [
+                    'bundle' => $bundleAppVersion !== '' ? $bundleAppVersion : __('(unknown)'),
+                    'current' => $targetAppVersion,
+                ]);
             }
 
             // Cross-reference manifest tables against the registry. Unknown
@@ -105,10 +104,9 @@ final class BundleInspector
                 $rowCounts[$tableName] = $rows;
 
                 if (! isset($registryTables[$tableName])) {
-                    $warnings[] = sprintf(
-                        "Bundle contains data for table '%s' which this instance does not recognize. It will be skipped.",
-                        $tableName,
-                    );
+                    $warnings[] = __("Bundle contains data for table ':table' which this instance does not recognize. It will be skipped.", [
+                        'table' => $tableName,
+                    ]);
 
                     continue;
                 }
@@ -145,11 +143,7 @@ final class BundleInspector
             $missingCount = (int) ($files['missing_count'] ?? 0);
 
             if ($missingCount > 0) {
-                $warnings[] = sprintf(
-                    '%d attachment %s were missing at export time and won\'t be restorable.',
-                    $missingCount,
-                    $missingCount === 1 ? 'file' : 'files',
-                );
+                $warnings[] = trans_choice(':count attachment file was missing at export time and won’t be restorable.|:count attachment files were missing at export time and won’t be restorable.', $missingCount);
             }
 
             return [
@@ -220,7 +214,7 @@ final class BundleInspector
 
         if ($raw === false) {
             throw new BundleValidationException(
-                'Bundle is missing manifest.json — this does not appear to be a LineLedger backup.'
+                __('Bundle is missing manifest.json — this does not appear to be a LineLedger backup.')
             );
         }
 
@@ -228,13 +222,13 @@ final class BundleInspector
             $manifest = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             throw new BundleValidationException(
-                'Bundle manifest.json is not valid JSON: '.$e->getMessage(),
+                __('Bundle manifest.json is not valid JSON: :error', ['error' => $e->getMessage()]),
                 previous: $e,
             );
         }
 
         if (! is_array($manifest)) {
-            throw new BundleValidationException('Bundle manifest.json did not decode to an object.');
+            throw new BundleValidationException(__('Bundle manifest.json did not decode to an object.'));
         }
 
         return $manifest;
@@ -250,16 +244,12 @@ final class BundleInspector
 
         if ($bundleSchema === null || ! is_int($bundleSchema)) {
             throw new BundleValidationException(
-                'Bundle manifest is missing schema_version; cannot verify compatibility.'
+                __('Bundle manifest is missing schema_version; cannot verify compatibility.')
             );
         }
 
         if ($bundleSchema !== $targetSchema) {
-            throw new BundleValidationException(sprintf(
-                'Bundle schema version %d is incompatible with this instance (schema %d).',
-                $bundleSchema,
-                $targetSchema,
-            ));
+            throw new BundleValidationException(__('Bundle schema version :bundle is incompatible with this instance (schema :instance).', ['bundle' => $bundleSchema, 'instance' => $targetSchema]));
         }
     }
 
@@ -342,7 +332,7 @@ final class BundleInspector
             $decoded = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             throw new BundleValidationException(
-                'Bundle users.json is not valid JSON: '.$e->getMessage(),
+                __('Bundle users.json is not valid JSON: :error', ['error' => $e->getMessage()]),
                 previous: $e,
             );
         }
@@ -364,7 +354,7 @@ final class BundleInspector
 
         if ($raw === false) {
             throw new BundleValidationException(
-                'Bundle is missing data/companies.jsonl — cannot read source company metadata.'
+                __('Bundle is missing data/companies.jsonl — cannot read source company metadata.')
             );
         }
 
@@ -372,7 +362,7 @@ final class BundleInspector
 
         if ($firstLine === false || trim((string) $firstLine) === '') {
             throw new BundleValidationException(
-                'Bundle data/companies.jsonl is empty — no source company row to restore.'
+                __('Bundle data/companies.jsonl is empty — no source company row to restore.')
             );
         }
 
@@ -380,14 +370,14 @@ final class BundleInspector
             $row = json_decode(trim((string) $firstLine), true, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
             throw new BundleValidationException(
-                'Bundle data/companies.jsonl first line is not valid JSON: '.$e->getMessage(),
+                __('Bundle data/companies.jsonl first line is not valid JSON: :error', ['error' => $e->getMessage()]),
                 previous: $e,
             );
         }
 
         if (! is_array($row)) {
             throw new BundleValidationException(
-                'Bundle data/companies.jsonl first line did not decode to an object.'
+                __('Bundle data/companies.jsonl first line did not decode to an object.')
             );
         }
 
@@ -396,10 +386,7 @@ final class BundleInspector
         $currencyCode = (string) ($row['currency_code'] ?? '');
 
         if ($currencyCode !== '' && ! Currency::isSelectable($currencyCode)) {
-            throw new BundleValidationException(sprintf(
-                'Bundle home currency %s is not supported. Only two-decimal currencies can be restored.',
-                $currencyCode,
-            ));
+            throw new BundleValidationException(__('Bundle home currency :currency is not supported. Only two-decimal currencies can be restored.', ['currency' => $currencyCode]));
         }
 
         // The same countries the setup wizard offers. The inspection on upload

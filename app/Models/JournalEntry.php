@@ -7,6 +7,7 @@ use App\Concerns\HasRowVersion;
 use App\Concerns\RecordsApiTombstones;
 use App\Exceptions\Posting\PostedDocumentDeletionException;
 use App\Services\Deletion\TransactionDeleter;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -162,6 +163,23 @@ class JournalEntry extends Model
     }
 
     /**
+     * The posted entry that already takes this one back out of the books: its
+     * accrual reversal (Reverse), or the reversal a void wrote, unless that one
+     * has been voided itself. While it stands, another reversal or a void would
+     * take this entry out twice.
+     */
+    public function standingReversal(): ?self
+    {
+        return self::query()->withoutGlobalScopes()
+            ->where('company_id', $this->company_id)
+            ->where('reverses_entry_id', $this->id)
+            ->where('is_posted', true)
+            ->whereNull('voided_at')
+            ->orderBy('id')
+            ->first();
+    }
+
+    /**
      * A manual entry the general journal fully manages (edit, void, reverse,
      * delete): no source document, and not the reversal a void wrote. The one
      * gate the journal page, the journal form and the API all ask.
@@ -226,10 +244,50 @@ class JournalEntry extends Model
         return (int) $this->lines->sum('credit_cents');
     }
 
+    /**
+     * Whether debits equal credits, and the entry comes to something. One that
+     * comes to nothing is refused, unless it is a sale's of 0.00 or adjusts stock
+     * that is worth nothing.
+     */
     public function isBalanced(): bool
     {
         return $this->totalDebitsCents() === $this->totalCreditsCents()
-            && $this->totalDebitsCents() > 0;
+            && ($this->totalDebitsCents() > 0 || $this->recordsSaleForNothing() || $this->adjustsWorthlessStock());
+    }
+
+    /**
+     * Whether this is the entry of an invoice or a sales receipt that comes to
+     * 0.00 (a service given away), or the void of one: every line is zero, and
+     * the sale still has its entry. The document's own total has to be zero, so
+     * one that an exchange rate rounds away to nothing is still refused.
+     */
+    private function recordsSaleForNothing(): bool
+    {
+        $sale = ($this->source_type === null ? $this->reverses : $this)?->source;
+
+        return $this->lines->isNotEmpty()
+            && ($sale instanceof Invoice || $sale instanceof SalesReceipt)
+            && (int) $sale->total_cents === 0;
+    }
+
+    /**
+     * Whether this is the entry of a stock adjustment, or the void of one,
+     * whose stock cost nothing.
+     */
+    private function adjustsWorthlessStock(): bool
+    {
+        return $this->lines->isNotEmpty()
+            && ($this->source_type ?? $this->reverses?->source_type) === StockAdjustment::class;
+    }
+
+    /**
+     * The plain date, whatever it is given. The posters pass their document's
+     * date object, which SQLite would otherwise keep with a time of day beside
+     * entries that have none.
+     */
+    public function setEntryDateAttribute(mixed $value): void
+    {
+        $this->attributes['entry_date'] = $value === null || $value === '' ? null : CarbonImmutable::parse($value)->toDateString();
     }
 
     /**

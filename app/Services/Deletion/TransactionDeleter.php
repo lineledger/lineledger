@@ -10,7 +10,6 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Exceptions\Posting\ReconciliationLockedException;
 use App\Exceptions\Posting\TaxPeriodFiledException;
 use App\Models\Company;
-use App\Models\Contact;
 use App\Models\CurrencyRevaluation;
 use App\Models\DeletedTransaction;
 use App\Models\Deposit;
@@ -21,6 +20,7 @@ use App\Models\User;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Services\EditLocks\EditLockManager;
+use App\Services\Posting\ContactBalances;
 use App\Services\Posting\JournalPoster;
 use App\Services\Posting\ReceiptRowLocks;
 use App\Services\Reconciliation\BankReconciliationLockGuard;
@@ -82,6 +82,7 @@ final class TransactionDeleter
         private readonly BankReconciliationLockGuard $reconciliationGuard,
         private readonly TaxPeriodLockGuard $taxGuard,
         private readonly JournalPoster $journalPoster,
+        private readonly ContactBalances $contactBalances,
         private readonly StockUnwinder $stock,
         private readonly DeletionCleanup $cleanup,
         private readonly ReceiptRowLocks $rowLocks,
@@ -218,10 +219,9 @@ final class TransactionDeleter
                 AuditMute::silence(function () use ($handler, $company, $work): void {
                     $this->journalPoster->recomputeAccounts(array_keys($work->accountIds));
 
-                    foreach (Contact::withoutGlobalScopes()->where('company_id', $company->id)->whereIn('id', array_keys($work->contactIds))->get() as $contact) {
-                        $contact->recomputeArBalance();
-                        $contact->recomputeApBalance();
-                    }
+                    // Balances now, and once the delete has committed what "Close
+                    // settled balance" closed against it opens again.
+                    $this->contactBalances->deleted((int) $company->id, array_keys($work->contactIds));
 
                     $handler->afterPurge($work, (int) $company->id);
                 });
@@ -424,14 +424,18 @@ final class TransactionDeleter
 
             $taxCodeIds = array_values(array_unique([...$handler->taxCodeIds($document), ...$lines->pluck('tax_code_id')->filter()->map(fn ($id): int => (int) $id)->all()]));
 
-            foreach ($this->ledgerDates($document, $entries) as $date) {
-                try {
+            try {
+                foreach ($this->ledgerDates($document, $entries) as $date) {
                     $this->taxGuard->ensureNotFiled((int) $company->id, $taxCodeIds, $date);
-                } catch (TaxPeriodFiledException $e) {
-                    $blockers[] = new DeletionBlocker($e->getMessage());
-
-                    break;
                 }
+
+                // And what the entries hold, whatever the document says: a line
+                // typed straight onto the agency's payable account has no code.
+                foreach ($entries as $entry) {
+                    $this->taxGuard->ensureEntryNotFiled($entry, CarbonImmutable::parse($entry->entry_date));
+                }
+            } catch (TaxPeriodFiledException $e) {
+                $blockers[] = new DeletionBlocker($e->getMessage());
             }
 
             $blockers = [
@@ -518,7 +522,7 @@ final class TransactionDeleter
     private function maxEntrySequence(Collection $entries): ?int
     {
         $sequences = $entries
-            ->map(fn (JournalEntry $e): ?int => preg_match('/^JE-(\d+)$/', (string) $e->entry_no, $m) ? (int) $m[1] : null)
+            ->map(fn (JournalEntry $e): ?int => preg_match('/^JE-(\d{1,18})$/', (string) $e->entry_no, $m) ? (int) $m[1] : null)
             ->filter();
 
         return $sequences->isEmpty() ? null : (int) $sequences->max();

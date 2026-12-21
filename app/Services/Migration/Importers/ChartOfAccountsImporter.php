@@ -166,13 +166,13 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
 
                 // A QuickBooks account may have no number; it gets a code below.
                 if (($code === null && $pathKey === null) || ! $name || ! $subtype) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'code, name and subtype are required.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('code, name and subtype are required.')];
 
                     continue;
                 }
 
                 if (! in_array($subtype, $validSubtypes, true)) {
-                    $errors[] = ['row' => $rowNum, 'message' => "Unknown subtype '{$subtype}'. Valid values: ".implode(', ', $validSubtypes)];
+                    $errors[] = ['row' => $rowNum, 'message' => __('Unknown subtype \':subtype\'. Valid values: :values', ['subtype' => $subtype, 'values' => implode(', ', $validSubtypes)])];
 
                     continue;
                 }
@@ -208,7 +208,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
                 }
 
                 if (isset($seenInFile[$code])) {
-                    $errors[] = ['row' => $rowNum, 'message' => "Duplicate code '{$code}' — already used on row {$seenInFile[$code]}. Account codes must be unique."];
+                    $errors[] = ['row' => $rowNum, 'message' => __('Duplicate code \':code\' — already used on row :row. Account codes must be unique.', ['code' => $code, 'row' => $seenInFile[$code]])];
 
                     continue;
                 }
@@ -283,7 +283,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
             try {
                 DB::transaction($runner);
             } catch (Throwable $e) {
-                $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+                $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
             }
         }
 
@@ -358,11 +358,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
      */
     protected function normalizedRows(string $csvPath): array
     {
-        $handle = @fopen($csvPath, 'r');
-
-        if ($handle === false) {
-            throw new \RuntimeException("Cannot open CSV file at: {$csvPath}");
-        }
+        $handle = CsvParser::open($csvPath);
 
         try {
             $cols = null;
@@ -385,7 +381,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
             }
 
             if ($cols === null) {
-                throw new \RuntimeException('Could not find a header row. Use the template columns (code, name, subtype) or a QuickBooks "Account Listing" export (Account, Type, Accnt. #).');
+                throw new \RuntimeException(__('Could not find a header row. Use the template columns (code, name, subtype) or a QuickBooks "Account Listing" export (Account, Type, Accnt. #).'));
             }
 
             $rows = [];
@@ -523,7 +519,7 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
         $map = [];
 
         foreach ($row as $i => $cell) {
-            $header = strtolower(trim($this->toUtf8((string) ($cell ?? ''))));
+            $header = strtolower(trim(CsvParser::toUtf8((string) ($cell ?? ''))));
 
             if ($header !== '' && ! isset($map[$header])) {
                 $map[$header] = $i;
@@ -544,20 +540,8 @@ class ChartOfAccountsImporter implements CompanyCsvImporter, Importer
         }
 
         $value = $cells[$cols[$key]] ?? null;
-        $value = $value === null ? '' : trim($this->toUtf8((string) $value));
+        $value = $value === null ? '' : trim(CsvParser::toUtf8((string) $value));
 
         return $value === '' ? null : $value;
-    }
-
-    /**
-     * QuickBooks exports are usually Windows-1252; convert to UTF-8 and drop any BOM.
-     */
-    protected function toUtf8(string $value): string
-    {
-        if (! mb_check_encoding($value, 'UTF-8')) {
-            $value = mb_convert_encoding($value, 'UTF-8', 'Windows-1252');
-        }
-
-        return ltrim($value, "\u{FEFF}");
     }
 }

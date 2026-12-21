@@ -6,48 +6,97 @@ use App\Enums\BankStatementFormat;
 use DateTimeInterface;
 use OpenSpout\Reader\CSV\Options as CsvOptions;
 use OpenSpout\Reader\CSV\Reader as CsvReader;
+use OpenSpout\Reader\XLSX\Options as XlsxOptions;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 use RuntimeException;
 
 /**
  * Reads a CSV or Excel file into a header row plus header-keyed data rows, without
  * needing to know the columns up front (bank exports vary wildly). CSV delimiters
- * are sniffed (comma / semicolon / tab / pipe); Excel is read via openspout. Rows
- * with more cells than headers keep the extras under "column_{i}" so nothing is lost.
+ * are sniffed (comma / semicolon / tab / pipe) and its encoding is brought to UTF-8;
+ * Excel is read via openspout. Each row comes with its number in the file, and the
+ * rows with more filled cells than headers are named: something in them is out of place.
+ *
+ * Some banks (TD, for one) export no headings at all. Their columns get generated
+ * names, and the first line is a row like any other.
  */
 final class RawTabularReader
 {
     /**
-     * @return array{headers: list<string>, rows: list<array<string, ?string>>}
+     * @return array{headers: list<string>, rows: list<array<string, ?string>>, numbers: list<int>, tooWide: list<bool>}
      */
-    public function read(string $path, BankStatementFormat $format, int $maxRows = 0): array
+    public function read(string $path, BankStatementFormat $format): array
     {
         $matrix = $format === BankStatementFormat::Xlsx
-            ? $this->readXlsx($path, $maxRows)
-            : $this->readCsv($path, $maxRows);
+            ? $this->readXlsx($path)
+            : $this->readCsv($path);
 
         if ($matrix === []) {
-            return ['headers' => [], 'rows' => []];
+            return ['headers' => [], 'rows' => [], 'numbers' => [], 'tooWide' => []];
         }
 
-        $headerCells = array_shift($matrix);
-        $headers = $this->normaliseHeaders($headerCells);
+        $headerRow = array_key_first($matrix);
+
+        if ($this->isTransaction($matrix[$headerRow])) {
+            $headers = $this->normaliseHeaders(array_fill(0, $this->usualWidth($matrix), ''));
+        } else {
+            $headers = $this->normaliseHeaders($matrix[$headerRow]);
+            unset($matrix[$headerRow]);
+        }
 
         $rows = [];
-        foreach ($matrix as $cells) {
+        $numbers = [];
+        $tooWide = [];
+        foreach ($matrix as $number => $cells) {
             $row = [];
             foreach ($headers as $i => $header) {
                 $value = $cells[$i] ?? null;
                 $row[$header] = ($value === null || $value === '') ? null : $value;
             }
 
-            // Skip fully empty rows (trailing blanks, separator lines).
-            if (array_filter($row, static fn ($v) => $v !== null) !== []) {
-                $rows[] = $row;
-            }
+            $rows[] = $row;
+            $numbers[] = $number;
+            $tooWide[] = $this->hasContent(array_slice($cells, count($headers)));
         }
 
-        return ['headers' => $headers, 'rows' => $rows];
+        return ['headers' => $headers, 'rows' => $rows, 'numbers' => $numbers, 'tooWide' => $tooWide];
+    }
+
+    /**
+     * Whether the cells are a transaction rather than headings: a date, and an
+     * amount beside it.
+     *
+     * @param  list<string>  $cells
+     */
+    private function isTransaction(array $cells): bool
+    {
+        $others = array_filter($cells, static fn (string $cell): bool => ! StatementDateParser::looksLikeDate($cell));
+
+        return count($others) < count($cells) && array_any(
+            $others,
+            static fn (string $cell): bool => AmountParser::toCents($cell) !== null || AmountParser::toCents($cell, ',') !== null,
+        );
+    }
+
+    /**
+     * The number of cells most rows have.
+     *
+     * @param  non-empty-array<int, list<string>>  $matrix
+     */
+    private function usualWidth(array $matrix): int
+    {
+        $widths = array_count_values(array_map(count(...), $matrix));
+        arsort($widths);
+
+        return array_key_first($widths);
+    }
+
+    /**
+     * @param  list<string>  $cells
+     */
+    private function hasContent(array $cells): bool
+    {
+        return array_any($cells, static fn (string $cell): bool => $cell !== '');
     }
 
     /**
@@ -95,51 +144,64 @@ final class RawTabularReader
     }
 
     /**
-     * @return list<list<string>>
+     * @return array<int, list<string>> the rows with content, keyed by their number in the file
      */
-    private function readCsv(string $path, int $maxRows): array
+    private function readCsv(string $path): array
     {
-        $reader = new CsvReader(new CsvOptions(FIELD_DELIMITER: $this->sniffDelimiter($path)));
-        $reader->open($path);
+        $content = @file_get_contents($path);
 
-        $matrix = [];
-        try {
-            foreach ($reader->getSheetIterator() as $sheet) {
-                foreach ($sheet->getRowIterator() as $row) {
-                    $matrix[] = array_map($this->stringifyCell(...), $row->toArray());
-
-                    if ($maxRows > 0 && count($matrix) > $maxRows) {
-                        break 2;
-                    }
-                }
-            }
-        } finally {
-            $reader->close();
+        if ($content === false) {
+            throw new RuntimeException(__('Cannot open file at: :path', ['path' => $path]));
         }
 
-        return $matrix;
+        $text = TextEncoding::toUtf8($content);
+        $options = new CsvOptions(SHOULD_PRESERVE_EMPTY_ROWS: true, FIELD_DELIMITER: $this->sniffDelimiter($text));
+
+        if ($text === $content) {
+            return $this->collect(new CsvReader($options), $path);
+        }
+
+        $converted = (string) tempnam(sys_get_temp_dir(), 'statement');
+
+        try {
+            file_put_contents($converted, $text);
+
+            return $this->collect(new CsvReader($options), $converted);
+        } finally {
+            @unlink($converted);
+        }
     }
 
     /**
-     * @return list<list<string>>
+     * @return array<int, list<string>> the rows with content, keyed by their number in the file
      */
-    private function readXlsx(string $path, int $maxRows): array
+    private function readXlsx(string $path): array
     {
-        $reader = new XlsxReader;
+        return $this->collect(new XlsxReader(new XlsxOptions(SHOULD_PRESERVE_EMPTY_ROWS: true)), $path);
+    }
+
+    /**
+     * The first sheet's rows (a CSV has one). Blank rows are read, so that the
+     * others keep their number, and left out.
+     *
+     * @return array<int, list<string>>
+     */
+    private function collect(CsvReader|XlsxReader $reader, string $path): array
+    {
         $reader->open($path);
 
         $matrix = [];
         try {
             foreach ($reader->getSheetIterator() as $sheet) {
-                foreach ($sheet->getRowIterator() as $row) {
-                    $matrix[] = array_map($this->stringifyCell(...), $row->toArray());
+                foreach ($sheet->getRowIterator() as $number => $row) {
+                    $cells = array_map($this->stringifyCell(...), $row->toArray());
 
-                    if ($maxRows > 0 && count($matrix) > $maxRows) {
-                        break 2;
+                    if ($this->hasContent($cells)) {
+                        $matrix[$number] = $cells;
                     }
                 }
 
-                break; // first sheet only
+                break;
             }
         } finally {
             $reader->close();
@@ -181,25 +243,9 @@ final class RawTabularReader
     /**
      * Pick the delimiter that yields the most columns on the first non-empty line.
      */
-    private function sniffDelimiter(string $path): string
+    private function sniffDelimiter(string $text): string
     {
-        $handle = @fopen($path, 'r');
-
-        if ($handle === false) {
-            throw new RuntimeException("Cannot open file at: {$path}");
-        }
-
-        $line = '';
-        try {
-            while (($candidate = fgets($handle)) !== false) {
-                if (trim($candidate) !== '') {
-                    $line = $candidate;
-                    break;
-                }
-            }
-        } finally {
-            fclose($handle);
-        }
+        $line = (string) strtok(ltrim($text), "\r\n");
 
         $best = ',';
         $bestCount = 0;

@@ -8,6 +8,7 @@ use App\Enums\GiftType;
 use App\Services\Charity\DonationReceiptSynchronizer;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -27,6 +28,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property GiftType $gift_type
  * @property CarbonInterface $gift_date
  * @property ?CarbonInterface $issued_date
+ * @property ?string $charity_registration_number the CRA number it was issued under
+ * @property ?string $issued_place the place it was issued at
  * @property ?CarbonInterface $appraisal_date
  */
 #[Fillable([
@@ -131,9 +134,54 @@ class DonationReceipt extends Model
         return $this->isInKind() && $this->debit_account_id !== null && ! $this->isLinkedToDonation();
     }
 
+    /**
+     * The CRA registration number the receipt shows: the one it was issued under,
+     * or the organization's current one on a receipt issued before that was kept.
+     */
+    public function charityNumberFor(Company $company): ?string
+    {
+        return filled($this->charity_registration_number) ? $this->charity_registration_number
+            : (filled($company->charity_registration_number) ? $company->charity_registration_number : null);
+    }
+
+    /**
+     * Why it can't be printed; null when it can. An official receipt without a CRA
+     * registration number is not one. A void receipt is only kept for the record,
+     * marked as cancelled.
+     */
+    public function whyNotPrintable(Company $company): ?string
+    {
+        return $this->isVoid() || $this->charityNumberFor($company) !== null
+            ? null
+            : __('This receipt can’t be printed: neither the receipt nor your organization has a CRA charity registration number on file. Enter the number in your organization settings first.');
+    }
+
     public function hasAdvantage(): bool
     {
         return $this->advantage_cents > 0;
+    }
+
+    /**
+     * It names something the donor received but takes nothing off the gift for it.
+     * Earlier versions set the advantage to zero when a draft was edited, and left
+     * its description: a receipt issued after that may state too much.
+     */
+    public function describesAdvantageWithoutValue(): bool
+    {
+        return $this->advantage_cents <= 0 && filled($this->advantage_description);
+    }
+
+    /**
+     * The receipts, not void, that describesAdvantageWithoutValue().
+     *
+     * @param  Builder<DonationReceipt>  $query
+     */
+    public function scopeWithAdvantageToCheck(Builder $query): void
+    {
+        $query->where('advantage_cents', '<=', 0)
+            ->whereNotNull('advantage_description')
+            ->where('advantage_description', '!=', '')
+            ->where('status', '!=', DonationReceiptStatus::Void->value);
     }
 
     /**

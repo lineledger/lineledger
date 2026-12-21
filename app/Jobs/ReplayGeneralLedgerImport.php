@@ -10,6 +10,7 @@ use App\Services\Migration\Importers\GeneralLedgerReplayImporter;
 use App\Services\Migration\ImportResult;
 use App\Support\CurrentCompany;
 use App\Support\Database\OrganizationTurn;
+use App\Support\Locales;
 use App\Support\Storage\TemporaryLocalFile;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -43,6 +44,12 @@ class ReplayGeneralLedgerImport implements ShouldQueue
     public string $disk = 'local';
 
     /**
+     * Whether the person confirmed a history that looks like one the books already
+     * hold. Not promoted either, for the same reason.
+     */
+    public bool $importOverConflict = false;
+
+    /**
      * @param  list<string>  $storedPaths
      * @param  ?string  $accountTypesPath  stored path to a QuickBooks Account Listing CSV used to type auto-created accounts (CSV replays only)
      */
@@ -56,8 +63,10 @@ class ReplayGeneralLedgerImport implements ShouldQueue
         public bool $reconstructDocuments = false,
         public ?string $accountTypesPath = null,
         ?string $disk = null,
+        bool $importOverConflict = false,
     ) {
         $this->disk = $disk ?? 'local';
+        $this->importOverConflict = $importOverConflict;
         $this->onQueue(config('queue.heavy'));
     }
 
@@ -93,13 +102,16 @@ class ReplayGeneralLedgerImport implements ShouldQueue
                     linkContactNames: $this->linkContactNames,
                     reconstructDocuments: $this->reconstructDocuments,
                     accountTypesPath: $accountTypesPath,
+                    importOverConflict: $this->importOverConflict,
                 );
 
-                return $importer->commit(
+                // What it reports is kept on the run, so it is written in the
+                // organization's language, not the worker's.
+                return Locales::using(Locales::forDocument(null, $company), fn (): ImportResult => $importer->commit(
                     $localPaths,
                     $ctx,
                     onProgress: fn (int $processed) => $this->patchProgress($run, ['status' => 'running', 'progress' => $processed]),
-                );
+                ));
             });
         } catch (Throwable $e) {
             $this->patchProgress($run, ['status' => 'failed', 'message' => $e->getMessage()]);
@@ -109,6 +121,13 @@ class ReplayGeneralLedgerImport implements ShouldQueue
         }
 
         $this->cleanup();
+
+        // Nothing was posted: the person has to look at this first.
+        if ($result->conflict !== null) {
+            $this->patchProgress($run, ['status' => 'failed', 'progress' => 0, 'errors' => [], 'conflict' => $result->conflict]);
+
+            return;
+        }
 
         $committed = (int) ($result->summary['committed'] ?? 0);
 
@@ -136,6 +155,7 @@ class ReplayGeneralLedgerImport implements ShouldQueue
         $run->recordStepResult('general_ledger', array_merge($result->summary, [
             'status' => 'done',
             'warnings' => array_slice($result->errors, 0, 100),
+            'date_warnings' => $result->warnings,
         ]));
     }
 

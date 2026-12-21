@@ -243,3 +243,15 @@ it('prefills the asset form from a Journal Entry line that hits a fixed-asset ac
     expect($asset->source_type)->toBe(JournalEntry::class)
         ->and($asset->source_id)->toBe($entry->id);
 });
+
+it('does not prefill from a line on an account that has been deleted', function () {
+    // As older releases left them: deleting a list record only soft-deleted it.
+    $entry = JournalEntry::create(['entry_no' => 'JE-AST-9', 'entry_date' => '2026-03-10']);
+    $line = $entry->lines()->create(['account_id' => $this->fixedAssetAccount->id, 'debit_cents' => 350000, 'credit_cents' => 0, 'memo' => 'Old laptop', 'line_order' => 0]);
+    Account::query()->whereKey($this->fixedAssetAccount->id)->update(['deleted_at' => now()]);
+
+    Livewire::withQueryParams(['source_type' => 'journal_line', 'source_id' => $line->id])
+        ->test('pages::assets.form', ['company' => $this->company])
+        ->assertSet('asset_account_id', null)
+        ->assertSet('source_id', null);
+});

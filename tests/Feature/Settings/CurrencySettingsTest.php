@@ -1,11 +1,22 @@
 <?php
 
 use App\Actions\Accounting\EnableCompanyCurrency;
+use App\Enums\AccountSubtype;
+use App\Enums\AuditAction;
 use App\Enums\CompanyRole;
+use App\Enums\PredefinedRole;
+use App\Models\Account;
+use App\Models\AccountingAuditLog;
 use App\Models\Company;
 use App\Models\CompanyCurrency;
+use App\Models\Contact;
+use App\Models\CurrencyRevaluation;
 use App\Models\ExchangeRate;
+use App\Models\Invoice;
 use App\Models\User;
+use App\Services\Currency\ExchangeRateService;
+use App\Services\Posting\InvoicePoster;
+use Carbon\CarbonImmutable;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -93,4 +104,50 @@ it('does not reactivate the home currency or another organization\'s currency', 
         ->assertNotFound();
 
     expect($foreign->fresh()->is_active)->toBeFalse();
+});
+
+describe('a revaluation dated in a closed period', function () {
+    beforeEach(function () {
+        app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+        $customer = Contact::create(['display_name' => 'US Co', 'is_customer' => true, 'currency_code' => 'USD']);
+        $income = Account::query()->where('subtype', AccountSubtype::Income->value)->firstOrFail();
+        $invoice = Invoice::create([
+            'contact_id' => $customer->id, 'invoice_no' => 'INV-1', 'invoice_date' => '2026-03-01', 'due_date' => '2026-03-31',
+            'currency_code' => 'USD', 'fx_rate' => '1.35',
+        ]);
+        $invoice->lines()->create([
+            'account_id' => $income->id, 'description' => 'Sale', 'quantity' => '1', 'unit_price_cents' => 100_000,
+            'line_subtotal_cents' => 100_000, 'line_tax_cents' => 0, 'line_total_cents' => 100_000, 'line_order' => 0,
+        ]);
+        app(InvoicePoster::class)->post($invoice);
+        app(ExchangeRateService::class)->setManualRate($this->company, 'USD', '1.42', CarbonImmutable::parse('2026-03-31'));
+        $this->company->update(['lock_date' => '2026-03-31']);
+
+        $this->run = fn (User $user) => Livewire::actingAs($user)
+            ->test('pages::settings.currencies', ['company' => $this->company->fresh()])
+            ->set('reval_date', '2026-03-31')
+            ->call('runRevaluation');
+    });
+
+    it('shows why to someone who can\'t change a closed period', function () {
+        $accountant = predefinedRoleMember($this->company, PredefinedRole::Accountant);
+
+        ($this->run)($accountant)
+            ->assertHasErrors('reval_date')
+            ->assertSet('periodLockRetryAction', null);
+
+        expect(CurrencyRevaluation::query()->count())->toBe(0);
+    });
+
+    it('runs once an owner confirms, and records the override', function () {
+        $page = ($this->run)($this->user)
+            ->assertHasNoErrors()
+            ->assertSet('periodLockRetryAction', 'runRevaluation');
+        expect(CurrencyRevaluation::query()->count())->toBe(0);
+
+        $page->set('periodLockPassword', 'password')->call('confirmPeriodLockOverride')->assertHasNoErrors();
+
+        expect(CurrencyRevaluation::query()->sole()->as_of_date->toDateString())->toBe('2026-03-31')
+            ->and(AccountingAuditLog::withoutGlobalScopes()->where('action', AuditAction::PeriodLockOverridden)->sole()->payload['dates'])->toBe(['2026-03-31']);
+    });
 });

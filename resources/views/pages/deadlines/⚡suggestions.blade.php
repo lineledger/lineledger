@@ -268,7 +268,7 @@ new #[Title('Add suggested deadlines')] class extends Component {
     <div class="space-y-6" data-test="suggestion-list">
         @forelse ($this->grouped as $agency => $items)
             <div wire:key="agency-{{ md5($agency) }}">
-                <flux:heading size="sm" class="mb-2">{{ $agency }}</flux:heading>
+                <flux:heading size="sm" class="mb-2">{{ \App\Support\Locales::name($agency) }}</flux:heading>
                 <ul class="divide-y divide-border rounded-lg border border-border">
                     @foreach ($items as $suggestion)
                         @php($isAdded = in_array($suggestion->key, $this->added, true))

@@ -59,6 +59,8 @@ function followUpInvoice(Contact $customer): Invoice
         'invoice_no' => 'INV-FU-1',
         'invoice_date' => CarbonImmutable::create(2026, 9, 7),
         'due_date' => CarbonImmutable::create(2026, 10, 7),
+        'subtotal_cents' => 10000,
+        'total_cents' => 10000,
     ]);
 
     $invoice->lines()->create([

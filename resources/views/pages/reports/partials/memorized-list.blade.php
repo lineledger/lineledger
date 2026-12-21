@@ -14,8 +14,8 @@
                         <div class="flex items-center justify-end gap-2">
                             @php $schedule = $this->scheduleForReport($report->id); @endphp
                             @if ($schedule)
-                                <flux:badge :color="$schedule->is_active ? 'sky' : 'amber'" size="sm" data-test="schedule-badge">
-                                    {{ $schedule->is_active ? __('Scheduled').' · '.mb_strtolower($schedule->frequency->label()) : __('Schedule paused') }}
+                                <flux:badge :color="$this->sends($schedule) ? 'sky' : 'amber'" size="sm" data-test="schedule-badge">
+                                    {{ $this->sends($schedule) ? __('Scheduled').' · '.mb_strtolower($schedule->frequency->label()) : __('Schedule paused') }}
                                 </flux:badge>
                                 <flux:button size="xs" variant="ghost" icon="x-mark" wire:click="deleteSchedule({{ $schedule->id }})" wire:confirm="{{ __('Remove this email schedule?') }}" data-test="schedule-delete" />
                             @endif

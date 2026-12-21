@@ -134,15 +134,13 @@ final class KeyExtractor
     public static function identityKeys(): array
     {
         return [
-            '—', '–', '-', '•', '·', '%', '$', '#', '/', ':', 'h', 'hr', 'mo', 'no',
+            '—', '–', '-', '•', '·', '%', '$', '#', '/', ':', 'h', 'hr',
             'AI', 'API', 'CSV', 'PDF', 'XML', 'JSON', 'HTML', 'HTTP', 'HTTPS', 'URL',
             'SKU', 'ID', 'IP', 'CC', 'PO', 'GL', 'AR', 'AP', 'FX', 'OCR', 'MCP', 'CPA',
             'GST', 'HST', 'PST', 'RST', 'TPS', 'TVH', 'TVQ',
-            'CPP', 'CPP2', 'EI', 'QPP', 'QPP2', 'QPIP', 'T4', 'T4A', 'RL-1', 'PD7A',
-            'ROE', 'T4127', 'T3010', 'GIFI', 'SIN', 'BN', 'CRA', 'RQ', 'WCB', 'CNESST',
-            'QHSF', 'WSDRF', 'CCA', 'UCC', 'FIFO', 'ASNPO', '1099',
+            'T4', 'T4A', 'RL-1', 'PD7A', 'ROE', 'T4127', 'T3010', 'BN', 'CRA', 'RQ', 'WCB', 'CNESST',
+            'QHSF', 'WSDRF', 'UCC', 'FIFO', 'ASNPO', '1099',
             'Stripe', 'QuickBooks', 'OAuth', 'WebAuthn', 'LineLedger', 'Mailpit',
-            'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat',
             'T4', 'T4A',
         ];
     }

@@ -11,12 +11,19 @@ use App\Models\Contact;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\Currency\FixedExchangeRate;
+use App\Services\Inventory\LinesBeforeEdit;
+use App\Services\Posting\BillPaymentPoster;
+use App\Services\Posting\DocumentContactGuard;
+use App\Services\Posting\DocumentCurrencyGuard;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
 use App\Services\Tax\TaxAgencyGuard;
 use App\Support\Accounting\DocumentExchangeRate;
+use App\Support\Accounting\KeptLineAmounts;
+use App\Support\Accounting\OrderLineLinks;
 use App\Support\Tax\BusinessUseShare;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -34,16 +41,21 @@ use Illuminate\Support\Facades\DB;
  *   due_date:         ?string  (null → derived from terms, else bill_date)
  *   terms_id:         ?int
  *   memo:             ?string
+ *   currency_code:    ?string  (the currency the amounts are in, when it is known: refused
+ *                              unless it is the vendor's own, see DocumentCurrencyGuard)
  *   fx_rate:          ?string  (foreign bill only: its own exchange rate, home units
  *                              per 1 foreign unit; null → keep the saved rate, or lock
  *                              the rate on file when it first posts)
  *   lines: array<int, array{
- *     item_id: ?int, account_id: int, description: ?string,
+ *     item_id: ?int, purchase_order_line_id: ?int, account_id: int, description: ?string,
  *     quantity: string|int|float, unit_price_cents: int,
  *     line_discount_cents: ?int, line_discount_pct: ?string, tax_code_id: ?int,
  *     tax_override_cents: ?int, business_use_percent: string|int|float|null,
  *     class_id: ?int, location_id: ?int
  *   }>
+ *
+ * purchase_order_line_id is the order line this line bills. On an update it can be
+ * left out: the line keeps the link of the one it replaces ({@see OrderLineLinks}).
  *
  * tax_override_cents, when non-null, is the exact tax the user typed and wins
  * over the tax code's computed amount.
@@ -55,25 +67,39 @@ use Illuminate\Support\Facades\DB;
  */
 final class SaveBill
 {
+    /**
+     * Header fields an update may leave out of $data, and they then stay as saved. Null
+     * clears one.
+     */
+    private const array KEPT_WHEN_LEFT_OUT = ['vendor_reference', 'terms_id', 'memo'];
+
     public function __construct(
         protected DocumentNumberGenerator $numbers,
         protected TaxCalculator $taxCalculator,
         protected FixedExchangeRate $fixedRates,
+        protected BillPaymentPoster $payments,
     ) {}
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  Model|KeptLineAmounts|null  $madeFrom  the document a new one is made from, whose line amounts it keeps, or what it takes of a purchase order
      */
-    public function handle(array $data, ?Bill $bill = null): Bill
+    public function handle(array $data, ?Bill $bill = null, Model|KeptLineAmounts|null $madeFrom = null): Bill
     {
-        return DB::transaction(function () use ($data, $bill): Bill {
+        return DB::transaction(function () use ($data, $bill, $madeFrom): Bill {
             $company = app('current_company');
             $billType = isset($data['bill_type'])
                 ? BillType::from($data['bill_type'])
                 : ($bill?->bill_type ?? BillType::Vendor);
 
             $billDate = CarbonImmutable::parse($data['bill_date']);
-            $dueDate = $this->resolveDueDate($data, $billDate);
+            $existing = $bill && $bill->exists ? $bill : null;
+
+            if ($existing) {
+                $data += $existing->only(self::KEPT_WHEN_LEFT_OUT);
+            }
+
+            $dueDate = $this->resolveDueDate($data, $billDate, $existing);
 
             $header = [
                 'contact_id' => $data['contact_id'],
@@ -94,7 +120,8 @@ final class SaveBill
             // A bill keeps the currency it was created in. A rate sent with it
             // is this bill's own; one already saved stays unless replaced, and
             // can't be while payments clear the bill at it.
-            $existing = $bill && $bill->exists ? $bill : null;
+            app(DocumentContactGuard::class)->ensureCanMove($existing, (int) $data['contact_id']);
+            app(DocumentCurrencyGuard::class)->ensureOwnCurrency($company, $existing, (int) $data['contact_id'], $data['currency_code'] ?? null);
             $currencyCode = $existing
                 ? $existing->getAttribute('currency_code')
                 : $this->resolveCurrencyCode($company, $data);
@@ -130,13 +157,18 @@ final class SaveBill
             // Subtotal, Discount and Payment items belong to sales forms only.
             app(SalesLineBuilder::class)->lineTypes($data['lines'] ?? [], null);
 
+            $lines = OrderLineLinks::forBill($bill, $data['lines']);
+
+            $bill->rememberTaxCodesBeingReplaced();
+            $kept = KeptLineAmounts::of($existing ?? $madeFrom);
+            app(LinesBeforeEdit::class)->note($bill);
             $bill->lines()->delete();
             // Lines are rewritten without touching the header: move its version.
             if (! $bill->wasRecentlyCreated) {
                 $bill->bumpRowVersion();
             }
 
-            foreach (array_values($data['lines']) as $index => $line) {
+            foreach ($lines as $index => $line) {
                 $taxCode = isset($line['tax_code_id'])
                     ? TaxCode::withoutGlobalScopes()->where('company_id', $company->id)->find($line['tax_code_id'])
                     : null;
@@ -154,6 +186,7 @@ final class SaveBill
                     0,
                     null,
                     $secondaryTaxCode,
+                    kept: $kept->forOrderLine($line['purchase_order_line_id'] ?? null),
                 );
 
                 // A tax amount only means something against a tax code: with no
@@ -202,9 +235,11 @@ final class SaveBill
             $bill->refresh();
             $bill->recalculateTotals();
 
-            // Rejected inside this transaction: a posted bill whose recoverable
-            // tax has no agency could not be reposted, so nothing is written.
+            // Rejected inside this transaction, so nothing is written: a paid bill
+            // can't drop below its payments, and one whose recoverable tax has no
+            // agency could not be reposted.
             if ($bill->journal_entry_id !== null) {
+                $this->payments->ensureTotalCoversApplications($bill);
                 TaxAgencyGuard::ensurePurchaseTaxCanPost($bill->lines);
             }
 
@@ -213,14 +248,14 @@ final class SaveBill
     }
 
     /**
-     * The bill's currency: an explicit override, else the vendor's currency.
-     * Null for the home currency.
+     * The bill's currency is its vendor's, null for the home currency. A
+     * currency named with it has been held to that ({@see DocumentCurrencyGuard}).
      *
      * @param  array<string, mixed>  $data
      */
     protected function resolveCurrencyCode(Company $company, array $data): ?string
     {
-        $code = $data['currency_code'] ?? Contact::find($data['contact_id'])?->currency_code;
+        $code = Contact::find($data['contact_id'])?->currency_code;
 
         if ($code === null || $company->isHomeCurrency($code)) {
             return null;
@@ -230,12 +265,24 @@ final class SaveBill
     }
 
     /**
+     * The due date given, else the terms' from the bill date. An update that gives none
+     * keeps the saved one while the date and terms it follows stay the same.
+     *
      * @param  array<string, mixed>  $data
      */
-    protected function resolveDueDate(array $data, CarbonImmutable $billDate): CarbonImmutable
+    protected function resolveDueDate(array $data, CarbonImmutable $billDate, ?Bill $existing = null): CarbonImmutable
     {
         if (! empty($data['due_date'])) {
             return CarbonImmutable::parse($data['due_date']);
+        }
+
+        if (
+            $existing?->due_date !== null
+            && ! array_key_exists('due_date', $data)
+            && CarbonImmutable::parse($existing->bill_date)->isSameDay($billDate)
+            && (int) $existing->terms_id === (int) ($data['terms_id'] ?? 0)
+        ) {
+            return CarbonImmutable::parse($existing->due_date);
         }
 
         if (! empty($data['terms_id'])) {

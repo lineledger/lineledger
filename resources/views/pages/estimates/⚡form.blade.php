@@ -20,6 +20,7 @@ use App\Models\Item;
 use App\Models\Location;
 use App\Models\PaymentTerm;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Money;
@@ -119,6 +120,11 @@ new #[Title('Estimate')] class extends NumberedDocumentForm
         'location_column' => 'show_location_column',
     ];
 
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->estimate;
+    }
+
     protected function editLockRecord(): ?Model
     {
         return $this->estimate;
@@ -135,7 +141,7 @@ new #[Title('Estimate')] class extends NumberedDocumentForm
         $this->loadFieldVisibility();
 
         if ($estimate && $estimate->exists) {
-            abort_if($estimate->status === EstimateStatus::Converted, 403, 'Converted estimates cannot be edited.');
+            abort_if($estimate->status === EstimateStatus::Converted, 403, __('Converted estimates cannot be edited.'));
 
             $this->estimate = $estimate->load('lines');
             $this->contact_id = $estimate->contact_id;
@@ -238,6 +244,8 @@ new #[Title('Estimate')] class extends NumberedDocumentForm
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     /**
@@ -444,7 +452,7 @@ new #[Title('Estimate')] class extends NumberedDocumentForm
             'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
             'lines.*.service_date' => ['nullable', 'date'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.line_type' => ['nullable', 'string'],
             'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
@@ -731,7 +739,7 @@ new #[Title('Estimate')] class extends NumberedDocumentForm
                 <flux:select wire:model="terms_id" :label="__('Terms')">
                     <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                     @foreach ($this->termsOptions as $t)
-                        <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                        <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                     @endforeach
                 </flux:select>
             @endif

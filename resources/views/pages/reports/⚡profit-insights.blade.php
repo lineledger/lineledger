@@ -149,6 +149,7 @@ new #[Title('Profit Insights')] class extends Component {
     <x-reports.control-bar
         :title="$this->effectiveTitle(__('Profit Insights'))"
         :subtitle="$company->name.' · '.$startDate.' '.__('to').' '.$endDate.' · '.__('vs :start to :end', ['start' => $this->insights['prior_start'], 'end' => $this->insights['prior_end']])"
+        :note="\App\Support\Accounting\HomeCurrency::note($company)"
         mode="range"
         :comparison="true"
         :tracks-classes="$this->tracksClasses"

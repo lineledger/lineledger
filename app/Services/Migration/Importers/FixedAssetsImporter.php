@@ -8,12 +8,12 @@ use App\Models\Asset;
 use App\Models\AssetCategory;
 use App\Models\JournalEntry;
 use App\Services\Accounting\OpeningBalanceAccountResolver;
+use App\Services\Migration\Csv\CsvDates;
 use App\Services\Migration\Csv\CsvParser;
 use App\Services\Migration\ImportContext;
 use App\Services\Migration\ImportResult;
 use App\Services\Posting\EntryNumberGenerator;
 use App\Services\Posting\JournalPoster;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -91,7 +91,7 @@ class FixedAssetsImporter implements Importer
             return new ImportResult(
                 isDryRun: $dryRun,
                 previewRows: [],
-                errors: [['row' => 0, 'message' => "Missing 'Opening Balance Equity' account."]],
+                errors: [['row' => 0, 'message' => __('Missing \'Opening Balance Equity\' account.')]],
             );
         }
 
@@ -102,6 +102,8 @@ class FixedAssetsImporter implements Importer
         $accepted = [];
         $totalCostCents = 0;
         $totalAccumDepCents = 0;
+        $mark = CsvParser::decimalMark(CsvParser::cells($rows, ['cost', 'salvage_value', 'accumulated_depreciation_to_date']));
+        $dates = CsvDates::inRows($ctx->company->jurisdiction, $rows, ['acquired_date', 'in_service_date']);
 
         foreach ($rows as $i => $row) {
             $rowNum = $i + 2;
@@ -109,53 +111,83 @@ class FixedAssetsImporter implements Importer
             $name = $row['name'];
 
             if (! $assetNo || ! $name || ! $row['asset_account_code'] || ! $row['acquired_date']) {
-                $errors[] = ['row' => $rowNum, 'message' => 'asset_no, name, asset_account_code and acquired_date are required.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('asset_no, name, asset_account_code and acquired_date are required.')];
 
                 continue;
             }
 
-            $acquiredDate = self::parseDate($row['acquired_date']);
+            $acquiredDate = $dates->read($row['acquired_date']);
             if ($acquiredDate === null) {
-                $errors[] = ['row' => $rowNum, 'message' => self::dateError('acquired_date', $row['acquired_date'])];
+                $errors[] = ['row' => $rowNum, 'message' => CsvDates::error('acquired_date', $row['acquired_date'])];
 
                 continue;
             }
 
             $inServiceDate = null;
             if ($row['in_service_date']) {
-                $inServiceDate = self::parseDate($row['in_service_date']);
+                $inServiceDate = $dates->read($row['in_service_date']);
                 if ($inServiceDate === null) {
-                    $errors[] = ['row' => $rowNum, 'message' => self::dateError('in_service_date', $row['in_service_date'])];
+                    $errors[] = ['row' => $rowNum, 'message' => CsvDates::error('in_service_date', $row['in_service_date'])];
 
                     continue;
                 }
 
                 if ($inServiceDate->lessThan($acquiredDate)) {
-                    $errors[] = ['row' => $rowNum, 'message' => 'in_service_date cannot be before acquired_date.'];
+                    $errors[] = ['row' => $rowNum, 'message' => __('in_service_date cannot be before acquired_date.')];
 
                     continue;
                 }
             }
 
-            $costCents = CsvParser::parseCents($row['cost']) ?? 0;
-            $salvageCents = CsvParser::parseCents($row['salvage_value']) ?? 0;
-            $accumDepCents = CsvParser::parseCents($row['accumulated_depreciation_to_date']) ?? 0;
+            $costCents = CsvParser::parseCents($row['cost'], $mark);
+            $salvageCents = CsvParser::parseCents($row['salvage_value'], $mark);
+            $accumDepCents = CsvParser::parseCents($row['accumulated_depreciation_to_date'], $mark);
+            $lifeMonths = CsvParser::parseDecimal($row['useful_life_months'], 4, $mark);
+
+            $unreadable = CsvParser::unreadable($row, [
+                'cost' => $costCents,
+                'salvage_value' => $salvageCents,
+                'accumulated_depreciation_to_date' => $accumDepCents,
+                'useful_life_months' => $lifeMonths,
+            ]);
+
+            if ($unreadable !== null) {
+                $errors[] = ['row' => $rowNum, 'message' => $unreadable];
+
+                continue;
+            }
+
+            $costCents ??= 0;
+            $salvageCents ??= 0;
+            $accumDepCents ??= 0;
 
             if ($costCents <= 0) {
-                $errors[] = ['row' => $rowNum, 'message' => 'cost must be greater than zero.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('cost must be greater than zero.')];
+
+                continue;
+            }
+
+            if ($salvageCents < 0) {
+                $errors[] = ['row' => $rowNum, 'message' => __('salvage_value cannot be negative.')];
+
+                continue;
+            }
+
+            if ($lifeMonths !== null && ($lifeMonths < 0 || (float) $lifeMonths !== floor((float) $lifeMonths))) {
+                $errors[] = ['row' => $rowNum, 'message' => __('useful_life_months must be a whole number of months.')];
 
                 continue;
             }
 
             if ($accumDepCents < 0 || $accumDepCents > max(0, $costCents - $salvageCents)) {
-                $errors[] = ['row' => $rowNum, 'message' => 'accumulated_depreciation_to_date must be between zero and cost less salvage_value.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('accumulated_depreciation_to_date must be between zero and cost less salvage_value.')];
 
                 continue;
             }
 
             $assetAccountId = $accountByCode[$row['asset_account_code']] ?? null;
             if (! $assetAccountId) {
-                $errors[] = ['row' => $rowNum, 'message' => "Asset account code '{$row['asset_account_code']}' not found."];
+                $errors[] = ['row' => $rowNum, 'message' => __('Asset account code \':code\' not found.', ['code' => $row['asset_account_code']])];
 
                 continue;
             }
@@ -165,7 +197,7 @@ class FixedAssetsImporter implements Importer
                 : null;
 
             if ($accumDepCents > 0 && ! $accumAccountId) {
-                $errors[] = ['row' => $rowNum, 'message' => 'accumulated_depreciation > 0 but accum_depreciation_account_code is missing or unknown.'];
+                $errors[] = ['row' => $rowNum, 'message' => __('accumulated_depreciation > 0 but accum_depreciation_account_code is missing or unknown.')];
 
                 continue;
             }
@@ -181,6 +213,7 @@ class FixedAssetsImporter implements Importer
                 'cost' => $costCents,
                 'salvage' => $salvageCents,
                 'accum' => $accumDepCents,
+                'life_months' => (int) $lifeMonths ?: null,
                 'asset_account_id' => (int) $assetAccountId,
                 'accum_account_id' => $accumAccountId ? (int) $accumAccountId : null,
                 'dep_expense_id' => $depExpenseId ? (int) $depExpenseId : null,
@@ -190,6 +223,8 @@ class FixedAssetsImporter implements Importer
                 'row' => $rowNum,
                 'asset_no' => $assetNo,
                 'name' => $name,
+                'acquired_date' => CsvDates::label($acquiredDate),
+                'in_service_date' => CsvDates::label($inServiceDate),
                 'cost' => CsvParser::centsLabel($costCents),
                 'accumulated_depreciation' => CsvParser::centsLabel($accumDepCents),
                 'net_book_value' => CsvParser::centsLabel($costCents - $accumDepCents),
@@ -211,6 +246,7 @@ class FixedAssetsImporter implements Importer
                     'total_cost_cents' => $totalCostCents,
                     'total_accumulated_depreciation_cents' => $totalAccumDepCents,
                 ],
+                warnings: $dates->warnings(),
             );
         }
 
@@ -232,7 +268,7 @@ class FixedAssetsImporter implements Importer
                     $costCents = $a['cost'];
                     $accumCents = $a['accum'];
 
-                    $category = $this->resolveCategory($ctx->company->id, $row['category_name'], $a['asset_account_id'], $a['accum_account_id'], $a['dep_expense_id'], $row['useful_life_months']);
+                    $category = $this->resolveCategory($ctx->company->id, $row['category_name'], $a['asset_account_id'], $a['accum_account_id'], $a['dep_expense_id'], $a['life_months']);
 
                     $asset = Asset::withoutGlobalScopes()->create([
                         'company_id' => $ctx->company->id,
@@ -252,7 +288,7 @@ class FixedAssetsImporter implements Importer
                         // Already credited to accumulated depreciation below, so the
                         // schedule treats its earliest months as booked.
                         'prior_depreciation_cents' => $accumCents,
-                        'useful_life_months' => $row['useful_life_months'] ? (int) $row['useful_life_months'] : null,
+                        'useful_life_months' => $a['life_months'],
                         'status' => AssetStatus::InService,
                         'is_active' => true,
                     ]);
@@ -298,7 +334,7 @@ class FixedAssetsImporter implements Importer
                 $this->journalPoster->post($entry);
             });
         } catch (Throwable $e) {
-            $errors[] = ['row' => 0, 'message' => 'Import aborted: '.$e->getMessage()];
+            $errors[] = ['row' => 0, 'message' => __('Import aborted: :error', ['error' => $e->getMessage()])];
         }
 
         return new ImportResult(
@@ -315,47 +351,7 @@ class FixedAssetsImporter implements Importer
         );
     }
 
-    /**
-     * Read a register date strictly, so preview catches what commit would
-     * choke on or misread. Year first (2023-11-15, 2023/11/15, with or without
-     * a time a spreadsheet tacked on) always works.
-     * A slashed day-and-month date works only when it can be read one way:
-     * 15/11/2023 and 11/15/2023 are both November 15, but 05/11/2023 could be
-     * May 11 or 5 November and is refused rather than guessed.
-     */
-    protected static function parseDate(?string $value): ?CarbonImmutable
-    {
-        $value = trim((string) $value);
-
-        if (preg_match('/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$/', $value, $m)) {
-            [$year, $month, $day] = [(int) $m[1], (int) $m[2], (int) $m[3]];
-        } elseif (preg_match('/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/', $value, $m)) {
-            [$first, $second, $year] = [(int) $m[1], (int) $m[2], (int) $m[3]];
-
-            if ($first > 12 && $second <= 12) {
-                [$day, $month] = [$first, $second];
-            } elseif ($second > 12 && $first <= 12) {
-                [$month, $day] = [$first, $second];
-            } else {
-                return null;
-            }
-        } else {
-            return null;
-        }
-
-        if ($year < 1900 || ! checkdate($month, $day, $year)) {
-            return null;
-        }
-
-        return CarbonImmutable::create($year, $month, $day)->startOfDay();
-    }
-
-    protected static function dateError(string $column, ?string $value): string
-    {
-        return "Use YYYY-MM-DD for {$column} (got '".trim((string) $value)."').";
-    }
-
-    protected function resolveCategory(int $companyId, ?string $name, int $assetAccountId, ?int $accumAccountId, ?int $depExpenseId, ?string $usefulLifeMonths): ?AssetCategory
+    protected function resolveCategory(int $companyId, ?string $name, int $assetAccountId, ?int $accumAccountId, ?int $depExpenseId, ?int $usefulLifeMonths): ?AssetCategory
     {
         if (! $name) {
             return null;
@@ -376,7 +372,7 @@ class FixedAssetsImporter implements Importer
             'default_asset_account_id' => $assetAccountId,
             'default_accumulated_depreciation_account_id' => $accumAccountId,
             'default_depreciation_expense_account_id' => $depExpenseId,
-            'default_useful_life_months' => $usefulLifeMonths ? (int) $usefulLifeMonths : null,
+            'default_useful_life_months' => $usefulLifeMonths,
             'is_active' => true,
         ]);
     }

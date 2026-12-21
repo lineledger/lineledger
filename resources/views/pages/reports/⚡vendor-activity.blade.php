@@ -11,6 +11,7 @@ use App\Services\Reporting\CsvExporter;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\VendorActivityBuilder;
 use App\Services\Reporting\XlsxExporter;
+use App\Support\Translation\StatusCopy;
 use Carbon\CarbonImmutable;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -140,7 +141,7 @@ new #[Title('Vendor Activity')] class extends Component {
             foreach ($this->exportRows() as $row) {
                 yield [
                     $row['vendor'], $row['date'], $row['type'], $row['doc_no'], $row['memo'],
-                    $row['account'], self::splitText($row), CsvExporter::cents($row['amount']), $row['is_void'] ? __('Void') : '',
+                    $row['account'], self::splitText($row), CsvExporter::cents($row['amount']), $row['is_void'] ? StatusCopy::void() : '',
                 ];
             }
         })();
@@ -159,7 +160,7 @@ new #[Title('Vendor Activity')] class extends Component {
             foreach ($this->exportRows() as $row) {
                 yield [
                     $row['vendor'], $row['date'], $row['type'], $row['doc_no'], $row['memo'],
-                    $row['account'], self::splitText($row), $row['amount'], $row['is_void'] ? __('Void') : '',
+                    $row['account'], self::splitText($row), $row['amount'], $row['is_void'] ? StatusCopy::void() : '',
                 ];
             }
         })();
@@ -269,7 +270,7 @@ new #[Title('Vendor Activity')] class extends Component {
                         <td class="px-4 py-2 whitespace-nowrap">
                             {{ $row['type'] }}
                             @if ($row['is_void'])
-                                <flux:badge size="sm" color="zinc" class="ml-1" data-test="vendor-activity-void">{{ __('Void') }}</flux:badge>
+                                <flux:badge size="sm" color="zinc" class="ml-1" data-test="vendor-activity-void">{{ \App\Support\Translation\StatusCopy::void() }}</flux:badge>
                             @endif
                         </td>
                         <td class="px-4 py-2 font-mono">{{ $row['doc_no'] }}</td>

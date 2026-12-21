@@ -6,8 +6,6 @@ use App\Console\Concerns\ResolvesCompanyArgument;
 use App\Console\Concerns\SkipsReadOnlyCompanies;
 use App\Jobs\GenerateRecurringDocumentsForCompany;
 use App\Models\Company;
-use App\Models\RecurringDocument;
-use App\Models\RecurringJournalEntry;
 use App\Services\Recurring\RecurringDocumentGenerator;
 use App\Services\Recurring\RecurringJournalEntryGenerator;
 use Illuminate\Console\Command;
@@ -38,6 +36,8 @@ class GenerateRecurringDocuments extends Command
             return self::FAILURE;
         }
 
+        $status = self::SUCCESS;
+
         foreach ($companies as $company) {
             if ($this->skipsReadOnly($company)) {
                 continue;
@@ -50,30 +50,16 @@ class GenerateRecurringDocuments extends Command
                 continue;
             }
 
-            $today = $company->currentDateTime()->startOfDay();
+            $result = (new GenerateRecurringDocumentsForCompany($company->id))->generateDue($company, $generator, $journalGenerator);
 
-            $count = 0;
-            RecurringDocument::query()
-                ->withoutGlobalScopes()
-                ->where('company_id', $company->id)
-                ->due($today->toDateString())
-                ->orderBy('id')
-                ->each(function (RecurringDocument $document) use ($generator, $today, &$count): void {
-                    $count += $generator->generateDue($document, $today)->count();
-                });
+            $this->line(sprintf('%s — generated %d draft(s).', $company->slug, $result['generated']));
 
-            RecurringJournalEntry::query()
-                ->withoutGlobalScopes()
-                ->where('company_id', $company->id)
-                ->due($today->toDateString())
-                ->orderBy('id')
-                ->each(function (RecurringJournalEntry $schedule) use ($journalGenerator, $today, &$count): void {
-                    $count += $journalGenerator->generateDue($schedule, $today)->count();
-                });
-
-            $this->line(sprintf('%s — generated %d draft(s).', $company->slug, $count));
+            if ($result['failed'] !== []) {
+                $this->error(sprintf('%s — failed, see the log: %s.', $company->slug, implode(', ', $result['failed'])));
+                $status = self::FAILURE;
+            }
         }
 
-        return self::SUCCESS;
+        return $status;
     }
 }

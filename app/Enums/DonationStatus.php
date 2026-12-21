@@ -2,6 +2,8 @@
 
 namespace App\Enums;
 
+use App\Support\Translation\StatusCopy;
+
 /**
  * Lifecycle of a recorded donation. A draft books no GL; posting writes the
  * cash-in entry; voiding reverses it.
@@ -15,9 +17,9 @@ enum DonationStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::Draft => 'Draft',
-            self::Posted => 'Posted',
-            self::Void => 'Void',
+            self::Draft => __('Draft'),
+            self::Posted => __('Posted'),
+            self::Void => StatusCopy::void(),
         };
     }
 

@@ -23,13 +23,15 @@ function onlineStoreMap(Company $company): array
     app()->instance('current_company', $company);
     $sales = Account::query()->where('code', '4000')->firstOrFail()->id;
     $codes = TaxCode::query()->whereIn('code', ['GST', 'PST-BC'])->pluck('id', 'code');
+    $giftCards = Account::query()->create(['code' => '2350', 'name' => 'Gift cards', 'type' => AccountSubtype::CurrentLiability->type(), 'subtype' => AccountSubtype::CurrentLiability, 'normal_balance' => AccountSubtype::CurrentLiability->type()->normalBalance(), 'is_active' => true]);
+    $gateway = [
+        'deposit_to_account_id' => Account::query()->where('subtype', AccountSubtype::UndepositedFunds->value)->firstOrFail()->id,
+        'payment_method_id' => null,
+    ];
     $map = [
         'timezone' => 'America/Vancouver',
-        'accounts' => ['line_items' => $sales, 'shipping_lines' => $sales, 'fee_lines' => $sales],
-        'gateways' => ['stripe' => [
-            'deposit_to_account_id' => Account::query()->where('subtype', AccountSubtype::UndepositedFunds->value)->firstOrFail()->id,
-            'payment_method_id' => null,
-        ]],
+        'accounts' => ['line_items' => $sales, 'shipping_lines' => $sales, 'fee_lines' => $sales, 'gift_cards' => $giftCards->id],
+        'gateways' => ['stripe' => $gateway, '' => $gateway],
         // Rates 8 and 9 are two the shop charges separately and the books don't.
         'tax_codes' => [3 => $codes['GST'], 4 => $codes['PST-BC'], 8 => $codes['PST-BC'], 9 => $codes['PST-BC']],
         'contacts' => [25 => Contact::create(['display_name' => 'Maya Chen', 'is_customer' => true])->id],
@@ -71,6 +73,20 @@ it('gives the request the guide prints for its WooCommerce order', function () {
     $body = lineledgerSalesReceipt(json_decode($order[1], true, flags: JSON_THROW_ON_ERROR), $this->guideMap);
 
     expect($body)->toEqual(json_decode($request[1], true, flags: JSON_THROW_ON_ERROR));
+});
+
+it('gives the requests the guide prints for its orders that come to 0.00', function () {
+    expect(preg_match('/```json\n(\{\n  "id": 1046,.*?)```/s', $this->section, $giftCard))->toBe(1)
+        ->and(preg_match('/Idempotency-Key: order-1045-1" \\\\\n  -d \'(.*?)\'/s', $this->section, $couponRequest))->toBe(1)
+        ->and(preg_match('/Idempotency-Key: order-1046-1" \\\\\n  -d \'(.*?)\'/s', $this->section, $giftCardRequest))->toBe(1);
+
+    $decode = fn (string $json): array => json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+    $order = $decode($giftCard[1]);
+    $coupon = [...$order, 'id' => 1045, 'number' => '1045', 'date_paid_gmt' => '2026-12-14T18:02:10', 'gift_cards' => []];
+    $coupon['line_items'][0] = [...$coupon['line_items'][0], 'total' => '0.00', 'total_tax' => '0.00', 'taxes' => [['id' => 3, 'total' => '0.00'], ['id' => 4, 'total' => '0.00']]];
+
+    expect(lineledgerSalesReceipt($coupon, $this->guideMap))->toEqual($decode($couponRequest[1]))
+        ->and(lineledgerSalesReceipt($order, $this->guideMap))->toEqual($decode($giftCardRequest[1]));
 });
 
 it('gives the requests the guide prints for its refunds', function () {
@@ -131,6 +147,31 @@ it('records what the customer paid, to the cent', function (array $order, int $l
         'total' => '11.50',
         'line_items' => [['name' => 'Mug', 'quantity' => 1, 'subtotal' => '10.00', 'subtotal_tax' => '1.50', 'total' => '10.00', 'total_tax' => '1.50', 'taxes' => [['id' => 3, 'total' => '0.500000'], ['id' => 8, 'total' => '0.600000'], ['id' => 9, 'total' => '0.400000']]]],
     ], 1],
+    'an order a coupon covered in full' => [[
+        'total' => '0.00',
+        'payment_method' => '',
+        'transaction_id' => '',
+        'line_items' => [['name' => 'Mug', 'quantity' => 2, 'subtotal' => '48.00', 'subtotal_tax' => '5.76', 'total' => '0.00', 'total_tax' => '0.00', 'taxes' => [['id' => 3, 'total' => '0.00'], ['id' => 4, 'total' => '0.00']]]],
+    ], 1],
+    'a free sample' => [[
+        'total' => '0.00',
+        'payment_method' => '',
+        'transaction_id' => '',
+        'line_items' => [['name' => 'Sticker', 'quantity' => 1, 'subtotal' => '0.00', 'subtotal_tax' => '0.00', 'total' => '0.00', 'total_tax' => '0.00', 'taxes' => []]],
+    ], 1],
+    'a gift card that covers the tax too' => [[
+        'total' => '0.00',
+        'payment_method' => '',
+        'transaction_id' => '',
+        'line_items' => [['name' => 'Mug', 'quantity' => 2, 'subtotal' => '48.00', 'subtotal_tax' => '5.76', 'total' => '48.00', 'total_tax' => '5.76', 'taxes' => [['id' => 3, 'total' => '2.40'], ['id' => 4, 'total' => '3.36']]]],
+        'gift_cards' => [['id' => 20, 'code' => 'GIFT', 'amount' => 53.76]],
+    ], 2],
+    'two gift cards for part of an order whose prices include tax' => [[
+        'total' => '3.48',
+        'prices_include_tax' => true,
+        'line_items' => [['name' => 'Coaster', 'quantity' => 3, 'subtotal' => '13.37', 'subtotal_tax' => '1.60', 'total' => '12.04', 'total_tax' => '1.44', 'taxes' => [['id' => 3, 'total' => '0.60'], ['id' => 4, 'total' => '0.84']]]],
+        'gift_cards' => [['id' => 20, 'code' => 'GIFT', 'amount' => 7.5], ['id' => 21, 'code' => 'MORE', 'amount' => 2.5]],
+    ], 3],
     'an order the shop rounded as a whole' => [[
         'total' => '22.39',
         'line_items' => [['name' => 'Mug', 'quantity' => 1, 'subtotal' => '20.00', 'subtotal_tax' => '2.40', 'total' => '20.00', 'total_tax' => '2.40', 'taxes' => [['id' => 3, 'total' => '1.00'], ['id' => 4, 'total' => '1.40']]]],
@@ -187,6 +228,14 @@ it('gives back what the shop refunded, to the cent', function (array $order, arr
         ['total' => '22.40', 'line_items' => [['name' => 'Mug', 'quantity' => 1, 'subtotal' => '20.00', 'subtotal_tax' => '2.40', 'total' => '20.00', 'total_tax' => '2.40', 'taxes' => [['id' => 3, 'total' => '1.00'], ['id' => 4, 'total' => '1.40']]]]],
         ['amount' => '22.40'],
     ],
+    'one of two, on an order a gift card paid part of' => [
+        [
+            'total' => '38.76',
+            'line_items' => [['name' => 'Mug', 'quantity' => 2, 'subtotal' => '48.00', 'subtotal_tax' => '5.76', 'total' => '48.00', 'total_tax' => '5.76', 'taxes' => [['id' => 3, 'total' => '2.40'], ['id' => 4, 'total' => '3.36']]]],
+            'gift_cards' => [['id' => 20, 'code' => 'GIFT', 'amount' => 15]],
+        ],
+        ['amount' => '26.88', 'line_items' => [['name' => 'Mug', 'quantity' => -1, 'subtotal' => '-24.00', 'subtotal_tax' => '-2.88', 'total' => '-24.00', 'total_tax' => '-2.88', 'taxes' => [['id' => 3, 'total' => '-1.20'], ['id' => 4, 'total' => '-1.68']]]]],
+    ],
     'the goods, less a fee that had been taken off the order' => [
         [
             'total' => '31.40',
@@ -213,6 +262,18 @@ it('gives back what the shop refunded, to the cent', function (array $order, arr
         ],
     ],
 ]);
+
+it('never gives back a gift card because the shop refunded the rest of the order', function () {
+    // 53.76, of which a gift card paid 15.00 and a card the 38.76 that is refunded.
+    $order = [...$this->order, 'total' => '38.76', 'gift_cards' => [['id' => 20, 'code' => 'GIFT', 'amount' => 15]]];
+    $mugs = ['name' => 'Mug', 'quantity' => -2, 'subtotal' => '-48.00', 'subtotal_tax' => '-5.76', 'total' => '-48.00', 'total_tax' => '-5.76', 'taxes' => [['id' => 3, 'total' => '-2.40'], ['id' => 4, 'total' => '-3.36']]];
+    $refund = ['id' => 70, 'date_created_gmt' => '2026-03-12T18:00:00', 'amount' => '38.76', 'line_items' => [], 'shipping_lines' => [], 'fee_lines' => []];
+
+    expect(fn () => lineledgerRefund($order, $refund, $this->guideMap))
+        ->toThrow(RuntimeException::class, 'Refund 70 is an amount with no lines.')
+        ->and(fn () => lineledgerRefund($order, [...$refund, 'line_items' => [$mugs]], $this->guideMap))
+        ->toThrow(RuntimeException::class, 'cents away from its total.');
+});
 
 it('stops at a refund that does not say what it was for', function () {
     $refund = ['id' => 70, 'date_created_gmt' => '2026-03-12T18:00:00', 'amount' => '5.00', 'line_items' => [], 'shipping_lines' => [], 'fee_lines' => []];

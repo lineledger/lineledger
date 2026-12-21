@@ -7,9 +7,8 @@ use App\Actions\Sales\SaveInvoice;
 use App\Actions\Sales\SendInvoiceToCustomer;
 use App\Enums\RecurrenceEndType;
 use App\Enums\RecurringAutomationMode;
+use App\Enums\ScheduledWork;
 use App\Enums\SensitiveFeature;
-use App\Exceptions\Posting\PeriodLockedException;
-use App\Exceptions\Posting\TaxCodeWithoutAgencyException;
 use App\Models\Account;
 use App\Models\Bill;
 use App\Models\Company;
@@ -17,7 +16,9 @@ use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\Member;
 use App\Models\RecurringDocument;
+use App\Scopes\CompanyScope;
 use App\Services\Posting\InvoicePoster;
+use App\Support\Locales;
 use App\Support\Mail\Recipients;
 use App\Support\Security\SensitiveFeatureGate;
 use Carbon\CarbonImmutable;
@@ -27,15 +28,22 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Throwable;
 
 /**
  * Turns recurring schedules into invoices/bills by feeding the existing
  * SaveInvoice / SaveBill actions. By default each occurrence is a Draft a human
  * reviews and posts. An invoice schedule may instead opt to post automatically,
  * or post and email the customer — see {@see RecurringAutomationMode}. Posting
- * that would land in a locked period, or whose tax has no tax agency to go to,
- * degrades back to a draft rather than failing the run, and on a multi-occurrence
- * catch-up only the most recent invoice is emailed. Bill schedules always draft.
+ * the books refuse (a closed or filed period, no stock, no tax agency, …) leaves
+ * the invoice as a draft with the reason on it, which its schedule shows until the
+ * draft is dealt with, and on a multi-occurrence catch-up only the most recent
+ * invoice that posted is emailed. Bill schedules always draft.
+ *
+ * A draft that can't even be built pauses the schedule with the reason. The
+ * owners are told once, when the first refused draft starts waiting, whether the
+ * nightly run or "Generate now" left it. An unexpected error is thrown, undoing this
+ * schedule's work; the caller goes on to the next schedule.
  *
  * Runs safely outside an HTTP request: the SaveX actions read app('current_company'),
  * which is not bound in a job/command, so generation binds it for the duration of
@@ -52,11 +60,13 @@ class RecurringDocumentGenerator
 
     public function __construct(
         protected NextRunDateCalculator $calculator,
+        protected ScheduleProblemAlert $alert,
     ) {}
 
     /**
      * Generate every occurrence due on or before $today (catching up if the
      * scheduler missed days), advancing the schedule and applying its end rule.
+     * Nothing in a restored copy that has them paused ({@see ScheduledWork}).
      *
      * @return Collection<int, Invoice|Bill>
      */
@@ -64,20 +74,38 @@ class RecurringDocumentGenerator
     {
         $created = collect();
 
+        // The calendar day as a date column holds it, midnight UTC. $today is
+        // midnight where the organization is, which is another instant.
+        $today = CarbonImmutable::parse($today->toDateString());
+        $organization = Company::query()->findOrFail($document->company_id);
+
+        if ($organization->pausesScheduledWork(ScheduledWork::RecurringDocuments)) {
+            return $created;
+        }
+
         // Bound as the transaction begins, not only while a draft is built: that
         // is when it takes its turn with the saves people make (OrganizationTurn).
-        $this->withCompany(Company::query()->findOrFail($document->company_id), fn () => DB::transaction(function () use ($document, $today, $created): void {
+        $this->withCompany($organization, fn () => DB::transaction(function () use ($document, $today, $created): void {
             $doc = $this->lockFresh($document);
+
+            if ($doc === null) {
+                return;
+            }
+
             $company = Company::query()->findOrFail($doc->company_id);
 
-            $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($doc));
+            $reason = $this->withCompany($company, fn (): ?string => Locales::using('en', fn (): ?string => $this->blockingReason($doc)));
             if ($reason !== null) {
-                $this->pause($doc, $reason);
+                $this->pause($company, $doc, $reason);
 
                 return;
             }
 
+            // The books' refusals are kept, so they are raised in the language
+            // the organization shares, not the worker's.
+            $language = Locales::forDocument(null, $company);
             $iterations = 0;
+            $ownersKnow = $doc->refusedDrafts()->exists();
 
             while ($doc->is_active
                 && $doc->next_run_date !== null
@@ -90,20 +118,35 @@ class RecurringDocumentGenerator
                     break;
                 }
 
-                $created->push($this->generateStep(
-                    $doc,
-                    $company,
-                    CarbonImmutable::parse($doc->next_run_date->toDateString()),
-                ));
+                $date = CarbonImmutable::parse($doc->next_run_date->toDateString());
+
+                try {
+                    $created->push(Locales::using($language, fn (): Invoice|Bill => DB::transaction(fn (): Invoice|Bill => $this->generateStep($doc, $company, $date))));
+                } catch (Throwable $e) {
+                    // The draft could not be built. The date stays due, so it is
+                    // generated once the schedule is fixed and resumed.
+                    $reason = ScheduleRefusal::storedReasonOrThrow($e, $language);
+                    $doc->refresh();
+                    $this->pause($company, $doc, $reason);
+
+                    break;
+                }
 
                 if (! $doc->is_active) {
                     break;
                 }
             }
 
-            // Post all caught-up occurrences but email only the most recent, so a
-            // backdated schedule doesn't blast the customer with a stack of invoices.
-            $this->queueAutoEmail($doc, $company, $created->last());
+            $refused = $created->whereNotNull('auto_post_problem');
+
+            if ($refused->isNotEmpty() && ! $ownersKnow) {
+                $this->alert->send($company, $doc, $refused->last()->auto_post_problem, $refused->count());
+            }
+
+            // Post all caught-up occurrences but email only the most recent that
+            // posted, so a backdated schedule doesn't blast the customer with a
+            // stack of invoices. The others reach them with a payment reminder.
+            $this->queueAutoEmail($doc, $company, $created->whereNotNull('journal_entry_id')->last());
         }));
 
         return $created;
@@ -118,11 +161,12 @@ class RecurringDocumentGenerator
     {
         return DB::transaction(function () use ($document): Invoice|Bill {
             $doc = $this->lockFresh($document);
-            $company = Company::query()->findOrFail($doc->company_id);
 
-            if (! $doc->is_active) {
-                throw new RuntimeException('This recurring schedule is paused or ended.');
+            if ($doc === null || ! $doc->is_active) {
+                throw new RuntimeException(__('This recurring schedule is paused or ended.'));
             }
+
+            $company = Company::query()->findOrFail($doc->company_id);
 
             $reason = $this->withCompany($company, fn (): ?string => $this->blockingReason($doc));
             if ($reason !== null) {
@@ -133,7 +177,13 @@ class RecurringDocumentGenerator
                 ? CarbonImmutable::parse($doc->next_run_date->toDateString())
                 : $company->currentDateTime()->startOfDay();
 
+            $ownersKnow = $doc->refusedDrafts()->exists();
             $created = $this->generateStep($doc, $company, $date);
+
+            // Whoever pressed the button reads the reason on screen.
+            if ($created instanceof Invoice && $created->auto_post_problem !== null && ! $ownersKnow) {
+                $this->alert->send($company, $doc, $created->auto_post_problem, except: Auth::user());
+            }
 
             $this->queueAutoEmail($doc, $company, $created);
 
@@ -229,32 +279,33 @@ class RecurringDocumentGenerator
     }
 
     /**
-     * Post a freshly generated invoice to the books. A locked posting period, or
-     * tax on a code with no tax agency, leaves it as a draft (logged) instead of
-     * aborting the whole run; the schedule's page says so for the tax code.
+     * Post a freshly generated invoice to the books. When they refuse it, it stays
+     * a draft that says why, with nothing else left of the attempt.
      */
     protected function autoPost(Company $company, Invoice $invoice): void
     {
+        $language = Locales::forDocument(null, $company);
+
         try {
-            $this->withCompany($company, fn () => app(InvoicePoster::class)->post($invoice));
-        } catch (PeriodLockedException) {
-            Log::warning('Recurring auto-post skipped: posting period is locked; left as a draft.', [
+            $this->withCompany($company, fn () => Locales::using($language, fn () => app(InvoicePoster::class)->post($invoice)));
+        } catch (Throwable $e) {
+            $reason = ScheduleRefusal::storedReasonOrThrow($e, $language);
+            // The poster's transaction was rolled back; so is what it left on the model.
+            $invoice->refresh();
+            $invoice->forceFill(['auto_post_problem' => $reason])->save();
+
+            Log::warning('Recurring auto-post refused; left as a draft.', [
                 'invoice_id' => $invoice->id,
                 'company_id' => $company->id,
-            ]);
-        } catch (TaxCodeWithoutAgencyException $e) {
-            Log::warning('Recurring auto-post skipped: a tax code has no tax agency; left as a draft.', [
-                'invoice_id' => $invoice->id,
-                'company_id' => $company->id,
-                'reason' => $e->getMessage(),
+                'reason' => $reason,
             ]);
         }
     }
 
     /**
      * After the transaction commits, email a posted invoice to its customer when
-     * the schedule is set to post-and-email. Skips drafts (auto-post degraded in a
-     * locked period) and contacts with no email — the invoice stays posted, unsent.
+     * the schedule is set to post-and-email. Skips drafts (auto-post refused) and
+     * contacts with no email — the invoice stays posted, unsent.
      */
     protected function queueAutoEmail(RecurringDocument $doc, Company $company, Invoice|Bill|null $created): void
     {
@@ -262,8 +313,8 @@ class RecurringDocumentGenerator
             return;
         }
 
-        // A posted invoice has a journal entry; a draft (auto-post degraded in a
-        // locked period) does not — and we never email a draft.
+        // A posted invoice has a journal entry; a draft (auto-post refused) does
+        // not — and we never email a draft.
         if ($created->journal_entry_id === null) {
             return;
         }
@@ -284,7 +335,7 @@ class RecurringDocumentGenerator
             return;
         }
 
-        $message = $company->invoiceEmailMessageFor($created->contact);
+        $message = $company->invoiceEmailMessageFor($created->contact, nothingToPay: (int) $created->total_cents === 0);
 
         // No sender to fall back on: nobody is behind a scheduled send.
         $cc = $company->invoiceSettingsOrNew()->email_cc_self
@@ -324,16 +375,17 @@ class RecurringDocumentGenerator
 
     /**
      * Re-read the schedule under a row lock so concurrent workers cannot both
-     * generate the same occurrence, with its line template eager-loaded.
+     * generate the same occurrence, with its line template eager-loaded. Null
+     * once the schedule was deleted: it generates nothing more.
      */
-    protected function lockFresh(RecurringDocument $document): RecurringDocument
+    protected function lockFresh(RecurringDocument $document): ?RecurringDocument
     {
         return RecurringDocument::query()
-            ->withoutGlobalScopes()
+            ->withoutGlobalScope(CompanyScope::class)
             ->whereKey($document->getKey())
             ->lockForUpdate()
             ->with('lines')
-            ->firstOrFail();
+            ->first();
     }
 
     /**
@@ -347,24 +399,26 @@ class RecurringDocumentGenerator
         // matches the schedule's own tenant, so it never hides a live reference.
         $contact = Contact::query()->find($doc->contact_id);
         if ($contact === null) {
-            return 'The linked contact no longer exists.';
+            return __('The linked contact no longer exists.');
         }
 
         $accountIds = $doc->lines->pluck('account_id')->filter()->unique();
         $foundIds = Account::query()->whereIn('id', $accountIds)->pluck('id');
 
         if ($foundIds->count() !== $accountIds->count()) {
-            return 'A line account no longer exists.';
+            return __('A line account no longer exists.');
         }
 
         return null;
     }
 
-    protected function pause(RecurringDocument $doc, string $reason): void
+    protected function pause(Company $company, RecurringDocument $doc, string $reason): void
     {
         $doc->is_active = false;
         $doc->paused_reason = $reason;
         $doc->save();
+
+        $this->alert->send($company, $doc, $reason);
     }
 
     /**

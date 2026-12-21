@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -14,7 +14,7 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('sales_receipts', function (Blueprint $table) {
+        RestartableSchema::table('sales_receipts', function (Blueprint $table) {
             $table->unsignedInteger('row_version')->default(1);
             $table->index(['company_id', 'updated_at', 'id']);
         });
@@ -22,7 +22,7 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('sales_receipts', function (Blueprint $table) {
+        RestartableSchema::table('sales_receipts', function (Blueprint $table) {
             $table->dropIndex(['company_id', 'updated_at', 'id']);
             $table->dropColumn('row_version');
         });

@@ -15,6 +15,7 @@ use App\Models\Location;
 use App\Models\PaymentTerm;
 use App\Models\SalesOrder;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Money;
@@ -89,6 +90,11 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
      */
     public array $lines = [];
 
+    protected function amountsComeFrom(): ?Model
+    {
+        return $this->salesOrder;
+    }
+
     protected function editLockRecord(): ?Model
     {
         return $this->salesOrder;
@@ -104,7 +110,7 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
         $this->company = $company;
 
         if ($salesOrder && $salesOrder->exists) {
-            abort_unless($salesOrder->effectiveStatus()->isEditable(), 403, 'This sales order can no longer be edited.');
+            abort_unless($salesOrder->effectiveStatus()->isEditable(), 403, __('This sales order can no longer be edited.'));
 
             $this->salesOrder = $salesOrder->load('lines');
             $this->contact_id = $salesOrder->contact_id;
@@ -187,6 +193,8 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
         }
         unset($this->lines[$i]);
         $this->lines = array_values($this->lines);
+        // A subtotal or a percentage discount may have counted it.
+        $this->recalcSalesLines();
     }
 
     /**
@@ -340,7 +348,7 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
             'lines.*.account_id' => ['required_unless:lines.*.line_type,subtotal', 'nullable', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
             'lines.*.service_date' => ['nullable', 'date'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.line_type' => ['nullable', 'string'],
             'lines.*.rate_pct' => ['nullable', 'numeric', 'between:0,100'],
@@ -566,7 +574,7 @@ new #[Title('Sales Order')] class extends NumberedDocumentForm
             <flux:select wire:model="terms_id" :label="__('Terms')">
                 <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                 @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                 @endforeach
             </flux:select>
 

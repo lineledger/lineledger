@@ -28,7 +28,7 @@ final class SaveGrant
     public function handle(array $data, ?Grant $grant = null): Grant
     {
         if ($grant && $grant->exists && ! $grant->isDraft()) {
-            throw new InvalidArgumentException('Only draft grants can be edited.');
+            throw new InvalidArgumentException(__('Only draft grants can be edited.'));
         }
 
         $company = app('current_company');

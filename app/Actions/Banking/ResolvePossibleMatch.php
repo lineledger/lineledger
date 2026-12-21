@@ -8,6 +8,8 @@ use App\Models\BankReconciliation;
 use App\Models\BankStatementLine;
 use App\Models\JournalLine;
 use App\Services\Banking\AccountCurrencyAmounts;
+use App\Services\Banking\Import\BookLineClaims;
+use App\Services\Banking\Import\KnownTransactions;
 use App\Services\Banking\Import\LateMatchFinder;
 use App\Services\Banking\Import\StatementMatcher;
 use App\Services\Reconciliation\BankReconciliationService;
@@ -17,20 +19,27 @@ use Illuminate\Support\Facades\DB;
  * Settles a "Possible match": an entry already in the books for the same amount
  * that a person has to decide on. The import found it on another date or among
  * several ({@see StatementMatcher}), or it was recorded after the import
- * ({@see LateMatchFinder}).
+ * ({@see LateMatchFinder}). Or another statement has a transaction of the same
+ * date and amount, and the entry is that one's ({@see KnownTransactions}).
  *
  * confirm() links the line to that entry and posts nothing. The entry may have
  * changed since the import suggested it, so it is checked again: still posted,
  * not voided, not cleared, the same amount, and not taken by another statement
  * line. When the reconciliation the import filled in is still open the entry is
- * ticked there, as a match confirmed before the import would have been.
+ * ticked there, as a match confirmed before the import would have been. When
+ * the entry is another statement's, the line is the same transaction again: it
+ * becomes a duplicate, and the entry stays with the line that has it.
  *
  * reject() drops the suggestion, so the line can be categorized like any other,
  * and remembers the entry so For Review doesn't offer it again.
  */
 final class ResolvePossibleMatch
 {
-    public function __construct(private readonly BankReconciliationService $reconciliations) {}
+    public function __construct(
+        private readonly BankReconciliationService $reconciliations,
+        private readonly BookLineClaims $claims,
+        private readonly KnownTransactions $known,
+    ) {}
 
     /**
      * @throws PostingValidationException when the suggested entry can no longer be this line
@@ -38,7 +47,19 @@ final class ResolvePossibleMatch
     public function confirm(BankStatementLine $line): void
     {
         DB::transaction(function () use ($line): void {
+            $this->known->lockAccounts([(int) $line->account_id]);
             $line = $this->lockPossibleMatch($line);
+
+            if ($this->known->isRepeatOf($line, (int) $line->matched_journal_line_id)) {
+                $line->forceFill([
+                    ...BankStatementLine::UNMATCHED,
+                    'match_status' => StatementLineMatchStatus::Duplicate->value,
+                    'match_reason' => __('Already imported in a previous statement.'),
+                ])->save();
+                $line->import()->increment('duplicate_count');
+
+                return;
+            }
 
             // Locked so two statement lines can't both take the same entry.
             $bookLine = JournalLine::query()->lockForUpdate()->find($line->matched_journal_line_id);
@@ -48,6 +69,7 @@ final class ResolvePossibleMatch
             }
 
             $line->forceFill(['match_status' => StatementLineMatchStatus::Matched->value])->save();
+            $this->claims->withdrawSuggestions((int) $line->account_id, [(int) $bookLine->id]);
 
             $reconciliation = $this->openReconciliationFor($line);
 
@@ -102,11 +124,7 @@ final class ResolvePossibleMatch
 
         return $candidate !== null
             && $amounts->signedCents($candidate) === (int) $line->amount_cents
-            && ! BankStatementLine::query()
-                ->whereKeyNot($line->id)
-                ->where('matched_journal_line_id', $bookLine->id)
-                ->whereIn('match_status', [StatementLineMatchStatus::Matched->value, StatementLineMatchStatus::Created->value])
-                ->exists();
+            && ! $this->claims->isTakenFrom($line);
     }
 
     /**

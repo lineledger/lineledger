@@ -152,9 +152,9 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Print — opens a printable PDF copy of the bill in a new tab, on the Paper size set under Settings → Organizations.') }}</li>
-            <li>{{ __('Edit — reopens the bill form. On a posted bill the button reads Save changes, and saving reposts the same journal entry in place; no new entry, no void-and-replace.') }}</li>
+            <li>{{ __('Edit — reopens the bill form. On a posted bill the button reads Save changes, and saving reposts the same journal entry in place; no new entry, no void-and-replace. The total can’t go below what payments have already applied to the bill.') }} {{ __('The vendor can be changed to another one who uses the same currency, as long as no payment is applied to the bill: take it off those payments first.') }}</li>
             <li>{{ __('Duplicate — starts a new bill for the same vendor with the same terms, memo, and lines, dated today with the next Bill #. Handy for a supplier who sends the same bill every month.') }}</li>
-            <li>{{ __('Close settled balance — appears only when a journal entry has already paid down the bill’s balance in the ledger (typical after a migration). It closes the bill without posting anything new.') }}</li>
+            <li>{{ __('Close settled balance — appears only when a journal entry has already paid down the bill’s balance in the ledger (typical after a migration). It closes the bill without posting anything new.') }} {{ __('If the credit that settled it is later made smaller or taken away, the bill opens again by as much as the ledger no longer covers.') }}</li>
             <li>{{ __('Void — reverses the ledger entry (and any stock received) and keeps the voided bill on file.') }}</li>
             <li>{{ __('Delete — removes the bill and its journal entry as if it was never entered; see the warning below.') }}</li>
         </ul>
@@ -219,6 +219,10 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
             alt="{{ __('The Pay bills form with the vendor credit summary showing Open bills, Available credit, Net balance, and a See AP Statement link') }}"
             caption="{{ __('The credit summary for a vendor with a posted vendor credit. It only appears when the vendor has credit to use.') }}"
         />
+
+        <x-docs.callout type="note" heading="{{ __('Payments larger than the bills they pay') }}">
+            {{ __('A payment recorded through the REST API or brought in from QuickBooks can be larger than the bills it pays; the rest stays on account with the vendor. When you edit one, the form also shows its Amount, and under the table how much is “Unapplied — left on account”. The Amount stays as it was recorded: raising an Apply cell uses some of what is on account, and lowering one puts it back. If a different amount left the bank, change the Amount.') }}
+        </x-docs.callout>
 
         <x-docs.callout type="note">
             {{ __('A bill payment debits Accounts Payable and credits the bank or credit-card account you paid from, and moves each applied bill from Posted to Partial or Paid. Editing a posted payment reposts the same journal entry in place; voiding it reopens the bills it paid and posts a reversing entry. A payment made by a cheque method is printable: open it and choose Print cheque from the Actions menu to render a cheque-formatted PDF for pre-printed stock. Cheques always print on letter-size voucher stock, whatever Paper size the organization uses. If the print sits a little off your stock, nudge it under Settings → Organizations → Cheque print alignment (Horizontal offset and Vertical offset, in points).') }}
@@ -347,7 +351,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         </flux:text>
 
         <x-docs.callout type="note">
-            {{ __('Posting a vendor credit debits Accounts Payable and credits the original expense account on each line, reversing any recoverable tax. The credit nets against the vendor’s balance through the AP control account rather than being applied to one specific bill — so it lowers what the AP Aging and Open Bills reports show that vendor is owed, and the Pay bills form shows it as available credit the next time you pay them.') }}
+            {{ __('Posting a vendor credit debits Accounts Payable and credits the original expense account on each line. It undoes the bill’s tax too: tax you claimed back is taken out of the tax account, and tax you can’t claim back, such as BC provincial sales tax, comes off the expense it was part of. The credit nets against the vendor’s balance through the AP control account rather than being applied to one specific bill — so it lowers what the AP Aging and Open Bills reports show that vendor is owed, and the Pay bills form shows it as available credit the next time you pay them.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Purchase orders ───────────────────────── --}}

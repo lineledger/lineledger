@@ -173,7 +173,7 @@
                         <tr><td class="k label">{{ __('Due date') }}</td><td>{{ \App\Support\Locales::formatDate($invoice->due_date, $dateFormat) }}</td></tr>
                     @endif
                     @if ($invoice->terms)
-                        <tr><td class="k label">{{ __('Terms') }}</td><td>{{ $invoice->terms->name }}</td></tr>
+                        <tr><td class="k label">{{ __('Terms') }}</td><td>{{ \App\Support\Locales::name($invoice->terms->name) }}</td></tr>
                     @endif
                     @if (filled($invoice->customer_po))
                         <tr><td class="k label">{{ __('P.O. #') }}</td><td>{{ $invoice->customer_po }}</td></tr>
@@ -284,10 +284,10 @@
                     @if ($hasTax || $hasDiscount)
                         <tr><td class="k">{{ __('Subtotal') }}</td><td class="v">{{ $money((int) $invoice->subtotal_cents) }}</td></tr>
                         @if ($hasDiscount)
-                            <tr><td class="k">{{ __('Discount') }}</td><td class="v">-{{ $money((int) $invoice->document_discount_cents) }}</td></tr>
+                            <tr><td class="k">{{ __('Discount') }}</td><td class="v">{{ $money(-$invoice->document_discount_cents) }}</td></tr>
                         @endif
                         @foreach ($taxSummary as $tax)
-                            <tr><td class="k">{{ $tax['label'] }}@if (! str_contains($tax['label'], '%')) {{ \App\Support\DocumentNumbers::percent(LineTaxBreakdown::formatRate($tax['rate'])) }}@endif</td><td class="v">{{ $money((int) $tax['tax_cents']) }}</td></tr>
+                            <tr><td class="k">{{ LineTaxBreakdown::labelWithRate($tax['label'], $tax['rate']) }}</td><td class="v">{{ $money((int) $tax['tax_cents']) }}</td></tr>
                         @endforeach
                     @endif
                     @if ($hasTax || $hasDiscount || $paid > 0 || $credits > 0)

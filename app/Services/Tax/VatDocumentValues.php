@@ -123,7 +123,10 @@ class VatDocumentValues
      * Ex-VAT value of the sales coded to the agency's tax codes: invoices and
      * sales receipts, less credit memos. An invoice's document-level discount
      * is shared across its lines by value, so only the coded lines' share
-     * comes off.
+     * comes off: exactly the amounts the VAT in Box 1 was charged on
+     * ({@see Invoice::taxedAmounts()}). An invoice saved before 1.6.0 charged
+     * its VAT before the discount; its share still comes off here, as it always
+     * has, so Box 1 stays higher than Box 6 until that invoice is corrected.
      *
      * @param  array<string, true|array{original?: true, reversal?: true}>  $excluded  document keys to leave out: whole (true), or only the occurrences named
      * @param  ?array<string, true>  $only  when given, the only document keys to count
@@ -289,9 +292,10 @@ class VatDocumentValues
 
             $coded = 0;
             $all = 0;
+            $taxed = $document instanceof Invoice && $document->document_discount_reduces_tax ? $document->taxedAmounts() : null;
 
-            foreach ($document->getRelation('lines') as $line) {
-                $net = (int) $line->{$netColumn};
+            foreach ($document->getRelation('lines')->values() as $i => $line) {
+                $net = $taxed[$i] ?? (int) $line->{$netColumn};
                 $all += $net;
 
                 if (in_array((int) $line->tax_code_id, $codeIds, true) || in_array((int) $line->secondary_tax_code_id, $codeIds, true)) {
@@ -299,9 +303,9 @@ class VatDocumentValues
                 }
             }
 
-            $discount = $discounted ? (int) $document->getAttribute('document_discount_cents') : 0;
+            $discount = $discounted && $taxed === null ? (int) $document->getAttribute('document_discount_cents') : 0;
 
-            if ($discount > 0 && $all > 0) {
+            if ($discount !== 0 && $all > 0) {
                 $coded -= intdiv($discount * $coded, $all);
             }
 

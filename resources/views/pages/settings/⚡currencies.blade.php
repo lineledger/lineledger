@@ -4,7 +4,9 @@ use App\Actions\Accounting\EnableCompanyCurrency;
 use App\Actions\Accounting\RunHomeCurrencyAdjustment;
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
+use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\HandlesPeriodLockOverride;
 use App\Models\Company;
 use App\Models\CompanyCurrency;
 use App\Models\CurrencyRevaluation;
@@ -20,6 +22,8 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Currencies')] class extends Component {
+    use HandlesPeriodLockOverride;
+
     public Company $company;
 
     public string $f_currency_code = '';
@@ -133,6 +137,12 @@ new #[Title('Currencies')] class extends Component {
             $revaluation = $action->handle($this->company, CarbonImmutable::parse($validated['reval_date']));
         } catch (MissingExchangeRateException $e) {
             Flux::toast(variant: 'danger', text: __('Missing a closing rate — enter a manual rate for that date first.'));
+
+            return;
+        } catch (PeriodLockedException $e) {
+            if (! $this->offerPeriodLockOverride($e, 'runRevaluation')) {
+                $this->addError('reval_date', $e->getMessage());
+            }
 
             return;
         } catch (\DomainException $e) {
@@ -301,7 +311,7 @@ new #[Title('Currencies')] class extends Component {
                         <flux:select wire:model="f_currency_code" :label="__('Add a currency')" class="max-w-xs">
                             <flux:select.option value="">{{ __('— Select —') }}</flux:select.option>
                             @foreach ($this->availableOptions as $code => $label)
-                                <flux:select.option :value="$code">{{ $label }}</flux:select.option>
+                                <flux:select.option :value="$code">{{ $code }} — {{ Currency::name($code) }}</flux:select.option>
                             @endforeach
                         </flux:select>
                         <flux:button type="submit" variant="primary">{{ __('Enable') }}</flux:button>
@@ -349,7 +359,7 @@ new #[Title('Currencies')] class extends Component {
                                         <flux:table.cell>{{ $rate->base_code }} → {{ $rate->quote_code }}</flux:table.cell>
                                         <flux:table.cell variant="strong">{{ rtrim(rtrim($rate->rate, '0'), '.') }}</flux:table.cell>
                                         <flux:table.cell>
-                                            <flux:badge size="sm" :color="$rate->source === 'manual' ? 'blue' : 'zinc'">{{ ucfirst($rate->source) }}</flux:badge>
+                                            <flux:badge size="sm" :color="$rate->source === 'manual' ? 'blue' : 'zinc'">{{ match ($rate->source) { ExchangeRate::SOURCE_API => __('Automatic'), ExchangeRate::SOURCE_MANUAL => __('Manual'), ExchangeRate::SOURCE_OPENING => __('Opening'), default => ucfirst($rate->source) } }}</flux:badge>
                                         </flux:table.cell>
                                         <flux:table.cell>
                                             {{-- Only the organization's own manual rates: a fetched rate is shared by every organization. --}}
@@ -370,7 +380,7 @@ new #[Title('Currencies')] class extends Component {
 
                 <div>
                     <flux:heading size="sm">{{ __('Period-end revaluation') }}</flux:heading>
-                    <flux:text class="mt-1 text-xs text-muted-foreground">{{ __('Restate open foreign balances (AR, AP, bank) at the closing rate as of a date. Posts an unrealized gain/loss entry and an automatic reversal the next day.') }}</flux:text>
+                    <flux:text class="mt-1 text-xs text-muted-foreground">{{ __('Restate open foreign balances (AR, AP, bank) at the closing rate as of a date. Posts an unrealized gain/loss entry and an automatic reversal the next day.') }} {{ __('A balance that is already settled is cleared to Exchange Gain or Loss and stays cleared.') }}</flux:text>
 
                     <form wire:submit="runRevaluation" class="mt-3 flex items-end gap-3">
                         <flux:input wire:model="reval_date" :label="__('As of')" type="date" class="max-w-[12rem]" />
@@ -402,5 +412,7 @@ new #[Title('Currencies')] class extends Component {
                 </div>
             @endif
         </div>
+
+        <x-period-lock-override :company="$company" :message="$periodLockMessage" />
     </x-pages::settings.layout>
 </section>

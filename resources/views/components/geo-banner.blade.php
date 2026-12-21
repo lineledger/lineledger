@@ -47,9 +47,7 @@
                         'suggested' => $suggested['flag'].' '.$suggested['label'],
                     ]) }}
                 @else
-                    You&rsquo;re viewing the
-                    <strong class="font-semibold">{{ $current->flag() }} {{ $current->label() }}</strong>
-                    site. Prefer a different country version?
+                    {{ __('You’re viewing the :current site. Prefer a different country version?', ['current' => $current->flag().' '.$current->label()]) }}
                 @endif
             </p>
             <div class="flex flex-none flex-wrap items-center justify-center gap-2">
@@ -67,7 +65,7 @@
                     @click="stay()"
                     class="rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition hover:text-foreground"
                 >
-                    Stay here
+                    {{ __('Stay here') }}
                 </button>
             </div>
         </div>

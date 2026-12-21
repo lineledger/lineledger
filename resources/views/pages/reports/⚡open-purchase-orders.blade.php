@@ -75,8 +75,10 @@ new #[Title('Open Purchase Orders')] class extends Component {
                         <td class="px-4 py-2">{{ $po->contact?->display_name }}</td>
                         <td class="px-4 py-2">{{ $po->po_date?->toDateString() }}</td>
                         <td class="px-4 py-2">{{ $po->expected_date?->toDateString() }}</td>
-                        <td class="px-4 py-2"><flux:badge size="sm" color="amber">{{ ucfirst($po->status->value) }}</flux:badge></td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($po->total_cents / 100, 2) }}</td>
+                        <td class="px-4 py-2"><flux:badge size="sm" color="amber">{{ $po->status->label() }}</flux:badge></td>
+                        <td class="px-4 py-2 text-right font-mono">
+                            {{ number_format($po->total_cents / 100, 2) }}@unless ($company->isHomeCurrency($po->contact?->currency_code)) {{ $po->contact->currency_code }}@endunless
+                        </td>
                     </tr>
                 @empty
                     <tr><td colspan="6" class="px-4 py-6 text-center text-muted-foreground">{{ __('No open purchase orders.') }}</td></tr>

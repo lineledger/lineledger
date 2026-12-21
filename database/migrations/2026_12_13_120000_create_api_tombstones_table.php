@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -15,7 +16,7 @@ return new class extends Migration
         //
         // Excluded from company backups (BackupTableRegistry): ids change on
         // restore, so a restored organization starts a fresh sync.
-        Schema::create('api_tombstones', function (Blueprint $table) {
+        RestartableSchema::create('api_tombstones', function (Blueprint $table) {
             $table->id();
             $table->foreignId('company_id')->constrained()->cascadeOnDelete();
             $table->string('resource', 40);

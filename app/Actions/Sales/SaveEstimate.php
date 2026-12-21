@@ -6,6 +6,7 @@ use App\Enums\EstimateStatus;
 use App\Enums\SalesDocumentKind;
 use App\Models\Estimate;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Support\Accounting\KeptLineAmounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -85,9 +86,10 @@ final class SaveEstimate
                 ]);
             }
 
+            $kept = KeptLineAmounts::of($estimate);
             $estimate->lines()->delete();
 
-            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::Estimate) as $row) {
+            foreach ($this->lineBuilder->build($data['lines'], SalesDocumentKind::Estimate, kept: $kept) as $row) {
                 $estimate->lines()->create($row);
             }
 

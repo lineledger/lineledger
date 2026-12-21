@@ -1,8 +1,8 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -27,7 +27,7 @@ return new class extends Migration
         // against If-Match. The (company_id, updated_at, id) index serves the
         // API's `updated_since` sync, which pages in exactly that order.
         foreach (self::TABLES as $table) {
-            Schema::table($table, function (Blueprint $blueprint) {
+            RestartableSchema::table($table, function (Blueprint $blueprint) {
                 $blueprint->unsignedInteger('row_version')->default(1);
                 $blueprint->index(['company_id', 'updated_at', 'id']);
             });
@@ -37,7 +37,7 @@ return new class extends Migration
     public function down(): void
     {
         foreach (self::TABLES as $table) {
-            Schema::table($table, function (Blueprint $blueprint) {
+            RestartableSchema::table($table, function (Blueprint $blueprint) {
                 $blueprint->dropIndex(['company_id', 'updated_at', 'id']);
                 $blueprint->dropColumn('row_version');
             });

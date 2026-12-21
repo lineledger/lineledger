@@ -64,6 +64,26 @@ it('combined income statement nets revenue and expenses across companies', funct
         ->and($report['net_income'])->toBe(100000);
 });
 
+it('combined income statement compares with the same number of days before', function () {
+    $s = combinedScenario();
+    $bankA = acctOfType($s['a'], AccountType::Asset);
+
+    // The 31 days before March run from 29 January to 28 February.
+    foreach (['2026-01-28' => 100, '2026-01-29' => 1000, '2026-02-28' => 10000, '2026-03-01' => 100000] as $date => $cents) {
+        postEntry($s['a'], $date, [['account' => $bankA, 'debit' => $cents], ['account' => $s['incomeA'], 'credit' => $cents]]);
+    }
+
+    $report = app(CombinedReportCalculator::class)->incomeStatement(
+        $s['group'],
+        CarbonImmutable::create(2026, 3, 1),
+        CarbonImmutable::create(2026, 3, 31),
+        comparison: true,
+    );
+
+    expect($report['prior_total_income'])->toBe(11000)
+        ->and($report['total_income'])->toBe(250000);
+});
+
 it('a net line combines an income and an expense account into one figure', function () {
     $s = combinedScenario();
     $bankA = acctOfType($s['a'], AccountType::Asset);

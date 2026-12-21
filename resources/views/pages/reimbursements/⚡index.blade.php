@@ -61,7 +61,7 @@ new #[Title('Reimbursements')] class extends Component {
             <flux:select.option value="posted">{{ __('Posted') }}</flux:select.option>
             <flux:select.option value="partial">{{ __('Partial') }}</flux:select.option>
             <flux:select.option value="paid">{{ __('Paid') }}</flux:select.option>
-            <flux:select.option value="void">{{ __('Void') }}</flux:select.option>
+            <flux:select.option value="void">{{ \App\Support\Translation\StatusCopy::void() }}</flux:select.option>
         </flux:select>
     </div>
 
@@ -76,7 +76,7 @@ new #[Title('Reimbursements')] class extends Component {
                         @case('posted') <flux:badge size="sm" color="blue">{{ __('Posted') }}</flux:badge> @break
                         @case('partial') <flux:badge size="sm" color="indigo">{{ __('Partial') }}</flux:badge> @break
                         @case('paid') <flux:badge size="sm" color="green">{{ __('Paid') }}</flux:badge> @break
-                        @case('void') <flux:badge size="sm" color="zinc">{{ __('Void') }}</flux:badge> @break
+                        @case('void') <flux:badge size="sm" color="zinc">{{ \App\Support\Translation\StatusCopy::void() }}</flux:badge> @break
                     @endswitch
                 </div>
                 <div class="mt-1 text-sm text-muted-foreground">{{ optional($r->contact)->display_name }}</div>
@@ -118,7 +118,7 @@ new #[Title('Reimbursements')] class extends Component {
                                 @case('posted') <flux:badge color="blue">{{ __('Posted') }}</flux:badge> @break
                                 @case('partial') <flux:badge color="indigo">{{ __('Partial') }}</flux:badge> @break
                                 @case('paid') <flux:badge color="green">{{ __('Paid') }}</flux:badge> @break
-                                @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                                @case('void') <flux:badge color="zinc">{{ \App\Support\Translation\StatusCopy::void() }}</flux:badge> @break
                             @endswitch
                         </td>
                     </tr>

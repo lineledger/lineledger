@@ -30,6 +30,6 @@ final class StatementParserManager
             }
         }
 
-        throw new RuntimeException("No statement parser supports {$format->label()} files yet.");
+        throw new RuntimeException(__('No statement parser supports :format files yet.', ['format' => $format->label()]));
     }
 }

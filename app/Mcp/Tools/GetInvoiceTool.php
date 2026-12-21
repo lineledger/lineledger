@@ -164,7 +164,7 @@ class GetInvoiceTool extends Tool
                 'rate' => $t['rate'],
                 'base' => $lines->decimal($t['base_cents']),
                 'amount' => $lines->decimal($t['tax_cents']),
-            ], DocumentTaxSummary::for($invoice->lines)),
+            ], DocumentTaxSummary::for($invoice->lines, $invoice->taxedAmounts())),
             // Tax charged as lines of its own, posted straight to a tax-payable
             // account (imported invoices do this): the line amount is the tax.
             'tax_lines' => $this->taxLines($invoice)->map(fn (InvoiceLine $line): array => [
@@ -231,7 +231,7 @@ class GetInvoiceTool extends Tool
         if ($detail['tax'] !== []) {
             $out[] = '';
             $out[] = 'Tax by code:';
-            foreach (DocumentTaxSummary::for($invoice->lines) as $tax) {
+            foreach (DocumentTaxSummary::for($invoice->lines, $invoice->taxedAmounts()) as $tax) {
                 $out[] = "- {$tax['code']} {$tax['rate']}%: on ".$money($tax['base_cents']).' → '.$money($tax['tax_cents']);
             }
         }
@@ -250,8 +250,9 @@ class GetInvoiceTool extends Tool
 
         $out[] = '';
         $out[] = 'Subtotal: '.$money((int) $invoice->subtotal_cents);
-        if ((int) $invoice->document_discount_cents !== 0) {
-            $out[] = 'Discount: -'.$money((int) $invoice->document_discount_cents);
+        $discount = (int) $invoice->document_discount_cents;
+        if ($discount !== 0) {
+            $out[] = 'Discount: '.($discount > 0 ? '-' : '').$money(abs($discount));
         }
         $out[] = 'Tax: '.$money((int) $invoice->tax_cents);
         $out[] = 'Total: '.$money((int) $invoice->total_cents);

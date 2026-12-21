@@ -61,7 +61,7 @@ new #[Title('T4 slips')] class extends Component {
     public function slips(): array
     {
         if ($this->filing !== null) {
-            return $this->filing->lines->map(fn ($line) => $line->data)->sortBy('name')->values()->all();
+            return $this->filing->lines->map(fn ($line) => $line->data)->sortBy([['name', 'asc'], ['province', 'asc']])->values()->all();
         }
 
         return app(T4SlipCalculator::class)->slipsForYear($this->company, $this->year);
@@ -96,7 +96,32 @@ new #[Title('T4 slips')] class extends Component {
 
     private function resetSnapshot(): void
     {
-        unset($this->filing, $this->slips, $this->summary, $this->xmlReadiness);
+        unset($this->filing, $this->slips, $this->summary, $this->xmlReadiness, $this->outdatedFiling);
+    }
+
+    /**
+     * Whether this year was finalized with other provinces than its pay runs have,
+     * or with less in box 26: before LineLedger gave each province of employment
+     * its own T4 and counted pays under the CPP exemption. Those slips stay as
+     * issued; the page says how to correct them.
+     */
+    #[Computed]
+    public function outdatedFiling(): bool
+    {
+        // Filings finalized since then record each slip's province.
+        if ($this->filing === null || ! $this->filing->lines->contains('province', '')) {
+            return false;
+        }
+
+        $issued = collect($this->slips)->groupBy('contact_id');
+        $live = collect(app(T4SlipCalculator::class)->slipsForYear($this->company, $this->year))->groupBy('contact_id');
+
+        return $live->contains(function ($slips, $contactId) use ($issued): bool {
+            $before = $issued->get($contactId);
+
+            return $before !== null && ($slips->pluck('province')->sort()->values()->all() !== $before->pluck('province')->sort()->values()->all()
+                || ($slips->sum('box14') === $before->sum('box14') && $slips->sum('box26') > $before->sum('box26')));
+        });
     }
 
     public function money(int $cents): string
@@ -113,18 +138,23 @@ new #[Title('T4 slips')] class extends Component {
     }
 
     #[Requires(null, PermissionAction::Print)]
-    public function printSlip(int $contactId)
+    public function printSlip(int $contactId, ?string $province = null)
     {
-        $slip = collect($this->slips)->firstWhere('contact_id', $contactId);
+        // An employee has a slip for each province they worked in.
+        $slip = collect($this->slips)
+            ->where('contact_id', $contactId)
+            ->first(fn (array $slip): bool => $province === null || ($slip['province'] ?? '') === $province);
 
         abort_if($slip === null, 404);
+
+        $filename = implode('-', array_filter(['t4', $contactId, $slip['province'] ?? null, $this->year])).'.pdf';
 
         // Official CRA template first; the labelled facsimile only when no
         // template/map is installed for the year.
         $official = app(T4SlipPdfAdapter::class)->render($this->company, $slip, $this->year);
 
         if ($official !== null) {
-            return app(PdfExporter::class)->downloadRaw($official, 't4-'.$contactId.'-'.$this->year.'.pdf');
+            return app(PdfExporter::class)->downloadRaw($official, $filename);
         }
 
         return app(PdfExporter::class)->download('pdf.reports.t4-slip', [
@@ -132,7 +162,7 @@ new #[Title('T4 slips')] class extends Component {
             'slip' => $slip,
             'year' => $this->year,
             'facsimile' => true,
-        ], 't4-'.$contactId.'-'.$this->year.'.pdf');
+        ], $filename);
     }
 
     /** Every employee's slip in one PDF — official template when installed. */
@@ -207,14 +237,14 @@ new #[Title('T4 slips')] class extends Component {
     public function exportCsv()
     {
         $rows = collect($this->slips)->map(fn ($s) => [
-            $s['name'], $s['sin_last4'] ? '•••• '.$s['sin_last4'] : '',
+            $s['name'], $s['sin_last4'] ? '•••• '.$s['sin_last4'] : '', $s['province'] ?? '',
             CsvExporter::cents($s['box14']), CsvExporter::cents($s['box16']), CsvExporter::cents($s['box16a']),
             CsvExporter::cents($s['box18']), CsvExporter::cents($s['box22']), CsvExporter::cents($s['box24']), CsvExporter::cents($s['box26']),
         ]);
 
         return app(CsvExporter::class)->stream(
             't4-slips-'.$this->year.'.csv',
-            ['Employee', 'SIN', 'Box 14', 'Box 16', 'Box 16A', 'Box 18', 'Box 22', 'Box 24', 'Box 26'],
+            ['Employee', 'SIN', 'Box 10', 'Box 14', 'Box 16', 'Box 16A', 'Box 18', 'Box 22', 'Box 24', 'Box 26'],
             $rows,
         );
     }
@@ -224,7 +254,7 @@ new #[Title('T4 slips')] class extends Component {
     <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
             <flux:heading size="xl" level="1">{{ __('T4 slips') }}</flux:heading>
-            <flux:subheading>{{ __('Year-end employment income and deductions, one slip per employee.') }}</flux:subheading>
+            <flux:subheading>{{ __('Year-end employment income and deductions, one slip per employee for each province they worked in.') }}</flux:subheading>
         </div>
         <div class="flex flex-wrap items-end gap-2">
             <flux:input type="number" wire:model.live="year" :label="__('Tax year')" class="max-w-[120px]" />
@@ -294,6 +324,12 @@ new #[Title('T4 slips')] class extends Component {
         </div>
     @endif
 
+    @if ($this->outdatedFiling)
+        <flux:callout icon="exclamation-triangle" variant="warning" class="mb-4" data-test="t4-outdated-filing-note">
+            {{ __('These slips were finalized before LineLedger made a separate T4 for each province an employee worked in and counted pays under the CPP exemption in box 26. They are shown as issued. If you haven’t filed them, unlock and finalize them again. If you have, correct them with the CRA as amended, cancelled or additional slips: the XML file here is for original slips only.') }}
+        </flux:callout>
+    @endif
+
     @if (! empty($this->slips))
         @php($readiness = $this->xmlReadiness)
         @if ($readiness->errors !== [])
@@ -348,6 +384,7 @@ new #[Title('T4 slips')] class extends Component {
             <thead class="bg-muted">
                 <tr>
                     <th class="px-3 py-2 text-left">{{ __('Employee') }}</th>
+                    <th class="px-3 py-2 text-left">{{ __('10 Province') }}</th>
                     <th class="px-3 py-2 text-right">{{ __('14 Income') }}</th>
                     <th class="px-3 py-2 text-right">{{ __('16 CPP') }}</th>
                     <th class="px-3 py-2 text-right">{{ __('18 EI') }}</th>
@@ -361,6 +398,7 @@ new #[Title('T4 slips')] class extends Component {
                 @forelse ($this->slips as $slip)
                     <tr>
                         <td class="px-3 py-2 font-medium">{{ $slip['name'] }}</td>
+                        <td class="px-3 py-2" data-test="t4-province-{{ $slip['province'] ?? '' }}">{{ $slip['province'] ?? '' }}</td>
                         <td class="px-3 py-2 text-right font-mono">{{ $this->money($slip['box14']) }}</td>
                         <td class="px-3 py-2 text-right font-mono">{{ $this->money($slip['box16'] + $slip['box16a']) }}</td>
                         <td class="px-3 py-2 text-right font-mono">{{ $this->money($slip['box18']) }}</td>
@@ -369,12 +407,12 @@ new #[Title('T4 slips')] class extends Component {
                         <td class="px-3 py-2 text-right font-mono">{{ $this->money($slip['box26']) }}</td>
                         <td class="px-3 py-2 text-right">
                             @callable($this, 'printSlip')
-                            <flux:button size="xs" variant="ghost" icon="printer" wire:click="printSlip({{ $slip['contact_id'] }})">{{ __('T4 PDF') }}</flux:button>
+                            <flux:button size="xs" variant="ghost" icon="printer" wire:click="printSlip({{ $slip['contact_id'] }}, '{{ $slip['province'] ?? '' }}')">{{ __('T4 PDF') }}</flux:button>
                             @endcallable
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="px-3 py-8 text-center text-muted-foreground">{{ __('No posted payroll for :year.', ['year' => $this->year]) }}</td></tr>
+                    <tr><td colspan="9" class="px-3 py-8 text-center text-muted-foreground">{{ __('No posted payroll for :year.', ['year' => $this->year]) }}</td></tr>
                 @endforelse
             </tbody>
         </table>

@@ -148,11 +148,11 @@ class DepositPoster
             $deposit->loadMissing('lines.customerReceipt', 'lines.salesReceipt', 'bankAccount', 'company', 'journalEntry.lines');
 
             if (! $deposit->journal_entry_id) {
-                throw new RuntimeException('Deposit has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Deposit has not been posted yet — call post() instead.'));
             }
 
             if ($deposit->status === DepositStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided deposit.');
+                throw new RuntimeException(__('Cannot repost a voided deposit.'));
             }
 
             $entry = $deposit->journalEntry;
@@ -167,6 +167,8 @@ class DepositPoster
                     throw PeriodLockedException::for($date, CarbonImmutable::parse($lockDate));
                 }
             }
+
+            $this->journalPoster->ensureTaxNotFiled($entry);
 
             $deposit->recalculateAmount();
 
@@ -187,7 +189,7 @@ class DepositPoster
                 'memo' => 'Deposit '.$deposit->deposit_no,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->buildDepositLines($deposit, $entry, $undeposited);
 
@@ -313,6 +315,11 @@ class DepositPoster
                 throw new PostingValidationException(__('Receipt :no was not received into Undeposited Funds, so it can\'t be deposited from there.', $no));
             }
 
+            // A sale that came to 0.00 put nothing in Undeposited Funds.
+            if (! $isPayment && (int) $receipt->total_cents === 0) {
+                throw new PostingValidationException(__('Receipt :no is for 0.00, so there is nothing to deposit.', $no));
+            }
+
             // Undeposited Funds holds the receipt at its home value, and a deposit
             // line can only clear the receipt's own figure. For a foreign receipt
             // that is the foreign amount, so the difference would be stranded in
@@ -406,11 +413,11 @@ class DepositPoster
             $deposit->loadMissing('journalEntry');
 
             if (! $deposit->journal_entry_id) {
-                throw new RuntimeException('Deposit is not posted.');
+                throw new RuntimeException(__('Deposit is not posted.'));
             }
 
             if ($deposit->status === DepositStatus::Void) {
-                throw new RuntimeException('Deposit is already voided.');
+                throw new RuntimeException(__('Deposit is already voided.'));
             }
 
             $this->journalPoster->void($deposit->journalEntry, $voidDate, "Void of deposit {$deposit->deposit_no}");
@@ -462,7 +469,7 @@ class DepositPoster
 
         foreach ($deposit->lines as $line) {
             if ($line->isReceiptSource() && $isForeign) {
-                throw new RuntimeException('A foreign-currency deposit cannot batch Undeposited Funds receipts; deposit foreign receipts directly to the bank.');
+                throw new RuntimeException(__('A foreign-currency deposit cannot batch Undeposited Funds receipts; deposit foreign receipts directly to the bank.'));
             }
 
             $creditAccountId = $line->isReceiptSource()
@@ -470,7 +477,7 @@ class DepositPoster
                 : $line->account_id;
 
             if (! $creditAccountId) {
-                throw new RuntimeException('Deposit line is missing an account.');
+                throw new RuntimeException(__('Deposit line is missing an account.'));
             }
 
             $foreign = (int) $line->amount_cents;
@@ -544,7 +551,7 @@ class DepositPoster
             ->first();
 
         if (! $account) {
-            throw new RuntimeException('Missing system Undeposited Funds account.');
+            throw new RuntimeException(__('Missing system Undeposited Funds account.'));
         }
 
         return $account;

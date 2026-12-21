@@ -5,6 +5,7 @@ namespace App\Exceptions\Posting;
 use App\Contracts\ClientSafeException;
 use App\Models\JournalEntry;
 use App\Support\Api\ProblemType;
+use App\Support\Reporting\SourceLinkResolver;
 use RuntimeException;
 
 /**
@@ -25,10 +26,10 @@ class LinkedJournalEntryException extends RuntimeException implements ClientSafe
             ]));
         }
 
-        $source = class_basename((string) $entry->source_type);
+        $source = SourceLinkResolver::typeLabel($entry->source_type);
 
         return new self(
-            "This entry is managed by {$source} and can't be edited from the general journal; edit it from that record instead."
+            __('This entry is managed by :source and can\'t be edited from the general journal; edit it from that record instead.', ['source' => $source])
         );
     }
 

@@ -19,9 +19,12 @@ use Illuminate\Support\Facades\DB;
  *   lines: array<int, array{
  *     item_id: ?int, account_id: ?int, description: ?string,
  *     quantity: string|int|float, unit_price_cents: int,
- *     line_discount_pct: ?(string|float), line_markup_pct: ?(string|float),
+ *     line_discount_cents: ?int, line_discount_pct: ?(string|float), line_markup_pct: ?(string|float),
  *     tax_code_id: ?int, secondary_tax_code_id: ?int, class_id: ?int, location_id: ?int
  *   }>
+ *
+ * line_discount_pct wins over line_discount_cents, and the amount it comes to isn't
+ * stored; the amount alone is a fixed amount off the line.
  */
 final class SaveInvoiceTemplate
 {
@@ -62,6 +65,9 @@ final class SaveInvoiceTemplate
                     'description' => $line['description'] ?? null,
                     'quantity' => $line['quantity'],
                     'unit_price_cents' => (int) $line['unit_price_cents'],
+                    'line_discount_cents' => $type === DocumentLineType::Standard && blank($line['line_discount_pct'] ?? null)
+                        ? max(0, (int) ($line['line_discount_cents'] ?? 0))
+                        : 0,
                     'line_discount_pct' => $line['line_discount_pct'] ?? null,
                     'line_markup_pct' => $line['line_markup_pct'] ?? null,
                     'tax_code_id' => $line['tax_code_id'] ?? null,

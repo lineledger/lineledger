@@ -4,10 +4,15 @@ use App\Enums\AccountSubtype;
 use App\Enums\CompanyRole;
 use App\Enums\RecurrenceDayAnchor;
 use App\Models\Account;
+use App\Models\Classification;
 use App\Models\Company;
+use App\Models\Contact;
+use App\Models\Fund;
 use App\Models\JournalEntry;
+use App\Models\Location;
 use App\Models\RecurringJournalEntry;
 use App\Models\User;
+use App\Services\Recurring\RecurringJournalEntryGenerator;
 use Carbon\CarbonImmutable;
 use Livewire\Livewire;
 
@@ -166,4 +171,73 @@ it('schedules on the last business day of each quarter', function () {
 
     Livewire::test('pages::recurring-journal.show', ['company' => $this->company, 'recurring' => $schedule])
         ->assertSeeInOrder(['Quarterly', '· last business day', 'Next run', '2026-10-30']);
+});
+
+it('keeps the fund, class, location and contact of a memorized entry, through an edit and into its drafts', function () {
+    $this->company->forceFill([
+        'organization_type' => 'charity', 'contribution_method' => 'restricted_fund', 'charity_registration_number' => '123456789RR0001',
+        'features_funds' => true, 'features_classes' => true, 'features_locations' => true,
+    ])->save();
+    $building = Fund::create(['name' => 'Building Fund', 'fund_type' => 'restricted', 'is_active' => true]);
+    $youth = Fund::create(['name' => 'Youth Fund', 'fund_type' => 'restricted', 'is_active' => true]);
+    $dimensions = [
+        'contact_id' => Contact::create(['display_name' => 'Insurer', 'is_vendor' => true])->id,
+        'class_id' => Classification::create(['name' => 'Programs', 'is_active' => true])->id,
+        'location_id' => Location::create(['name' => 'Hall', 'is_active' => true])->id,
+    ];
+    $of = fn ($lines): array => $lines->map(fn ($line): array => $line->only(['contact_id', 'class_id', 'location_id', 'fund_id']))->all();
+
+    $entry = JournalEntry::create(['entry_no' => 'JE-F-1', 'entry_date' => '2026-05-24', 'memo' => 'Building insurance']);
+    $entry->lines()->create(['account_id' => $this->expense->id, 'debit_cents' => 12_000, 'credit_cents' => 0, 'line_order' => 0, ...$dimensions, 'fund_id' => $building->id]);
+    $entry->lines()->create(['account_id' => $this->bank->id, 'debit_cents' => 0, 'credit_cents' => 12_000, 'line_order' => 1, ...$dimensions, 'fund_id' => $building->id]);
+
+    Livewire::withQueryParams(['from' => $entry->id])
+        ->test('pages::recurring-journal.form', ['company' => $this->company->fresh()])
+        ->assertSeeHtml('data-test="line-fund"')
+        ->set('start_date', '2026-05-24')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $schedule = RecurringJournalEntry::query()->firstOrFail();
+    expect($of($schedule->lines))->toBe(array_fill(0, 2, [...$dimensions, 'fund_id' => $building->id]));
+
+    // One line moves to another fund, the other to none ("—" sends an empty string).
+    Livewire::test('pages::recurring-journal.form', ['company' => $this->company->fresh(), 'recurring' => $schedule])
+        ->set('lines.0.fund_id', $youth->id)
+        ->set('lines.1.fund_id', '')
+        ->set('lines.1.class_id', '')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $expected = [[...$dimensions, 'fund_id' => $youth->id], [...$dimensions, 'class_id' => null, 'fund_id' => null]];
+    expect($of($schedule->fresh()->lines))->toBe($expected)
+        ->and($of(app(RecurringJournalEntryGenerator::class)->generateOne($schedule->fresh())->lines))->toBe($expected);
+});
+
+it('refuses a fund, class or location that is not the organization\'s own', function (string $field) {
+    $other = Company::factory()->create();
+    app()->instance('current_company', $other);
+    $theirs = match ($field) {
+        'fund_id' => Fund::create(['name' => 'Theirs', 'fund_type' => 'restricted']),
+        'class_id' => Classification::create(['name' => 'Theirs', 'is_active' => true]),
+        'location_id' => Location::create(['name' => 'Theirs', 'is_active' => true]),
+    };
+    app()->instance('current_company', $this->company);
+
+    Livewire::test('pages::recurring-journal.form', ['company' => $this->company])
+        ->set('start_date', '2026-05-24')
+        ->set('lines.0.account_id', $this->expense->id)
+        ->set('lines.0.debit', '50.00')
+        ->set("lines.0.{$field}", $theirs->id)
+        ->set('lines.1.account_id', $this->bank->id)
+        ->set('lines.1.credit', '50.00')
+        ->call('save')
+        ->assertHasErrors("lines.0.{$field}");
+
+    expect(RecurringJournalEntry::query()->count())->toBe(0);
+})->with(['fund_id', 'class_id', 'location_id']);
+
+it('leaves the fund picker out when the organization does not track funds', function () {
+    Livewire::test('pages::recurring-journal.form', ['company' => $this->company])
+        ->assertDontSeeHtml('data-test="line-fund"');
 });

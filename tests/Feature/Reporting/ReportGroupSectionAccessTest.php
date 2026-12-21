@@ -103,6 +103,24 @@ it('only offers companies the user can open Reports in when building a group', f
         ->and($options)->not->toContain($this->b->id);
 });
 
+it('creates no group from companies the user cannot open Reports in', function () {
+    $this->a->memberships()->where('user_id', $this->user->id)->update(['role' => CompanyRole::Custom->value, 'sections' => json_encode([Section::Customers->value])]);
+    $this->b->memberships()->create([
+        'user_id' => $this->user->id,
+        'role' => CompanyRole::Custom,
+        'sections' => [Section::Customers->value],
+    ]);
+
+    Livewire::actingAs($this->user)
+        ->test('pages::report-groups.index')
+        ->set('f_name', 'Peek')
+        ->set('f_companies', [$this->a->id, $this->b->id])
+        ->call('create')
+        ->assertHasErrors('f_companies');
+
+    expect(ReportGroup::query()->where('name', 'Peek')->exists())->toBeFalse();
+});
+
 it('drops a soft-deleted company from the group and from its figures', function () {
     $this->b->members()->attach($this->user, ['role' => CompanyRole::Owner->value]);
 

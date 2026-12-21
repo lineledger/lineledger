@@ -26,9 +26,10 @@ use App\Support\Currency;
  *
  * {@see bookedCents()} is the ledger's figure for the whole payment. The two
  * share methods split it by application for display; each share rounds on its
- * own, as the poster rounds each leg, so over several applications the shares
- * can differ from the booked figure by a cent or two. Where they disagree the
- * booked figure is the true one. Pure: no queries.
+ * own, while the poster has the last payment of an invoice or bill clear what
+ * the others left of it, so a share can differ from the booked figure by a cent
+ * or two. Where they disagree the booked figure is the true one. Pure: no
+ * queries.
  */
 final class RealizedExchange
 {

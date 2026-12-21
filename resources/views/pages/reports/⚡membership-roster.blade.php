@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\Member;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\XlsxExporter;
+use App\Support\Accounting\HomeCurrency;
 use App\Support\Money;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -32,17 +33,18 @@ new #[Title('Membership Roster')] class extends Component {
     public function members()
     {
         return Member::query()
-            ->with(['company', 'contact', 'level', 'invoices:id,member_id,status,total_cents,amount_paid_cents,reconciled_cents'])
+            ->with(['company', 'contact', 'level', 'invoices:id,member_id,status,total_cents,currency_code,fx_rate,amount_paid_cents,reconciled_cents'])
             ->when($this->activeOnly, fn ($q) => $q->where('is_active', true))
             ->orderBy('member_no')
             ->get();
     }
 
+    /** What the member owes on open invoices, in home currency. */
     public function openDuesCents(Member $member): int
     {
-        return $member->invoices
-            ->filter(fn ($i) => $i->status->isOpen())
-            ->sum(fn ($i) => max(0, $i->balanceCents()));
+        $open = $member->invoices->filter(fn ($i) => $i->status->isOpen() && $i->balanceCents() > 0);
+
+        return array_sum(HomeCurrency::openBalances($this->company, $open));
     }
 
     /**
@@ -153,8 +155,8 @@ new #[Title('Membership Roster')] class extends Component {
                         </td>
                         <td class="px-4 py-2">{{ $member->level?->name ?? '—' }}</td>
                         <td class="px-4 py-2"><flux:badge size="sm" :color="$status->color()">{{ $status->label() }}</flux:badge></td>
-                        <td class="px-4 py-2">{{ $member->joined_on?->format('M j, Y') ?? '—' }}</td>
-                        <td class="px-4 py-2">{{ $member->expires_on?->format('M j, Y') ?? '—' }}</td>
+                        <td class="px-4 py-2">{{ $member->joined_on?->isoFormat('ll') ?? '—' }}</td>
+                        <td class="px-4 py-2">{{ $member->expires_on?->isoFormat('ll') ?? '—' }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ Money::fromCents($this->openDuesCents($member), $company->currency_code) }}</td>
                     </tr>
                 @empty

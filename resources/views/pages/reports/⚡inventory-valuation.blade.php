@@ -48,7 +48,7 @@ new #[Title('Inventory Valuation')] class extends Component {
 <section class="w-full">
     <x-reports.control-bar
         :title="$this->effectiveTitle(__('Inventory Valuation'))"
-        :subtitle="__('Current inventory value from remaining cost layers.')"
+        :subtitle="__('Quantity and value of the stock you still hold, at what it cost.')"
         mode="none"
         :exports="['csv']"
         :exports-disabled="$this->report['rows']->isEmpty()"

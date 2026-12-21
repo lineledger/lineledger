@@ -28,8 +28,12 @@ use RuntimeException;
  * Posts a vendor credit to the GL — the reverse of a bill (and the AP mirror of a
  * customer credit memo).
  *   DR  Accounts Payable                       total
- *   CR    Expense (per-account, grouped)        line_subtotal
+ *   CR    Expense (per-account, grouped)        line_subtotal + non-recoverable tax
  *   CR    Tax Payable (per-agency, recoverable) line_tax     (reverses input tax credit)
+ *
+ * Tax that can't be claimed back (BC, SK or MB provincial sales tax, US sales tax) was
+ * part of the bill's cost, so it comes back off the expense, exactly as BillPoster put
+ * it there; nothing was ever owed to or claimed from its agency.
  *
  * GL-netted: no per-bill application is recorded. Because the credit debits the AP
  * control account tagged to the vendor, the GL-driven AP aging and the BillReconciler
@@ -48,7 +52,6 @@ class VendorCreditPoster
         protected TaxPeriodLockGuard $taxLockGuard,
         protected ControlAccountResolver $controlAccounts,
         protected ExchangeRateService $exchangeRates,
-        protected BillReconciler $billReconciler,
         protected BankReconciliationLockGuard $reconciliationLockGuard,
     ) {}
 
@@ -77,7 +80,7 @@ class VendorCreditPoster
             $credit->recalculateTotals();
 
             if ($credit->lines->isEmpty() || $credit->total_cents <= 0) {
-                throw new RuntimeException('Vendor credit has no lines or zero total; cannot post.');
+                throw new RuntimeException(__('Vendor credit has no lines or zero total; cannot post.'));
             }
 
             $entry = JournalEntry::create([
@@ -99,8 +102,6 @@ class VendorCreditPoster
                 'posted_by_user_id' => Auth::id(),
                 'journal_entry_id' => $entry->id,
             ])->save();
-
-            $credit->contact->recomputeApBalance();
 
             $entry = $entry->fresh();
 
@@ -134,11 +135,11 @@ class VendorCreditPoster
             $credit->loadMissing('lines.taxCode.agency', 'lines.secondaryTaxCode.agency', 'company', 'journalEntry.lines', 'contact');
 
             if (! $credit->journal_entry_id) {
-                throw new RuntimeException('Vendor credit has not been posted yet — call post() instead.');
+                throw new RuntimeException(__('Vendor credit has not been posted yet — call post() instead.'));
             }
 
             if ($credit->status === VendorCreditStatus::Void) {
-                throw new RuntimeException('Cannot repost a voided vendor credit.');
+                throw new RuntimeException(__('Cannot repost a voided vendor credit.'));
             }
 
             $entry = $credit->journalEntry;
@@ -156,9 +157,10 @@ class VendorCreditPoster
                 throw PeriodLockedException::for($newEntryDate, CarbonImmutable::parse($lockDate));
             }
 
-            $taxCodeIds = TaxPeriodLockGuard::codesOn($credit->lines)->merge(
-                $entry->lines->pluck('tax_code_id')
-            )->all();
+            // The tax as it was before the edit, then as it is now.
+            $this->journalPoster->ensureTaxNotFiled($entry, $credit->replacedTaxCodeIds());
+
+            $taxCodeIds = TaxPeriodLockGuard::codesOn($credit->lines)->all();
 
             $this->taxLockGuard->ensureNotFiled((int) $credit->company_id, $taxCodeIds, $originalEntryDate);
             $this->taxLockGuard->ensureNotFiled((int) $credit->company_id, $taxCodeIds, $newEntryDate);
@@ -166,7 +168,7 @@ class VendorCreditPoster
             $credit->recalculateTotals();
 
             if ($credit->lines->isEmpty() || $credit->total_cents <= 0) {
-                throw new RuntimeException('Vendor credit has no lines or zero total; cannot repost.');
+                throw new RuntimeException(__('Vendor credit has no lines or zero total; cannot repost.'));
             }
 
             // The rebuild deletes and rewrites every line, so refuse it if a
@@ -180,7 +182,7 @@ class VendorCreditPoster
                 'memo' => 'Vendor credit '.$credit->vendor_credit_no.' — '.$credit->contact->display_name,
             ])->save();
 
-            $entry->lines()->delete();
+            $this->journalPoster->clearLines($entry);
 
             $this->writeExpenseAndApLines($credit, $entry, 0);
 
@@ -199,8 +201,6 @@ class VendorCreditPoster
             foreach (array_unique(array_merge($oldAccountIds, $newAccountIds)) as $id) {
                 Account::withoutGlobalScopes()->find($id)?->recomputeBalance();
             }
-
-            $credit->contact->recomputeApBalance();
 
             $entry = $entry->fresh();
 
@@ -230,11 +230,11 @@ class VendorCreditPoster
             $credit->loadMissing('journalEntry', 'contact');
 
             if (! $credit->journal_entry_id) {
-                throw new RuntimeException('Vendor credit is not posted.');
+                throw new RuntimeException(__('Vendor credit is not posted.'));
             }
 
             if ($credit->status === VendorCreditStatus::Void) {
-                throw new RuntimeException('Vendor credit is already voided.');
+                throw new RuntimeException(__('Vendor credit is already voided.'));
             }
 
             $this->journalPoster->void($credit->journalEntry, $voidDate, "Void of vendor credit {$credit->vendor_credit_no}");
@@ -244,15 +244,6 @@ class VendorCreditPoster
                 'voided_at' => now(),
                 'voided_by_user_id' => Auth::id(),
             ])->save();
-
-            // Voiding restores the vendor's GL AP. If this credit had been applied to a
-            // bill via "Close settled balance", release that reconciliation so the bill
-            // re-opens instead of showing a stale, lower balance.
-            if ($credit->contact_id !== null) {
-                $this->billReconciler->releaseExcessReconciliation($credit->company, (int) $credit->contact_id);
-            }
-
-            $credit->contact->recomputeApBalance();
 
             $this->auditRecorder->record(
                 (int) $credit->company_id,
@@ -292,7 +283,7 @@ class VendorCreditPoster
             $legs[] = ['account_id' => $expense['account_id'], 'class_id' => $expense['class_id'], 'location_id' => $expense['location_id'], 'foreign' => $expense['cents'], 'home' => Currency::toHomeCents($expense['cents'], $rate), 'memo' => $this->descriptionMemo($expense['descriptions'])];
         }
 
-        foreach ($this->taxByAgencyPayableAccount($credit) as $payableAccountId => $foreignCents) {
+        foreach ($this->recoverableTaxByPayableAccount($credit) as $payableAccountId => $foreignCents) {
             if ($foreignCents === 0) {
                 continue;
             }
@@ -374,10 +365,9 @@ class VendorCreditPoster
                 'cents' => 0,
                 'descriptions' => [],
             ];
-            // Tax that can't be claimed back, on a code with no agency, was part
-            // of this line's cost on the bill, so it comes off the same account.
-            $grouped[$key]['cents'] += (int) $line->line_subtotal_cents
-                + $this->nonRecoverableTax($this->taxesOn($line, withAgency: false));
+            // Tax that can't be claimed back was part of this line's cost on the
+            // bill, so it comes off the same account.
+            $grouped[$key]['cents'] += (int) $line->line_subtotal_cents + $this->nonRecoverableTax($this->taxesOn($line));
             $grouped[$key]['descriptions'][] = $line->description;
         }
 
@@ -387,32 +377,27 @@ class VendorCreditPoster
     /**
      * @return array<int, int>
      */
-    protected function taxByAgencyPayableAccount(VendorCredit $credit): array
+    protected function recoverableTaxByPayableAccount(VendorCredit $credit): array
     {
         $grouped = [];
 
         foreach ($credit->lines as $line) {
-            $this->addTaxesByPayable($grouped, $this->taxesOn($line, withAgency: true));
-
-            // Adds nothing: recoverable tax with no agency to claim it from is
-            // refused, and the rest is in expenseByAccount().
-            $this->addTaxesByPayable($grouped, $this->taxesOn($line, withAgency: false), recoverableOnly: true);
+            $this->addTaxesByPayable($grouped, $this->taxesOn($line), recoverableOnly: true);
         }
 
         return $grouped;
     }
 
     /**
-     * A line's taxes as [code, cents] pairs: those on a code with a tax agency,
-     * or the others.
+     * A line's two taxes as [code, cents] pairs.
      *
      * @return list<array{0: ?TaxCode, 1: int}>
      */
-    private function taxesOn(VendorCreditLine $line, bool $withAgency): array
+    private function taxesOn(VendorCreditLine $line): array
     {
-        return array_values(array_filter([
+        return [
             [$line->taxCode, (int) $line->line_tax_cents],
             [$line->secondaryTaxCode, (int) $line->secondary_tax_cents],
-        ], fn (array $tax): bool => ($tax[0]?->agency_id !== null) === $withAgency));
+        ];
     }
 }

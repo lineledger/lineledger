@@ -9,8 +9,8 @@ use App\Models\WorkersCompSetting;
 /**
  * Computes the employer workers'-comp (WSIB/WCB) levy for one pay-run line, from
  * the company's per-province {@see WorkersCompSetting}. The levy is the assessable
- * earnings (gross, capped at the province's annual maximum per worker) × the rate
- * per $100. Quebec returns 0 — it is covered by CNESST — so the two never
+ * earnings (WCB-eligible pay, capped at the province's annual maximum per worker)
+ * × the rate per $100. Quebec returns 0 — it is covered by CNESST — so the two never
  * double-count; exempt employees and provinces with no rate also return 0.
  */
 class WorkersCompCalculator
@@ -18,13 +18,13 @@ class WorkersCompCalculator
     /** @var array<string, ?WorkersCompSetting> */
     private array $cache = [];
 
-    public function compute(Company $company, EmployeePayrollProfile $profile, string $province, int $grossCents, int $ytdGrossCents): int
+    public function compute(Company $company, EmployeePayrollProfile $profile, string $province, int $assessableCents, int $ytdAssessableCents): int
     {
         $province = mb_strtoupper(trim($province));
 
         // Quebec is assessed via CNESST, not WC; exempt workers and non-positive
         // pay never accrue.
-        if ($province === 'QC' || $profile->workers_comp_exempt || $grossCents <= 0) {
+        if ($province === 'QC' || $profile->workers_comp_exempt || $assessableCents <= 0) {
             return 0;
         }
 
@@ -38,11 +38,11 @@ class WorkersCompCalculator
         }
 
         // Cap the assessable earnings at the province's per-worker annual maximum.
-        $assessable = $grossCents;
+        $assessable = $assessableCents;
         $max = $setting?->annual_max_assessable_cents;
 
         if ($max !== null) {
-            $assessable = min($assessable, max(0, $max - $ytdGrossCents));
+            $assessable = min($assessable, max(0, $max - $ytdAssessableCents));
         }
 
         return (int) round($assessable * $rateBp / 10000);

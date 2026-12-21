@@ -215,6 +215,9 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         <flux:text>
             {{ __('The Payroll access switch grants payroll to this one organization even while the platform-wide Payroll section is turned off under Feature toggles, and it counts as the organization’s own payroll opt-in too, so their owner does not have to turn anything on. When it is on, the card shows Enabled and records when it was granted and by whom; switch it off to remove the override. Because it stands in for the owner’s opt-in, it still matters while the Payroll section is on for everyone: it turns payroll on for this organization even if its owner never switched it on. Payroll is Canadian-only, so the override does nothing for an organization set up for another country.') }}
         </flux:text>
+        <flux:text>
+            {{ __('An organization backup never carries the switch: a restored copy starts with it off, so turn it on again for the copy if it needs payroll this way.') }}
+        </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Delete, restore, and permanently delete an organization') }}</flux:heading>
         <flux:text>

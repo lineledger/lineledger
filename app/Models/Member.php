@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Concerns\BelongsToCompany;
 use App\Enums\MembershipStatus;
+use Carbon\CarbonImmutable;
 use Database\Factories\MemberFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -89,7 +90,9 @@ class Member extends Model
             return MembershipStatus::Active;
         }
 
-        $today = $this->company->currentDateTime()->startOfDay();
+        // The calendar day as a date column holds it, midnight UTC, so a
+        // membership is good all through its last day wherever this is.
+        $today = CarbonImmutable::parse($this->company->currentDateTime()->toDateString());
 
         if ($this->expires_on->gte($today)) {
             return MembershipStatus::Active;

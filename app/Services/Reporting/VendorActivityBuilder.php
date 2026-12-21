@@ -13,6 +13,7 @@ use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
 use App\Models\VendorCredit;
+use App\Support\Reporting\DateBounds;
 use App\Support\Reporting\SourceLinkResolver;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -77,7 +78,7 @@ class VendorActivityBuilder
             })
             ->where('je.company_id', $company->id)
             ->where('jl.is_posted', true)
-            ->whereBetween('jl.entry_date', [$start->toDateString(), $end->toDateString()])
+            ->whereBetween('jl.entry_date', DateBounds::between($start, $end))
             ->whereNull('voided.id')
             ->when(
                 $vendorId !== null,

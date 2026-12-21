@@ -129,6 +129,10 @@ class CompanyProfilePresenter
         $profile = FilingProfile::for($company);
         $forms = $profile->forms();
 
+        if ($profile->awaitsCharityNumber()) {
+            return ['  CRA filing: T3010 registered charity information return, but no charity registration number is on file. Add it in the organization settings to use the T3010 report and issue official donation receipts.'];
+        }
+
         if ($forms === []) {
             $lines = ['  CRA filing: none (non-Canadian, or an organization type with no CRA return).'];
 

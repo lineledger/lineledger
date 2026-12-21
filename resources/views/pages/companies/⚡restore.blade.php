@@ -198,7 +198,8 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
     }
 
     /**
-     * Bail to the new company's dashboard once the restore completes.
+     * Bail to the new company's dashboard once the restore completes, unless
+     * there is something about it to read first.
      */
     public function maybeRedirect(): mixed
     {
@@ -206,7 +207,8 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
 
         if ($restore !== null
             && $restore->status === CompanyRestoreStatus::Completed
-            && $restore->company_id !== null) {
+            && $restore->company !== null
+            && ! $restore->hasNotes()) {
             return $this->redirectRoute(
                 'dashboard',
                 ['company' => $restore->company->slug],
@@ -385,7 +387,7 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
                             <tbody>
                                 @foreach ($byGroup as $group => $count)
                                     <tr class="border-t first:border-t-0 border-border">
-                                        <td class="px-3 py-2 text-muted-foreground">{{ ucfirst((string) $group) }}</td>
+                                        <td class="px-3 py-2 text-muted-foreground">{{ \App\Support\Translation\RecordCopy::backupGroup((string) $group) }}</td>
                                         <td class="px-3 py-2 text-right font-medium">{{ number_format((int) $count) }}</td>
                                     </tr>
                                 @endforeach
@@ -486,16 +488,61 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
                 <flux:callout variant="success" icon="check-circle" class="mt-4">
                     <flux:callout.heading>{{ __('All done') }}</flux:callout.heading>
                     <flux:callout.text>
-                        {{ __('Redirecting you to the new company dashboard…') }}
+                        @if ($restore->hasNotes())
+                            {{ __('Your new organization is ready. Before you start:') }}
+                        @else
+                            {{ __('Redirecting you to the new company dashboard…') }}
+                        @endif
                     </flux:callout.text>
                 </flux:callout>
+
+                @if ($restore->pausedScheduledWork() !== [])
+                    <flux:callout variant="warning" icon="pause-circle" class="mt-4" data-test="restore-schedules-paused">
+                        <flux:callout.heading>{{ __('Some scheduled work is paused') }}</flux:callout.heading>
+                        <flux:callout.text>
+                            @if ($restore->step_results['_schedules']['already_here'] ?? false)
+                                {{ __('This organization was already on this installation, so these are paused in the copy. Otherwise both would run them, and your customers could get the same email twice. When the copy should take over, turn each one on from its own page:') }}
+                            @else
+                                {{ __('These were paused when the backup was made, and still are. Turn each one on from its own page:') }}
+                            @endif
+                            @include('pages.companies.partials.scheduled-work', ['works' => $restore->pausedScheduledWork()])
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
+                @if ($restore->liveScheduledWork() !== [])
+                    <flux:callout variant="warning" icon="exclamation-triangle" class="mt-4" data-test="restore-schedules-live">
+                        <flux:callout.heading>{{ __('Scheduled work is live') }}</flux:callout.heading>
+                        <flux:callout.text>
+                            {{ __('These run on their own in the new organization from now on. If the original is still in use anywhere, turn them off in one of the two, or your customers could get the same email twice:') }}
+                            @include('pages.companies.partials.scheduled-work', ['works' => $restore->liveScheduledWork()])
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
+                @if ($restore->failedCorrections() !== [])
+                    <flux:callout variant="warning" icon="exclamation-triangle" class="mt-4" data-test="restore-corrections-failed">
+                        <flux:callout.heading>{{ __('Some older data still needs an update') }}</flux:callout.heading>
+                        <flux:callout.text>
+                            {{ __('Everything in the backup was restored, but it comes from an older version, and not every correction newer versions make to older data worked. The next upgrade tries again. Ask whoever runs this installation to run it now, before you work in this organization.') }}
+                        </flux:callout.text>
+                    </flux:callout>
+                @endif
+
+                @if ($restore->hasNotes() && $restore->company !== null)
+                    <div class="mt-4">
+                        <flux:button variant="primary" :href="route('dashboard', ['company' => $restore->company->slug])" wire:navigate data-test="restore-open">
+                            {{ __('Open the organization') }}
+                        </flux:button>
+                    </div>
+                @endif
             @endif
 
             @if ($restore?->isFailed())
                 <flux:callout variant="danger" icon="exclamation-triangle" class="mt-4" data-test="restore-failed">
                     <flux:callout.heading>{{ __('Something went wrong') }}</flux:callout.heading>
                     <flux:callout.text>
-                        {{ $restore->error_message ?? __('The restore could not be completed.') }}
+                        {{ \App\Support\Locales::name($restore->error_message) ?: __('The restore could not be completed.') }}
                     </flux:callout.text>
                 </flux:callout>
 

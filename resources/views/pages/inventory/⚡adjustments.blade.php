@@ -4,8 +4,10 @@ use App\Actions\Inventory\SaveStockAdjustment;
 use App\Enums\Activity;
 use App\Enums\PermissionAction;
 use App\Enums\StockAdjustmentReason;
+use App\Exceptions\Posting\PeriodLockedException;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Concerns\DeletesTransaction;
+use App\Livewire\DocumentSave;
 use App\Models\Classification;
 use App\Models\Company;
 use App\Models\Item;
@@ -108,14 +110,27 @@ new #[Title('Stock adjustments')] class extends Component
             ];
         }, $validated['f_lines']);
 
-        $adj = app(SaveStockAdjustment::class)->handle([
-            'adjustment_date' => $validated['f_date'],
-            'reason' => $validated['f_reason'],
-            'notes' => $validated['f_notes'] ?: null,
-            'lines' => $lines,
-        ]);
+        try {
+            // Saved and posted together, or not at all: this page has no drafts.
+            DocumentSave::whole($this, fn () => app(StockAdjustmentPoster::class)->post(
+                app(SaveStockAdjustment::class)->handle([
+                    'adjustment_date' => $validated['f_date'],
+                    'reason' => $validated['f_reason'],
+                    'notes' => $validated['f_notes'] ?: null,
+                    'lines' => $lines,
+                ]),
+            ));
+        } catch (PeriodLockedException $e) {
+            if (! $this->offerPeriodLockOverride($e, 'save')) {
+                $this->addError('f_lines', $e->getMessage());
+            }
 
-        app(StockAdjustmentPoster::class)->post($adj);
+            return;
+        } catch (RuntimeException $e) {
+            $this->addError('f_lines', $e->getMessage());
+
+            return;
+        }
 
         Flux::modal('adjustment-form')->close();
         Flux::toast(variant: 'success', text: __('Stock adjustment posted.'));
@@ -126,7 +141,15 @@ new #[Title('Stock adjustments')] class extends Component
     {
         $adj = StockAdjustment::findOrFail($id);
         abort_unless($adj->company_id === $this->company->id, 403);
-        app(StockAdjustmentPoster::class)->void($adj);
+
+        try {
+            app(StockAdjustmentPoster::class)->void($adj);
+        } catch (\RuntimeException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
+
         Flux::toast(variant: 'success', text: __('Adjustment voided.'));
     }
 
@@ -264,7 +287,7 @@ new #[Title('Stock adjustments')] class extends Component
                     <tr>
                         <td class="px-4 py-2 font-mono">{{ $adj->adjustment_no }}</td>
                         <td class="px-4 py-2">{{ $adj->adjustment_date->format('Y-m-d') }}</td>
-                        <td class="px-4 py-2">{{ $adj->reason->label() }}</td>
+                        <td class="px-4 py-2">{{ __($adj->reason->label()) }}</td>
                         <td class="px-4 py-2 text-right">{{ $adj->lines()->count() }}</td>
                         <td class="px-4 py-2">
                             @if ($adj->voided_at)
@@ -305,7 +328,7 @@ new #[Title('Stock adjustments')] class extends Component
             <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <flux:select wire:model="f_reason" :label="__('Reason')" required>
                     @foreach (StockAdjustmentReason::cases() as $r)
-                        <flux:select.option :value="$r->value">{{ $r->label() }}</flux:select.option>
+                        <flux:select.option :value="$r->value">{{ __($r->label()) }}</flux:select.option>
                     @endforeach
                 </flux:select>
                 <flux:input type="date" wire:model="f_date" :label="__('Date')" required />
@@ -364,6 +387,7 @@ new #[Title('Stock adjustments')] class extends Component
                 <flux:button variant="ghost" size="sm" icon="plus" wire:click="addLine" type="button" class="mt-2">
                     {{ __('Add line') }}
                 </flux:button>
+                @error('f_lines') <flux:text class="mt-2 text-sm text-red-600">{{ $message }}</flux:text> @enderror
             </div>
 
             <div class="flex justify-end gap-2">

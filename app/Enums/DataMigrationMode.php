@@ -13,8 +13,8 @@ enum DataMigrationMode: string
     public function label(): string
     {
         return match ($this) {
-            self::OpeningBalance => 'Opening balances',
-            self::FullHistory => 'Full transaction history',
+            self::OpeningBalance => __('Opening balances'),
+            self::FullHistory => __('Full transaction history'),
         };
     }
 

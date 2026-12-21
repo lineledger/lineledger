@@ -4,6 +4,7 @@ use App\Actions\Purchasing\SavePurchaseOrder;
 use App\Enums\AccountType;
 use App\Livewire\Concerns\FillsVendorLineDefaults;
 use App\Livewire\Concerns\GuardsEditLockedForm;
+use App\Livewire\LineAmountCheck;
 use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Classification;
@@ -14,9 +15,11 @@ use App\Models\Location;
 use App\Models\PaymentTerm;
 use App\Models\PurchaseOrder;
 use App\Models\TaxCode;
+use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\TaxCalculator;
+use App\Support\Accounting\KeptLineAmounts;
 use App\Support\Money;
 use App\Support\Quantity;
 use App\Support\Tax\LineTaxBreakdown;
@@ -82,7 +85,7 @@ new #[Title('Purchase Order')] class extends NumberedDocumentForm
         $this->company = $company;
 
         if ($purchaseOrder && $purchaseOrder->exists) {
-            abort_unless($purchaseOrder->effectiveStatus()->isEditable(), 403, 'This purchase order can no longer be edited.');
+            abort_unless($purchaseOrder->effectiveStatus()->isEditable(), 403, __('This purchase order can no longer be edited.'));
 
             $this->purchaseOrder = $purchaseOrder->load('lines');
             $this->contact_id = $purchaseOrder->contact_id;
@@ -265,6 +268,10 @@ new #[Title('Purchase Order')] class extends NumberedDocumentForm
             $unitCents = 0;
         }
 
+        if (! LineAmountCheck::fits($this, $i, (string) $qty, $unitCents)) {
+            $qty = '0';
+        }
+
         $taxCode = $line['tax_code_id'] ? TaxCode::find($line['tax_code_id']) : null;
         $secondaryTaxCode = ($line['secondary_tax_code_id'] ?? null) ? TaxCode::find($line['secondary_tax_code_id']) : null;
 
@@ -274,7 +281,7 @@ new #[Title('Purchase Order')] class extends NumberedDocumentForm
 
         $discountPct = ($line['discount_pct'] ?? '') === '' ? null : $line['discount_pct'];
 
-        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode);
+        $totals = $calc->line($qty, $unitCents, $taxCode, 0, $discountPct, 0, null, $secondaryTaxCode, kept: KeptLineAmounts::of($this->purchaseOrder));
 
         $this->lines[$i]['subtotal'] = $totals['subtotal_cents'];
         $this->lines[$i]['tax'] = $totals['tax_cents'];
@@ -319,7 +326,7 @@ new #[Title('Purchase Order')] class extends NumberedDocumentForm
             'lines.*.item_id' => ['nullable', 'integer', Rule::exists('items', 'id')->where('company_id', $companyId)],
             'lines.*.account_id' => ['required', 'integer', Rule::exists('accounts', 'id')->where('company_id', $companyId)],
             'lines.*.description' => ['nullable', 'string'],
-            'lines.*.quantity' => ['required', 'numeric', 'min:0'],
+            'lines.*.quantity' => ['required', 'numeric', 'min:0', new LineAmountFits],
             'lines.*.unit_price' => ['required', 'string', new MoneyString],
             'lines.*.discount_pct' => ['nullable', 'numeric', 'between:0,100'],
             'lines.*.tax_code_id' => ['nullable', 'integer', Rule::exists('tax_codes', 'id')->where('company_id', $companyId)],
@@ -517,7 +524,7 @@ new #[Title('Purchase Order')] class extends NumberedDocumentForm
             <flux:select wire:model="terms_id" :label="__('Terms')">
                 <flux:select.option value="">{{ __('— None —') }}</flux:select.option>
                 @foreach ($this->termsOptions as $t)
-                    <flux:select.option :value="$t->id">{{ $t->name }}</flux:select.option>
+                    <flux:select.option :value="$t->id">{{ \App\Support\Locales::name($t->name) }}</flux:select.option>
                 @endforeach
             </flux:select>
 
@@ -594,6 +601,7 @@ new #[Title('Purchase Order')] class extends NumberedDocumentForm
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Unit price') }}</span>
                                 <x-amount-input model="lines.{{ $i }}.unit_price" class="lg:text-right" data-test="line-unit-price" />
+                                <x-line-amount-error :index="$i" />
                             </td>
                             <td class="block px-2 py-1 lg:table-cell lg:py-2">
                                 <span class="mb-1 block text-xs font-medium text-muted-foreground lg:hidden">{{ __('Disc %') }}</span>

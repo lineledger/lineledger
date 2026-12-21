@@ -31,7 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'qpip_employee_computed_cents', 'qpip_employee_override_cents',
     'qpip_employer_computed_cents', 'qpip_employer_override_cents',
     'quebec_tax_computed_cents', 'quebec_tax_override_cents',
-    'qhsf_employer_computed_cents', 'cnesst_employer_computed_cents', 'wc_employer_computed_cents',
+    'qhsf_employer_computed_cents', 'cnesst_employer_computed_cents', 'wc_employer_computed_cents', 'wc_assessable_cents',
     'vacation_accrued_cents', 'vacation_paid_cents',
     'total_deductions_cents', 'net_cents',
     'ytd_pensionable_cents', 'ytd_insurable_cents', 'ytd_cpp_employee_cents',
@@ -316,7 +316,7 @@ class PayRunLine extends Model
         foreach ([
             'hourly_rate_cents', 'annual_salary_cents', 'regular_earnings_cents', 'gross_cents',
             'cpp_pensionable_cents', 'ei_insurable_cents', 'roe_insurable_earnings_cents', 'qpip_insurable_cents',
-            'qhsf_employer_computed_cents', 'cnesst_employer_computed_cents', 'wc_employer_computed_cents',
+            'qhsf_employer_computed_cents', 'cnesst_employer_computed_cents', 'wc_employer_computed_cents', 'wc_assessable_cents',
             'vacation_accrued_cents', 'vacation_paid_cents',
             'total_deductions_cents', 'net_cents', 'ytd_pensionable_cents', 'ytd_insurable_cents',
             'ytd_cpp_employee_cents', 'ytd_cpp2_employee_cents', 'ytd_ei_employee_cents',

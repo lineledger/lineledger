@@ -2,8 +2,10 @@
 
 use App\Actions\Sales\SendInvoiceReminder;
 use App\Enums\PermissionAction;
+use App\Enums\ScheduledWork;
 use App\Exceptions\EditLocks\RecordEditLockedException;
 use App\Livewire\Attributes\Requires;
+use App\Livewire\Concerns\TurnsOnScheduledWork;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Invoice;
@@ -19,6 +21,8 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Payment Reminders')] class extends Component {
+    use TurnsOnScheduledWork;
+
     public Company $company;
 
     /** Reveal customers who have reminder emails switched off, to chase one by hand. */
@@ -30,13 +34,18 @@ new #[Title('Payment Reminders')] class extends Component {
         ReminderTier::ensureDefaultsFor($company);
     }
 
+    protected function scheduledWork(): ScheduledWork
+    {
+        return ScheduledWork::PaymentReminders;
+    }
+
     /**
      * Invoices currently due for a reminder, each with the tier that would fire
      * and a little display context (days overdue, balance). By default this is
      * exactly what the morning run will send; flipping $showOptedOut also lists
      * customers it will skip.
      *
-     * @return Collection<int, array{invoice: Invoice, tier: \App\Models\ReminderTier, days: int}>
+     * @return Collection<int, array{invoice: Invoice, tier: \App\Models\ReminderTier, amount_cents: int, days: int}>
      */
     #[Computed]
     public function dueItems(): Collection
@@ -47,7 +56,7 @@ new #[Title('Payment Reminders')] class extends Component {
             ->map(function (array $row) use ($today): array {
                 $due = CarbonImmutable::parse($row['invoice']->due_date->toDateString());
 
-                return [...$row, 'days' => (int) $due->startOfDay()->diffInDays($today, false)];
+                return [...$row, 'days' => (int) $due->diffInDays($today->toDateString(), false)];
             });
     }
 
@@ -116,6 +125,12 @@ new #[Title('Payment Reminders')] class extends Component {
         <flux:switch wire:model.live="showOptedOut" :label="__('Show reminders-off customers')" data-test="reminders-show-opted-out" />
     </div>
 
+    <x-paused-scheduled-work :company="$company" :work="ScheduledWork::PaymentReminders">
+        @callable($this, 'turnOnScheduledWork')
+        <flux:button size="sm" variant="primary" wire:click="turnOnScheduledWork" data-test="turn-on-scheduled-work">{{ __('Turn on') }}</flux:button>
+        @endcallable
+    </x-paused-scheduled-work>
+
     <div class="overflow-x-auto rounded-lg border border-border">
         <table class="w-full text-sm">
             <thead class="bg-muted">
@@ -153,8 +168,8 @@ new #[Title('Payment Reminders')] class extends Component {
                                 @endif
                             </span>
                         </td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($invoice->balanceCents() / 100, 2) }}</td>
-                        <td class="px-4 py-2 text-muted-foreground">{{ $item['tier']->renderSubject($invoice) }}</td>
+                        <td class="px-4 py-2 text-right font-mono">{{ number_format($item['amount_cents'] / 100, 2) }}@unless ($company->isHomeCurrency($invoice->currency_code)) {{ $invoice->currency_code }}@endunless</td>
+                        <td class="px-4 py-2 text-muted-foreground">{{ $item['tier']->renderSubject($invoice, $item['amount_cents']) }}</td>
                         <td class="px-4 py-2">
                             <div class="flex justify-end gap-2">
                                 @callable($this, 'sendNow')

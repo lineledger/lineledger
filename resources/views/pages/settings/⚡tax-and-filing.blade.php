@@ -63,6 +63,8 @@ new #[Title('Tax & filing')] class extends Component {
                 </flux:text>
             </div>
 
+            <x-charity-notice :company="$company" />
+
             {{-- Applicable forms --}}
             <div>
                 <flux:heading size="sm" class="mb-3">{{ __('Forms you file') }}</flux:heading>
@@ -100,9 +102,13 @@ new #[Title('Tax & filing')] class extends Component {
                         </div>
                     </div>
                 @empty
-                    <flux:callout icon="information-circle">
-                        <flux:callout.text>{{ __('No CRA income-tax return is generated for this organization type. You may still owe sales tax — see the Sales Tax report.') }}</flux:callout.text>
-                    </flux:callout>
+                    @if ($profile->awaitsCharityNumber())
+                        <flux:text class="text-sm text-muted-foreground">{{ __('The T3010 appears here once the charity registration number is on file.') }}</flux:text>
+                    @else
+                        <flux:callout icon="information-circle">
+                            <flux:callout.text>{{ __('No CRA income-tax return is generated for this organization type. You may still owe sales tax — see the Sales Tax report.') }}</flux:callout.text>
+                        </flux:callout>
+                    @endif
                 @endforelse
             </div>
 

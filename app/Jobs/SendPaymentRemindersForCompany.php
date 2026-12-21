@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Actions\Sales\SendInvoiceReminder;
 use App\Contracts\CompanyAccess;
+use App\Enums\ScheduledWork;
 use App\Enums\SensitiveFeature;
 use App\Models\Company;
 use App\Models\ReminderTier;
@@ -57,6 +58,12 @@ class SendPaymentRemindersForCompany implements ShouldQueue
      */
     public function sendDue(Company $company, DueReminderResolver $resolver, SendInvoiceReminder $sender): int
     {
+        if ($company->pausesScheduledWork(ScheduledWork::PaymentReminders)) {
+            Log::info('Skipping payment reminders: paused in this restored copy.', ['company_id' => $company->id]);
+
+            return 0;
+        }
+
         // Customer email kept behind two-factor authentication the owner
         // hasn't turned on: nothing is sent or claimed, so once it is on, the
         // next run sends what is due then.

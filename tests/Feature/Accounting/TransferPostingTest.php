@@ -6,6 +6,7 @@ use App\Actions\Banking\SaveTransfer;
 use App\Enums\AccountSubtype;
 use App\Enums\TransferStatus;
 use App\Exceptions\Posting\PeriodLockedException;
+use App\Exceptions\Posting\PostingValidationException;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Transfer;
@@ -168,4 +169,29 @@ it('blocks posting a transfer in a company-locked period', function () {
 
     expect(fn () => app(TransferPoster::class)->post($transfer))
         ->toThrow(PeriodLockedException::class);
+});
+
+it('refuses to post a saved draft whose amounts differ between two accounts in the same currency', function () {
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+
+    // Saved before the two amounts were checked.
+    $transfer = Transfer::create([
+        'from_account_id' => $this->bank->id,
+        'to_account_id' => $this->savings->id,
+        'transfer_no' => 'XFR-000005',
+        'transfer_date' => '2026-01-15',
+        'from_amount_cents' => 100_000,
+        'to_amount_cents' => 150_000,
+    ]);
+
+    expect(fn () => app(TransferPoster::class)->post($transfer))->toThrow(PostingValidationException::class)
+        ->and($transfer->fresh()->journal_entry_id)->toBeNull();
+
+    // Opened and saved with one amount, it posts.
+    $saved = app(SaveTransfer::class)->handle([
+        'from_account_id' => $this->bank->id, 'to_account_id' => $this->savings->id, 'transfer_date' => '2026-01-15',
+        'from_amount_cents' => 100_000, 'to_amount_cents' => 100_000,
+    ], $transfer->fresh());
+
+    expect(app(TransferPoster::class)->post($saved)->lines)->toHaveCount(2);
 });

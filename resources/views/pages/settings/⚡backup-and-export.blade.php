@@ -210,7 +210,7 @@ new #[Title('Backup & Export')] class extends Component {
                             <div class="space-y-1">
                                 <div class="flex items-center gap-2.5">
                                     <p class="font-medium tracking-tight">
-                                        {{ $backup->created_at?->format('M j, Y g:i A') }}
+                                        {{ $backup->created_at?->isoFormat('lll') }}
                                     </p>
                                     <flux:badge size="sm" :color="$this->statusColor($backup->status)">
                                         {{ $this->statusLabel($backup->status) }}
@@ -227,7 +227,7 @@ new #[Title('Backup & Export')] class extends Component {
                                 </p>
                                 @if ($backup->status === CompanyBackupStatus::Failed && $backup->error_message)
                                     <p class="text-red-500 dark:text-red-400 text-xs">
-                                        {{ $backup->error_message }}
+                                        {{ \App\Support\Locales::name($backup->error_message) }}
                                     </p>
                                 @endif
                             </div>

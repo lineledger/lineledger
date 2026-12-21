@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Database\RestartableSchema;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -22,7 +23,7 @@ return new class extends Migration
         // Both tables are excluded from company backups (BackupTableRegistry):
         // a restored copy of an organization must not start calling the
         // original's endpoints.
-        Schema::create('webhook_endpoints', function (Blueprint $table) {
+        RestartableSchema::create('webhook_endpoints', function (Blueprint $table) {
             $table->id();
             $table->foreignId('company_id')->constrained()->cascadeOnDelete();
             $table->foreignId('created_by_user_id')->nullable()->constrained('users')->nullOnDelete();
@@ -67,7 +68,7 @@ return new class extends Migration
         // queued at a time. `resource` is the API resource the event is about
         // (null for a ping), so the log can be shown to each reader by what they
         // may read.
-        Schema::create('webhook_deliveries', function (Blueprint $table) {
+        RestartableSchema::create('webhook_deliveries', function (Blueprint $table) {
             $table->id();
             $table->foreignId('company_id')->constrained()->cascadeOnDelete();
             $table->foreignId('webhook_endpoint_id')->constrained()->cascadeOnDelete();

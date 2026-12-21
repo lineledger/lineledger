@@ -10,8 +10,8 @@ enum BankReconciliationStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::InProgress => 'In progress',
-            self::Completed => 'Completed',
+            self::InProgress => __('In progress'),
+            self::Completed => __('Completed'),
         };
     }
 }

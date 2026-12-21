@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Fund;
 use App\Models\Grant;
+use App\Rules\MoneyString;
 use App\Support\Money;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
@@ -67,7 +68,7 @@ new #[Title('Grant')] class extends Component {
             $this->grant = $grant;
             $this->funder_contact_id = $grant->funder_contact_id;
             $this->name = $grant->name;
-            $this->award = $grant->award_amount_cents ? (string) Money::fromCents($grant->award_amount_cents) : '';
+            $this->award = $grant->award_amount_cents ? Money::fromCents($grant->award_amount_cents)->toDecimalString() : '';
             $this->is_restricted = $grant->is_restricted;
             $this->fund_id = $grant->fund_id;
             $this->period_start = $grant->period_start?->toDateString() ?? '';
@@ -116,7 +117,7 @@ new #[Title('Grant')] class extends Component {
         $validated = $this->validate([
             'funder_contact_id' => ['nullable', 'integer', Rule::exists('contacts', 'id')->where('company_id', $this->company->id)],
             'name' => ['required', 'string', 'max:255'],
-            'award' => ['required', 'string'],
+            'award' => ['required', 'string', new MoneyString],
             'is_restricted' => ['boolean'],
             'fund_id' => ['nullable', 'integer', Rule::exists('funds', 'id')->where('company_id', $this->company->id)],
             'period_start' => ['nullable', 'date'],
@@ -129,7 +130,7 @@ new #[Title('Grant')] class extends Component {
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $awardCents = Money::tryFromString($this->award)?->cents ?? 0;
+        $awardCents = Money::fromString($this->award)->cents;
 
         if ($awardCents <= 0) {
             $this->addError('award', __('Enter an award amount greater than zero.'));

@@ -11,7 +11,12 @@ enum SalesOrderStatus: string
 
     public function label(): string
     {
-        return ucfirst($this->value);
+        return match ($this) {
+            self::Open => __('Open'),
+            self::Partial => __('Partial'),
+            self::Closed => __('Closed'),
+            self::Cancelled => __('Cancelled'),
+        };
     }
 
     /**

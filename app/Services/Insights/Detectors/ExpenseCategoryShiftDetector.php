@@ -11,6 +11,7 @@ use App\Models\JournalLine;
 use App\Services\Insights\Contracts\InsightDetector;
 use App\Services\Insights\Detectors\Concerns\FormatsInsightFacts;
 use App\Services\Insights\InsightCandidate;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 
 /**
@@ -66,7 +67,7 @@ final class ExpenseCategoryShiftDetector implements InsightDetector
             ->where('accounts.company_id', $company->id)
             ->where('accounts.type', AccountType::Expense->value)
             ->where('journal_lines.is_posted', true)
-            ->whereBetween('journal_lines.entry_date', [$priorStart->toDateString(), $lastEnd->toDateString()])
+            ->whereBetween('journal_lines.entry_date', DateBounds::between($priorStart, $lastEnd))
             ->groupBy('journal_lines.account_id', 'accounts.name', 'accounts.normal_balance')
             ->selectRaw(
                 'journal_lines.account_id AS account_id, accounts.name AS account_name, accounts.normal_balance AS normal_balance, '
@@ -124,8 +125,8 @@ final class ExpenseCategoryShiftDetector implements InsightDetector
         // Supplies"), not personal data. Contact names and transaction
         // descriptions/memos remain banned from facts.
         $label = $winner['label'];
-        $monthLabel = $lastStart->format('F');
-        $priorMonthLabel = $priorStart->format('F');
+        $monthLabel = $lastStart->isoFormat('MMMM');
+        $priorMonthLabel = $priorStart->isoFormat('MMMM');
         $amountDisplay = $this->formatWhole($winner['last']);
         $priorDisplay = $this->formatWhole($winner['prior']);
 

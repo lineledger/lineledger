@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Services\Webhooks\WebhookDeliveries;
 use App\Support\Http\OutboundUrlGuard;
+use App\Support\Locales;
 use App\Support\Security\SensitiveFeatureGate;
 use App\Support\Webhooks\CheckedWebhookAddress;
 use App\Support\Webhooks\WebhookEndpointLog;
@@ -197,7 +198,7 @@ final class SaveWebhookEndpoint
             $endpoint->save();
 
             if ($before === WebhookEndpointStatus::Active && ! $endpoint->isActive()) {
-                $this->deliveries->cancelPending($endpoint, __('The endpoint was paused before this could be sent.'));
+                $this->deliveries->cancelPending($endpoint, Locales::storedReason(fn (): string => __('The endpoint was paused before this could be sent.')));
             }
 
             if ($takesOver) {
@@ -270,7 +271,7 @@ final class SaveWebhookEndpoint
         $endpoint->forceFill($owner)->syncOriginalAttributes(array_keys($owner));
 
         if ($changesHands) {
-            $this->deliveries->cancelPending($endpoint, __('The endpoint passed to someone else before this could be sent.'));
+            $this->deliveries->cancelPending($endpoint, Locales::storedReason(fn (): string => __('The endpoint passed to someone else before this could be sent.')));
         }
     }
 

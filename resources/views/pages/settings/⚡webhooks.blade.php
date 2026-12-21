@@ -17,6 +17,7 @@ use App\Models\Company;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Support\Access\ApiReadableResources;
+use App\Support\Locales;
 use App\Support\Webhooks\WebhookEvents;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Builder;
@@ -338,7 +339,7 @@ new #[Title('Webhooks')] class extends Component {
 
         match (true) {
             $delivery->status === WebhookDeliveryStatus::Succeeded => Flux::toast(variant: 'success', text: __('Delivered: the address answered :status.', ['status' => $delivery->response_status])),
-            $delivery->attempts > 0 => Flux::toast(variant: 'danger', text: __('Not delivered. :error', ['error' => (string) $delivery->error])),
+            $delivery->attempts > 0 => Flux::toast(variant: 'danger', text: __('Not delivered. :error', ['error' => Locales::name($delivery->error)])),
             default => Flux::toast(variant: 'success', text: $queued),
         };
     }
@@ -465,10 +466,10 @@ new #[Title('Webhooks')] class extends Component {
                                     @endif
                                 </p>
                                 @if ($endpoint->status === WebhookEndpointStatus::Paused && $endpoint->paused_reason)
-                                    <p class="text-xs text-amber-700 dark:text-amber-400" data-test="webhook-paused-reason">{{ __('Paused by LineLedger: :reason Turn it back on if it should keep running; it is then yours to answer for.', ['reason' => $endpoint->paused_reason]) }}</p>
+                                    <p class="text-xs text-amber-700 dark:text-amber-400" data-test="webhook-paused-reason">{{ __('Paused by LineLedger: :reason Turn it back on if it should keep running; it is then yours to answer for.', ['reason' => \App\Support\Locales::name($endpoint->paused_reason)]) }}</p>
                                 @endif
                                 @if ($endpoint->consecutive_failures > 0 && $endpoint->last_failure_reason)
-                                    <p class="text-xs text-red-600 dark:text-red-400" data-test="webhook-last-error">{{ $endpoint->last_failure_reason }}</p>
+                                    <p class="text-xs text-red-600 dark:text-red-400" data-test="webhook-last-error">{{ \App\Support\Locales::name($endpoint->last_failure_reason) }}</p>
                                 @endif
                                 @if ($endpoint->status === WebhookEndpointStatus::Disabled)
                                     <p class="text-xs text-muted-foreground">{{ __('Switched off after failing for too long. Turn it back on once the receiving system is working; changes made in the meantime are not sent later.') }}</p>
@@ -633,7 +634,7 @@ new #[Title('Webhooks')] class extends Component {
                                         {{ $delivery->status->label() }}@if ($delivery->response_status) · {{ $delivery->response_status }}@endif
                                     </flux:badge>
                                     @if ($delivery->error)
-                                        <div class="mt-1 text-xs text-muted-foreground whitespace-normal">{{ $delivery->error }}</div>
+                                        <div class="mt-1 text-xs text-muted-foreground whitespace-normal">{{ \App\Support\Locales::name($delivery->error) }}</div>
                                     @endif
                                     @if ($delivery->status === WebhookDeliveryStatus::Pending && $delivery->expectedAt()?->isFuture())
                                         <div class="mt-1 text-xs text-muted-foreground">{{ __('Next attempt :time', ['time' => $delivery->expectedAt()->diffForHumans()]) }}</div>

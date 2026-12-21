@@ -120,7 +120,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('On the employee’s payroll profile, select Add earning, Add deduction, Add benefit (an employer-paid contribution), or Add accrual.') }}</li>
             <li>{{ __('Give it a Name and Code, and pick a Type. Choose the Calculation — Fixed $ or % of gross — and enter the Amount per pay (Employer amount per pay for a benefit) or the Percent of gross. An accrual uses a Calculation basis instead.') }}</li>
-            <li>{{ __('Tick the Tax treatment boxes that apply. A deduction has two: Pre-tax — Federal and Pre-tax — Provincial. Earnings and benefits have Taxable — Federal, Taxable — Provincial, CPP/QPP, PPIP (QPIP), EI insurable — earnings, and WCB eligible; earnings also offer EI insurable — hours, Add to net pay only, Tax as bonus, Primary earnings, Subtract from salary, Stat holiday eligible, and Stat holiday payout. Accruals have no tax treatment. The Type fills in sensible defaults.') }}</li>
+            <li>{{ __('Tick the Tax treatment boxes that apply. A deduction has two, Pre-tax — Federal and Pre-tax — Provincial, and each takes it off that income tax only. Earnings and benefits have Taxable — Federal, Taxable — Provincial, CPP/QPP, PPIP (QPIP), EI insurable — earnings, and WCB eligible; earnings also offer Add to net pay only, Tax as bonus, and Subtract from salary. Accruals have no tax treatment. The Type fills in sensible defaults.') }} {{ __('Federal and provincial are separate. The federal box decides federal tax and T4 box 14; the provincial box decides provincial or Quebec tax and RL-1 box A. An employer-paid private health premium in Quebec, for example, is taxable provincially only. Untick WCB eligible to leave an item out of the workers’ comp assessment, or out of CNESST in Quebec.') }}</li>
             <li>{{ __('Optionally override the account — Expense account on an earning, Liability account on a deduction, and both on a benefit or accrual. A deduction or benefit can take an Annual maximum (optional), so it stops once the yearly total is reached, and an earning, deduction, or benefit can carry a T4 box (optional) such as 20 or 40.') }}</li>
             <li>{{ __('Leave Active on and select Save payroll setup. Turn Active off later to pause an item without losing it.') }}</li>
         </ol>
@@ -230,7 +230,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
             <li>{{ __('Open the Time entries page. It has no sidebar entry: add /time-entries after your organization’s address (for Demo Company Inc., /demo/time-entries).') }}</li>
             <li>{{ __('Select Log time, pick the Employee, the Date, the Hours, and the Pay type, and add a Description or a Class / project if you use them. Turn on Billable to a customer and pick the Customer, a Service item, and a Rate / hour to bill the hours on later.') }}</li>
             <li>{{ __('Entries an employee logs from the portal’s My time page arrive as Pending. Approve or reject each one from its row, or tick several and select Approve selected. Filter the list by status, employee, customer, or pay type.') }}</li>
-            <li>{{ __('Approved, unpaid entries wait for the next pay run covering their dates, where Pull hours from time entries brings them in. An entry shows Paid once a pay run has picked it up and Billed once it is on an invoice; neither can be edited or counted again. With a customer filter set, Create invoice turns that customer’s approved billable time into a draft invoice.') }}</li>
+            <li>{{ __('Approved, unpaid entries wait for the next pay run covering their dates, where Pull hours from time entries brings them in. An entry shows Paid once a pay run has picked it up and Billed once it is on an invoice; neither can be edited or counted again. With a customer filter set, Create invoice turns that customer’s approved billable time into a draft invoice. Void or delete that invoice and its hours can be billed again.') }}</li>
         </ol>
 
         <x-docs.figure
@@ -293,6 +293,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
         <flux:heading size="lg" class="mt-8">{{ __('Pay statements') }}</flux:heading>
         <flux:text>
             {{ __('Every province requires a written statement with each pay, and the app produces one per employee per run. Once a run is calculated, each line on the pay run page has a Stub button that opens the employee’s pay statement as a PDF in a new tab, on the Paper size set under Settings → Organizations; on a run that is not yet posted it is watermarked PREVIEW — not yet posted. The statement lists Earnings, Employer-paid benefits & accruals, and Deductions, each with a Current column and a YTD column, then Gross, Deductions, and Net pay, and names the employment-standards legislation it follows. Employees can download the same statement from the employee portal.') }}
+            {{ __('Year-to-date amounts run from January 1 to the statement’s own pay date, so a statement you print again later shows the same figures.') }}
         </flux:text>
 
         <flux:text>
@@ -371,7 +372,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
             {{ __('Quebec runs its own parallel system, and the app handles it automatically. Set an employee’s Province of employment to Quebec and their deductions switch from the federal set to the Quebec one — there is nothing extra to configure on the pay run itself. Demo Company Inc.’s Camille Tremblay is set up this way.') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('QPP replaces CPP — the Quebec Pension Plan, with its own QPP2 second tier.') }}</li>
+            <li>{{ __('QPP replaces CPP — the Quebec Pension Plan, with its own QPP2 second tier. It stops on January 1 after the year the employee turns 72, using the date of birth on their profile. If an employee aged 65 to 72 gives you form RR-50-V to stop contributing, turn on QPP exempt before the first pay of the next month.') }}</li>
             <li>{{ __('QPIP — the Quebec Parental Insurance Plan, deducted alongside EI. You can mark a specific employee QPIP exempt on their profile.') }}</li>
             <li>{{ __('Quebec provincial income tax — withheld to Revenu Québec using the employee’s Quebec source-deductions claim (TP-1015.3) instead of a regular provincial claim.') }}</li>
         </ul>
@@ -453,8 +454,8 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
                 </flux:table.row>
                 <flux:table.row>
                     <flux:table.cell variant="strong">{{ __('T4 slips') }}</flux:table.cell>
-                    <flux:table.cell>{{ __('Year-end employment-income slips for each employee. Finalize locks the year’s amounts as issued and publishes the slips to the employee portal; you can unlock later to amend.') }}</flux:table.cell>
-                    <flux:table.cell>{{ __('All slips (PDF), Slips CSV, T4 Summary PDF, CRA XML (e-file); T4 PDF per employee') }}</flux:table.cell>
+                    <flux:table.cell>{{ __('Year-end employment-income slips, one for each province an employee worked in. Finalize locks the year’s amounts as issued and publishes the slips to the employee portal; you can unlock later to amend.') }}</flux:table.cell>
+                    <flux:table.cell>{{ __('All slips (PDF), Slips CSV, T4 Summary PDF, CRA XML (e-file); a PDF of each T4') }}</flux:table.cell>
                 </flux:table.row>
                 <flux:table.row>
                     <flux:table.cell variant="strong">{{ __('T4A slips') }}</flux:table.cell>
@@ -478,6 +479,12 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
                 </flux:table.row>
             </flux:table.rows>
         </flux:table>
+
+        <x-docs.callout type="note" heading="{{ __('When an employee worked in two provinces') }}">
+            {{ __('The CRA wants a separate T4 for each province of employment. The app makes them from the province on each posted pay run: after a move from Ontario to Quebec, one T4 has the Ontario pay and CPP, the other the Quebec pay and QPP, and the RL-1 covers the Quebec pay only. The employee gets both T4s in one PDF in the employee portal. A year finalized before the app did this keeps its slips as issued: if you haven’t filed them, unlock the year and finalize it again; if you have, correct them with the CRA.') }}
+            {{ __('CPP withheld before a move to Quebec counts toward the year’s QPP maximum, and QPP withheld before a move away counts toward the CPP maximum, each converted at the ratio of the two rates.') }}
+            {{ __('Quebec’s EI rate is lower, so the year’s most EI after a move is worked out at each province’s rate on the insurable earnings paid there, up to the yearly limit.') }}
+        </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('Before you file T4 or T4A XML') }}">
             {{ __('The CRA files T4 and T4A slips under your payroll (RP) program account, so Settings → Payroll needs your Business Number and Payroll (RP) account, the payroll contact’s name, phone, and email, and the Employer-offered dental benefits code (T4 box 45 — override it on an employee’s payroll setup when theirs differs). Until those are set, or while a SIN on file fails the CRA check digit, the T4 and T4A pages list what to fix and won’t download the CRA XML. Upload the file through Internet File Transfer, signed in to My Business Account or with a web access code under that same payroll account; a representative using Represent a Client also enters their RepID in Settings → Payroll.') }}

@@ -45,7 +45,7 @@ final class JsonlTableReader
         try {
             while (($line = fgets($handle, self::MAX_LINE_BYTES)) !== false) {
                 if (strlen($line) >= self::MAX_LINE_BYTES - 1 && ! str_ends_with($line, "\n") && ! feof($handle)) {
-                    throw new BundleValidationException(sprintf('A row in %s is too long.', basename($path)));
+                    throw new BundleValidationException(__('A row in :file is too long.', ['file' => basename($path)]));
                 }
 
                 $trimmed = trim($line);

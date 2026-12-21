@@ -81,7 +81,7 @@ new #[Title('Deposit')] class extends Component {
                 @switch($deposit->status->value)
                     @case('draft') <flux:badge color="amber">{{ __('Draft') }}</flux:badge> @break
                     @case('posted') <flux:badge color="green">{{ __('Posted') }}</flux:badge> @break
-                    @case('void') <flux:badge color="zinc">{{ __('Void') }}</flux:badge> @break
+                    @case('void') <flux:badge color="zinc">{{ \App\Enums\DepositStatus::Void->label() }}</flux:badge> @break
                 @endswitch
 
                 @if ($deposit->journal_entry_id)
@@ -184,7 +184,7 @@ new #[Title('Deposit')] class extends Component {
                                     {{ optional($line->customerReceipt)->receipt_no }}
                                 </a>
                             @else
-                                {{ optional($line->account)->code }} — {{ optional($line->account)->name }}
+                                {{ optional($line->account)->code }} — {{ optional($line->account)->displayName() }}
                             @endif
                         </td>
                         <td class="px-4 py-2 text-muted-foreground">{{ $line->description }}</td>

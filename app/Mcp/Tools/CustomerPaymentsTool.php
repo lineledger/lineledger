@@ -8,13 +8,16 @@ use App\Enums\CreditMemoStatus;
 use App\Enums\ReceiptStatus;
 use App\Mcp\Concerns\AnswersBusinessQuestions;
 use App\Models\Cheque;
+use App\Models\Contact;
 use App\Models\CreditMemo;
 use App\Models\CustomerReceipt;
 use App\Models\ReceiptApplication;
+use App\Support\Reporting\DateBounds;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -92,7 +95,7 @@ class CustomerPaymentsTool extends Tool
             $out[] = '- '.$refund['text'];
         }
 
-        $creditHeld = 0;
+        $creditHeld = collect();
         $seesCredits = $this->requirePermission(Activity::CreditMemos) === null;
 
         if ($seesCredits) {
@@ -121,20 +124,19 @@ class CustomerPaymentsTool extends Tool
             ->whereNull('refunded_receipt_id')
             ->with('applications')
             ->get()
-            ->sum(fn (CustomerReceipt $r): int => max(0, $r->unappliedCents()));
+            ->filter(fn (CustomerReceipt $r): bool => $r->unappliedCents() > 0);
 
         if ($seesCredits) {
-            $creditHeld = (int) CreditMemo::query()
+            $creditHeld = CreditMemo::query()
                 ->where('contact_id', $customer->id)
                 ->where('status', CreditMemoStatus::Posted->value)
-                ->get()
-                ->sum(fn (CreditMemo $m): int => $m->remainingRefundableCents());
+                ->get();
         }
 
-        $currency = $customer->currency_code;
         $out[] = '';
-        $out[] = 'Unapplied credit the customer holds now: '.$this->moneyIn($unappliedPayments, $currency).' in unapplied payments'
-            .($seesCredits ? ' and '.$this->moneyIn($creditHeld, $currency).' in credit memos' : '')
+        $out[] = 'Unapplied credit the customer holds now: '
+            .$this->totalPerCurrency($unappliedPayments, fn (CustomerReceipt $r): int => $r->unappliedCents(), $customer).' in unapplied payments'
+            .($seesCredits ? ' and '.$this->totalPerCurrency($creditHeld, fn (CreditMemo $m): int => $m->remainingRefundableCents(), $customer).' in credit memos' : '')
             .'.';
 
         return Response::text(implode("\n", $out));
@@ -162,6 +164,23 @@ class CustomerPaymentsTool extends Tool
         }
 
         return $lines;
+    }
+
+    /**
+     * The documents' total, kept apart by currency: a customer moved to another
+     * currency can hold credit in both. "0" in the customer's own when none.
+     *
+     * @template TDocument of Model
+     *
+     * @param  Collection<int, TDocument>  $documents
+     * @param  callable(TDocument): int  $cents
+     */
+    private function totalPerCurrency(Collection $documents, callable $cents, Contact $customer): string
+    {
+        return $documents
+            ->groupBy(fn (Model $document): string => $this->company()->isHomeCurrency($document->getAttribute('currency_code')) ? '' : (string) $document->getAttribute('currency_code'))
+            ->map(fn (Collection $group, string $currency): string => $this->moneyIn((int) $group->sum($cents), $currency ?: null))
+            ->implode(' and ') ?: $this->moneyIn(0, $customer->currency_code);
     }
 
     private function refundSource(CustomerReceipt $refund): string
@@ -192,7 +211,7 @@ class CustomerPaymentsTool extends Tool
     {
         return $query
             ->when($start !== null, fn (Builder $q) => $q->where($column, '>=', $start))
-            ->when($end !== null, fn (Builder $q) => $q->where($column, '<=', $end));
+            ->when($end !== null, fn (Builder $q) => $q->where($column, '<=', DateBounds::through($end)));
     }
 
     private function date(mixed $value): ?string

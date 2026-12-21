@@ -8,11 +8,11 @@ use App\Exceptions\Posting\PostingValidationException;
 use App\Models\BankStatementLine;
 use App\Models\Contact;
 use App\Models\TaxCode;
+use App\Services\Banking\Import\KnownTransactions;
 use App\Services\Banking\StatementLineCategoryGuard;
 use App\Services\Banking\StatementLineCurrencyGuard;
 use App\Services\Posting\DepositPoster;
 use App\Services\Posting\ExpensePoster;
-use App\Support\Database\LockedRecord;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -45,6 +45,7 @@ final class SplitStatementLine
         private readonly ExpensePoster $expensePoster,
         private readonly StatementLineCategoryGuard $categories,
         private readonly StatementLineCurrencyGuard $currencyGuard,
+        private readonly KnownTransactions $known,
     ) {}
 
     /**
@@ -68,13 +69,14 @@ final class SplitStatementLine
 
         DB::transaction(function () use ($line, $splits, $payeeContactId): void {
             // Somebody else may have added it since it was read.
-            LockedRecord::reload($line);
+            $this->known->lock($line);
 
             if ($line->created_journal_entry_id !== null) {
                 throw new PostingValidationException(__('This line has already been added — undo it before splitting.'));
             }
 
             $line->ensureNotPossibleMatch();
+            $this->known->ensureNotInBooks($line);
 
             $account = $line->account()->firstOrFail();
             $this->currencyGuard->assertCategoriesFit($account, array_map(fn (array $s): int => (int) $s['account_id'], $splits));

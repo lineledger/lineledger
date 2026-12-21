@@ -30,9 +30,9 @@ trait FormatsInsightFacts
         return ($cents < 0 ? '-' : '').$this->insightCurrencySymbol.number_format($units);
     }
 
-    /** Human day for display values, e.g. "June 15". */
+    /** Human day for display values, e.g. "June 15" ("15 juin" in French). */
     protected function formatDay(CarbonImmutable $date): string
     {
-        return $date->format('F j');
+        return $date->isoFormat(str_starts_with(app()->getLocale(), 'fr') ? 'D MMMM' : 'MMMM D');
     }
 }
