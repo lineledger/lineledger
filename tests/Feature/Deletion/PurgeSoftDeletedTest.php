@@ -114,3 +114,32 @@ it('is a step of app:upgrade', function () {
         ->expectsOutputToContain('Soft-deleted records')
         ->assertSuccessful();
 });
+
+it('skips a deleted organization and carries on with the others', function () {
+    // A draft an earlier release only hid, in an organization deleted since.
+    $hidden = purgeTestInvoice('INV-000903');
+    $hidden->delete();
+    $deleted = $this->company;
+    $deleted->delete();
+
+    $other = Company::factory()->create();
+    app()->instance('current_company', $other);
+    Contact::create(['display_name' => 'Ghost', 'is_customer' => true])->delete();
+
+    $this->artisan('deletions:purge-soft-deleted')
+        ->expectsOutputToContain("Company {$deleted->slug} — skipped: the organization is deleted.")
+        ->expectsOutputToContain("Company {$other->slug} — purged 0 soft-deleted transaction(s), kept 0; deleted 1 unused list record(s)")
+        ->assertSuccessful();
+
+    expect(Invoice::withoutGlobalScopes()->withTrashed()->whereKey($hidden->id)->exists())->toBeTrue();
+});
+
+it('lets app:upgrade finish when a deleted organization still has a hidden draft', function () {
+    purgeTestInvoice('INV-000904')->delete();
+    $this->company->delete();
+    app()->forgetInstance('current_company');
+
+    $this->artisan('app:upgrade')
+        ->expectsOutputToContain('skipped: the organization is deleted.')
+        ->assertSuccessful();
+});
