@@ -16,7 +16,8 @@ use App\Support\SiteSettings;
  *
  * Each report entry is keyed by its route name and carries display metadata
  * plus a resolved URL. Visibility mirrors the gating that previously lived in
- * the sidebar (US-only 1099, the audit log for roles that carry it, payroll behind the same
+ * the sidebar (US-only 1099, the UK VAT Return, the Québec GST/HST and QST return, the audit
+ * log for roles that carry it, payroll behind the same
  * usesPayroll + Payroll-section gate the sidebar uses).
  *
  * Only param-less routes belong here. Contact Statement is intentionally
@@ -55,6 +56,7 @@ class ReportCatalog
                     ->filter(fn (array $report): bool => match ($report['key']) {
                         'reports.form-1099' => $company->supports(JurisdictionCapability::Form1099),
                         'reports.vat-return' => $company->supports(JurisdictionCapability::VatReturn),
+                        'reports.gst-qst-return' => $company->supports(JurisdictionCapability::GstQstReturn),
                         'reports.statutory-accounts' => $company->supports(JurisdictionCapability::UkStatutoryAccounts),
                         'reports.gifi' => $company->usesGifi(),
                         'reports.t5013' => $company->filesT5013(),
@@ -230,6 +232,7 @@ class ReportCatalog
                 'reports' => [
                     ['key' => 'reports.sales-tax', 'label' => __('Sales Tax'), 'description' => __('Tax collected and paid, summarized for your sales tax return.'), 'icon' => 'receipt-percent', 'route' => 'reports.sales-tax', 'companyScoped' => true],
                     ['key' => 'reports.vat-return', 'label' => __('VAT Return'), 'description' => __('The nine boxes of your VAT return for a quarter, from your books.'), 'icon' => 'calculator', 'route' => 'reports.vat-return', 'companyScoped' => true],
+                    ['key' => 'reports.gst-qst-return', 'label' => __('GST/HST and QST Return (FPZ-500)'), 'description' => __('Revenu Québec’s combined GST/HST and QST return for a period, line by line, from your books.'), 'icon' => 'calculator', 'route' => 'reports.gst-qst-return', 'companyScoped' => true],
                     ['key' => 'tax-returns.index', 'label' => __('Tax Returns'), 'description' => __('Filed and draft sales tax returns and their payments.'), 'icon' => 'document-check', 'route' => 'tax-returns.index', 'companyScoped' => true],
                 ],
             ],

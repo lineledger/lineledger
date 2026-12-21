@@ -409,6 +409,7 @@ Route::prefix('{company}')
         Route::livewire('budgets/{budget}/edit', 'pages::budgets.form')->name('budgets.edit');
         Route::livewire('reports/sales-tax', 'pages::reports.sales-tax')->name('reports.sales-tax');
         Route::livewire('reports/vat-return', 'pages::reports.vat-return')->name('reports.vat-return');
+        Route::livewire('reports/gst-qst-return', 'pages::reports.gst-qst-return')->name('reports.gst-qst-return');
         Route::livewire('reports/statutory-accounts', 'pages::reports.statutory-accounts')->name('reports.statutory-accounts');
         Route::get('reports/statutory-accounts/pdf', StatutoryAccountsPdfController::class)->name('reports.statutory-accounts.pdf');
 

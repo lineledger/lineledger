@@ -373,6 +373,23 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
             <a class="underline" href="{{ route('docs.united-kingdom') }}" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __('.') }}
         </flux:text>
 
+        <flux:heading size="md" class="mt-6">{{ __('GST/HST and QST Return (Québec only)') }}</flux:heading>
+        <flux:text>
+            {{ __('For an organization in Québec, the GST/HST and QST Return report works out Revenu Québec’s combined return, form FPZ-500, for a period you choose; it opens on your last complete quarter. The header shows your business number (RT), from the Canada Revenue Agency’s registration number or else the GST/HST number in Settings → Invoices, and your QST number (TQ), from the Revenu Québec agency. Below it are the Detailed calculation, every line of Part 1 with its number and name, and the boxes of the return itself: 101, 105, 108, 111, 113, 205, 208, 211 and 213, the refund claimed and the balance to remit. It exports to CSV. The report does not appear for organizations outside Québec.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('Line 101 is the sales in your books: what your income accounts took in over the period, credits less debits, which leaves the GST/HST and QST out. Other Income accounts and the opening balance are left out. Lines 103 and 106 are the GST and HST collected on your sales and paid on your purchases, from the payable account of the GST/HST agency — the Canada Revenue Agency, which holds every GST and HST rate — and lines 203 and 206 are the same for the QST agency. A credit memo lowers the tax collectible and a vendor credit the ITCs or ITRs. Lines 105, 108, 109, 112 and 113, and 205 to 213, add up as they do on the form, and lines 113 and 213 together give the refund claimed or the balance to remit.') }}
+        </flux:text>
+
+        <flux:text>
+            {{ __('When a tax return is saved in LineLedger for an agency with exactly the same period, that agency’s lines come from it: what you left off the return stays off, and each adjustment goes on line 104 (or 204) when it raises the tax owed and on line 107 (or 207) when it lowers it, so line 109 matches the return’s net owing. A filed return gives its figures as filed. Without a saved return, type any adjustments on those lines yourself. LineLedger records no instalments or rebates, so type them on lines 110, 111, 210 and 211. What you type completes the calculation and is not saved.') }}
+        </flux:text>
+
+        <x-docs.callout type="note">
+            {{ __('Since 2024 Revenu Québec mails the paper FPZ-500 only to charities; everyone else files online, in My Account for businesses, where the return uses the same line numbers. LineLedger does not file the return for you. The report uses the regular method: it does not work out the net tax calculation method for charities or the Quick Method, nor Part 2 (taxable real property, emission allowances and imported taxable supplies).') }}
+        </x-docs.callout>
+
         <flux:heading size="md" class="mt-6">{{ __('1099 Summary (US only)') }}</flux:heading>
         <flux:text>
             {{ __('For US organizations, the 1099 Summary totals what you paid each vendor you flagged for 1099 tracking over a calendar year — counting posted bill payments, cheques, and pay-now expenses, but not refunds or card payments. Vendors under the year’s IRS reporting threshold are hidden by default, with a toggle to show everyone. The threshold follows the year the payments were made in: $600 for payments made before 2026, $2,000 for payments made in 2026, and from 2027 an amount the IRS adjusts for inflation. Amounts report as nonemployee compensation (1099-NEC Box 1). Export to CSV, Excel, or PDF. To use it, flag the vendor and record their Tax ID on the vendor record. The report does not appear for Canadian organizations.') }}

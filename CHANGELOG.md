@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **GST/HST and QST return (FPZ-500) for Québec.** An organization in Québec has a new
+  report under Reports → Sales Tax: Revenu Québec's combined GST/HST and QST return for a
+  period, line by line, from your books. It shows the business number (RT) and the QST
+  number (TQ), every line of the detailed calculation (101, 103 to 113 and 203 to 213) and
+  the boxes of the return, down to the refund claimed or the balance to remit. Line 101 is
+  the sales in your income accounts; the GST/HST and the QST come from the two agencies'
+  payable accounts. A tax return saved for the same period brings what it leaves off and
+  its adjustments. Instalments and rebates, which LineLedger doesn't record, can be typed
+  in to finish the calculation; they are not saved. It exports to CSV. Revenu Québec now
+  mails the paper FPZ-500 only to charities; everyone else files online, where the return
+  uses the same line numbers. The report uses the regular method, not the net tax
+  calculation method for charities or the Quick Method. Organizations outside Québec don't
+  see it. No migration.
+
 ## [1.6.0-rc.1] - 2026-12-20
 
 **Highlights.** The first release candidate for 1.6.0, on the next channel only. It
