@@ -5,13 +5,11 @@ namespace App\Mcp\Concerns;
 use App\Enums\AccountSubtype;
 use App\Enums\McpProposalStatus;
 use App\Models\Account;
-use App\Models\CompanyApiKey;
 use App\Models\McpWriteProposal;
 use App\Models\TaxCode;
 use App\Models\User;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Laravel\Mcp\Response;
 
@@ -271,12 +269,9 @@ trait ProposesWrites
      */
     protected function stageProposal(string $tool, array $payload, array $previewLines): Response
     {
-        $key = app()->bound('current_api_key') ? app('current_api_key') : null;
-        $user = Auth::guard('api')->user();
-
         $proposal = McpWriteProposal::create([
-            'company_api_key_id' => $key instanceof CompanyApiKey ? $key->id : null,
-            'user_id' => $user instanceof User ? $user->id : null,
+            'company_api_key_id' => $this->apiKey()?->id,
+            'user_id' => $this->oauthUser()?->id,
             'tool' => $tool,
             'payload' => $payload,
             'preview' => implode("\n", $previewLines),
