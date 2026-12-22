@@ -363,7 +363,7 @@ new #[Title('Import statement')] class extends Component {
                 'dateFormat' => $suggested['dateFormat'] ?? 'Y-m-d',
                 'decimalSeparator' => $suggested['decimalSeparator'] ?? '.',
                 'closingDate' => $suggested['closingDate'] ?? '',
-                'flipSign' => ($suggested['flipSign'] ?? false) ? '1' : '0',
+                'flipSign' => $this->flipSignFormValue($import, (bool) ($suggested['flipSign'] ?? false)),
             ];
         }
 
@@ -378,8 +378,22 @@ new #[Title('Import statement')] class extends Component {
             'balanceColumn' => '',
             'dateFormat' => 'Y-m-d',
             'decimalSeparator' => '.',
-            'flipSign' => false,
+            'flipSign' => $this->flipSignFormValue($import, false),
         ];
+    }
+
+    /**
+     * The sign setting as the control showing it reads it. The card question is a
+     * radio group, which compares its options' text. Every other file gets a
+     * checkbox, which shows any text as ticked, "0" included, so it needs a boolean.
+     */
+    private function flipSignFormValue(BankStatementImport $import, bool $flipSign): bool|string
+    {
+        if ($import->parse_meta['confirm_card_sign'] ?? false) {
+            return $flipSign ? '1' : '0';
+        }
+
+        return $flipSign;
     }
 
     public function applyMapping(): void

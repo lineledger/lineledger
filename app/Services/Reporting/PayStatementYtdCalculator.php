@@ -7,6 +7,7 @@ use App\Models\PayRunLine;
 use App\Models\PayRunLineContribution;
 use App\Models\PayRunLineDeduction;
 use App\Services\Payroll\PayrollYtdService;
+use App\Support\Payroll\EarningTypeCatalogue;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -125,7 +126,7 @@ class PayStatementYtdCalculator
         foreach ($line->earnings as $earning) {
             $code = (string) $earning->code;
             $rows[$code] ??= [
-                'name' => (string) $earning->name,
+                'name' => EarningTypeCatalogue::displayName($code, (string) $earning->name),
                 'current_cents' => 0,
                 'ytd_cents' => (int) ($priorByCode[$code] ?? 0),
                 'add_to_bases_only' => (bool) $earning->add_to_bases_only,

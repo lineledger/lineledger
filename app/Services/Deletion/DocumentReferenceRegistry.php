@@ -169,7 +169,7 @@ final class DocumentReferenceRegistry
                 'currency_revaluations.journal_entry_id' => self::OWNER,
                 'currency_revaluations.reversal_entry_id' => self::OWNER,
                 'opening_balance_states.journal_entry_id' => self::OWNER,
-                'asset_depreciation_entries.journal_entry_id' => self::OWNER,
+                'asset_depreciation_entries.journal_entry_id' => self::OWNED, // a draft's months open again; a posted or voided one refuses
                 'bank_reconciliations.service_charge_entry_id' => self::OWNER,
                 'bank_reconciliations.interest_earned_entry_id' => self::OWNER,
             ],

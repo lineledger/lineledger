@@ -447,8 +447,13 @@ new #[Title('Estimate')] class extends Component {
                             </td>
                         @endif
                         <td class="px-4 py-2 text-right font-mono">{{ number_format($lineAmounts[$loop->index] / 100, 2) }}</td>
-                        <td class="px-4 py-2 text-right font-mono">
-                            {{ number_format($line->line_tax_cents / 100, 2) }}
+                        <td class="px-4 py-2 text-right font-mono" data-test="line-tax-amount">
+                            @if (\App\Support\Sales\LineDisplay::isSubtotal($line))
+                                {{-- A Subtotal stores no tax of its own: show the tax of the lines it adds up. --}}
+                                {{ number_format(($lineTotals[$loop->index] - $lineAmounts[$loop->index]) / 100, 2) }}
+                            @else
+                                {{ number_format($line->line_tax_cents / 100, 2) }}
+                            @endif
                             @if ($line->secondary_tax_cents)
                                 <span class="block">{{ number_format($line->secondary_tax_cents / 100, 2) }}</span>
                             @endif

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\AccountSubtype;
+use App\Enums\DataMigrationMode;
 use App\Enums\DataMigrationStatus;
 use App\Models\Account;
 use App\Models\Company;
@@ -104,3 +105,14 @@ it('enforces the lock date after migration completes', function () {
     expect($company->isLockedFor(CarbonImmutable::create(2026, 7, 31)))->toBeTrue()
         ->and($company->isLockedFor(CarbonImmutable::create(2026, 8, 1)))->toBeFalse();
 });
+
+it('never moves a later closing date back when a migration finishes', function (DataMigrationMode $mode) {
+    $this->company->update(['lock_date' => '2026-12-31']);
+    $service = app(QuickBooksMigrationService::class);
+    $run = $service->startOrResume($this->company, CarbonImmutable::create(2026, 7, 31));
+    $run->forceFill(['mode' => $mode, 'history_start_date' => '2025-01-01'])->save();
+
+    $service->finalize($run->fresh(), lockBooks: true);
+
+    expect($this->company->fresh()->lock_date->toDateString())->toBe('2026-12-31');
+})->with([DataMigrationMode::OpeningBalance, DataMigrationMode::FullHistory]);

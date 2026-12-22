@@ -54,6 +54,11 @@ class PayRunLine extends Model
         'qpip_employee', 'qpip_employer', 'quebec_tax',
     ];
 
+    /** Withheld from a Quebec employee instead of {@see REST_OF_CANADA_COMPONENTS}. */
+    public const QUEBEC_COMPONENTS = ['qpp_employee', 'qpp2_employee', 'qpip_employee', 'quebec_tax'];
+
+    public const REST_OF_CANADA_COMPONENTS = ['cpp_employee', 'cpp2_employee', 'provincial_tax'];
+
     /**
      * @return BelongsTo<PayRun, $this>
      */
@@ -134,6 +139,31 @@ class PayRunLine extends Model
     public function effective(string $component): int
     {
         return $this->{$component.'_override_cents'} ?? (int) $this->{$component.'_computed_cents'};
+    }
+
+    public function isQuebec(): bool
+    {
+        return mb_strtoupper((string) $this->province_of_employment) === 'QC';
+    }
+
+    /**
+     * The employee deductions that can be overridden on this line, in display
+     * order: those of its province's system, plus any of the other system that
+     * already carries an amount, so an earlier override can still be seen and undone.
+     *
+     * @return list<string>
+     */
+    public function adjustableComponents(): array
+    {
+        $other = $this->isQuebec() ? self::REST_OF_CANADA_COMPONENTS : self::QUEBEC_COMPONENTS;
+
+        return array_values(array_filter(
+            ['cpp_employee', 'cpp2_employee', 'qpp_employee', 'qpp2_employee', 'ei_employee', 'qpip_employee',
+                'federal_tax', 'provincial_tax', 'quebec_tax', 'additional_tax'],
+            fn (string $component): bool => ! in_array($component, $other, true)
+                || $this->getAttribute($component.'_override_cents') !== null
+                || $this->effective($component) !== 0,
+        ));
     }
 
     public function cppEmployeeCents(): int

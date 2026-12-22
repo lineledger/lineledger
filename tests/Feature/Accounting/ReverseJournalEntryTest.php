@@ -248,3 +248,17 @@ it('explains the refusal on the form that posts the draft reversal', function ()
 
     expect($reversal->fresh()->isPosted())->toBeFalse();
 });
+
+it('names the reversing and reversed entries by number, not record id', function () {
+    $original = postedEntry();
+    $original->update(['entry_no' => 'JE-004711']);
+    $reversal = app(JournalPoster::class)->void($original);
+
+    Livewire::test('pages::journal.show', ['company' => $this->company, 'entry' => $original->fresh()])
+        ->assertSeeInOrder(['Reversed by', $reversal->entry_no])
+        ->assertDontSee('#'.$reversal->id.'</a>', false);
+
+    Livewire::test('pages::journal.show', ['company' => $this->company, 'entry' => $reversal->fresh()])
+        ->assertSeeInOrder(['Reverses', 'JE-004711'])
+        ->assertDontSee('#'.$original->id.'</a>', false);
+});

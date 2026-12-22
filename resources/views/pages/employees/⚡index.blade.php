@@ -1,12 +1,15 @@
 <?php
 
 use Illuminate\Database\Eloquent\Builder;
+use App\Enums\Activity;
 use App\Livewire\Concerns\DeletesListRecords;
 use App\Livewire\Attributes\RequiresSave;
 use App\Livewire\Concerns\HoldsEditLock;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Support\Access\ContactSignIn;
+use App\Support\Access\CurrentViewer;
+use App\Support\Accounting\ControlAccountBalances;
 use Flux\Flux;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -195,6 +198,37 @@ new #[Title('Employees')] class extends Component {
             ->paginate(25);
     }
 
+    /**
+     * What each employee on this page is owed: their reimbursements, plus any
+     * ordinary bills when they are a vendor too. Never pay, which has accounts
+     * of its own.
+     *
+     * @return array<int, int> contact id => cents
+     */
+    #[Computed]
+    public function owedCents(): array
+    {
+        if (! $this->showsBalances()) {
+            return [];
+        }
+
+        $employees = $this->employees->getCollection();
+        $reimbursements = ControlAccountBalances::reimbursements($this->company->id, $employees->modelKeys());
+
+        return $employees
+            ->mapWithKeys(fn (Contact $employee): array => [
+                $employee->id => (int) $employee->ap_balance_cents + ($reimbursements[$employee->id] ?? 0),
+            ])
+            ->all();
+    }
+
+    /** Whether the signed-in member may see what employees are owed. */
+    #[Computed]
+    public function showsBalances(): bool
+    {
+        return CurrentViewer::canViewBalances(Activity::Employees);
+    }
+
     private function resetForm(): void
     {
         $this->reset([
@@ -229,7 +263,9 @@ new #[Title('Employees')] class extends Component {
             <div wire:click="openEdit({{ $employee->id }})" class="block cursor-pointer rounded-lg border border-border p-4 @if(! $employee->is_active) opacity-50 @endif" data-test="employee-card">
                 <div class="flex items-center justify-between gap-2">
                     <span class="font-medium">{{ $employee->display_name }}</span>
-                    <div class="text-right"><div class="font-mono font-semibold">{{ number_format($employee->ap_balance_cents / 100, 2) }}</div></div>
+                    @if ($this->showsBalances)
+                        <div class="text-right"><div class="font-mono font-semibold">{{ number_format($this->owedCents[$employee->id] / 100, 2) }}</div></div>
+                    @endif
                 </div>
                 <div class="mt-1 text-sm text-muted-foreground">{{ $employee->email }}</div>
             </div>
@@ -245,7 +281,9 @@ new #[Title('Employees')] class extends Component {
                     <th class="px-4 py-2 text-left">{{ __('Name') }}</th>
                     <th class="px-4 py-2 text-left">{{ __('Email') }}</th>
                     <th class="px-4 py-2 text-left">{{ __('Phone') }}</th>
-                    <th class="px-4 py-2 text-right">{{ __('Owed to employee') }}</th>
+                    @if ($this->showsBalances)
+                        <th class="px-4 py-2 text-right">{{ __('Owed to employee') }}</th>
+                    @endif
                     <th class="px-4 py-2"></th>
                 </tr>
             </thead>
@@ -255,7 +293,9 @@ new #[Title('Employees')] class extends Component {
                         <td class="px-4 py-2">{{ $employee->display_name }}</td>
                         <td class="px-4 py-2 text-muted-foreground">{{ $employee->email }}</td>
                         <td class="px-4 py-2 text-muted-foreground">{{ $employee->phone }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($employee->ap_balance_cents / 100, 2) }}</td>
+                        @if ($this->showsBalances)
+                            <td class="px-4 py-2 text-right font-mono">{{ number_format($this->owedCents[$employee->id] / 100, 2) }}</td>
+                        @endif
                         <td class="px-4 py-2 text-right">
                             <flux:button variant="ghost" size="sm" icon="pencil" wire:click="openEdit({{ $employee->id }})" />
                             @if (! $employee->is_active)
@@ -266,7 +306,7 @@ new #[Title('Employees')] class extends Component {
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="px-4 py-8 text-center text-muted-foreground">{{ __('No employees yet.') }}</td></tr>
+                    <tr><td colspan="{{ $this->showsBalances ? 5 : 4 }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No employees yet.') }}</td></tr>
                 @endforelse
             </tbody>
         </table>

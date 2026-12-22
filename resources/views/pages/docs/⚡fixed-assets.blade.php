@@ -172,7 +172,7 @@ new #[Title('Documentation — Fixed assets')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="tip">
-            {{ __('Find the drafts under Accounting → Journal — each is dated the last day of the month and memoed “Monthly depreciation —” followed by the month, for example “Monthly depreciation — August 2026.” Open one, select Edit to check the amounts, then select Post entry. If you void a posted entry, the month stays Voided and is never regenerated. These entries cannot be deleted, not even as drafts, because the asset’s schedule manages them.') }}
+            {{ __('Find the drafts under Accounting → Journal — each is dated the last day of the month and memoed “Monthly depreciation —” followed by the month, for example “Monthly depreciation — August 2026.” Open one, select Edit to check the amounts, then select Post entry. If you void a posted entry, the month stays Voided and is never regenerated. You can delete a draft, but the nightly run drafts that month again for any asset on it that still depreciates automatically, so turn off Auto-generate monthly depreciation first if you do not want it. A posted or voided one cannot be deleted.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('When you correct an asset') }}">

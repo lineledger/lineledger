@@ -5,7 +5,7 @@
  * "semantic" chart configs — bar / grouped-bar / stacked-bar / doughnut /
  * waterfall — already in dollars. This module owns all the Chart.js specifics:
  * mapping those semantic types to Chart.js options, theming for light/dark,
- * money formatting (mirroring App\Support\Money), and high-resolution,
+ * money formatting (./chart-money.js), and high-resolution,
  * light-themed image capture for PNG / PDF / print export.
  *
  * One persistent Alpine component (`chartPanel`) owns the selection, open/closed
@@ -26,6 +26,7 @@ import {
     LinearScale,
     Tooltip,
 } from 'chart.js';
+import { makeFormatter } from './chart-money.js';
 
 Chart.register(
     BarController,
@@ -60,38 +61,6 @@ function themeColors(forExport) {
     return isDark()
         ? { text: '#e5e7eb', grid: 'rgba(255,255,255,0.10)', surface: '#18181b' }
         : { text: '#374151', grid: 'rgba(17,24,39,0.08)', surface: '#ffffff' };
-}
-
-/** Money formatters: full precision for tooltips, abbreviated for axis ticks. */
-function makeFormatter(symbol, decimals) {
-    const sym = symbol || '';
-    const dp = Number.isInteger(decimals) ? decimals : 2;
-
-    return {
-        full: (v) => {
-            const n = Number(v);
-            if (!Number.isFinite(n)) {
-                return '';
-            }
-            return sym + n.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp });
-        },
-        axis: (v) => {
-            const n = Number(v);
-            if (!Number.isFinite(n)) {
-                return '';
-            }
-            const a = Math.abs(n);
-            if (a >= 1_000_000) {
-                const m = n / 1_000_000;
-                return sym + (Number.isInteger(m) ? m.toFixed(0) : m.toFixed(1)) + 'M';
-            }
-            if (a >= 1_000) {
-                const k = n / 1_000;
-                return sym + (Number.isInteger(k) ? k.toFixed(0) : k.toFixed(1)) + 'K';
-            }
-            return sym + n.toFixed(0);
-        },
-    };
 }
 
 /** Paints a white background behind the chart — only used for exports. */

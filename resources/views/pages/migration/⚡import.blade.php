@@ -853,7 +853,11 @@ new #[Title('Import from QuickBooks')] class extends Component {
                             <flux:callout variant="warning" icon="lock-closed">
                                 <flux:callout.heading>{{ __('Finalize will lock the books') }}</flux:callout.heading>
                                 <flux:callout.text>
-                                    {{ __('Clicking finalize sets the lock date to') }} <strong>{{ $asOf }}</strong>. {{ __('No new postings dated on or before that date will be accepted.') }}
+                                    @if ($company->lock_date !== null && $company->lock_date->toDateString() > $asOf)
+                                        {{ __('The books are already locked through :date, and that lock stays.', ['date' => $company->lock_date->toDateString()]) }}
+                                    @else
+                                        {{ __('Clicking finalize sets the lock date to') }} <strong>{{ $asOf }}</strong>. {{ __('No new postings dated on or before that date will be accepted.') }}
+                                    @endif
                                 </flux:callout.text>
                             </flux:callout>
                             <flux:button variant="primary" wire:click="finalize" wire:confirm="{{ __('Finalize migration and lock the books at the conversion date?') }}">

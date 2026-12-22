@@ -44,7 +44,13 @@ use InvalidArgumentException;
  */
 final class DonationReceiptIssuer
 {
-    /** CRA appraisal threshold for non-cash gifts: $1,000. */
+    /**
+     * A non-cash gift worth more than this needs an appraisal. The CRA: "If the
+     * fair market value is expected to be more than $1,000, we strongly
+     * recommend that the property be professionally appraised by a third party."
+     *
+     * @see https://www.canada.ca/en/revenue-agency/services/charities-giving/charities/operating-a-registered-charity/issuing-receipts/determining-fair-market-value-gifts-kind-non-cash-gifts.html
+     */
     private const APPRAISAL_THRESHOLD_CENTS = 100_000;
 
     public function __construct(
@@ -289,7 +295,7 @@ final class DonationReceiptIssuer
                 throw new InvalidArgumentException(__('A description of the property is required for an in-kind receipt.'));
             }
 
-            if ($receipt->amount_cents >= self::APPRAISAL_THRESHOLD_CENTS
+            if ($receipt->amount_cents > self::APPRAISAL_THRESHOLD_CENTS
                 && (blank($receipt->appraised_by) || $receipt->appraisal_date === null)) {
                 throw new InvalidArgumentException(__('An appraisal (appraiser and date) is required for an in-kind gift over $1,000.'));
             }

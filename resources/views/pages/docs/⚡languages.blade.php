@@ -47,7 +47,7 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
         </flux:text>
         <flux:text>
             {{ __('Reports you download, print or email as a PDF — the income statement, balance sheet, trial balance, agings, sales tax, payroll summaries and the rest — print in the document language too, whatever language you use LineLedger in, so a French organization’s financial statements come out in French. The report on screen stays in your own language. Combined reports across several organizations print in your own language, since each organization has its own.') }}
-            {{ __('Pay statements are the exception: the one you open from a pay run is in your own language, and the one an employee opens is in the language of their portal.') }}
+            {{ __('A pay statement you open from a pay run prints in the organization’s document language, whatever language you use LineLedger in. The one an employee opens is in the language of their portal.') }}
         </flux:text>
         <flux:text>
             {{ __('Amounts follow the organization’s Money format, set on the same page. Left on Automatic, each document uses the format of its own language: 1 234,56 $ in French and $1,234.56 in English, so a French invoice and an English one from the same organization each read the way their reader expects. Pick a format to use it on every document, whatever its language. It covers invoices and the other forms, statements, report PDFs and the amounts in customer emails. Screens keep 1,234.56, and cheques and slips printed on the official CRA and Revenu Québec forms keep those forms’ layout.') }}

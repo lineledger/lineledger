@@ -398,7 +398,7 @@ new class extends Component {
     <flux:heading>{{ __('API keys') }}</flux:heading>
     <flux:subheading>
         @if ($this->company())
-            {{ __('Manage API keys for :company. Keys authenticate the /api/v1 REST API; scope each key to the domains it needs.', ['company' => $this->company()->name]) }}
+            {{ \App\Support\Text\Sentence::naming($this->company()->name, __('Manage API keys for :company. Keys authenticate the /api/v1 REST API; scope each key to the domains it needs.', ['company' => $this->company()->name])) }}
             <a href="{{ route('docs.api') }}" class="underline" wire:navigate>{{ __('Read the API docs') }}</a>.
         @else
             {{ __('Pick a company to manage API keys.') }}
@@ -429,13 +429,13 @@ new class extends Component {
 
             <div class="border rounded-lg border-border overflow-hidden">
                 @forelse ($keys as $key)
-                    <div class="flex items-center justify-between p-4 {{ ! $loop->last ? 'border-b border-border' : '' }}">
-                        <div class="flex items-center gap-4">
+                    <div class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 {{ ! $loop->last ? 'border-b border-border' : '' }}">
+                        <div class="flex min-w-0 items-center gap-4">
                             <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted">
                                 <flux:icon.key class="size-5 text-muted-foreground" />
                             </div>
-                            <div class="space-y-1">
-                                <div class="flex items-center gap-2.5">
+                            <div class="min-w-0 space-y-1">
+                                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                                     <p class="font-medium tracking-tight">{{ $key['label'] }}</p>
                                     @if ($key['revoked'])
                                         <flux:badge size="sm" color="zinc">{{ __('Revoked') }}</flux:badge>
@@ -448,7 +448,7 @@ new class extends Component {
                                         @endif
                                     @endif
                                     @if ($key['connected_app_host'])
-                                        <flux:badge size="sm" color="sky" data-test="api-key-connected-app">{{ __('Connected app: :host', ['host' => $key['connected_app_host']]) }}</flux:badge>
+                                        <flux:badge size="sm" color="sky" class="whitespace-normal! wrap-anywhere" data-test="api-key-connected-app">{{ __('Connected app: :host', ['host' => $key['connected_app_host']]) }}</flux:badge>
                                     @endif
                                 </div>
                                 <p class="text-muted-foreground text-xs font-mono">
@@ -483,7 +483,7 @@ new class extends Component {
                         </div>
 
                         @if ($canManage && ! $key['revoked'])
-                            <div class="flex items-center gap-2">
+                            <div class="flex shrink-0 items-center gap-2 self-end sm:self-auto">
                                 <flux:button
                                     variant="ghost"
                                     size="sm"
@@ -507,6 +507,8 @@ new class extends Component {
                                     icon:variant="outline"
                                     wire:click="revoke({{ $key['id'] }})"
                                     wire:confirm="{{ __('Revoke this API key? Calls using it will start failing immediately.') }}"
+                                    :aria-label="__('Revoke')"
+                                    data-test="api-key-revoke"
                                     class="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50"
                                 />
                             </div>
@@ -518,7 +520,7 @@ new class extends Component {
                             <flux:icon.key class="size-7 text-muted-foreground" />
                         </div>
                         <p class="font-medium">{{ __('No API keys yet') }}</p>
-                        <flux:text class="mt-1">{{ __('Create a key to grant external systems create access.') }}</flux:text>
+                        <flux:text class="mt-1">{{ __('Create a key to let another system use this organization’s data through the API.') }}</flux:text>
                     </div>
                 @endforelse
             </div>

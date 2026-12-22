@@ -259,7 +259,7 @@ new #[Title('Documentation — Create an organization')] class extends Component
         {{-- ─────────────────── Step 8 — Ready to create ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Step 8 — Ready to create') }}</flux:heading>
         <flux:text>
-            {{ __('The final step, Ready to create your company, summarizes your choices in rows labelled Company, Jurisdiction (the country and currency, such as Canada · CAD), Organization, Legal structure and Contribution method (non-profits only), and Chart of accounts — the industry, the organization it was copied from, or Minimal — with a count of selected accounts.') }}
+            {{ __('The final step, Ready to create your organization, summarizes your choices in rows labelled Company, Jurisdiction (the country and currency, such as Canada · CAD), Organization, Legal structure and Contribution method (non-profits only), and Chart of accounts — the industry, the organization it was copied from, or Minimal — with a count of selected accounts.') }}
         </flux:text>
 
         <p><strong>{{ __('To create the organization:') }}</strong></p>
@@ -294,7 +294,7 @@ new #[Title('Documentation — Create an organization')] class extends Component
         />
 
         <x-docs.callout type="note" heading="{{ __('What this does to your books') }}">
-            {{ __('Every save re-posts a single opening journal entry dated on your conversion date: each account is debited or credited up to its target, and whatever the detail documents have not yet explained sits as a plug in Opening Balance Equity (Opening Balance Net Assets for a non-profit). Finalize & lock sets the organization’s period lock to the conversion date so nothing can be posted into the history you just closed; Un-finalize lifts that lock again if you need to fix something.') }}
+            {{ __('Every save re-posts a single opening journal entry dated on your conversion date: each account is debited or credited up to its target, and whatever the detail documents have not yet explained sits as a plug in Opening Balance Equity (Opening Balance Net Assets for a non-profit). Finalize & lock sets the organization’s period lock to the conversion date so nothing can be posted into the history you just closed (books already closed through a later date stay closed); Un-finalize lifts the lock it set again if you need to fix something.') }}
         </x-docs.callout>
 
         <flux:text>

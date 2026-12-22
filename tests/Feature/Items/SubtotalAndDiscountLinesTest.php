@@ -317,3 +317,32 @@ it('shows an estimate\'s subtotal and discount on its page and on the customer\'
     Livewire::test('pages::portal.estimate', ['company' => $this->company, 'token' => $token])
         ->assertSeeInOrder(['Print', '50.00', 'Subtotal', '150.00', '10% off', '-10%', '-15.00']);
 });
+
+it('shows a subtotal line with the tax of the lines it adds up, so its row adds up', function (string $page) {
+    $date = $this->company->currentDateTime()->toDateString();
+    // 100.00 with GST and a second 5% code, 50.00 with GST, a subtotal, then 10% off with GST.
+    $lines = subtotalDiscountLines();
+    $levy = $this->gst->replicate()->fill(['code' => 'LEVY', 'name' => 'Levy']);
+    $levy->save();
+    $lines[0]['secondary_tax_code_id'] = $levy->id;
+    $common = ['contact_id' => $this->customer->id, 'lines' => $lines];
+
+    [$param, $document] = match ($page) {
+        'invoices' => ['invoice', app(SaveInvoice::class)->handle([...$common, 'invoice_date' => $date, 'due_date' => $date])],
+        'estimates' => ['estimate', app(SaveEstimate::class)->handle([...$common, 'estimate_no' => 'EST-TAX', 'estimate_date' => $date, 'expires_on' => $date])],
+        'credit-memos' => ['credit_memo', app(SaveCreditMemo::class)->handle([...$common, 'credit_memo_date' => $date])],
+    };
+
+    $html = Livewire::test("pages::{$page}.show", ['company' => $this->company, $param => $document])->html();
+    preg_match_all('/data-test="line-tax-amount">(.*?)<\/td>/s', $html, $cells);
+    $taxes = array_map(fn (string $cell): string => trim((string) preg_replace('/\s+/', ' ', strip_tags($cell))), $cells[1]);
+
+    expect($taxes)->toBe(['5.00 5.00', '2.50', '12.50', '-0.75']);
+    expect($html)->toMatch('/150\.00\s*<\/td>\s*<td[^>]*data-test="line-tax-amount">.*?12\.50\s.*?<\/td>\s*<td[^>]*>\s*162\.50/s');
+
+    // Only the page works it out: the stored line still has no money of its own.
+    $subtotal = $document->lines()->get()[2];
+    expect($subtotal->line_type)->toBe(DocumentLineType::Subtotal)
+        ->and($subtotal->line_tax_cents)->toBe(0)
+        ->and($subtotal->line_total_cents)->toBe(0);
+})->with(['invoices', 'estimates', 'credit-memos']);

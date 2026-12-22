@@ -10,7 +10,7 @@
     @if ($obState->isFinalized())
         <flux:callout icon="lock-closed" class="mt-4" data-test="ob-finalized-banner">
             <flux:callout.text>
-                {{ __('Opening balances are finalized and the books are locked through :date. Un-finalize on the Overview tab to edit again.', ['date' => $obState->asOf()->isoFormat('LL')]) }}
+                {{ __('Opening balances are finalized and the books are locked through :date. Un-finalize on the Overview tab to edit again.', ['date' => ($company->lock_date ?? $obState->asOf())->isoFormat('LL')]) }}
             </flux:callout.text>
         </flux:callout>
     @elseif ($obState->apply_error)

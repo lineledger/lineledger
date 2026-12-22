@@ -2,6 +2,8 @@
 
 namespace App\Support\Payroll;
 
+use App\Support\Locales;
+
 /**
  * The named earning types a pay run can carry, with their CRA source-deduction
  * flags and (for overtime) the hourly-rate multiplier. Single source of truth
@@ -118,6 +120,22 @@ final class EarningTypeCatalogue
         }
 
         return $options;
+    }
+
+    /**
+     * An earning's name in the language being rendered. A pay run stores the
+     * catalogue's name in the language of whoever calculated it, so on a document
+     * that name is translated; a name somebody typed is shown as it is.
+     */
+    public static function displayName(string $code, string $storedName): string
+    {
+        foreach (Locales::codes() as $locale) {
+            if ($storedName === Locales::using($locale, fn (): ?string => self::all()[$code]['name'] ?? null)) {
+                return self::all()[$code]['name'];
+            }
+        }
+
+        return $storedName;
     }
 
     public static function isHourly(string $code): bool

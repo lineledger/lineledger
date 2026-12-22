@@ -87,6 +87,41 @@ final class ControlAccountBalances
     }
 
     /**
+     * What each contact is owed in home cents for reimbursements. They are owed on
+     * {@see Account::scopeEmployeeReimbursementsPayable()}, the account BillPoster
+     * and BillPaymentPoster settle them against, not on Accounts Payable, so
+     * neither byContact() nor `ap_balance_cents` has them. A contact with no line
+     * there is absent.
+     *
+     * @param  list<int>  $contactIds
+     * @param  int|null  $exceptEntryId  a journal entry to leave out: that of the payment being edited
+     * @return array<int, int> contact id => cents owed, negative for an advance or overpayment
+     */
+    public static function reimbursements(int $companyId, array $contactIds, ?int $exceptEntryId = null): array
+    {
+        if ($contactIds === []) {
+            return [];
+        }
+
+        $accountIds = Account::query()
+            ->withoutGlobalScope(CompanyScope::class)
+            ->where('company_id', $companyId)
+            ->employeeReimbursementsPayable()
+            ->pluck('id');
+
+        return $accountIds->isEmpty() ? [] : DB::table('journal_lines')
+            ->whereIn('account_id', $accountIds)
+            ->where('is_posted', true)
+            ->whereIntegerInRaw('contact_id', $contactIds)
+            ->when($exceptEntryId !== null, fn (Builder $query) => $query->where('journal_entry_id', '!=', $exceptEntryId))
+            ->groupBy('contact_id')
+            ->selectRaw('contact_id, SUM(credit_cents - debit_cents) as owed')
+            ->pluck('owed', 'contact_id')
+            ->map(fn ($cents): int => (int) $cents)
+            ->all();
+    }
+
+    /**
      * What one entry's saved lines do to each contact's balance.
      *
      * @return array<int, array<string, array{home: int, foreign: int}>> as byContact()

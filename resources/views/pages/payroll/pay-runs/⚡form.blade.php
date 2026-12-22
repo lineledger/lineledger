@@ -480,7 +480,7 @@ new #[Title('Pay run')] class extends Component {
                 <flux:input type="date" wire:model="period_end_date" :label="__('Period end')" />
                 <flux:input type="date" wire:model="pay_date" :label="__('Pay date')" :description="__('The cheque/posting date.')" />
                 @if ($this->payPeriodOptions() !== [])
-                    <flux:select wire:model="pay_periods_override" :label="__('Pay periods in the year')" :description="__('For tax and CPP only, not salaries.')" data-test="pay-periods-override">
+                    <flux:select wire:model="pay_periods_override" :label="__('Pay periods in the year')" :description="__('For tax and CPP/QPP only, not salaries.')" data-test="pay-periods-override">
                         <flux:select.option value="">{{ __('Automatic') }}</flux:select.option>
                         @foreach ($this->payPeriodOptions() as $count)
                             <flux:select.option value="{{ $count }}">{{ $count }}</flux:select.option>

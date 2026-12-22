@@ -245,7 +245,7 @@ new #[Title('Documentation — Banking')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Completing a reconciliation locks the transactions you ticked') }}">
-            {{ __('When you complete a reconciliation, every transaction you ticked is locked to it: the app will refuse to edit or void a cheque, deposit, receipt, bill payment, transfer, or journal entry whose bank line that reconciliation cleared, so a finished reconciliation can never drift. To change one, use Undo last reconciliation first. It undoes the account’s most recent reconciliation, so to reach an older one, undo them one at a time. Transactions you did not tick stay editable — they were never part of the reconciled balance.') }}
+            {{ __('When you complete a reconciliation, every transaction you ticked is locked to it: the app will refuse to edit or void a cheque, deposit, receipt, bill payment, transfer, or journal entry whose bank line that reconciliation cleared, so a finished reconciliation can never drift. To change one, use Undo last reconciliation first. It undoes the reconciliation you completed last on the account, even if its statement is older than another one’s, so to reach an earlier one, undo them one at a time. Transactions you did not tick stay editable — they were never part of the reconciled balance.') }}
             {{ __('A void posts its reversing entry on today’s date, so nothing can be voided while today is in a closed period.') }}
         </x-docs.callout>
 

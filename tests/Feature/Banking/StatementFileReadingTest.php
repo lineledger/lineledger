@@ -697,7 +697,8 @@ it('asks about the sign when the balance goes up for some amounts and down for o
 
     $component->assertSee('Which amounts are money in?')
         ->assertSee('Debit or credit column (optional)')
-        ->assertSet('mapping.flipSign', '0');
+        // A checkbox shows "0" as ticked, so it has to be a boolean.
+        ->assertSetStrict('mapping.flipSign', false);
 });
 
 it('asks when an amount has a minus in one debit row and none in another', function () {

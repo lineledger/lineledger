@@ -50,9 +50,9 @@ trait AnswersBusinessQuestions
      */
     protected function requireAbility(string $ability): ?Response
     {
-        $key = app()->bound('current_api_key') ? app('current_api_key') : null;
+        $key = $this->apiKey();
 
-        if ($key instanceof CompanyApiKey && ! $key->hasAbility($ability)) {
+        if ($key !== null && ! $key->hasAbility($ability)) {
             return Response::error("This API key is not permitted to perform the \"{$ability}\" action.");
         }
 
@@ -126,17 +126,45 @@ trait AnswersBusinessQuestions
     private function actorPermissions(): ?PermissionSet
     {
         $company = $this->company();
-        $user = Auth::guard('api')->user();
+        $key = $this->apiKey();
 
-        if ($user instanceof User) {
-            return $user->permissions($company);
+        if ($key !== null) {
+            return app(PermissionResolver::class)->forApiKey($key, $company);
         }
 
+        return $this->oauthUser()?->permissions($company)
+            ?? app(PermissionResolver::class)->forUnattributed($company);
+    }
+
+    /**
+     * The API key this request signed in with, or null on an OAuth
+     * connection. Only AuthenticateApiKey binds it, once the key has checked
+     * out, and BindMcpCompany drops any left over before an OAuth request.
+     */
+    protected function apiKey(): ?CompanyApiKey
+    {
         $key = app()->bound('current_api_key') ? app('current_api_key') : null;
 
-        return $key instanceof CompanyApiKey
-            ? app(PermissionResolver::class)->forApiKey($key, $company)
-            : app(PermissionResolver::class)->forUnattributed($company);
+        return $key instanceof CompanyApiKey ? $key : null;
+    }
+
+    /**
+     * The member an OAuth connection acts as, or null on an API-key one.
+     *
+     * The `api` guard is asked only when no key signed the request in: it
+     * can't be built without Passport's signing keys, which an installation
+     * that uses API keys alone never generates, and a request that carries
+     * both is the key's.
+     */
+    protected function oauthUser(): ?User
+    {
+        if ($this->apiKey() !== null) {
+            return null;
+        }
+
+        $user = Auth::guard('api')->user();
+
+        return $user instanceof User ? $user : null;
     }
 
     /**

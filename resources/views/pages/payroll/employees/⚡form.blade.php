@@ -1024,7 +1024,7 @@ new #[Title('Employee payroll setup')] class extends Component {
             <flux:text class="mb-4 text-sm text-muted-foreground">{{ __('Assign vacation/sick/personal policies. Balances accrue on each pay run (or by the nightly grant) and draw down when time off is recorded on a cheque.') }}</flux:text>
 
             @if (empty($this->timeOffPolicyOptions))
-                <flux:callout variant="secondary" class="mb-4">{{ __('No active time-off policies yet. Create one under Payroll → Time-off policies.') }}</flux:callout>
+                <flux:callout variant="secondary" class="mb-4">{{ __('No active time-off policies yet. Create one under Settings → Payroll → Time-off policies.') }}</flux:callout>
             @endif
 
             <div class="space-y-2">

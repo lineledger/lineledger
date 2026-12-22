@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\PayRunLine;
 use App\Services\Reporting\PayStatementYtdCalculator;
 use App\Services\Reporting\PdfExporter;
+use App\Support\Locales;
 use App\Support\Payroll\PayStatementJurisdiction;
 use Illuminate\Http\Response;
 
@@ -24,11 +25,15 @@ class PrintPayStubController extends Controller
         // The statement needs calculated figures — a draft run has none yet.
         abort_if($payRunLine->payRun->status === PayRunStatus::Draft, 404, __('Calculate the pay run first.'));
 
-        $data = $this->viewData($company, $payRunLine, $ytdCalc);
-
         $filename = 'pay-statement-'.preg_replace('/[^A-Za-z0-9_-]/', '', (string) $payRunLine->payRun->run_no).'-'.$payRunLine->contact_id.'.pdf';
 
-        return $pdf->inline('pdf.reports.pay-stub', $data, $filename);
+        // The labels are translated as the data is built, so build it in the
+        // employee's language too.
+        return Locales::forContactDocument($payRunLine->contact, $company, fn (): Response => $pdf->inline(
+            'pdf.reports.pay-stub',
+            $this->viewData($company, $payRunLine, $ytdCalc),
+            $filename,
+        ));
     }
 
     /**

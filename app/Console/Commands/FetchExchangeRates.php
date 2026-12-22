@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\ExchangeRate;
 use App\Services\Currency\ActiveForeignCurrencyPairs;
+use App\Services\Currency\ExchangeRateDriver;
 use App\Services\Currency\ExchangeRateProvider;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -17,6 +18,12 @@ class FetchExchangeRates extends Command
 
     public function handle(ExchangeRateProvider $provider, ActiveForeignCurrencyPairs $activePairs): int
     {
+        if (! ExchangeRateDriver::fetches()) {
+            $this->info('Automatic exchange rates are turned off (EXCHANGE_RATE_DRIVER); nothing to fetch.');
+
+            return self::SUCCESS;
+        }
+
         $date = $this->option('date') !== null
             ? CarbonImmutable::parse($this->option('date'))
             : CarbonImmutable::now();

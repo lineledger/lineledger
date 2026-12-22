@@ -226,6 +226,37 @@ it('undoes the most recent reconciliation: un-clears lines and reverses adjustme
     expect($this->bank->fresh()->balance_cents)->toBe($bankBalanceBefore);
 });
 
+it('offers to undo the reconciliation completed last, even when its statement is older', function () {
+    $newerStatement = BankReconciliation::factory()->completed()->create([
+        'company_id' => $this->company->id,
+        'account_id' => $this->bank->id,
+        'statement_date' => '2026-03-31',
+        'ending_balance_cents' => 30000,
+        'completed_at' => '2026-04-02 09:00:00',
+    ]);
+    $completedLast = BankReconciliation::factory()->completed()->create([
+        'company_id' => $this->company->id,
+        'account_id' => $this->bank->id,
+        'statement_date' => '2026-02-28',
+        'beginning_balance_cents' => 30000,
+        'ending_balance_cents' => 20000,
+        'completed_at' => '2026-04-05 09:00:00',
+    ]);
+
+    $page = Livewire\Livewire::actingAs(actAsCompanyOwner($this->company))
+        ->test('pages::banking.reconcile', ['company' => $this->company])
+        ->set('account_id', $this->bank->id);
+
+    // The balance shown is the one the next reconciliation really starts from.
+    expect($page->instance()->beginningBalanceCents())->toBe(20000);
+
+    $page->call('undoLast');
+
+    expect(BankReconciliation::find($completedLast->id))->toBeNull()
+        ->and(BankReconciliation::find($newerStatement->id))->not->toBeNull()
+        ->and($this->service->begin($this->bank, Carbon::parse('2026-04-30'), 0)->beginning_balance_cents)->toBe(30000);
+});
+
 it('edits the statement figures of an in-progress reconciliation in place, keeping marked lines', function () {
     $deposit = makeBankEntry($this->bank, $this->revenue, debitOnBankCents: 5000, creditOnBankCents: 0, date: '2026-04-15');
     $depositLineId = $deposit->lines->firstWhere('account_id', $this->bank->id)->id;

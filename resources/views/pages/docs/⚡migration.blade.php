@@ -259,7 +259,7 @@ new #[Title('Documentation — Import from QuickBooks')] class extends Component
         />
 
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('In Opening balances mode, select Finalize & lock. The step warns you first — Finalize will lock the books — because this sets the organization’s lock date to the conversion date, so no new postings dated on or before it will be accepted.') }}</li>
+            <li>{{ __('In Opening balances mode, select Finalize & lock. The step warns you first — Finalize will lock the books — because this sets the organization’s lock date to the conversion date, so no new postings dated on or before it will be accepted. If the books are already closed through a later date, that lock stays.') }}</li>
             <li>{{ __('In Full transaction history mode, select Finish import. Locking is optional — tick “Lock everything on or before the history start date” only if you want to freeze the imported history; leave it off to keep the books fully open. The lock uses the History start date you entered in Setup, so if you left that blank, nothing is locked.') }}</li>
         </ul>
         <flux:text>

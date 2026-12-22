@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\ItemType;
 use App\Models\Item;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -27,6 +28,7 @@ class ItemFactory extends Factory
 
     public function tracked(): static
     {
-        return $this->state(fn () => ['track_inventory' => true]);
+        // Only an Inventory item tracks stock, as SaveItem saves it.
+        return $this->state(fn () => ['type' => ItemType::Inventory, 'track_inventory' => true]);
     }
 }
