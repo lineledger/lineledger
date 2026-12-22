@@ -26,6 +26,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.9.2; the new version fixes one rated high (GHSA-c9fr-hwjh-j52m). The AWS SDK uses it for
   S3 storage. Lock file only.
 
+### Fixed
+
+- **Payroll no longer posts to unrelated accounts that have its numbers.** Payroll looked
+  for its accounts by number, and seven of the setup wizard's nine industry charts use
+  some of those numbers for something else: a contractor's wages went to 6200 Tools &
+  Small Equipment and CPP to 2400 Customer Deposits & Retainage Held, with no error.
+  Payroll now uses an account only if it is payroll's own, and gets one under the next
+  free number when another account has the usual one. No migration.
+
+- **If you already ran payroll with one of those charts:** `app:upgrade` has a new step,
+  `payroll:backfill-accounts`, that names each unrelated account pay runs were posted to.
+  Nothing is moved, and payroll keeps using it so that what you owe stays in one place. To
+  separate them, change that account's number, save the organization under Settings →
+  Organizations, and move what payroll already posted there with a journal entry.
+
+- **Pay runs post after a payroll account is renumbered.** Changing the number of a
+  payroll account stopped every pay run with "Missing payroll account". One that has both
+  a new number and a new name still isn't found; the message now says what to do. No
+  migration.
+
 ## [1.5.8] - 2026-12-19
 
 **Highlights.** Customers, vendors and membership levels can have a second default tax, such

@@ -125,6 +125,9 @@ class UpgradeCommand extends Command
             // Finish the deletes earlier releases only hid (soft delete): purge
             // drafts and unused list records, restore used ones as inactive.
             ['Soft-deleted records', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('deletions:purge-soft-deleted', $dryRun)],
+            // Payroll's own accounts, where another account had one of their
+            // numbers and payroll would have posted to it.
+            ['Payroll accounts', fn (): array => $this->afterMigrating($dryRun) ?? $this->backfill('payroll:backfill-accounts', $dryRun, ['--payroll-on' => true])],
         ];
 
         if ($this->option('verify')) {
@@ -192,11 +195,12 @@ class UpgradeCommand extends Command
     }
 
     /**
+     * @param  array<string, mixed>  $arguments
      * @return array{int, string}
      */
-    private function backfill(string $command, bool $dryRun): array
+    private function backfill(string $command, bool $dryRun, array $arguments = []): array
     {
-        $arguments = $dryRun ? ['--dry-run' => true] : [];
+        $arguments += $dryRun ? ['--dry-run' => true] : [];
 
         if ($this->company !== null) {
             $arguments['company'] = $this->company->id;
