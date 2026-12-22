@@ -234,6 +234,24 @@ class CustomerReceipt extends Model
         return $this->hasMany(Cheque::class, 'refunded_receipt_id');
     }
 
+    /**
+     * The journal entries that make up what this payment does to the customer's
+     * balance: its own, and those of the refunds that paid part of it back. A
+     * voided refund is left out: its entry and the reversal cancel out.
+     *
+     * @return list<int>
+     */
+    public function balanceEntryIds(): array
+    {
+        return collect([$this->journal_entry_id])
+            ->concat($this->refundCheques()->where('status', '!=', ChequeStatus::Void->value)->pluck('journal_entry_id'))
+            ->concat($this->refundReceipts()->where('status', '!=', ReceiptStatus::Void->value)->pluck('journal_entry_id'))
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->values()
+            ->all();
+    }
+
     public function refundLinkColumn(): string
     {
         return 'refunded_receipt_id';
