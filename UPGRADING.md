@@ -32,12 +32,14 @@ newest first.
   `banking:backfill-line-memos` and `banking:backfill-reconciliation-stamps`; 1.2.0 through
   1.3.1 add none; 1.4.0 adds `backup:repair-encrypted-columns` and
   `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds
-  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none; 1.6.0
-  adds `accounts:mark-system-roles` and `contacts:recompute-balances`). Each backfill is idempotent, so a second run changes
-  nothing. Read what `accounts:mark-system-roles` prints: it names any account that pay runs
-  were posted to only because it had one of payroll's numbers. `--dry-run` runs the same steps without writing anything; `--verify` ends with an
-  `integrity:check` that reports but never emails; `--company=<id-or-slug>` limits the
-  backfills to one organization.
+  `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 through 1.5.8 add none; 1.5.9
+  adds `payroll:backfill-accounts`; 1.6.0 replaces that one with
+  `accounts:mark-system-roles`, which covers it, and adds `contacts:recompute-balances`).
+  Each backfill is idempotent, so a second run changes nothing. Read what
+  `accounts:mark-system-roles` prints: it names any account that pay runs were posted to
+  only because it had one of payroll's numbers. `--dry-run` runs the same steps without
+  writing anything; `--verify` ends with an `integrity:check` that reports but never
+  emails; `--company=<id-or-slug>` limits the backfills to one organization.
   **If an upgrade to 1.6.0-rc.1 or later is interrupted** (a deploy timeout, a full disk,
   a restart), fix what stopped it and run `php artisan app:upgrade` again: it goes on from
   where it stopped.
