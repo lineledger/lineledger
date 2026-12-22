@@ -2,15 +2,18 @@
 
 use App\Enums\AccountSubtype;
 use App\Enums\AssetStatus;
+use App\Exceptions\Deletion\DeletionBlockedException;
 use App\Models\Account;
 use App\Models\Asset;
 use App\Models\AssetDepreciationEntry;
 use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Services\Assets\DepreciationGenerator;
+use App\Services\Deletion\TransactionDeleter;
 use App\Services\Posting\JournalPoster;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Livewire\Livewire;
 
 beforeEach(function () {
     CarbonImmutable::setTestNow('2026-05-24 12:00:00');
@@ -353,3 +356,44 @@ it('drafts a month only once it has ended on the organization\'s own calendar', 
         expect(runDepreciation())->toHaveCount($drafts, "{$localTime} in {$timezone}");
     }
 })->with(['America/Vancouver', 'America/St_Johns', 'UTC', 'Europe/London', 'Pacific/Auckland']);
+
+it('deletes a depreciation draft from the journal page, and drafts the month again', function () {
+    $owner = actAsCompanyOwner($this->company);
+    $asset = makeDepreciableAsset();
+    $entry = runDepreciation()->sole();
+
+    $page = Livewire::actingAs($owner)
+        ->test('pages::journal.show', ['company' => $this->company, 'entry' => $entry->fresh()])
+        ->call('prepareDelete')
+        ->assertSet('deletionPreview.blockers', []);
+
+    expect($page->get('deletionPreview.warnings'))->toHaveCount(1)
+        ->and($page->get('deletionPreview.warnings')[0])->toContain('nightly run');
+
+    $page->call('confirmDelete')->assertRedirect();
+
+    expect(JournalEntry::query()->whereKey($entry->id)->exists())->toBeFalse()
+        ->and(AssetDepreciationEntry::query()->count())->toBe(0)
+        ->and(runDepreciation())->toHaveCount(1);
+
+    // Nothing drafts it again once the asset stops depreciating by itself.
+    $asset->update(['auto_depreciate' => false]);
+    $second = AssetDepreciationEntry::query()->sole()->journalEntry;
+
+    expect(app(TransactionDeleter::class)->preview($second)->toArray()['warnings'])->toBe([]);
+});
+
+it('refuses to delete posted or voided depreciation, and says to void a posted one', function () {
+    actAsCompanyOwner($this->company);
+    makeDepreciableAsset();
+    $entry = app(JournalPoster::class)->post(runDepreciation()->sole());
+    $deleter = app(TransactionDeleter::class);
+
+    expect(fn () => $deleter->delete($entry->fresh()))->toThrow(DeletionBlockedException::class)
+        ->and($deleter->preview($entry->fresh())->toArray()['blockers'][0]['message'])->toContain('Void it instead');
+
+    app(JournalPoster::class)->void($entry->fresh());
+
+    expect(fn () => $deleter->delete($entry->fresh()))->toThrow(DeletionBlockedException::class)
+        ->and(AssetDepreciationEntry::query()->count())->toBe(1);
+});
