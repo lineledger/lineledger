@@ -43,7 +43,7 @@ final class ReimbursementAccountMarker
         }
 
         $payrollCodes = $this->payrollCodes();
-        $others = $accounts->reject(fn (Account $account): bool => in_array((string) $account->code, $payrollCodes, true));
+        $others = $accounts->reject(fn (Account $account): bool => $account->getAttribute('system_role') !== null || in_array((string) $account->code, $payrollCodes, true));
         $ids = $this->find($accounts, $others, $payrollCodes, $companyId);
 
         if ($ids !== [] && ! $dryRun) {

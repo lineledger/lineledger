@@ -2,6 +2,7 @@
 
 namespace App\Services\Posting;
 
+use App\Enums\AccountRole;
 use App\Enums\PayrollAccount;
 use App\Models\Account;
 use App\Models\Company;
@@ -9,9 +10,11 @@ use RuntimeException;
 
 /**
  * Resolves the system payroll accounts the pay-run posting recipe needs, by the
- * reserved code each {@see PayrollAccount} carries. Sibling of
- * {@see ControlAccountResolver}; throws (pointing at the backfill command) when
- * an account is missing rather than posting to the wrong place.
+ * {@see AccountRole} each one has whatever its code and name. An organization
+ * where no account has the role yet falls back to the one with the code of the
+ * {@see PayrollAccount}, as before roles, unless that account is another one of
+ * the app's. Sibling of {@see ControlAccountResolver}; throws when an account is
+ * missing rather than posting to the wrong place.
  */
 class PayrollAccountResolver
 {
@@ -26,14 +29,14 @@ class PayrollAccountResolver
             return $this->cache[$key];
         }
 
-        $model = Account::withoutGlobalScopes()
-            ->where('company_id', $company->id)
-            ->where('code', $account->code())
-            ->first();
+        $accounts = fn () => Account::withoutGlobalScopes()->where('company_id', $company->id)->whereNull('deleted_at');
+
+        $model = $accounts()->where('system_role', AccountRole::forPayroll($account)->value)->orderBy('id')->first()
+            ?? $accounts()->whereNull('system_role')->where('code', $account->code())->first();
 
         if ($model === null) {
             throw new RuntimeException(
-                __('Missing payroll account [:code :account] on organization :company. Run `php artisan payroll:backfill-accounts`.', ['code' => $account->code(), 'account' => $account->accountName(), 'company' => $company->id])
+                __('This organization has no “:account” account, which payroll needs. Open the organization under Settings → Organizations and save it to add the missing payroll accounts.', ['account' => $account->accountName()])
             );
         }
 

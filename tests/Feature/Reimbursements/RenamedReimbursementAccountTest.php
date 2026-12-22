@@ -131,7 +131,7 @@ it('seeds the account with its role in every country', function (string $country
     app()->forgetInstance('current_company');
     $company = Company::factory()->create(['address_country' => $country]);
 
-    expect(Account::query()->withoutGlobalScopes()->where('company_id', $company->id)->whereNotNull('system_role')->get()->map->only('code', 'system_role')->all())
+    expect(Account::query()->withoutGlobalScopes()->where('company_id', $company->id)->where('system_role', AccountRole::EmployeeReimbursements->value)->get()->map->only('code', 'system_role')->all())
         ->toBe([['code' => '2300', 'system_role' => AccountRole::EmployeeReimbursements]]);
 })->with(['CA', 'US', 'GB']);
 
@@ -217,9 +217,19 @@ it('marks nothing it can\'t be sure of, and takes the owner\'s word for it after
     }],
 ]);
 
-it('does not take a renumbered payroll account for it where there is none', function () {
+it('adds the account where there is none, and does not take a renumbered payroll account for it', function () {
     DB::table('accounts')->where('id', $this->payable->id)->delete();
     DB::table('accounts')->where('company_id', $this->company->id)->where('code', '2400')->update(['code' => '2300', 'name' => 'Pension owed']);
+
+    $this->artisan('accounts:mark-system-roles')->expectsOutputToContain('Added the missing account "Employee Reimbursements Payable"')->assertSuccessful();
+
+    expect(Account::query()->employeeReimbursementsPayable()->sole()->only('code', 'name'))->toBe(['code' => '2301', 'name' => 'Employee Reimbursements Payable'])
+        ->and(Account::query()->where('code', '2300')->sole()->name)->toBe('Pension owed');
+});
+
+it('leaves an organization that has Employees off without the account', function () {
+    DB::table('accounts')->where('id', $this->payable->id)->delete();
+    $this->company->update(['features_employees' => false]);
 
     $this->artisan('accounts:mark-system-roles')->assertSuccessful();
 
@@ -259,5 +269,5 @@ it('marks an account that still has its name in the migration itself', function 
 
     (require database_path('migrations/2026_12_22_100000_add_system_role_to_accounts_table.php'))->up();
 
-    expect(Account::query()->whereNotNull('system_role')->pluck('id')->all())->toBe([$this->payable->id]);
+    expect(reimbursementAccountId($this->company))->toBe($this->payable->id);
 });

@@ -5,7 +5,8 @@ namespace App\Enums;
 use App\Support\Defaults\CanadianDefaults;
 
 /**
- * Logical payroll accounts the posting recipe resolves by code. Mirrors the
+ * Logical payroll accounts, with the codes they are seeded under. The posting
+ * recipe finds each by its {@see AccountRole}, not by the code. Mirrors the
  * codes seeded in {@see CanadianDefaults::accounts()} and
  * back-filled onto existing companies by `payroll:backfill-accounts`.
  */
