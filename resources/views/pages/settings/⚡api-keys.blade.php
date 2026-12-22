@@ -398,7 +398,7 @@ new class extends Component {
     <flux:heading>{{ __('API keys') }}</flux:heading>
     <flux:subheading>
         @if ($this->company())
-            {{ \App\Support\Text\Sentence::naming($this->company()->name, __('Manage API keys for :company. Keys authenticate the /api/v1 REST API; scope each key to the domains it needs.', ['company' => $this->company()->name])) }}
+            {{ __('Manage API keys for :company. Keys authenticate the /api/v1 REST API; scope each key to the domains it needs.', ['company' => $this->company()->name]) }}
             <a href="{{ route('docs.api') }}" class="underline" wire:navigate>{{ __('Read the API docs') }}</a>.
         @else
             {{ __('Pick a company to manage API keys.') }}

@@ -51,6 +51,7 @@ use App\Support\Database\OrganizationTurn;
 use App\Support\Http\CanonicalUrl;
 use App\Support\Http\DnsHostResolver;
 use App\Support\MailSettings;
+use App\Support\Translation\SentenceTranslator;
 use App\Support\Validation\CappedListValidator;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -75,6 +76,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Translation\Translator as BaseTranslator;
 use Illuminate\Validation\Factory as ValidationFactory;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Mcp\Facades\Mcp;
@@ -114,6 +116,14 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->singleton(StripeClient::class, function (): StripeClient {
             return new StripeClient((string) config('services.stripe.secret'));
+        });
+
+        // One period, not two, after a name that ends in one ("Demo Company Inc.").
+        $this->app->extend('translator', function (BaseTranslator $translator): SentenceTranslator {
+            $sentences = new SentenceTranslator($translator->getLoader(), $translator->getLocale());
+            $sentences->setFallback($translator->getFallback());
+
+            return $sentences;
         });
 
         // Whether an organization is read-only. It must be singletonIf, not a
