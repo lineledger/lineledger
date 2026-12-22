@@ -205,14 +205,14 @@ new #[Title('Journal entry')] class extends Component {
                 @if ($entry->reverses_entry_id)
                     <flux:badge color="zinc">
                         {{ __('Reverses') }}
-                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $entry->reverses_entry_id]) }}" wire:navigate class="underline">#{{ $entry->reverses_entry_id }}</a>
+                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $entry->reverses_entry_id]) }}" wire:navigate class="underline" data-test="reverses-link">{{ $entry->reverses?->entry_no ?? '#'.$entry->reverses_entry_id }}</a>
                     </flux:badge>
                 @endif
 
                 @if ($entry->reversed_by_entry_id)
                     <flux:badge color="zinc">
                         {{ __('Reversed by') }}
-                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $entry->reversed_by_entry_id]) }}" wire:navigate class="underline">#{{ $entry->reversed_by_entry_id }}</a>
+                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $entry->reversed_by_entry_id]) }}" wire:navigate class="underline" data-test="reversed-by-link">{{ $entry->reversedBy?->entry_no ?? '#'.$entry->reversed_by_entry_id }}</a>
                     </flux:badge>
                 @endif
 
