@@ -191,6 +191,9 @@ final class RoutePermissionMap
      * @var array<string, PermissionAction>
      */
     private const array ACTIONS = [
+        // A statement is what the customer owes. Its PDFs take Print by their
+        // suffix, and CustomerStatementController asks for this one too.
+        'customers.statement' => PermissionAction::ViewBalance,
         'bill-payments.batch' => PermissionAction::Create,
         'deadlines.suggestions' => PermissionAction::Create,
         'settings.stripe.connect' => PermissionAction::Modify,

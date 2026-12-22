@@ -12,7 +12,7 @@ class PeriodLockedException extends RuntimeException implements ClientSafeExcept
     public static function for(CarbonInterface $entryDate, CarbonInterface $lockDate): self
     {
         return new self(
-            __('Entry date :date is on or before the company lock date :lock; posting is blocked.', ['date' => $entryDate->toDateString(), 'lock' => $lockDate->toDateString()])
+            __('Entry date :date is on or before the organization’s lock date :lock; posting is blocked.', ['date' => $entryDate->toDateString(), 'lock' => $lockDate->toDateString()])
         );
     }
 

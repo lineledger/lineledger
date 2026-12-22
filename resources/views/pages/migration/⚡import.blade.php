@@ -695,7 +695,7 @@ new #[Title('Import from QuickBooks')] class extends Component {
                         {{ __('Finish later') }}
                     </flux:button>
                 @else
-                    <flux:button variant="ghost" size="sm" wire:click="abandon" wire:confirm="{{ $this->isFullHistory ? __('Abandon this migration? Replayed transaction history will be removed.') : __('Abandon this migration? Already-imported data stays in the company.') }}">
+                    <flux:button variant="ghost" size="sm" wire:click="abandon" wire:confirm="{{ $this->isFullHistory ? __('Abandon this migration? Replayed transaction history will be removed.') : __('Abandon this migration? Already-imported data stays in the organization.') }}">
                         {{ __('Abandon migration') }}
                     </flux:button>
                 @endif

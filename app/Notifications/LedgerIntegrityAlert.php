@@ -41,11 +41,11 @@ class LedgerIntegrityAlert extends Notification
             ->line(sprintf(
                 '%d %s reported integrity issues during the nightly check.',
                 $companyCount,
-                $companyCount === 1 ? 'company' : 'companies',
+                $companyCount === 1 ? 'organization' : 'organizations',
             ));
 
         foreach ($this->issuesByCompany as $companyId => $issues) {
-            $mail->line(sprintf('**Company %s:**', $companyId));
+            $mail->line(sprintf('**Organization %s:**', $companyId));
 
             foreach ($issues as $issue) {
                 $mail->line('• '.$issue);

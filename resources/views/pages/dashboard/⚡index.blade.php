@@ -486,7 +486,7 @@ new #[Title('Dashboard')] class extends Component {
         <div class="mb-5 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10">
             <flux:icon name="arrow-down-tray" class="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
             <div class="flex-1">
-                <p class="font-medium text-amber-900 dark:text-amber-200">{{ __('Finish setting up your company') }}</p>
+                <p class="font-medium text-amber-900 dark:text-amber-200">{{ __('Finish setting up your organization') }}</p>
                 <p class="mt-0.5 text-sm text-amber-800/80 dark:text-amber-200/70">{{ __('Your QuickBooks import is still in progress. Pick up where you left off to bring in the rest of your data.') }}</p>
                 <div class="mt-3">
                     <flux:button size="sm" variant="primary" :href="route('migration.import', ['company' => $company->slug])" wire:navigate data-test="resume-import">
@@ -500,7 +500,7 @@ new #[Title('Dashboard')] class extends Component {
                 variant="ghost"
                 icon="x-mark"
                 wire:click="dismissSetupBanner"
-                wire:confirm="{{ __('Hide this reminder for good? You can still finish the import from the Import from QuickBooks page in company settings.') }}"
+                wire:confirm="{{ __('Hide this reminder for good? You can still finish the import from the Import from QuickBooks page in organization settings.') }}"
                 :aria-label="__('Dismiss')"
                 data-test="dismiss-import-banner"
             />

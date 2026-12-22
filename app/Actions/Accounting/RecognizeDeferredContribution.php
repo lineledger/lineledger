@@ -92,7 +92,7 @@ final class RecognizeDeferredContribution
     protected function ensureAccount(?Account $account, Company $company, int $accountId, AccountType $type): Account
     {
         if ($account === null || (int) $account->company_id !== (int) $company->id || $account->type !== $type) {
-            throw new InvalidArgumentException(__('Account :account is not a valid :type account for this company.', ['account' => $accountId, 'type' => $type->value]));
+            throw new InvalidArgumentException(__('Account :account is not a valid :type account for this organization.', ['account' => $accountId, 'type' => $type->value]));
         }
 
         return $account;

@@ -199,7 +199,7 @@ new #[Title('Grant')] class extends Component {
 
     @if ($grant->awardJournalEntry)
         <flux:text class="mt-3">
-            <a href="{{ route('journal.show', ['company' => $company, 'entry' => $grant->awardJournalEntry]) }}" wire:navigate class="text-primary hover:underline">{{ __('View award journal entry') }} #{{ $grant->awardJournalEntry->id }}</a>
+            <a href="{{ route('journal.show', ['company' => $company, 'entry' => $grant->awardJournalEntry]) }}" wire:navigate class="text-primary hover:underline">{{ __('View award journal entry') }} {{ $grant->awardJournalEntry->entry_no }}</a>
         </flux:text>
     @endif
 

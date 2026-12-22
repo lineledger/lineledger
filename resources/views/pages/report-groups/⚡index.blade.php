@@ -31,6 +31,7 @@ new #[Title('Combined reports')] class extends Component {
             'f_companies' => ['required', 'array', 'min:2', 'max:10'],
             'f_companies.*' => ['integer'],
         ], [
+            'f_companies.required' => __('Pick at least two organizations to combine.'),
             'f_companies.min' => __('Pick at least two organizations to combine.'),
             'f_companies.max' => __('A group can combine at most ten organizations.'),
         ]);

@@ -73,9 +73,10 @@ final class ControlAccountBalances
      * A contact with no line on a control account is absent.
      *
      * @param  list<int>|null  $contactIds  null for everyone
+     * @param  list<int>  $exceptEntryIds  journal entries to leave out: those of the payment being edited
      * @return array<int, array<string, array{home: int, foreign: int}>> contact id => role => balance
      */
-    public static function byContact(int $companyId, ?array $contactIds = null): array
+    public static function byContact(int $companyId, ?array $contactIds = null, array $exceptEntryIds = []): array
     {
         return $contactIds === [] ? [] : self::sums($companyId, fn (Builder $lines) => $lines
             ->where('is_posted', true)
@@ -83,7 +84,8 @@ final class ControlAccountBalances
                 $contactIds === null,
                 fn (Builder $query) => $query->whereNotNull('contact_id'),
                 fn (Builder $query) => $query->whereIntegerInRaw('contact_id', $contactIds ?? []),
-            ));
+            )
+            ->when($exceptEntryIds !== [], fn (Builder $query) => $query->whereNotIn('journal_entry_id', $exceptEntryIds)));
     }
 
     /**
@@ -94,10 +96,10 @@ final class ControlAccountBalances
      * there is absent.
      *
      * @param  list<int>  $contactIds
-     * @param  int|null  $exceptEntryId  a journal entry to leave out: that of the payment being edited
+     * @param  list<int>  $exceptEntryIds  as byContact()
      * @return array<int, int> contact id => cents owed, negative for an advance or overpayment
      */
-    public static function reimbursements(int $companyId, array $contactIds, ?int $exceptEntryId = null): array
+    public static function reimbursements(int $companyId, array $contactIds, array $exceptEntryIds = []): array
     {
         if ($contactIds === []) {
             return [];
@@ -113,7 +115,7 @@ final class ControlAccountBalances
             ->whereIn('account_id', $accountIds)
             ->where('is_posted', true)
             ->whereIntegerInRaw('contact_id', $contactIds)
-            ->when($exceptEntryId !== null, fn (Builder $query) => $query->where('journal_entry_id', '!=', $exceptEntryId))
+            ->when($exceptEntryIds !== [], fn (Builder $query) => $query->whereNotIn('journal_entry_id', $exceptEntryIds))
             ->groupBy('contact_id')
             ->selectRaw('contact_id, SUM(credit_cents - debit_cents) as owed')
             ->pluck('owed', 'contact_id')

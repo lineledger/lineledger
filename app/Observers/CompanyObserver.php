@@ -2,6 +2,7 @@
 
 namespace App\Observers;
 
+use App\Enums\AccountRole;
 use App\Enums\AccountSubtype;
 use App\Enums\Country;
 use App\Enums\TaxAppliesTo;
@@ -113,6 +114,8 @@ class CompanyObserver
                 'subtype' => $subtype,
                 'normal_balance' => $subtype->type()->normalBalance(),
                 'is_system' => $row['is_system'] ?? false,
+                // Only a copied chart names it: its account may have been renamed.
+                'system_role' => AccountRole::tryFrom($row['system_role'] ?? ''),
                 'is_active' => true,
                 'description' => $row['description'] ?? null,
                 'gifi_code' => $row['gifi_code'] ?? null,

@@ -114,7 +114,7 @@ class GeneralLedgerReplayImporter implements Importer
 
         // Full history reconstructs entries in the past, so the company must be unlocked.
         if (! $dryRun && $ctx->company->lock_date !== null) {
-            return $this->result($dryRun, [], [['row' => 0, 'message' => __('Company is locked at :date. Full transaction history can only be replayed into an unlocked company.', ['date' => $ctx->company->lock_date->toDateString()])]]);
+            return $this->result($dryRun, [], [['row' => 0, 'message' => __('Organization is locked at :date. Full transaction history can only be replayed into an unlocked organization.', ['date' => $ctx->company->lock_date->toDateString()])]]);
         }
 
         $datePaths ??= $paths;

@@ -17,7 +17,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         {{-- ───────────────────────── Finding a report ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Finding a report') }}</flux:heading>
         <flux:text>
-            {{ __('The Reports hub is where you browse and open your reports. Open it from Reports → All Reports in the sidebar. Reports are grouped the way you think about your business — Company & Financial, Customers & Receivables, Vendors & Payables, Sales, Purchases, Sales Tax, Accountant & Taxes, Lists, and Combined / Multi-company — so you can scan to the area you need. Five more groups appear only when they apply to you: Non-profit for non-profits, clubs, and charities; Inventory once you turn inventory on; Employees & Payroll once payroll is turned on and your role includes the Payroll section; and Membership and Fundraising once you turn those features on. A few reports have no card on the hub because they always open for something specific: the Transactions report opens from an account link on a financial statement or a customer or vendor name on Sales by Customer and Purchases by Vendor, a contact statement opens for one customer or vendor, and a sales rep’s own report opens from Sales by Rep.') }}
+            {{ __('The Reports hub is where you browse and open your reports. Open it from Reports → All Reports in the sidebar. Reports are grouped the way you think about your business — Organization & Financial, Customers & Receivables, Vendors & Payables, Sales, Purchases, Sales Tax, Accountant & Taxes, Lists, and Combined / Multi-organization — so you can scan to the area you need. Five more groups appear only when they apply to you: Non-profit for non-profits, clubs, and charities; Inventory once you turn inventory on; Employees & Payroll once payroll is turned on and your role includes the Payroll section; and Membership and Fundraising once you turn those features on. A few reports have no card on the hub because they always open for something specific: the Transactions report opens from an account link on a financial statement or a customer or vendor name on Sales by Customer and Purchases by Vendor, a contact statement opens for one customer or vendor, and a sales rep’s own report opens from Sales by Rep.') }}
         </flux:text>
 
         <p><strong>{{ __('To open a report:') }}</strong></p>
@@ -101,7 +101,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         {{-- ─────────────────── The core financial statements ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('The core financial statements') }}</flux:heading>
         <flux:text>
-            {{ __('Five reports answer the questions every business owner and accountant asks — the Balance Sheet, Income Statement, and Cash Flow Statement in the Company & Financial group, and the Trial Balance and General Ledger in Accountant & Taxes.') }}
+            {{ __('Five reports answer the questions every business owner and accountant asks — the Balance Sheet, Income Statement, and Cash Flow Statement in the Organization & Financial group, and the Trial Balance and General Ledger in Accountant & Taxes.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Balance Sheet') }}</flux:heading>
@@ -190,7 +190,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         {{-- ─────────────────── Cash flow forecast ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Cash flow forecast') }}</flux:heading>
         <flux:text>
-            {{ __('The reports above look backward at what already happened. The Cash Flow Forecast looks forward: it projects where your bank balance is headed over the coming weeks or months, so you can spot a cash crunch before it arrives. Open it from Reports → Company & Financial → Cash Flow Forecast. Like every report it reads live from your books — your open invoices, open bills, and recent operating run-rate — so the same data always produces the same projection. The forecast works on two tracks, so you can tell a near-certainty from an estimate:') }}
+            {{ __('The reports above look backward at what already happened. The Cash Flow Forecast looks forward: it projects where your bank balance is headed over the coming weeks or months, so you can spot a cash crunch before it arrives. Open it from Reports → Organization & Financial → Cash Flow Forecast. Like every report it reads live from your books — your open invoices, open bills, and recent operating run-rate — so the same data always produces the same projection. The forecast works on two tracks, so you can tell a near-certainty from an estimate:') }}
         </flux:text>
         <ul class="list-disc ps-6 space-y-1">
             <li><strong>{{ __('Committed') }}</strong> — {{ __('your book cash today (cheques you have written but that have not cleared are already deducted), plus each open invoice when it is realistically expected, minus each open bill on its due date, plus any post-dated entry already in the ledger — a post-dated cheque or a future-dated bank charge — on the date it is booked. An invoice is expected on its due date plus how late your customers typically pay, learned from the past year of receipts, whether or not it is already overdue; it counts in the first period only once that date has passed. An overdue bill counts in the first period. A receivable overdue by more than the cut-off you set (90 days unless you change it) is left out and listed separately as doubtful. This is the high-confidence line, and it is the one that drives the low-cash alert.') }}</li>
@@ -199,7 +199,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <p><strong>{{ __('To run the cash flow forecast:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open Reports and select Cash Flow Forecast from the Company & Financial group.') }}</li>
+            <li>{{ __('Open Reports and select Cash Flow Forecast from the Organization & Financial group.') }}</li>
             <li>{{ __('Choose Weekly to project the next 13 weeks, or Monthly for the next 6 months.') }}</li>
             <li>{{ __('Optionally type a figure into Low-cash alert at — the balance you never want to drop below. If the committed balance is projected to fall under it, a banner names the date it happens.') }}</li>
             <li>{{ __('Optionally change Ignore receivables overdue past — how many days overdue an invoice can be before the forecast stops counting on it.') }}</li>
@@ -225,7 +225,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Profit Insights') }}</flux:heading>
         <flux:text>
-            {{ __('Profit Insights explains what moved your bottom line between two periods, instead of just stating the number. Pick a period and it sets Revenue, Expenses, and Profit beside the prior period, then lists the customers, vendors, and expense categories that changed the most — so you can see in plain language why this month’s profit differs from last. It lives in the Company & Financial group. The daily insight cards on the dashboard are a separate feature — see') }}
+            {{ __('Profit Insights explains what moved your bottom line between two periods, instead of just stating the number. Pick a period and it sets Revenue, Expenses, and Profit beside the prior period, then lists the customers, vendors, and expense categories that changed the most — so you can see in plain language why this month’s profit differs from last. It lives in the Organization & Financial group. The daily insight cards on the dashboard are a separate feature — see') }}
             <a class="underline" href="{{ route('docs.insights') }}" wire:navigate>{{ __('Insights') }}</a>{{ __('.') }}
         </flux:text>
 
@@ -242,7 +242,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Management report packages') }}</flux:heading>
         <flux:text>
-            {{ __('Management Reports bundles several statements into one polished PDF — a cover page, a table of contents, and each report you choose — ready to hand to an owner, a board, or a lender. You build a package once and download it again every month: the period re-resolves each time, so a “Last Month” package always covers the most recent month. Find it under Company & Financial → Management Reports.') }}
+            {{ __('Management Reports bundles several statements into one polished PDF — a cover page, a table of contents, and each report you choose — ready to hand to an owner, a board, or a lender. You build a package once and download it again every month: the period re-resolves each time, so a “Last Month” package always covers the most recent month. Find it under Organization & Financial → Management Reports.') }}
         </flux:text>
 
         <p><strong>{{ __('To build a report package:') }}</strong></p>
@@ -497,7 +497,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         {{-- ─────────────────── Combined reports across organizations ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Combined reports across organizations') }}</flux:heading>
         <flux:text>
-            {{ __('If you keep the books for more than one organization, combined report groups let you consolidate their financial statements into a single view. A group combines two to ten organizations that share the same currency: you create the group, add the members, and the app maps their accounts onto shared combined lines by account code — accounts that share a code go onto one line, and an account whose code no other member uses gets a line of its own. From a group you can then view a combined Income Statement, Balance Sheet, Cash Flow Statement, and Trial Balance — each reading live from the posted books of every member. The Report Groups card in the hub’s Combined / Multi-company group takes you to the same place.') }}
+            {{ __('If you keep the books for more than one organization, combined report groups let you consolidate their financial statements into a single view. A group combines two to ten organizations that share the same currency: you create the group, add the members, and the app maps their accounts onto shared combined lines by account code — accounts that share a code go onto one line, and an account whose code no other member uses gets a line of its own. From a group you can then view a combined Income Statement, Balance Sheet, Cash Flow Statement, and Trial Balance — each reading live from the posted books of every member. The Report Groups card in the hub’s Combined / Multi-organization group takes you to the same place.') }}
         </flux:text>
 
         <p><strong>{{ __('To create a combined report group:') }}</strong></p>
@@ -516,7 +516,7 @@ new #[Title('Documentation — Reports')] class extends Component {}; ?>
         />
 
         <flux:text>
-            {{ __('Inside a group you can rename or retype the combined lines and organize them into custom sections, and switch on By organization to see each member’s figures beside the combined total — on the Cash Flow Statement that includes each member’s net cash per activity and its beginning and ending cash. Combined statements export to CSV, Excel, and PDF for anyone with Print on Company and financial reports in every member. A group is a straight roll-up, not a full consolidation — there are no intercompany eliminations, so balances owed between member organizations are not removed. Every organization in a group must use the same currency. A group is visible to anyone who can view Company and financial reports in all of its members, so a colleague with that access in every member organization sees the combined reports too (badged Shared); only the person who created it can edit it, and only while they can still view those reports in every member. A deleted organization drops out of every group it was in.') }}
+            {{ __('Inside a group you can rename or retype the combined lines and organize them into custom sections, and switch on By organization to see each member’s figures beside the combined total — on the Cash Flow Statement that includes each member’s net cash per activity and its beginning and ending cash. Combined statements export to CSV, Excel, and PDF for anyone with Print on Organization and financial reports in every member. A group is a straight roll-up, not a full consolidation — there are no intercompany eliminations, so balances owed between member organizations are not removed. Every organization in a group must use the same currency. A group is visible to anyone who can view Organization and financial reports in all of its members, so a colleague with that access in every member organization sees the combined reports too (badged Shared); only the person who created it can edit it, and only while they can still view those reports in every member. A deleted organization drops out of every group it was in.') }}
         </flux:text>
 
         {{-- ─────────────────── Saving, emailing and scheduling ─────────────────── --}}

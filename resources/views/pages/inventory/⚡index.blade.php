@@ -1,7 +1,9 @@
 <?php
 
+use App\Enums\Activity;
 use App\Models\Company;
 use App\Models\Item;
+use App\Support\Access\CurrentViewer;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -43,9 +45,23 @@ new #[Title('Inventory')] class extends Component {
             ->paginate(25);
     }
 
+    /**
+     * Whether this member may see what the stock is worth (View balance on Stock
+     * on hand). Unit costs go with it: times the quantity, they are the value.
+     */
     #[Computed]
-    public function totalValueCents(): int
+    public function seesValue(): bool
     {
+        return CurrentViewer::canViewBalances(Activity::Inventory);
+    }
+
+    #[Computed]
+    public function totalValueCents(): ?int
+    {
+        if (! $this->seesValue) {
+            return null;
+        }
+
         return (int) Item::query()
             ->where('track_inventory', true)
             ->get()
@@ -59,7 +75,9 @@ new #[Title('Inventory')] class extends Component {
             <flux:heading size="xl" level="1">{{ __('Inventory') }}</flux:heading>
             <flux:text class="text-muted-foreground">
                 {{ __('Stock on hand for tracked items.') }}
-                <span class="ml-2 font-mono">{{ __('Total value') }}: {{ number_format($this->totalValueCents / 100, 2) }}</span>
+                @if ($this->seesValue)
+                    <span class="ml-2 font-mono" data-test="inventory-total-value">{{ __('Total value') }}: {{ number_format($this->totalValueCents / 100, 2) }}</span>
+                @endif
             </flux:text>
         </div>
         <div class="flex gap-2">
@@ -92,7 +110,9 @@ new #[Title('Inventory')] class extends Component {
                 <div class="mt-1 font-mono text-sm text-muted-foreground">{{ $item->sku ?: '—' }}</div>
                 <div class="mt-3 flex items-end justify-between gap-2">
                     <div class="text-xs text-muted-foreground">{{ __('On hand') }}: <span class="font-mono">{{ rtrim(rtrim(number_format($qty, 4, '.', ''), '0'), '.') }}</span></div>
-                    <div class="text-right"><div class="font-mono font-semibold">{{ number_format($value / 100, 2) }}</div></div>
+                    @if ($this->seesValue)
+                        <div class="text-right"><div class="font-mono font-semibold">{{ number_format($value / 100, 2) }}</div></div>
+                    @endif
                 </div>
             </a>
         @empty
@@ -107,8 +127,10 @@ new #[Title('Inventory')] class extends Component {
                     <th class="px-4 py-2 text-left font-medium">{{ __('Name') }}</th>
                     <th class="px-4 py-2 text-left font-medium">{{ __('SKU') }}</th>
                     <th class="px-4 py-2 text-right font-medium">{{ __('On hand') }}</th>
-                    <th class="px-4 py-2 text-right font-medium">{{ __('Avg unit cost') }}</th>
-                    <th class="px-4 py-2 text-right font-medium">{{ __('Asset value') }}</th>
+                    @if ($this->seesValue)
+                        <th class="px-4 py-2 text-right font-medium">{{ __('Avg unit cost') }}</th>
+                        <th class="px-4 py-2 text-right font-medium">{{ __('Asset value') }}</th>
+                    @endif
                     <th class="px-4 py-2 text-right font-medium">{{ __('Reorder at') }}</th>
                     <th class="px-4 py-2"></th>
                 </tr>
@@ -128,15 +150,17 @@ new #[Title('Inventory')] class extends Component {
                         </td>
                         <td class="px-4 py-2 text-muted-foreground font-mono">{{ $item->sku ?: '—' }}</td>
                         <td class="px-4 py-2 text-right font-mono">{{ rtrim(rtrim(number_format($qty, 4, '.', ''), '0'), '.') }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($item->unit_cost_cents_cached / 100, 2) }}</td>
-                        <td class="px-4 py-2 text-right font-mono">{{ number_format($value / 100, 2) }}</td>
+                        @if ($this->seesValue)
+                            <td class="px-4 py-2 text-right font-mono">{{ number_format($item->unit_cost_cents_cached / 100, 2) }}</td>
+                            <td class="px-4 py-2 text-right font-mono">{{ number_format($value / 100, 2) }}</td>
+                        @endif
                         <td class="px-4 py-2 text-right font-mono">{{ $item->reorder_point !== null ? rtrim(rtrim(number_format((float) $item->reorder_point, 4, '.', ''), '0'), '.') : '—' }}</td>
                         <td class="px-4 py-2 text-right">
                             <flux:button variant="ghost" size="sm" icon="arrow-right" href="{{ route('inventory.item-history', [$company, $item]) }}" />
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="px-4 py-8 text-center text-muted-foreground">{{ __('No tracked items yet.') }}</td></tr>
+                    <tr><td colspan="{{ $this->seesValue ? 7 : 5 }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No tracked items yet.') }}</td></tr>
                 @endforelse
             </tbody>
         </table>

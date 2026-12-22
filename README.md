@@ -277,14 +277,14 @@ database restored without it can't read them. Upgrading later? Read
   pickers still close first); a click anywhere in a date field opens the calendar; an
   in-cell amount calculator that understands `+ − × ÷`; line-item columns you can drag
   wider; an account picker you type a GL number or name into; ⌘K search that opens an
-  account's General Ledger; the company switcher opens the chosen organization's
+  account's General Ledger; the organization switcher opens the chosen organization's
   Dashboard in a new tab; and the banking screens remember the last account you
   worked in.
 - **Auth** — Laravel Fortify with passkeys (WebAuthn) and two-factor, with an
   optional organization-wide 2FA requirement (`require_two_factor`) that makes
   owners/admins enrol before they can use the app, an optional Cloudflare Turnstile
   challenge on the public auth forms, and a per-IP registration throttle. Removing a
-  member or downgrading their role immediately tears down their sessions, company API
+  member or downgrading their role immediately tears down their sessions, organization API
   keys, and OAuth tokens (`AccessRevoker`).
 - **REST API v1** — versioned `/api/v1` endpoints with API-key abilities/scopes
   and full audit logging (see [`docs/api-v1.md`](docs/api-v1.md)). 1.2.0 adds overpayment
@@ -501,7 +501,7 @@ A standard Laravel layout; the accounting-specific logic lives in a few places:
 - **`app/Enums/`** — typed domain vocabulary (`AccountType`, `InvoiceStatus`,
   `CompanyRole`, `Section`, `ApiAbility`, `Country`, …).
 - **`routes/`** — `web.php` (tenant-scoped UI under `{company}`, plus a handful of
-  deliberately unscoped routes such as the company switcher and `/health/fx`),
+  deliberately unscoped routes such as the organization switcher and `/health/fx`),
   `api.php` (`/api/v1`), `ai.php` (MCP servers), `admin.php` (the site-admin portal,
   which is deliberately *not* tenant-scoped), `docs.php` (the in-app docs),
   `settings.php`, `console.php` (the scheduler).
@@ -798,7 +798,7 @@ Not scheduled — run these by hand when you need them:
 
 | Command | Does |
 | --- | --- |
-| `app:upgrade [--dry-run] [--verify] [--company=]` | **The upgrade command.** Runs pending migrations, then the post-upgrade data steps a release needs (`banking:backfill-line-memos`, `banking:backfill-reconciliation-stamps`, `backup:repair-encrypted-columns`, `currency:backfill-reversal-memos`, `access:sync-roles`, `deletions:purge-soft-deleted` and `contacts:recompute-balances`), and with `--verify` finishes with `integrity:check` (without alert emails). `--dry-run` reports what would run; `--company=` scopes the post-migration steps to one organization. The Docker entrypoint runs it on every boot unless `MIGRATE_ON_BOOT=false`, and the Forge deploy script calls it in place of `migrate --force`. See [`UPGRADING.md`](UPGRADING.md). |
+| `app:upgrade [--dry-run] [--verify] [--company=]` | **The upgrade command.** Runs pending migrations, then the post-upgrade data steps a release needs (`banking:backfill-line-memos`, `banking:backfill-reconciliation-stamps`, `backup:repair-encrypted-columns`, `currency:backfill-reversal-memos`, `access:sync-roles`, `deletions:purge-soft-deleted`, `accounts:mark-system-roles` and `contacts:recompute-balances`), and with `--verify` finishes with `integrity:check` (without alert emails). `--dry-run` reports what would run; `--company=` scopes the post-migration steps to one organization. The Docker entrypoint runs it on every boot unless `MIGRATE_ON_BOOT=false`, and the Forge deploy script calls it in place of `migrate --force`. See [`UPGRADING.md`](UPGRADING.md). |
 | `audit:verify {company?} [--full] [--no-alert]` | Verify the accounting audit-log **hash chain**; checks one organization, or all when omitted. A normal run resumes from the last saved checkpoint — pass `--full` to re-verify from genesis when you suspect tampering; `--no-alert` reports without logging or emailing. (Also runs nightly as part of `integrity:check`.) |
 | `integrity:check {company?} [--fix] [--no-alert]` | The nightly reconciliation check, on demand: hash chain, double-entry balance, account, customer and vendor balance caches, invoice/bill paid caches, tax on control-account cheque lines, voids that leave foreign-currency units behind, and credit memo refunds booked in the wrong currency. It also warns, without failing or emailing, about invoices and bills Close settled balance closed against credit that is gone. A difference between the stock on hand and its inventory account is a warning too: older versions could leave one. Count the stock and adjust the quantity if it is wrong, then correct the account with a journal entry for what is left. Voiding or changing a sale from before 1.6.0 later takes back exactly what it posted, so run the check again after that: part of the journal entry may have to be reversed. `--fix` recomputes drifted balance **and** document paid caches in place, marks a voided invoice or bill that shows as open void again, and opens the ones closed against credit that is gone, the newest first (look at them before you run it) (the cheque-tax check is report-only: open the cheque and save it; so is the void check: run `currency:backfill-reversal-memos`; and the refund check: void the refund and record it again); `--no-alert` reports without emailing. |
 | `ops:monitor-failed-jobs [--window=] [--no-alert]` | Run the hourly failed-jobs digest by hand over a custom look-back window (minutes). |
@@ -820,6 +820,7 @@ Not scheduled — run these by hand when you need them:
 | `banking:backfill-reconciliation-stamps {company?} [--dry-run]` | Un-clear the service-charge and interest lines a completed reconciliation replaced or left unticked, so the register's cleared balance matches the reconciliation; reconciliations whose ticked lines no longer line up (e.g. after a restore) are skipped and listed. `app:upgrade` runs it. |
 | `backup:repair-encrypted-columns {company?} [--dry-run]` | Encrypt, with this server's key, the employee SINs that a restore made before restores encrypted them stored unencrypted, so they read back exactly as they were stored. Values that are already encrypted are never touched; SINs that none of this server's keys decrypt (a database restored under another `APP_KEY`) are counted and reported per organization, not changed, and have to be entered again. Covers every encrypted column a backup carries, which today is only the SIN. Idempotent. `app:upgrade` runs it. |
 | `currency:backfill-reversal-memos {company?} [--dry-run]` | Copy each original line's foreign-currency amount and rate onto the void and Reverse reversal lines written without it, so a voided foreign document leaves no foreign units for revaluation to find, then re-open the invoices and bills Close settled balance had closed against a since-voided credit. Home amounts untouched; reversals edited since are skipped and listed. Idempotent. `app:upgrade` runs it. |
+| `accounts:mark-system-roles {company?} [--dry-run]` | Find the account employee reimbursements are owed on in organizations that renamed it before 1.6.0, so reimbursements can be posted and paid again. Names and amounts untouched. Where it can't be told for certain nothing is changed, and the output says to rename the account back to "Employee Reimbursements Payable" under Accounts. Idempotent. `app:upgrade` runs it. |
 | `contacts:recompute-balances {company?} [--dry-run]` | Bring the customer and vendor balances shown in lists, the contact reports and the MCP tools back to the general ledger, where a manual journal entry, an expense or a change of customer or vendor left them behind before 1.6.0. The ledger itself is untouched. Idempotent. `app:upgrade` runs it. |
 | `payroll:verify-slip-templates {year?}` | Verify the official T4 / T4A / RL-1 PDF templates still import, map, and render. Run it alongside the two `payroll:verify-*` commands after a year-end update. |
 
@@ -1109,7 +1110,7 @@ docker compose exec app php artisan app:upgrade --verify   # 4. confirm, and pro
 The app container's entrypoint runs `php artisan app:upgrade` on every boot —
 pending migrations, then the post-upgrade data steps the releases ship (since 1.1.0,
 the two `banking:backfill-*` commands; 1.2.0 through 1.3.1 add none; 1.4.0 adds
-`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 adds none; 1.5.2 adds none; 1.5.3 adds none; 1.5.4 adds none; 1.5.5 adds none; 1.5.6 adds none; 1.5.7 adds none; 1.5.8 adds none; 1.6.0 adds `contacts:recompute-balances`) — and the workers wait for it to become
+`backup:repair-encrypted-columns` and `currency:backfill-reversal-memos`; 1.4.1 through 1.4.6 add none; 1.5.0 adds `access:sync-roles` and `deletions:purge-soft-deleted`; 1.5.1 adds none; 1.5.2 adds none; 1.5.3 adds none; 1.5.4 adds none; 1.5.5 adds none; 1.5.6 adds none; 1.5.7 adds none; 1.5.8 adds none; 1.6.0 adds `accounts:mark-system-roles` and `contacts:recompute-balances`) — and the workers wait for it to become
 healthy. Set `MIGRATE_ON_BOOT=false` in `.env` if you would rather the container
 boot on the old schema and run `docker compose exec app php artisan app:upgrade`
 yourself once the backup is confirmed. Step 4 is idempotent: with nothing left to

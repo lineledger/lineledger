@@ -12,6 +12,7 @@ use App\Models\PayrollRemittance;
 use App\Services\Audit\AccountingAuditRecorder;
 use App\Services\Audit\AuditMute;
 use App\Support\Banking\BankLineMemo;
+use App\Support\Text\RecordLabel;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -146,7 +147,7 @@ class PayrollRemittancePoster
             $this->journalPoster->void(
                 $remittance->journalEntry,
                 $voidDate,
-                "Void of payroll remittance #{$remittance->id}",
+                trim('Void of payroll remittance '.RecordLabel::number($remittance)),
             );
 
             $remittance->forceFill([

@@ -148,7 +148,7 @@ class SecurityAnomalyScanner
                 return $from !== null && $to !== null && $to > $from;
             })
             ->map(fn (SecurityLog $row) => sprintf(
-                'Privilege escalation: user %s %s → %s (company %s).',
+                'Privilege escalation: user %s %s → %s (organization %s).',
                 $row->metadata['target_user_id'] ?? '?',
                 $row->metadata['from_role'] ?? '?',
                 $row->metadata['to_role'] ?? '?',

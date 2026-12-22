@@ -8,7 +8,7 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new #[Title('Site Admin — Companies')] class extends Component {
+new #[Title('Site Admin — Organizations')] class extends Component {
     use WithPagination;
 
     #[Url(as: 'q')]
@@ -49,8 +49,8 @@ new #[Title('Site Admin — Companies')] class extends Component {
 }; ?>
 
 <x-pages::admin.layout
-    :heading="__('Companies')"
-    :subheading="__('Every company on the platform, including deleted ones.')"
+    :heading="__('Organizations')"
+    :subheading="__('Every organization on the platform, including deleted ones.')"
     content-class="max-w-5xl"
 >
     <div class="mb-4 flex flex-wrap items-end gap-3">
@@ -97,7 +97,7 @@ new #[Title('Site Admin — Companies')] class extends Component {
                 </div>
             </div>
         @empty
-            <flux:text class="block py-8 text-center text-muted-foreground">{{ __('No companies found.') }}</flux:text>
+            <flux:text class="block py-8 text-center text-muted-foreground">{{ __('No organizations found.') }}</flux:text>
         @endforelse
     </div>
 
@@ -137,7 +137,7 @@ new #[Title('Site Admin — Companies')] class extends Component {
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="px-4 py-8 text-center text-muted-foreground">{{ __('No companies found.') }}</td></tr>
+                    <tr><td colspan="8" class="px-4 py-8 text-center text-muted-foreground">{{ __('No organizations found.') }}</td></tr>
                 @endforelse
             </tbody>
         </table>

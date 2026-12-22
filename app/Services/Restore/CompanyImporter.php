@@ -226,7 +226,7 @@ final class CompanyImporter
             $rawCompanyRow = $this->readCompaniesFirstRow($extractedDir);
             if ($rawCompanyRow === null) {
                 throw new BundleValidationException(
-                    __('Bundle data/companies.jsonl is empty — no source company row to restore.')
+                    __('Bundle data/companies.jsonl is empty — no source organization row to restore.')
                 );
             }
 

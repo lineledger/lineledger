@@ -35,6 +35,7 @@ use App\Rules\LineAmountFits;
 use App\Rules\MoneyString;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Services\Posting\InvoicePoster;
+use App\Support\Access\CurrentViewer;
 use App\Support\Accounting\HomeCurrency;
 use App\Support\Currency;
 use App\Support\Money;
@@ -1228,9 +1229,11 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
      * Credit-limit snapshot for the selected customer, or null when no customer
      * is chosen or they have no credit limit set. "projected" adds this invoice's
      * total to the customer's current open balance (excluding any amount this
-     * invoice already contributes when editing a posted one).
+     * invoice already contributes when editing a posted one). Someone who may not
+     * see customer balances (View balance) gets only the over-limit warning, with
+     * no figures: any of them would give the balance away.
      *
-     * @return array{balance: int, limit: int, projected: int, over: bool}|null
+     * @return array{balance: ?int, limit: ?int, projected: ?int, over: bool}|null
      */
     #[Computed]
     public function creditStatus(): ?array
@@ -1245,7 +1248,8 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
             return null;
         }
 
-        $alreadyCounted = ($this->invoice && in_array($this->invoice->status, [InvoiceStatus::Posted, InvoiceStatus::Partial, InvoiceStatus::Paid], true))
+        // Changing the customer moves the invoice: the new one's balance never had it.
+        $alreadyCounted = ($this->invoice && $this->invoice->contact_id === $this->contact_id && in_array($this->invoice->status, [InvoiceStatus::Posted, InvoiceStatus::Partial, InvoiceStatus::Paid], true))
             ? HomeCurrency::of($this->company, $this->invoice, (int) $this->invoice->total_cents)
             : 0;
 
@@ -1256,6 +1260,10 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
         $balance = (int) $contact->ar_balance_cents;
         $projected = $balance - $alreadyCounted + $total;
         $limit = (int) $contact->credit_limit_cents;
+
+        if (! CurrentViewer::canViewBalances(Activity::Customers)) {
+            return $projected > $limit ? ['balance' => null, 'limit' => null, 'projected' => null, 'over' => true] : null;
+        }
 
         return [
             'balance' => $balance,
@@ -1416,6 +1424,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                         @else
                             <flux:text class="font-medium">{{ __('Customer credit') }}</flux:text>
                         @endif
+                        @if ($credit['balance'] !== null)
                         <div class="mt-2 grid grid-cols-3 gap-3 text-sm">
                             <div>
                                 <div class="text-muted-foreground">{{ __('Amount owing') }}</div>
@@ -1430,6 +1439,7 @@ new #[Title('Invoice')] class extends NumberedDocumentForm
                                 <div @class(['font-mono', 'font-semibold text-amber-700 dark:text-amber-300' => $credit['over']]) data-test="invoice-credit-projected">{{ number_format($credit['projected'] / 100, 2) }}</div>
                             </div>
                         </div>
+                        @endif
                     </div>
                 </div>
             </div>

@@ -272,7 +272,7 @@ final class OpenBillMatcher
             $bill = $bills->get($billId);
 
             if ($bill === null) {
-                throw new PostingValidationException(__('Bill #:id no longer exists — reopen Pay bills on this line.', ['id' => $billId]));
+                throw new PostingValidationException(__('One of these bills no longer exists — reopen Pay bills on this line.'));
             }
 
             $this->assertSettleable($line, $contact, $company, $account, $bill, $types);

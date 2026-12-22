@@ -4,6 +4,7 @@ use Illuminate\Database\Eloquent\Builder;
 use App\Livewire\Concerns\DeletesListRecords;
 use App\Actions\Contacts\MergeContacts;
 use App\Actions\Sales\PostCustomerOpeningBalance;
+use App\Enums\Activity;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
 use App\Livewire\Attributes\RequiresSave;
@@ -17,6 +18,7 @@ use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\AttachmentService;
 use App\Support\Access\ContactSignIn;
+use App\Support\Access\CurrentViewer;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -49,7 +51,7 @@ new #[Title('Customers')] class extends Component {
 
     private const SORT_FIELDS = ['name', 'open_balance'];
 
-    /** Toggleable grid columns, in display order. Name and Open balance are always shown. */
+    /** Toggleable grid columns, in display order. Name is always shown, Open balance to whoever may see balances. */
     private const GRID_COLUMNS = ['account_no', 'email', 'phone'];
 
     #[Url(as: 'q')]
@@ -214,7 +216,7 @@ new #[Title('Customers')] class extends Component {
 
     public function sortBy(string $field): void
     {
-        if (! in_array($field, self::SORT_FIELDS, true)) {
+        if (! in_array($field, self::SORT_FIELDS, true) || ($field === 'open_balance' && ! $this->seesBalances)) {
             return;
         }
 
@@ -636,10 +638,22 @@ new #[Title('Customers')] class extends Component {
         return $exists ? __('Another contact already uses this name.') : null;
     }
 
+    /**
+     * Whether this member may see what customers owe (View balance on Customers). Without
+     * it the Open balance column and sorting by it are left out.
+     */
+    #[Computed]
+    public function seesBalances(): bool
+    {
+        return CurrentViewer::canViewBalances(Activity::Customers);
+    }
+
     #[Computed]
     public function customers()
     {
-        $orderColumn = $this->sortField === 'open_balance' ? 'ar_balance_cents' : 'display_name';
+        // ?sort=open_balance from someone who may not see balances sorts by name:
+        // the order alone would rank who owes the most.
+        $orderColumn = $this->sortField === 'open_balance' && $this->seesBalances ? 'ar_balance_cents' : 'display_name';
         $dir = $this->sortDir === 'desc' ? 'desc' : 'asc';
 
         return Contact::query()
@@ -793,7 +807,9 @@ new #[Title('Customers')] class extends Component {
                             <div class="text-sm text-muted-foreground">{{ $customer->phone }}</div>
                         @endif
                     </div>
-                    <div class="text-right font-mono font-semibold">{{ number_format($customer->ar_balance_cents / 100, 2) }}</div>
+                    @if ($this->seesBalances)
+                        <div class="text-right font-mono font-semibold" data-test="customer-card-open-balance">{{ number_format($customer->ar_balance_cents / 100, 2) }}</div>
+                    @endif
                 </div>
             </a>
         @empty
@@ -816,6 +832,7 @@ new #[Title('Customers')] class extends Component {
                     @if ($showPhoneColumn)
                         <th class="px-4 py-2 text-left font-medium">{{ __('Phone') }}</th>
                     @endif
+                    @if ($this->seesBalances)
                     <th class="px-4 py-2 text-right font-medium">
                         <span class="inline-flex items-center justify-end gap-1">
                             <x-sort-header field="open_balance" :current-field="$sortField" :current-dir="$sortDir" :label="__('Open balance')" align="right" />
@@ -824,6 +841,7 @@ new #[Title('Customers')] class extends Component {
                             </flux:tooltip>
                         </span>
                     </th>
+                    @endif
                     <th class="px-4 py-2"></th>
                 </tr>
             </thead>
@@ -852,19 +870,23 @@ new #[Title('Customers')] class extends Component {
                         @if ($showPhoneColumn)
                             <td class="px-4 py-2 text-muted-foreground">{{ $customer->phone }}</td>
                         @endif
+                        @if ($this->seesBalances)
                         <td class="px-4 py-2 text-right font-mono">
                             <flux:tooltip :content="__('Generate a statement')">
                                 <a href="{{ route('customers.statement', ['company' => $company->slug, 'contact' => $customer->id]) }}" wire:navigate class="hover:underline" data-test="customer-open-balance">{{ number_format($customer->ar_balance_cents / 100, 2) }}</a>
                             </flux:tooltip>
                         </td>
+                        @endif
                         <td class="px-4 py-2 text-right">
                             <flux:dropdown align="end">
                                 <flux:button variant="ghost" size="sm" icon="ellipsis-horizontal" data-test="customer-actions-button" />
                                 <flux:menu>
                                     <flux:menu.item icon="pencil" wire:click="openEdit({{ $customer->id }})" data-test="customer-edit">{{ __('Edit') }}</flux:menu.item>
+                                    @reaches('customers.statement')
                                     <flux:menu.item icon="document-text" :href="route('customers.statement', ['company' => $company->slug, 'contact' => $customer->id])" wire:navigate data-test="customer-statement-button">
                                         {{ __('Statement…') }}
                                     </flux:menu.item>
+                                    @endreaches
                                     <flux:menu.item icon="arrows-pointing-in" wire:click="openMerge({{ $customer->id }})" data-test="customer-merge-button">
                                         {{ __('Merge…') }}
                                     </flux:menu.item>
@@ -883,7 +905,7 @@ new #[Title('Customers')] class extends Component {
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="{{ 3 + count($visibleColumns) }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No customers yet.') }}</td></tr>
+                    <tr><td colspan="{{ ($this->seesBalances ? 3 : 2) + count($visibleColumns) }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No customers yet.') }}</td></tr>
                 @endforelse
             </tbody>
         </table>

@@ -10,6 +10,9 @@ PDF user manuals built from live LineLedger sessions: real organization, real po
 > invoice form (19) and the completed stamp (28). The other 17 were identical and kept. The
 > prose now says 1.6.0-rc.1, covers the invitation line and *Amounts include tax*, and says
 > that a role, not only an Admin, can allow taking over an edit or changing a closed period.
+> Seven were retaken the same day, when the interface began to say *organization* wherever it
+> had still said *company*: 06, 08, 10, 14–16 and 34. 28 was retaken too: its heading
+> is now *Bank reconciliation*, where it was *Reconciliation #1*.
 > **At the final 1.6.0**, retake the figures whose footer shows the version (01, 06–11),
 > change the version in the prose (three places) and render again. Recapture per
 > *Regenerating* below whenever you next revise a manual, so the images keep pace with the prose.
@@ -129,7 +132,7 @@ Gotchas learned the hard way:
   **Reconcile** button opens *Begin reconciliation* (the service-charge account pre-selects
   6010 Bank Charges, interest pre-selects 4900). *Reconcile now* returns to the Reconcile list
   ("Last reconciled on Jan 31, 2026" plus a toast), not to the record — open figure 28's
-  *Reconciliation #1* from the 2026-01-31 row. Its *Completed* stamp, like the dashboard
+  *Bank reconciliation* page from the 2026-01-31 row. Its *Completed* stamp, like the dashboard
   chart's months in figure 11, shows the real capture date; the manual says so rather than
   pretending otherwise.
 - Screenshot modals viewport-only (full-page makes them tiny).

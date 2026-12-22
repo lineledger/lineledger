@@ -137,6 +137,7 @@ it('reverses the remittance on void, re-opening the payables', function () {
 
     // The reversing entry restores the outstanding payable (a CR balance again).
     expect($remittance->fresh()->status)->toBe(RemittanceStatus::Void)
+        ->and($remittance->fresh()->journalEntry->reversedBy->memo)->toBe('Void of payroll remittance WEB-PAY-001')
         ->and(acctNet('2400'))->toBeLessThan(0);
 });
 

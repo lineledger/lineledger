@@ -4,6 +4,7 @@ use Illuminate\Database\Eloquent\Builder;
 use App\Livewire\Concerns\DeletesListRecords;
 use App\Actions\Contacts\MergeContacts;
 use App\Enums\AccountType;
+use App\Enums\Activity;
 use App\Enums\JurisdictionCapability;
 use App\Enums\PermissionAction;
 use App\Livewire\Attributes\Requires;
@@ -17,6 +18,7 @@ use App\Models\PaymentTerm;
 use App\Models\TaxCode;
 use App\Services\AttachmentService;
 use App\Support\Access\ContactSignIn;
+use App\Support\Access\CurrentViewer;
 use App\Support\Contacts\ContactLinkResolver;
 use App\Support\Currency;
 use Flux\Flux;
@@ -163,7 +165,7 @@ new #[Title('Vendors')] class extends Component
 
     public function sortBy(string $field): void
     {
-        if (! in_array($field, self::SORT_FIELDS, true)) {
+        if (! in_array($field, self::SORT_FIELDS, true) || ($field === 'open_balance' && ! $this->seesBalances)) {
             return;
         }
 
@@ -497,10 +499,22 @@ new #[Title('Vendors')] class extends Component
         return $exists ? __('Another contact already uses this name.') : null;
     }
 
+    /**
+     * Whether this member may see what vendors are owed (View balance on Vendors). Without
+     * it the Open balance column and sorting by it are left out.
+     */
+    #[Computed]
+    public function seesBalances(): bool
+    {
+        return CurrentViewer::canViewBalances(Activity::Vendors);
+    }
+
     #[Computed]
     public function vendors()
     {
-        $orderColumn = $this->sortField === 'open_balance' ? 'ap_balance_cents' : 'display_name';
+        // ?sort=open_balance from someone who may not see balances sorts by name:
+        // the order alone would rank who is owed the most.
+        $orderColumn = $this->sortField === 'open_balance' && $this->seesBalances ? 'ap_balance_cents' : 'display_name';
         $dir = $this->sortDir === 'desc' ? 'desc' : 'asc';
 
         return Contact::query()
@@ -625,7 +639,9 @@ new #[Title('Vendors')] class extends Component
                             <div class="text-sm text-muted-foreground">{{ $vendor->phone }}</div>
                         @endif
                     </div>
-                    @if ($this->canViewReports)
+                    @if (! $this->seesBalances)
+                        {{-- No balance for this viewer. --}}
+                    @elseif ($this->canViewReports)
                         <a href="{{ $this->statementUrl($vendor) }}" class="text-right font-mono font-semibold hover:underline" data-test="vendor-card-statement-link">{{ number_format($vendor->ap_balance_cents / 100, 2) }}</a>
                     @else
                         <div class="text-right font-mono font-semibold">{{ number_format($vendor->ap_balance_cents / 100, 2) }}</div>
@@ -645,6 +661,7 @@ new #[Title('Vendors')] class extends Component
                     <th class="px-4 py-2 text-left"><x-sort-header field="name" :current-field="$sortField" :current-dir="$sortDir" :label="__('Name')" /></th>
                     <th class="px-4 py-2 text-left">{{ __('Email') }}</th>
                     <th class="px-4 py-2 text-left">{{ __('Phone') }}</th>
+                    @if ($this->seesBalances)
                     <th class="px-4 py-2 text-right">
                         <span class="inline-flex items-center justify-end gap-1">
                             <x-sort-header field="open_balance" :current-field="$sortField" :current-dir="$sortDir" :label="__('Open balance')" align="right" />
@@ -653,6 +670,7 @@ new #[Title('Vendors')] class extends Component
                             </flux:tooltip>
                         </span>
                     </th>
+                    @endif
                     <th class="px-4 py-2"></th>
                 </tr>
             </thead>
@@ -675,6 +693,7 @@ new #[Title('Vendors')] class extends Component
                         </td>
                         <td class="px-4 py-2 text-muted-foreground">{{ $vendor->email }}</td>
                         <td class="px-4 py-2 text-muted-foreground">{{ $vendor->phone }}</td>
+                        @if ($this->seesBalances)
                         <td class="px-4 py-2 text-right font-mono">
                             @if ($this->canViewReports)
                                 <a href="{{ $this->statementUrl($vendor) }}" class="hover:underline" data-test="vendor-statement-link">{{ number_format($vendor->ap_balance_cents / 100, 2) }}</a>
@@ -682,6 +701,7 @@ new #[Title('Vendors')] class extends Component
                                 {{ number_format($vendor->ap_balance_cents / 100, 2) }}
                             @endif
                         </td>
+                        @endif
                         <td class="px-4 py-2 text-right">
                             <flux:dropdown align="end">
                                 <flux:button variant="ghost" size="sm" icon="ellipsis-horizontal" data-test="vendor-actions-button" />
@@ -705,7 +725,7 @@ new #[Title('Vendors')] class extends Component
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="px-4 py-8 text-center text-muted-foreground">{{ __('No vendors yet.') }}</td></tr>
+                    <tr><td colspan="{{ $this->seesBalances ? 5 : 4 }}" class="px-4 py-8 text-center text-muted-foreground">{{ __('No vendors yet.') }}</td></tr>
                 @endforelse
             </tbody>
         </table>

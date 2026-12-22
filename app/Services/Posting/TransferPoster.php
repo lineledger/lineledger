@@ -263,7 +263,7 @@ class TransferPoster
         $accountId = $transfer->company->exchange_gain_loss_account_id;
 
         if ($accountId === null) {
-            throw new RuntimeException(__('Company :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $transfer->company_id]));
+            throw new RuntimeException(__('Organization :company has no Exchange Gain/Loss account; enable a foreign currency first.', ['company' => $transfer->company_id]));
         }
 
         return (int) $accountId;

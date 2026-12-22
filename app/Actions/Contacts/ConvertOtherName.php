@@ -37,7 +37,7 @@ final class ConvertOtherName
 
         if (app()->bound('current_company') && $contact->company_id !== app('current_company')->id) {
             throw ValidationException::withMessages([
-                'convert' => __('That contact belongs to another company.'),
+                'convert' => __('That contact belongs to another organization.'),
             ]);
         }
 

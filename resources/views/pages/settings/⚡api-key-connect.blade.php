@@ -234,7 +234,7 @@ new #[Layout('layouts.onboarding'), Title('Connect an app')] class extends Compo
             @endif
 
             <flux:text class="text-sm">
-                {{ \App\Support\Text\Sentence::naming($company->name, __('The key acts with your own permissions in :company. It stops working if you leave the organization or can no longer create API keys, and you can revoke it at any time under Settings → Security → API keys.', ['company' => $company->name])) }}
+                {{ __('The key acts with your own permissions in :company. It stops working if you leave the organization or can no longer create API keys, and you can revoke it at any time under Settings → Security → API keys.', ['company' => $company->name]) }}
             </flux:text>
 
             <x-two-factor-required :feature="\App\Enums\SensitiveFeature::Api" :company="$company" />

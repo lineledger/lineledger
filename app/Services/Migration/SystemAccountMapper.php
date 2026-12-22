@@ -2,6 +2,7 @@
 
 namespace App\Services\Migration;
 
+use App\Enums\AccountRole;
 use App\Enums\AccountSubtype;
 use App\Models\Account;
 use App\Models\Company;
@@ -17,7 +18,7 @@ use InvalidArgumentException;
  * imported QuickBooks accounts during the setup wizard's import flow.
  *
  * The posting engine looks up control accounts by subtype + is_system (and, for
- * a couple of roles, by exact name). When importing a QB chart, the seeded
+ * a couple of roles, by its AccountRole or by exact name). When importing a QB chart, the seeded
  * system accounts remain authoritative unless the user explicitly re-points a
  * role here. Re-pointing demotes the previous account and promotes the chosen
  * one inside a single transaction so there is never a window with two is_system
@@ -40,7 +41,7 @@ class SystemAccountMapper
             new SystemAccountRole('accounts_payable', 'Accounts Payable', __('Where unpaid vendor bills land.'), AccountSubtype::AccountsPayable, 'is_system'),
             new SystemAccountRole('undeposited_funds', 'Undeposited Funds', __('Holds received payments before they are deposited.'), AccountSubtype::UndepositedFunds, 'is_system'),
             new SystemAccountRole('tax_payable', 'Sales Tax Payable', __('Where sales tax collected accumulates.'), AccountSubtype::TaxPayable, 'is_system'),
-            new SystemAccountRole('employee_reimbursements', 'Employee Reimbursements Payable', __('Owed to employees for out-of-pocket expenses.'), AccountSubtype::CurrentLiability, 'is_system+name', 'Employee Reimbursements Payable', acceptedNames: ['Employee Reimbursements Payable']),
+            new SystemAccountRole('employee_reimbursements', 'Employee Reimbursements Payable', __('Owed to employees for out-of-pocket expenses.'), AccountSubtype::CurrentLiability, 'is_system+name', 'Employee Reimbursements Payable', accountRole: AccountRole::EmployeeReimbursements),
             new SystemAccountRole('inventory', 'Inventory Asset', __('Value of stock on hand.'), AccountSubtype::Inventory, 'is_system', companyColumn: 'default_inventory_asset_account_id'),
             new SystemAccountRole('cogs', 'Cost of Goods Sold', __('Cost of inventory sold.'), AccountSubtype::CostOfGoodsSold, 'is_system', companyColumn: 'default_cogs_account_id'),
             new SystemAccountRole('retained_earnings', 'Retained Earnings', __('Accumulated prior-year earnings.'), AccountSubtype::RetainedEarnings, 'is_system'),
@@ -64,7 +65,9 @@ class SystemAccountMapper
                 $query->where('is_system', true);
             }
 
-            if ($role->usesName() && $role->matchNames() !== []) {
+            if ($role->accountRole !== null) {
+                $query->where('system_role', $role->accountRole->value);
+            } elseif ($role->usesName() && $role->matchNames() !== []) {
                 $query->whereIn('name', $role->matchNames());
             }
 
@@ -155,7 +158,8 @@ class SystemAccountMapper
                 }
 
                 if ($role->usesIsSystem()) {
-                    $chosen->forceFill(['is_system' => true]);
+                    // Demoting the previous account took the role off it.
+                    $chosen->forceFill(['is_system' => true, 'system_role' => $role->accountRole]);
                 }
 
                 if ($role->usesName() && $role->requiredName !== null) {

@@ -261,7 +261,7 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
     <div class="mb-6">
         <flux:heading size="xl" level="1">{{ __('Restore from backup') }}</flux:heading>
         <flux:text>
-            {{ __('Upload a backup ZIP exported from another LineLedger instance to create a new company on this one.') }}
+            {{ __('Upload a backup ZIP exported from another LineLedger instance to create a new organization on this one.') }}
         </flux:text>
     </div>
 
@@ -336,12 +336,12 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
         <div class="rounded-lg border border-border bg-card p-6">
             <flux:heading size="lg">{{ __('Bundle ready to restore') }}</flux:heading>
             <flux:text class="mb-4">
-                {{ __('Confirm the details below to start the restore. A brand-new company will be created and you will be its Owner.') }}
+                {{ __('Confirm the details below to start the restore. A brand-new organization will be created and you will be its Owner.') }}
             </flux:text>
 
             <dl class="mb-5 space-y-2 text-sm" data-test="restore-preview-summary">
                 <div class="flex justify-between border-b border-border pb-2">
-                    <dt class="text-muted-foreground">{{ __('Source company') }}</dt>
+                    <dt class="text-muted-foreground">{{ __('Source organization') }}</dt>
                     <dd class="font-medium">
                         {{ $preview['company']['name'] ?? '—' }}
                         @if (! empty($preview['company']['slug']))
@@ -480,7 +480,7 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
 
             @if ($restore?->isInFlight())
                 <flux:text class="mt-3">
-                    {{ __('We are unpacking your bundle and rebuilding the company. This page updates automatically — large bundles may take several minutes.') }}
+                    {{ __('We are unpacking your bundle and rebuilding the organization. This page updates automatically — large bundles may take several minutes.') }}
                 </flux:text>
             @endif
 
@@ -491,7 +491,7 @@ new #[Layout('layouts.onboarding'), Title('Restore from backup')] class extends 
                         @if ($restore->hasNotes())
                             {{ __('Your new organization is ready. Before you start:') }}
                         @else
-                            {{ __('Redirecting you to the new company dashboard…') }}
+                            {{ __('Redirecting you to the new organization dashboard…') }}
                         @endif
                     </flux:callout.text>
                 </flux:callout>

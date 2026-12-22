@@ -259,7 +259,7 @@ new #[Title('Documentation — Create an organization')] class extends Component
         {{-- ─────────────────── Step 8 — Ready to create ─────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Step 8 — Ready to create') }}</flux:heading>
         <flux:text>
-            {{ __('The final step, Ready to create your organization, summarizes your choices in rows labelled Company, Jurisdiction (the country and currency, such as Canada · CAD), Organization, Legal structure and Contribution method (non-profits only), and Chart of accounts — the industry, the organization it was copied from, or Minimal — with a count of selected accounts.') }}
+            {{ __('The final step, Ready to create your organization, summarizes your choices in rows labelled Organization name, Jurisdiction (the country and currency, such as Canada · CAD), Organization type, Legal structure and Contribution method (non-profits only), and Chart of accounts — the industry, the organization it was copied from, or Minimal — with a count of selected accounts.') }}
         </flux:text>
 
         <p><strong>{{ __('To create the organization:') }}</strong></p>

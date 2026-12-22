@@ -244,7 +244,7 @@ new #[Title('Donation receipt')] class extends Component {
         @if ($receipt->journalEntry)
             <flux:separator />
             <div class="text-sm">
-                <a href="{{ route('journal.show', ['company' => $company, 'entry' => $receipt->journalEntry]) }}" wire:navigate class="text-primary hover:underline">{{ __('View journal entry') }} #{{ $receipt->journalEntry->id }}</a>
+                <a href="{{ route('journal.show', ['company' => $company, 'entry' => $receipt->journalEntry]) }}" wire:navigate class="text-primary hover:underline">{{ __('View journal entry') }} {{ $receipt->journalEntry->entry_no }}</a>
             </div>
         @endif
 

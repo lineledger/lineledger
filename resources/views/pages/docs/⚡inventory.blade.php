@@ -177,13 +177,13 @@ new #[Title('Documentation — Inventory')] class extends Component {}; ?>
         {{-- ──────────────────────── Item history ──────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Review an item’s stock history') }}</flux:heading>
         <flux:text>
-            {{ __('Open any item from the Stock on hand list to see its full movement history, newest first, under a heading that shows the quantity on hand and the unit cost it is carried at. Each row has six columns: the Date; the Source of the movement — the document type and its record number, such as Invoice #12, Bill #4, SalesReceipt #2, or StockAdjustment #1; the signed Qty, green for stock coming in and red for stock going out; the Unit cost; the resulting Value; and Notes, which carries the document’s own number (for example “Invoice INV-0001”) or the notes typed on an adjustment. When a document is voided, its original row stays as it was and a new reversing row appears, shown dimmed and tagged Reversal. This is the audit trail behind the item’s current quantity and average cost.') }}
+            {{ __('Open any item from the Stock on hand list to see its full movement history, newest first, under a heading that shows the quantity on hand and the unit cost it is carried at. Each row has six columns: the Date; the Source of the movement — the document type and its number, such as Invoice INV-000012 or Stock adjustment ADJ-000001; the signed Qty, green for stock coming in and red for stock going out; the Unit cost; the resulting Value; and Notes, which carries the document’s own number (for example “Invoice INV-000012”) or the notes typed on an adjustment. When a document is voided, its original row stays as it was and a new reversing row appears, shown dimmed and tagged Reversal. This is the audit trail behind the item’s current quantity and average cost.') }}
         </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/inventory/item-show.png') }}"
-            alt="{{ __('The Branded Mug history page showing 50 on hand at 9.00 per unit and one movement row sourced from StockAdjustment #1 with the note “Opening stock count”') }}"
-            caption="{{ __('The Branded Mug’s history. The opening count of 50 at 9.00 came in through StockAdjustment #1; the Notes column shows the note typed on the adjustment.') }}"
+            alt="{{ __('The Branded Mug history page showing 50 on hand at 9.00 per unit and one movement row sourced from Stock adjustment ADJ-000001 with the note “Opening stock count”') }}"
+            caption="{{ __('The Branded Mug’s history. The opening count of 50 at 9.00 came in through Stock adjustment ADJ-000001; the Notes column shows the note typed on the adjustment.') }}"
         />
 
         {{-- ──────────────────────── Related reports ──────────────────────── --}}

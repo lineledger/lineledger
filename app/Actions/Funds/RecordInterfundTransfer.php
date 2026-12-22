@@ -77,7 +77,7 @@ final class RecordInterfundTransfer
             ->exists();
 
         if (! $exists) {
-            throw new InvalidArgumentException(__('Fund :fund is not an active fund for this company.', ['fund' => $fundId]));
+            throw new InvalidArgumentException(__('Fund :fund is not an active fund for this organization.', ['fund' => $fundId]));
         }
     }
 

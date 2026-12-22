@@ -27,7 +27,7 @@ class UniqueCompanyInvitation implements ValidationRule
             ->exists();
 
         if ($isMember) {
-            $fail(__('This user is already a member of the company.'));
+            $fail(__('This user is already a member of the organization.'));
 
             return;
         }

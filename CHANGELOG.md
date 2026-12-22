@@ -148,6 +148,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The demo organization's Branded Mug tracked stock but was listed as a Service item.**
   The demo data now creates it as an Inventory item; its stock and every balance are the
   same as before. No migration.
+- **The Customers and Vendors lists showed every open balance to members without View
+  balance.** The Open balance column, and sorting by it, now show only to someone whose
+  role has View balance on that activity. The same now goes for customer statements (the
+  page, its PDFs and emailing one), the balances in the bank register, the unit costs and
+  stock value in Stock on hand and an item's history, and the unit costs in the
+  assistant's inventory answer. An invoice that puts a customer over their credit limit
+  still says so, without the amounts. The Owner and roles with Full access see what they
+  saw before; of the predefined roles, only Purchasing (vendor balances, stock costs and
+  value) and Inventory (vendor balances) see less. No migration.
+- **Reimbursements can be posted and paid again after the Employee Reimbursements Payable
+  account is renamed.** The app looked for that account by its name, so a new name stopped
+  every reimbursement with "Missing system control account" and dropped it from Owed to
+  employee. It is now marked as what it is, whatever its name and code. The migration adds
+  a column to accounts and marks the ones that still have their name; a new `app:upgrade`
+  step, `accounts:mark-system-roles`, finds the ones that were renamed by the
+  reimbursements posted to them, keeps their names, and says so where it can't be certain.
+  Restored older backups get the same step.
+- **Editing a saved payment no longer shows that payment as credit the customer or vendor
+  has.** Receive payment and Pay bills showed "available credit" for what the payment
+  itself had paid, and a net owing that was too low. They now leave the payment, and any
+  refund of it, out of the balance, so only other credit shows. No migration.
+- **The credit limit warning on an invoice is right after you change its customer.**
+  Moving a posted invoice to another customer took its old total off the new customer's
+  balance, so going over their limit could pass without a warning. No migration.
+- **Pages and messages showed an internal record id where you expect a document number.**
+  The entry links on a donation, a grant and a donation receipt, the source of a fixed
+  asset, an item's stock history, the attachment index and the audit log now show the
+  entry or document number, such as "Bill BILL-000012". A bank reconciliation, which has
+  no number, goes by its account and statement date, on its page, in messages and in the
+  memos of new service-charge and interest entries; memos already posted keep their text.
+  The attachment index also links cheques, expenses, reconciliations and contacts to their
+  page, and shows a link only when your role can open it. No migration.
+- **A sentence that ended in a name ending in a period was written with two, as in
+  "contact Demo Company Inc..".** This showed in emails, the customer portal, deadlines,
+  site administration and many other messages, in English and in French. Every translated
+  sentence now ends with one period. No migration.
+- **The interface now says "organization" everywhere it means your organization.** The
+  setup wizard, settings, invitations, backup and restore, reports, site admin and error
+  messages still said "company" in many places, in English and in French ("entreprise").
+  The settings menu groups the current organization's pages under "This organization", the
+  reports hub has "Organization & Financial" and "Combined / Multi-organization", and the
+  wizard's last step shows "Organization name" and "Organization type". Addresses,
+  commands, API fields and API key scopes are unchanged. No migration.
 
 ### Security
 

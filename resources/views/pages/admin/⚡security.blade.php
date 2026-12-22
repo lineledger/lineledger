@@ -186,8 +186,8 @@ new #[Title('Security')] class extends Component {
             @endforeach
         </flux:select>
 
-        <flux:select wire:model.live="companyFilter" :label="__('Company')" class="max-w-xs">
-            <flux:select.option value="">{{ __('All companies') }}</flux:select.option>
+        <flux:select wire:model.live="companyFilter" :label="__('Organization')" class="max-w-xs">
+            <flux:select.option value="">{{ __('All organizations') }}</flux:select.option>
             @foreach ($this->companies as $company)
                 <flux:select.option :value="$company->id">{{ $company->name }}</flux:select.option>
             @endforeach
@@ -203,7 +203,7 @@ new #[Title('Security')] class extends Component {
                     <th class="py-2 pr-4">{{ __('When') }}</th>
                     <th class="py-2 pr-4">{{ __('Event') }}</th>
                     <th class="py-2 pr-4">{{ __('User / email') }}</th>
-                    <th class="py-2 pr-4">{{ __('Company') }}</th>
+                    <th class="py-2 pr-4">{{ __('Organization') }}</th>
                     <th class="py-2 pr-4">{{ __('IP') }}</th>
                 </tr>
             </thead>

@@ -5,11 +5,15 @@ namespace App\Support\Accounting;
 use App\Enums\BillPaymentStatus;
 use App\Enums\ReceiptStatus;
 use App\Models\Bill;
+use App\Models\BillPayment;
+use App\Models\BillPaymentApplication;
 use App\Models\Cheque;
 use App\Models\Company;
+use App\Models\CustomerReceipt;
 use App\Models\Deposit;
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\ReceiptApplication;
 use App\Services\Reporting\OpenDocumentHistory;
 use App\Support\Currency;
 use Illuminate\Database\Eloquent\Model;
@@ -141,19 +145,32 @@ final class HomeCurrency
     /**
      * The total of a payment form's apply table in home cents. The table shows
      * what each invoice or bill owes in its own currency, with what the payment
-     * being edited already applies to it added back.
+     * being edited already applies to it added back. That comes back as the home
+     * cents the payment's entry cleared, which can differ by a cent from
+     * converting the applied amount by itself.
      *
      * @param  iterable<Invoice>|iterable<Bill>  $documents
      * @param  array<int, int>  $shown  document id => the cents shown as owing
+     * @param  CustomerReceipt|BillPayment|null  $editing  the payment being edited
      */
-    public static function applyTableTotal(Company $company, iterable $documents, array $shown): int
+    public static function applyTableTotal(Company $company, iterable $documents, array $shown, CustomerReceipt|BillPayment|null $editing = null): int
     {
         $total = 0;
         $balances = self::openBalances($company, $documents);
+        $applications = $editing?->applications->groupBy($editing instanceof CustomerReceipt ? 'invoice_id' : 'bill_id');
 
         foreach ($documents as $document) {
             $addedBack = $shown[$document->id] - $document->balanceCents();
-            $total += $balances[$document->id] + self::of($company, $document, $addedBack);
+            $total += $balances[$document->id];
+
+            if ($addedBack === 0) {
+                continue;
+            }
+
+            $applied = $applications?->get($document->id);
+            $total += $applied !== null && (int) $applied->sum('amount_cents') === $addedBack
+                ? (int) $applied->sum(fn (ReceiptApplication|BillPaymentApplication $application): int => $application->home_amount_cents ?? self::of($company, $document, (int) $application->amount_cents))
+                : self::of($company, $document, $addedBack);
         }
 
         return $total;

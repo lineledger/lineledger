@@ -163,6 +163,18 @@ it('flags when a new invoice would exceed the customer credit limit', function (
         ->and($status['projected'])->toBe(15000);
 });
 
+it('keeps an invoice in its own customer\'s balance when the form moves it to another', function () {
+    $from = Contact::create(['display_name' => 'Other Co', 'is_customer' => true]);
+    $to = Contact::create(['display_name' => 'Limited Co', 'is_customer' => true, 'credit_limit_cents' => 100_000]);
+    overpaymentInvoice($to, 80_000);
+    $invoice = overpaymentInvoice($from, 50_000);
+
+    $form = Livewire::test('pages::invoices.form', ['company' => $this->company, 'invoice' => $invoice])->call('selectContact', $to->id);
+
+    expect($form->get('contact_id'))->toBe($to->id)
+        ->and($form->instance()->creditStatus())->toMatchArray(['projected' => 130_000, 'over' => true]);
+});
+
 it('posts a manual line with the account column hidden by defaulting the income account', function () {
     $customer = Contact::create(['display_name' => 'Acme Co', 'is_customer' => true]);
 

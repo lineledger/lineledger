@@ -8,12 +8,16 @@ use App\Livewire\NumberedDocumentForm;
 use App\Models\Account;
 use App\Models\Asset;
 use App\Models\AssetCategory;
+use App\Models\Bill;
+use App\Models\Cheque;
 use App\Models\Company;
+use App\Models\JournalEntry;
 use App\Rules\MoneyString;
 use App\Services\Assets\AssetSourcePrefiller;
 use App\Services\Assets\DepreciationGenerator;
 use App\Services\Posting\DocumentNumberGenerator;
 use App\Support\Money;
+use App\Support\Text\RecordLabel;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
@@ -78,6 +82,19 @@ new #[Title('Asset')] class extends NumberedDocumentForm {
 
     #[Locked]
     public ?int $source_id = null;
+
+    /** "Bill BILL-000012": the document this asset was bought on. */
+    protected function sourceLabel(): string
+    {
+        $source = match ($this->source_type) {
+            Bill::class => Bill::query()->find($this->source_id),
+            Cheque::class => Cheque::query()->find($this->source_id),
+            JournalEntry::class => JournalEntry::query()->find($this->source_id),
+            default => null,
+        };
+
+        return RecordLabel::for((string) $this->source_type, $source, $this->company);
+    }
 
     protected function editLockRecord(): ?Model
     {
@@ -364,11 +381,11 @@ new #[Title('Asset')] class extends NumberedDocumentForm {
                 <flux:text class="mt-3 text-muted-foreground">
                     {{ __('Created from') }}:
                     @if ($source_type === \App\Models\Bill::class)
-                        <a href="{{ route('bills.show', ['company' => $company->slug, 'bill' => $source_id]) }}" wire:navigate class="underline">{{ __('Bill') }} #{{ $source_id }}</a>
+                        <a href="{{ route('bills.show', ['company' => $company->slug, 'bill' => $source_id]) }}" wire:navigate class="underline">{{ $this->sourceLabel() }}</a>
                     @elseif ($source_type === \App\Models\Cheque::class)
-                        <a href="{{ route('cheques.show', ['company' => $company->slug, 'cheque' => $source_id]) }}" wire:navigate class="underline">{{ $company->jurisdiction->cheque('singular') }} #{{ $source_id }}</a>
+                        <a href="{{ route('cheques.show', ['company' => $company->slug, 'cheque' => $source_id]) }}" wire:navigate class="underline">{{ $this->sourceLabel() }}</a>
                     @elseif ($source_type === \App\Models\JournalEntry::class)
-                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $source_id]) }}" wire:navigate class="underline">{{ __('Journal entry') }} #{{ $source_id }}</a>
+                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $source_id]) }}" wire:navigate class="underline">{{ $this->sourceLabel() }}</a>
                     @else
                         <span class="font-mono text-xs">{{ $source_type }}#{{ $source_id }}</span>
                     @endif
