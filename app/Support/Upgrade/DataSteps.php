@@ -69,6 +69,14 @@ final class DataSteps
                 why: 'A document naming a customer, account or item deleted back then would not open.',
                 fitsTransaction: false,
             ),
+            // The account employee reimbursements are owed on used to be found by
+            // its name; this finds the ones that were renamed.
+            new DataStep(
+                title: 'System account roles',
+                command: 'accounts:mark-system-roles',
+                restoreBelow: '1.6.0',
+                why: 'No reimbursement could be posted or paid: the backup doesn\'t say which account they are owed on.',
+            ),
             // Balances a manual entry, an expense or a change of customer left
             // behind before the ledger core kept them. Last, so that it sees the
             // ledger as the steps above leave it.

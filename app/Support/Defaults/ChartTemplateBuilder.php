@@ -140,7 +140,7 @@ class ChartTemplateBuilder
      *
      * @param  list<array<string, mixed>>  $previewRows
      * @param  list<string>  $selectedCodes
-     * @return list<array{code: string, name: string, subtype: AccountSubtype, is_system: bool, description?: string, gifi_code?: string, parent_code?: string, tax_agencies?: list<string>, source_region?: string}>
+     * @return list<array{code: string, name: string, subtype: AccountSubtype, is_system: bool, system_role?: string, description?: string, gifi_code?: string, parent_code?: string, tax_agencies?: list<string>, source_region?: string}>
      */
     public static function toSeedRows(array $previewRows, array $selectedCodes): array
     {
@@ -160,6 +160,7 @@ class ChartTemplateBuilder
                     'name' => $row['name'],
                     'subtype' => $row['subtype'],
                     'is_system' => $row['is_system'],
+                    'system_role' => $row['system_role'] ?? null,
                     'description' => $row['description'] ?? null,
                     'gifi_code' => $row['gifi_code'] ?? null,
                     'parent_code' => $row['parent_code'] ?? null,
@@ -185,7 +186,7 @@ class ChartTemplateBuilder
      * account was for.
      *
      * @param  iterable<Account>  $accounts
-     * @return list<array{code: string, name: string, subtype: AccountSubtype, is_system: bool, description: string|null, gifi_code: string|null, parent_code: string|null, tax_agencies: list<string>, source_region: string|null, locked: bool, default_selected: bool}>
+     * @return list<array{code: string, name: string, subtype: AccountSubtype, is_system: bool, system_role: string|null, description: string|null, gifi_code: string|null, parent_code: string|null, tax_agencies: list<string>, source_region: string|null, locked: bool, default_selected: bool}>
      */
     public static function fromCompanyAccounts(iterable $accounts): array
     {
@@ -215,6 +216,7 @@ class ChartTemplateBuilder
                 // to AccountSubtype, but static analysis reads the raw string column.
                 'subtype' => AccountSubtype::from((string) $a->getRawOriginal('subtype')),
                 'is_system' => (bool) $a->is_system,
+                'system_role' => $a->getRawOriginal('system_role'),
                 'description' => $a->description,
                 'gifi_code' => $a->gifi_code,
                 'parent_code' => $a->parent_id !== null ? ($codeById[$a->parent_id] ?? null) : null,

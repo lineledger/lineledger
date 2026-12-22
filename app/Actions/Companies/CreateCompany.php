@@ -43,7 +43,7 @@ class CreateCompany
      * — can read it.
      *
      * @param  array<string, mixed>  $attributes
-     * @param  list<array{code: string, name: string, subtype: AccountSubtype, is_system?: bool, description?: string, gifi_code?: string, parent_code?: string, tax_agencies?: list<string>, source_region?: string}>|null  $pendingChartAccounts
+     * @param  list<array{code: string, name: string, subtype: AccountSubtype, is_system?: bool, system_role?: string, description?: string, gifi_code?: string, parent_code?: string, tax_agencies?: list<string>, source_region?: string}>|null  $pendingChartAccounts
      */
     public function handle(
         User $user,
