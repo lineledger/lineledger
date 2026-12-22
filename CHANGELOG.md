@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vendors.** The box was named and labelled like a bank account number, so one of them could
   offer or enter the number typed for the last customer, and saving would have kept it on the
   wrong one. No migration. (#495)
+- **Documentation shows "&" and apostrophes as they are.** Picture captions printed `&amp;`,
+  and note headings, mostly in French, printed `&#039;`. No migration.
 
 ### Security
 
