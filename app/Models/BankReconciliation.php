@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Support\Carbon;
 
 #[Fillable([
     'company_id',
@@ -144,6 +145,21 @@ class BankReconciliation extends Model
             ->orderByDesc('completed_at')
             ->orderByDesc('id')
             ->first();
+    }
+
+    /**
+     * What people know a reconciliation by, since it has no number:
+     * "1000 — Chequing, 2026-03-31".
+     */
+    public function accountAndStatementDate(): string
+    {
+        return trim("{$this->account?->code} — {$this->account?->displayName()}", ' —').", {$this->statementDay()}";
+    }
+
+    /** The statement date as Y-m-d. */
+    public function statementDay(): string
+    {
+        return Carbon::parse($this->statement_date)->toDateString();
     }
 
     public function isCompleted(): bool

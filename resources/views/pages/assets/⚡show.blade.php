@@ -13,6 +13,7 @@ use App\Models\Company;
 use App\Models\JournalEntry;
 use App\Services\Assets\DepreciationSchedule;
 use App\Services\AttachmentService;
+use App\Support\Text\RecordLabel;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
@@ -44,6 +45,7 @@ new #[Title('Asset')] class extends Component {
             'assetAccount',
             'accumulatedDepreciationAccount',
             'depreciationExpenseAccount',
+            'source',
         ]);
     }
 
@@ -258,11 +260,11 @@ new #[Title('Asset')] class extends Component {
                 <div class="mt-3 text-sm" data-test="asset-source-link">
                     {{ __('Source') }}:
                     @if ($asset->source_type === Bill::class)
-                        <a href="{{ route('bills.show', ['company' => $company->slug, 'bill' => $asset->source_id]) }}" wire:navigate class="underline">{{ __('Bill') }} #{{ $asset->source_id }}</a>
+                        <a href="{{ route('bills.show', ['company' => $company->slug, 'bill' => $asset->source_id]) }}" wire:navigate class="underline">{{ RecordLabel::for(Bill::class, $asset->source, $company) }}</a>
                     @elseif ($asset->source_type === Cheque::class)
-                        <a href="{{ route('cheques.show', ['company' => $company->slug, 'cheque' => $asset->source_id]) }}" wire:navigate class="underline">{{ $company->jurisdiction->cheque('singular') }} #{{ $asset->source_id }}</a>
+                        <a href="{{ route('cheques.show', ['company' => $company->slug, 'cheque' => $asset->source_id]) }}" wire:navigate class="underline">{{ RecordLabel::for(Cheque::class, $asset->source, $company) }}</a>
                     @elseif ($asset->source_type === JournalEntry::class)
-                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $asset->source_id]) }}" wire:navigate class="underline">{{ __('Journal entry') }} #{{ $asset->source_id }}</a>
+                        <a href="{{ route('journal.show', ['company' => $company->slug, 'entry' => $asset->source_id]) }}" wire:navigate class="underline">{{ RecordLabel::for(JournalEntry::class, $asset->source, $company) }}</a>
                     @else
                         <span class="font-mono text-xs">{{ $asset->source_type }}#{{ $asset->source_id }}</span>
                     @endif

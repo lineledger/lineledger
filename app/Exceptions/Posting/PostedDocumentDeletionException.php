@@ -3,8 +3,10 @@
 namespace App\Exceptions\Posting;
 
 use App\Contracts\ClientSafeException;
+use App\Enums\DeletableDocumentType;
 use App\Support\Api\ProblemType;
-use App\Support\Locales;
+use App\Support\Reporting\SourceLinkResolver;
+use App\Support\Text\RecordLabel;
 use Illuminate\Database\Eloquent\Model;
 use RuntimeException;
 
@@ -12,9 +14,11 @@ class PostedDocumentDeletionException extends RuntimeException implements Client
 {
     public static function for(Model $document): self
     {
-        $type = Locales::name(class_basename($document));
+        $type = DeletableDocumentType::forModel($document)?->label() ?? SourceLinkResolver::typeLabel($document::class);
 
-        return new self(__(':type #:id is posted to the general ledger and cannot be deleted; void it instead.', ['type' => $type, 'id' => $document->getKey()]));
+        return new self(__(':document is posted to the general ledger and cannot be deleted; void it instead.', [
+            'document' => trim($type.' '.RecordLabel::number($document)),
+        ]));
     }
 
     public function clientSafeMessage(): string

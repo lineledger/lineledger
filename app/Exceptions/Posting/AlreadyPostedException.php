@@ -3,6 +3,7 @@
 namespace App\Exceptions\Posting;
 
 use App\Contracts\ClientSafeException;
+use App\Models\JournalEntry;
 use App\Support\Api\ProblemType;
 use RuntimeException;
 
@@ -10,7 +11,9 @@ class AlreadyPostedException extends RuntimeException implements ClientSafeExcep
 {
     public static function for(int $entryId): self
     {
-        return new self(__('Journal entry #:id is already posted; corrections must be made via void/reverse.', ['id' => $entryId]));
+        $entryNo = JournalEntry::withoutGlobalScopes()->whereKey($entryId)->value('entry_no');
+
+        return new self(__('Journal entry :no is already posted; corrections must be made via void/reverse.', ['no' => (string) $entryNo]));
     }
 
     public function clientSafeMessage(): string

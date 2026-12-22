@@ -4,9 +4,12 @@ use App\Console\Commands\VerifyAccountingAuditCommand;
 use App\Enums\AuditAction;
 use App\Enums\SecurityEvent;
 use App\Models\AccountingAuditLog;
+use App\Models\BankReconciliation;
 use App\Models\Company;
 use App\Models\SecurityLog;
+use App\Support\Text\RecordLabel;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Facades\Artisan;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -99,19 +102,27 @@ new #[Title('Audit Logs')] class extends Component {
     {
         [$start, $end] = $this->window();
 
-        return AccountingAuditLog::query()
+        $entries = AccountingAuditLog::query()
             ->withoutGlobalScopes()
             ->with(['actor', 'apiKey'])
             ->where('company_id', $this->company->id)
             ->whereBetween('recorded_at', [$start, $end])
             ->when($this->actionFilter !== '', fn ($q) => $q->where('action', $this->actionFilter))
             ->when($this->search !== '', fn ($q) => $q->where(function ($q) {
-                $q->where('auditable_type', 'like', '%'.$this->search.'%')
+                // The Target column spells a type out ("Journal entry"); the stored name has no spaces.
+                $q->where('auditable_type', 'like', '%'.str_replace(' ', '', $this->search).'%')
                     ->orWhere('action', 'like', '%'.$this->search.'%')
                     ->orWhere('hash_input', 'like', '%'.$this->search.'%');
             }))
             ->orderByDesc('sequence')
             ->paginate(50);
+
+        // Only transactions: the others have no number to show.
+        $entries->getCollection()
+            ->filter(fn (AccountingAuditLog $row): bool => RecordLabel::covers($row->auditable_type))
+            ->load(['auditable' => fn (MorphTo $auditable) => $auditable->morphWith([BankReconciliation::class => ['account']])]);
+
+        return $entries;
     }
 
     #[Computed]
@@ -252,6 +263,8 @@ new #[Title('Audit Logs')] class extends Component {
                                     <a href="{{ route('deleted-transactions.show', ['company' => $company->slug, 'deletedTransaction' => $row->auditable_id]) }}" wire:navigate class="underline" data-test="audit-deleted-target">
                                         {{ __(':document :no (deleted)', ['document' => $deletedType->label(), 'no' => (string) ($row->payload['document_number'] ?? '')]) }}
                                     </a>
+                                @elseif (RecordLabel::covers($row->auditable_type) && $row->auditable)
+                                    {{ RecordLabel::for($row->auditable_type, $row->auditable, $company) }}
                                 @else
                                     {{ class_basename($row->auditable_type) }} #{{ $row->auditable_id }}
                                 @endif

@@ -276,7 +276,7 @@ new #[Title('Reconciliation detail')] class extends Component {
                     ← {{ __('Back to reconciliations') }}
                 </a>
             </div>
-            <flux:heading size="xl" level="1" class="mt-1">{{ __('Reconciliation') }} #{{ $rec->id }}</flux:heading>
+            <flux:heading size="xl" level="1" class="mt-1">{{ __('Bank reconciliation') }}</flux:heading>
             <flux:subheading>
                 {{ $rec->account?->code }} — {{ $rec->account?->displayName() }}
                 · {{ __('Statement') }} {{ $rec->statement_date->isoFormat('ll') }}
