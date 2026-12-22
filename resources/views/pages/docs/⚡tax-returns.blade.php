@@ -72,7 +72,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note" heading="{{ __('What filing does') }}">
-            {{ __('A draft’s figures recalculate from your journal entries every time you open it, and filing recalculates once more before it captures the contributing lines and the reconciliation as a permanent, audit-ready snapshot. Filing touches your ledger only through adjustments coded to an account other than the agency’s payable account: those post one journal entry, dated the last day of the period. From then on the period is locked for that agency: posting, editing, deleting, or back-dating a transaction that uses its tax codes, or a journal entry with a line on its payable account, is refused inside the filed period, so the snapshot stays a faithful record of what you reported.') }}
+            {{ __('A draft’s figures recalculate from your journal entries every time you open it, and filing recalculates once more before it captures the contributing lines and the reconciliation as a permanent, audit-ready snapshot. Filing touches your ledger only through adjustments coded to an account other than the agency’s payable account: those post one journal entry, dated the last day of the period. From then on the period is locked for that agency: posting, editing, voiding, deleting, or back-dating a transaction that uses its tax codes, or a journal entry with a line on its payable account, is refused inside the filed period, so the snapshot stays a faithful record of what you reported. Paying the agency is not affected: a cheque or deposit that only pays it, or takes in its refund, can still be dated in the period.') }}
             {{ __('A UK return under HMRC’s Flat Rate Scheme also posts the scheme’s effect in that entry — see') }}
             <a class="underline" href="{{ route('docs.united-kingdom') }}#flat-rate-scheme" wire:navigate>{{ __('United Kingdom & VAT') }}</a>{{ __('.') }}
         </x-docs.callout>
@@ -116,7 +116,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         </x-docs.callout>
 
         <flux:text>
-            {{ __('Once you record a payment, a Payments table appears at the foot of the page: Date, Payment # (a link to the payment’s own page), Direction (Payment to agency or Refund from agency), Net, Add-ons (penalty, interest, and commission together), Total, and Status — Draft, Posted, or Void. A voided return keeps its page and its snapshot lines; a red banner below the Collected, Paid (ITCs), and Net owing tiles, just above the snapshot table, says “This return has been voided”, with the date, who voided it, and the reason.') }}
+            {{ __('Once you record a payment, a Payments table appears at the foot of the page: Date, Payment # (a link to the payment’s own page), Direction (Payment to agency or Refund from agency), Net, Add-ons (penalty, interest, and commission together), Total, and Status — Draft, Posted, or Void. A voided return keeps its page and its snapshot lines; a red banner below the Collected, Paid (ITCs), Adjustments, and Net owing tiles, just above the snapshot table, says “This return has been voided”, with the date, who voided it, and the reason.') }}
         </flux:text>
 
         <x-docs.figure
@@ -215,6 +215,7 @@ new #[Title('Documentation — Tax returns')] class extends Component {}; ?>
         <flux:heading size="lg" class="mt-8">{{ __('Reports tied to this area') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('Sales Tax — per-agency tax collected on sales versus input tax credits claimed on purchases, ready for filing. Its Download menu offers CSV, Excel, and PDF, and the per-agency drill-down has its own Download — tax returns themselves have no export or print, so this is where to get a file.') }}</li>
+            <li>{{ __('GST/HST and QST Return (FPZ-500) — for an organization in Québec, Revenu Québec’s combined return with its line numbers, filled in from the returns you save here for the same period.') }}</li>
             <li>{{ __('Audit Logs — the Accounting tab records each return filed or voided and each payment posted (with a snapshot of its journal entry) or voided, with who did it and when.') }}</li>
             <li>{{ __('GIFI Statement, T2125 Business Activities, T5013 Partnership, and T3010 Summary — CRA income-tax figures for Canadian organizations, where applicable; Settings → Tax & filing tells you which.') }}</li>
         </ul>

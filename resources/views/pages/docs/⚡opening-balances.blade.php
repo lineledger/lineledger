@@ -219,7 +219,7 @@ new #[Title('Documentation — Opening balances')] class extends Component {}; ?
             <li>{{ __('On the Overview tab, select Finalize & lock and confirm “Finalize opening balances? This locks the books through the as-of date. You can un-finalize later.”') }}</li>
         </ol>
         <flux:text>
-            {{ __('Finalizing sets the organization’s lock date to the as-of date — the same period lock described under Accounting — and records the change in the audit log. Every field in the workspace becomes read-only and a banner explains that the books are locked through that date. To change something later, select Un-finalize on the Overview tab: it re-opens the workspace and lifts the lock, but only if the lock date is still the one this workspace set. If you have since closed a later period, that lock is left alone. See') }}
+            {{ __('Finalizing sets the organization’s lock date to the as-of date — the same period lock described under Accounting — and records the change in the audit log. A custom role needs permission to modify the Closing date as well as Opening balances to finalize or un-finalize. Every field in the workspace becomes read-only and a banner explains that the books are locked through that date. To change something later, select Un-finalize on the Overview tab: it re-opens the workspace and lifts the lock, but only if the lock date is still the one this workspace set. If you have since closed a later period, that lock is left alone. See') }}
             <a class="underline" href="{{ route('docs.accounting') }}" wire:navigate>{{ __('Accounting → Period locking') }}</a>{{ __('.') }}
         </flux:text>
 

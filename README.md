@@ -254,11 +254,12 @@ database restored without it can't read them. Upgrading later? Read
 - **Document inbox** — drop receipts and bills in by drag-and-drop or by forwarding
   them to a per-organization email address, with optional OCR extraction, then turn
   them into bills or expenses.
-- **Multi-tenancy & RBAC** — guided organization onboarding, per-member section
-  access (Owner / Admin / Accountant / Custom), invitations.
+- **Multi-tenancy & RBAC** — guided organization onboarding, an Owner plus roles
+  (15 predefined, or your own) that grant permissions per activity, invitations.
 - **Edit locks** — one member edits a record at a time. Opening a record to edit
   takes a short lease; other members see who is editing instead of the form, show-page
-  and list actions wait, and Owners/Admins can take over. The open page renews the
+  and list actions wait, and the Owner or anyone whose
+  role allows it (Full Access does) can take over. The open page renews the
   lease by heartbeat, releases it on leave, lets it expire about two minutes after the
   tab closes, and pauses it after 15 minutes idle. A save is refused if the lease was
   lost or the record changed underneath, and the API answers `423` with `Retry-After`
@@ -271,7 +272,7 @@ database restored without it can't read them. Upgrading later? Read
   user to register on a fresh install becomes the site admin.
 - **Support tickets** — in-app tickets users raise and site admins answer.
 - **Navigation & keyboard ergonomics** — per-user sidebar preferences (Settings →
-  Navigation, backed by the `nav_preferences` table); **Escape goes back** to the
+  Sidebar, backed by the `nav_preferences` table); **Escape goes back** to the
   previous page (per-user switch in Settings → Appearance; open modals, dropdowns and
   pickers still close first); a click anywhere in a date field opens the calendar; an
   in-cell amount calculator that understands `+ − × ÷`; line-item columns you can drag
@@ -301,7 +302,7 @@ database restored without it can't read them. Upgrading later? Read
   [`WEBHOOKS_ALLOW_PRIVATE_ADDRESSES`](#environment)), directly and never through an
   outbound proxy.
 - **Business Q&A (MCP)** — a read-only [Model Context Protocol](https://modelcontextprotocol.io)
-  server (20 reporting tools, 7 resources, 4 prompts) that answers plain-language
+  server (24 reporting tools, 7 resources, 4 prompts) that answers plain-language
   finance questions from any MCP-capable AI assistant over an API key or one-click
   OAuth. Sales reps are exposed to the sales report and invoice listing.
 - **Agentic MCP writes** *(off by default)* — a second MCP server that can draft
@@ -840,7 +841,7 @@ the payroll one is mandatory every year before the first January pay run.
 | **Annually, by Jan 1** | Refresh payroll tax constants | Append the new effective-date tables to `FederalConstants.php` + `ProvincialConstants.php` from CRA's new T4127 (details below). Payroll is **blocked** for any date/province not loaded. |
 | **Mid-year, if CRA issues a Jul 1 T4127** | Add the mid-year payroll table | Same as above, keyed `YYYY-07-01`. |
 | **Each filing season** | Verify CRA / RQ e-file schemas | Before filing T4 / T4A / RL-1 / ROE, confirm the generated XML still matches CRA's (and, for RL-1, Revenu Québec's) current schema for the year — the generators are shipped marked "validate against the current schema before submission." PD7A is a remittance worksheet, not an e-file, and has no XML to check. |
-| **When a jurisdiction changes a rate** | Update sales-tax codes | Edit the affected organization's codes in **Settings → Sales Tax**, and update `app/Support/Defaults/CanadianDefaults.php` so *new* organizations seed the new rate. |
+| **When a jurisdiction changes a rate** | Update sales-tax codes | Edit the affected organization's codes in **Settings → Lists → Tax codes**, and update `app/Support/Defaults/CanadianDefaults.php` so *new* organizations seed the new rate. |
 | **Every deploy** | Regenerate verification proofs | Run `php artisan proof:generate` so `/verification` reflects the current code. Neither the Forge deploy script below nor the Docker entrypoint runs it — add it to your deploy script, or `docker compose exec app php artisan proof:generate` after an upgrade. |
 | **After a restore** | Prove the books | `php artisan app:upgrade --verify` (or `integrity:check` directly, `--fix` to heal drifted caches) and `audit:verify --full`, so a restored dump is known-good before anyone posts to it. |
 | **Periodically** | Dependency & security updates | `composer update` / `npm update`, run the suite, redeploy; keep PHP and MySQL patched. The `security` CI workflow runs `composer audit` + `npm audit`, secret scanning and SAST weekly and on every PR, so advisories surface without you polling. |
@@ -1003,7 +1004,7 @@ links with no login). If someone's link never arrives, see
 Open <http://localhost:8080> and register. **The first registered user becomes the
 site admin** (the cross-tenant `/admin` portal, behind 2FA + a password re-check)
 and creates the first organization; registration stays open to anyone who can
-reach the host until you close it in `/admin` → Site settings. On boot the app
+reach the host until you close it in `/admin` → Feature toggles. On boot the app
 container runs `php artisan app:upgrade` (migrations plus the release's post-upgrade
 steps), `storage:link`, and generates the Passport OAuth keys; the queue and
 scheduler containers wait until the app is healthy before starting.
@@ -1520,7 +1521,7 @@ chmod +x deploy.sh
 It prints the app's URL and its `APP_KEY` when it finishes. Keep the key somewhere
 safe: App Platform holds a copy, but restoring a database dump anywhere else needs
 it. Register at the URL — **the first account becomes the site admin** — then
-close registration in `/admin` → Site settings if the install is just for you.
+close registration in `/admin` → Feature toggles if the install is just for you.
 New accounts don't have to confirm their email address (`REQUIRE_EMAIL_VERIFICATION`
 is `false`); set it to `true` under the app's Settings → App-Level Environment Variables to
 require it.
@@ -1823,7 +1824,7 @@ release branch), so a deploy always lands on a version you chose. After the depl
   lock working as designed: the other member has the record open. A lease renews
   every 30 s while their tab is open, expires about two minutes after it closes, and
   stops renewing after 15 minutes idle, so a lock never outlives its editor by much;
-  an Owner or Admin can also **take over** from the record's page, which bumps the
+  the Owner, or anyone whose role allows it (Full Access does), can also **take over** from the record's page, which bumps the
   editor out. API clients should wait `Retry-After` seconds and retry unchanged (see
   [`docs/api-v1.md`](docs/api-v1.md)). A lock that appears stuck for longer than the
   lease means heartbeats are failing to land — check that the browser can reach the

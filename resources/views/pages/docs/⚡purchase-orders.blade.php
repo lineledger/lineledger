@@ -37,7 +37,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         <p><strong>{{ __('To create a purchase order:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Purchases → Purchase orders from the sidebar, then select New purchase order.') }}</li>
-            <li>{{ __('Choose the Vendor. Start typing to pick an existing vendor, or type a new name and select Add “…” as new vendor to create them on the spot. Picking a vendor applies their default payment terms to the order.') }}</li>
+            <li>{{ __('Choose the Vendor. Start typing to pick an existing vendor, or type a new name and select Add “…” as new vendor to create them on the spot. Picking a vendor applies their default payment terms to the order, and fills in their default expense account and taxes on lines that have none.') }}</li>
             <li>{{ __('The PO # and Date fill in automatically. You can change the number — it only has to be unique within your organization, and the form tells you if it is already taken. Click anywhere in a date field to open the calendar.') }}</li>
             <li>{{ __('Set an Expected date if you want to track when the goods should arrive, and choose Terms — the draft bill you later raise from the order inherits them.') }}</li>
             <li>{{ __('Add a Ship to address. Use Memo for an internal note, and Vendor message for text that prints on the purchase order you send the supplier.') }}</li>
@@ -73,7 +73,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="tip" heading="{{ __('How defaults fill in') }}">
-            {{ __('Picking a vendor fills the Tax cell on any line that does not have one yet, from the vendor’s default tax code; picking an account does the same from the account’s default. Neither replaces a tax code you have already chosen. Picking an item is different — it replaces the line’s Account, Description, Unit price, and Tax with the item’s defaults, so make any manual changes after choosing the item.') }}
+            {{ __('Picking a vendor fills the Account and Tax cells on any line where they are still blank, from the vendor’s default expense account and default tax codes; picking an account fills a blank Tax cell from the account’s default. Neither replaces an account or tax code you have already chosen. Picking an item is different — it replaces the line’s Account, Description, Unit price, and Tax with the item’s defaults, so make any manual changes after choosing the item.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note">
@@ -131,7 +131,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
         </flux:text>
 
         {{-- ───────────────────────── Print, edit, cancel ───────────────────────── --}}
-        <flux:heading size="lg" class="mt-8">{{ __('Print, edit, or cancel an order') }}</flux:heading>
+        <flux:heading size="lg" class="mt-8">{{ __('Print, edit, cancel, or delete an order') }}</flux:heading>
         <flux:text>
             {{ __('The Actions menu on a purchase order gathers everything else you can do with it:') }}
         </flux:text>
@@ -139,6 +139,7 @@ new #[Title('Documentation — Purchase orders')] class extends Component {}; ?>
             <li>{{ __('Print opens a PDF copy of the purchase order in a new tab — the version you send the vendor. It uses the logo, column choices, and footer message from Settings → Invoices and the Paper size from Settings → Organizations, shows the Terms and Expected date, and prints your vendor message but never the memo.') }}</li>
             <li>{{ __('Edit reopens the form. It is available only while the order is Open (see Statuses below).') }}</li>
             <li>{{ __('Cancel order stops any further billing. It is offered only while the order is Open or Partial, and asks you to confirm.') }}</li>
+            <li>{{ __('Delete removes the order for good. An order with a bill created from it can’t be deleted: delete the bill first, or cancel the order instead.') }}</li>
             <li>{{ __('Create bill also lives here on a phone; on a larger screen it is the button beside the menu.') }}</li>
         </ul>
 

@@ -105,7 +105,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         {{-- ───────────────────────── Opening an invoice ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Opening an invoice') }}</flux:heading>
         <flux:text>
-            {{ __('The link in an invoice or reminder email opens that invoice’s own page, headed with its number and its Issued and Due dates. It lists each line’s Description, Qty, Unit price, and Amount, then the Subtotal, Tax, Total, and the Balance due. PDF opens the invoice PDF in the browser for viewing or saving, Back goes to the dashboard, and — when online payments are on and the invoice still has a balance — Pay now starts a card payment. If you bill in stages, the page also shows the Payment schedule with each milestone’s label, due date, amount, and status, and any payment instructions you have set appear under a “How to pay” heading for as long as the invoice has a balance.') }}
+            {{ __('The link in an invoice or reminder email opens that invoice’s own page, headed with its number and its Issued and Due dates. It lists each line’s Description, Qty, Unit price, and Amount, then the Subtotal, any Discount, the Tax, the Total, and the Balance due. PDF opens the invoice PDF in the browser for viewing or saving, Back goes to the dashboard, and — when online payments are on and the invoice still has a balance — Pay now starts a card payment. If you bill in stages, the page also shows the Payment schedule with each milestone’s label, due date, amount, and status, and any payment instructions you have set appear under a “How to pay” heading for as long as the invoice has a balance. Only posted invoices are in the portal: a draft can’t be opened there, and an invoice you void says “This invoice was cancelled. Nothing is owed on it.”') }}
         </flux:text>
 
         <x-docs.figure
@@ -129,7 +129,7 @@ new #[Title('Documentation — Customer portal')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="warning" heading="{{ __('Foreign-currency invoices') }}">
-            {{ __('The portal is built for invoices in your home currency. An invoice you raised in another currency shows its amounts in that currency and has its own total on the dashboard, but it can’t be paid by card: Pay now charges your home currency only and leaves it out. For customers you bill in a foreign currency, collect payment outside the portal — your payment instructions still show them how.') }}
+            {{ __('The portal is built for invoices in your home currency. An invoice you raised in another currency shows its amounts in that currency and has its own total on the dashboard, but it can’t be paid by card: Pay now charges your home currency only and leaves it out, and once card payments are on, the dashboard asks the customer to contact you about that balance. For customers you bill in a foreign currency, collect payment outside the portal — your payment instructions still show them how.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Turning it on ───────────────────────── --}}

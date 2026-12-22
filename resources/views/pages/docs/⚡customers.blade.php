@@ -15,7 +15,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Open Customers from the sidebar — it sits in the Sales group (called Revenues for a non-profit organization). Each row shows the customer’s Open balance: their balance in Accounts Receivable, the same figure AR Aging and their statement show. It nets their invoices against payments, credit memos, and any journal entries posted to Accounts Receivable, so it can be negative when they have credit on account — in the demo data, Acme Studios shows -120.00 after a goodwill credit memo. The name opens their statement report, the balance figure opens their customer statement (see Send a customer a statement below), and the row’s menu offers Edit, Statement…, Merge…, and Deactivate. Search by name or email, and switch on Show inactive to include customers you no longer do business with.') }}
+            {{ __('Open Customers from the sidebar — it sits in the Sales group (called Revenues for a non-profit organization). Each row shows the customer’s Open balance: their balance in Accounts Receivable, the same figure AR Aging and their statement show. It nets their invoices against payments, credit memos, and any journal entries posted to Accounts Receivable, so it can be negative when they have credit on account — in the demo data, Acme Studios shows -126.00 after a goodwill credit memo. The name opens their statement report, the balance figure opens their customer statement (see Send a customer a statement below), and the row’s menu offers Edit, Statement…, Merge…, and Deactivate. Search by name or email, and switch on Show inactive to include customers you no longer do business with.') }}
         </flux:text>
 
         <x-docs.figure
@@ -58,7 +58,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/customers/customer-form-billing-tab.png') }}"
-            alt="{{ __('The Payment & billing tab with default terms, tax code, preferred payment method, credit limit, Sub-customer of, the Email preferences switches and default invoice email message, and the Opening balance box') }}"
+            alt="{{ __('The Payment & billing tab with default terms, default tax codes, preferred payment method, credit limit, Sub-customer of, the Email preferences switches and default invoice email message, and the Opening balance box') }}"
             caption="{{ __('The Payment & billing tab. Defaults set here flow onto every new invoice for this customer; the Opening balance box appears only while you are creating the customer.') }}"
         />
 
@@ -130,6 +130,17 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             caption="{{ __('The amount-field calculator. Type an expression, review the tape, press Enter to commit.') }}"
         />
 
+        <flux:text>
+            {{ __('Three kinds of item shape an invoice instead of selling something. A Subtotal adds up the lines above it. A Discount takes a percentage or an amount off the line just above it: type 10% or 25.00 under Unit price. A Payment records money the customer has already paid, such as a deposit: type the amount under Unit price, and the totals show what was received and the balance due. Posting the invoice records that payment and applies it to the invoice. To set the items up, see') }}
+            <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Subtotal, Discount and Payment items') }}</a>{{ __('.') }}
+        </flux:text>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/customers/special-lines.png') }}"
+            alt="{{ __('A New invoice form with two ordinary lines, a Subtotal line, a 10% discount line and a Deposit payment line, and totals showing Payments received and Balance due') }}"
+            caption="{{ __('Subtotal, Discount and Payment lines on an invoice. The discount comes off the subtotal above it; the deposit lowers the balance due, not the total.') }}"
+        />
+
         <x-docs.callout type="note" heading="{{ __('In another currency') }}">
             {{ __('When the customer or vendor is in a foreign currency, the form adds an Exchange rate box below the lines, filled in with the rate on file for the date. Type another rate, such as the one on the supplier’s invoice, to use it on this document only. See') }}
             <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}
@@ -146,13 +157,13 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <p><strong>{{ __('To send or print an invoice:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open the invoice you want to send.') }}</li>
+            <li>{{ __('Open the invoice you want to send. Post it first if it is a draft: a draft can’t be sent or printed.') }}</li>
             <li>{{ __('Open the Actions menu in the top-right corner.') }}</li>
             <li>{{ __('Choose Send to client to email it — on an invoice raised for a membership member this reads Send to member — or choose Print to open a printable PDF copy in a new tab. The PDF prints on the organization’s Paper size, set under Settings → Organizations: Letter in Canada and the United States unless you choose Legal or A4, and A4 elsewhere.') }}</li>
             <li>{{ __('In the send dialog, confirm the To address, add any CC or BCC recipients, edit the message, and select Send.') }}</li>
         </ol>
         <flux:text>
-            {{ __('Everyone on the To, CC, and BCC lines receives the same email — your message, the PDF, and the View & pay invoice button — so copy only people who should be able to open the invoice online. Tick “CC my business email” to send a copy to your organization’s email address, shown under the box: the Email address on the organization’s page, or the reply-to address from Settings → Invoices when that is blank, or your own when both are. The Replies go to box shows where customer replies will land; it is read-only in the dialog and changes under Settings → Invoices. The Message starts from the customer’s own default message, set on the Payment & billing tab of the customer form, or from the one in Settings → Invoices when they have none, and you can edit it for this send. A posted invoice shows its status, a link to the journal entry it created, and a running Balance due as payments come in.') }}
+            {{ __('Everyone on the To, CC, and BCC lines receives the same email — your message, the PDF, and the View & pay invoice button — so copy only people who should be able to open the invoice online. When What invoice emails contain, under Settings → Invoices, is set to PDF only, with no links, the email leaves the button out. Tick “CC my business email” to send a copy to your organization’s email address, shown under the box: the Email address on the organization’s page, or the reply-to address from Settings → Invoices when that is blank, or your own when both are. The Replies go to box shows where customer replies will land; it is read-only in the dialog and changes under Settings → Invoices. The Message starts from the customer’s own default message, set on the Payment & billing tab of the customer form, or from the one in Settings → Invoices when they have none, and you can edit it for this send. A posted invoice shows its status, a link to the journal entry it created, and a running Balance due as payments come in.') }}
         </flux:text>
 
         <x-docs.figure
@@ -196,7 +207,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/customers/field-visibility-settings.png') }}"
-            alt="{{ __('The Fields menu on the New invoice form showing header-field toggles for terms, template, sales rep, customer PO, ship date, ship via, FOB, tracking, memo, and message, and line-column toggles including class and location') }}"
+            alt="{{ __('The Fields menu on the New invoice form showing header-field toggles for terms, template, sales rep, customer PO, contract signed with, ship date, ship via, FOB, tracking, memo, and message, and line-column toggles including class and location') }}"
             caption="{{ __('The Fields menu on the invoice form controls which optional fields and line columns show up on every new invoice.') }}"
         />
 
@@ -204,9 +215,13 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
             {{ __('The Fields menu is split into two groups. Header fields cover Terms, Template (on a new invoice only), Sales rep (when the organization tracks employees), Customer PO #, Contract signed with, Ship date, Ship via, FOB, Tracking #, Memo, and the message displayed on the invoice. Contract signed with prints as “Contract with” next to the P.O. number, and an invoice that already has one, such as one carried from an estimate or sales order, always shows the field. Line columns cover Item, Qty, Service date, Discount, Markup, Tax, Account, Class and Location (when the organization tracks them), and a whole-document discount. A per-line discount is entered as a percentage in the Disc % column, so turn the Discount column on when you need it. The credit memo form’s Fields menu is slimmer — Sales rep, Memo, and the message in the header; Item, Qty, Tax, Service date, and Account for the lines — and its Disc % column is always shown, since a credit memo is neither shipped nor due.') }}
         </flux:text>
 
+        <flux:text>
+            {{ __('On the invoice’s own page, the Columns menu beside Actions switches the Item, Account, Qty, Unit, Tax, and Service date columns on and off. It saves for the whole organization too, and hiding Item, Qty, Tax, or Service date there also leaves it off the PDF.') }}
+        </flux:text>
+
         <x-docs.figure
             src="{{ asset('docs/screenshots/customers/invoice-extra-fields.png') }}"
-            alt="{{ __('An invoice form with the optional fields enabled — sales rep, customer PO, ship date, ship via, FOB, tracking no, and a per-line discount column') }}"
+            alt="{{ __('An invoice form with the optional fields enabled — sales rep, customer PO, contract signed with, ship date, ship via, FOB, tracking no, and a per-line discount column') }}"
             caption="{{ __('An invoice form with the optional fields turned on. Hide the ones you do not use to keep new invoices fast to fill in.') }}"
         />
 

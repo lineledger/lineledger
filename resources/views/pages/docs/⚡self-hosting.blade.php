@@ -19,7 +19,7 @@ new #[Title('Documentation — Self-hosting & upgrades')] class extends Componen
         </flux:text>
 
         <x-docs.callout type="warning" heading="{{ __('The two values you can never lose') }}">
-            {{ __('APP_KEY in your .env encrypts sessions, cookies, and the few secrets stored in the database — employees’ SINs and each user’s two-factor secret and recovery codes; PASSKEYS_USER_HANDLE_SECRET anchors every passkey your users have registered (left unset, it falls back to APP_KEY). Neither can be regenerated. Restore a database under a different APP_KEY and the books, contacts, documents, and user accounts all come back, but every employee SIN and two-factor secret is unrecoverable and everyone is signed out; a rotated passkey secret silently invalidates every passkey. Keep a copy of .env with every backup, and never rotate either value as part of an upgrade.') }}
+            {{ __('APP_KEY in your .env encrypts sessions, cookies, and the few secrets stored in the database — employees’ SINs and each user’s two-factor secret and recovery codes, plus the saved mail server password, the single sign-on client secret and webhook signing secrets; PASSKEYS_USER_HANDLE_SECRET anchors every passkey your users have registered (left unset, it falls back to APP_KEY). Neither can be regenerated. Restore a database under a different APP_KEY and the books, contacts, documents, and user accounts all come back, but every one of those secrets is unrecoverable and everyone is signed out; a rotated passkey secret silently invalidates every passkey. Keep a copy of .env with every backup, and never rotate either value as part of an upgrade.') }}
         </x-docs.callout>
 
         {{-- ───────────────────── Where your data lives ───────────────────── --}}
@@ -142,8 +142,8 @@ docker compose exec app php artisan app:upgrade --verify</code></pre>
             {{ __('app:upgrade ends with a summary table, one row per step — Migrations, each backfill, and Integrity check when you asked for it — with an outcome such as “Up to date.”, “Done; see the per-company lines above.”, or “Passed.”. It exits non-zero if any step fails, so you can put it at the end of a deploy script as a gate. A failed integrity check right after an upgrade is the moment to restore the backup you just took, not to keep going.') }}
         </x-docs.callout>
 
-        <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.5.8') }}">
-            {{ __('Take the backup first — it is the only way back. 1.5.8 adds two migrations, three columns that change nothing until an organization uses the new features (a second default tax, and invoice emails with only the PDF), and no new backfills: app:upgrade runs them and the same six data steps as 1.5.1. The Docker compose file is unchanged and there are no new settings. Four fixes affect the books: refunds of foreign-currency credit memos, deposits of foreign-currency payments, tax codes with no tax agency, and filed QST or PST returns. UPGRADING.md says how to check for each and how to correct what was posted before. Going back to 1.5.7 needs no restore.') }}
+        <x-docs.callout type="warning" heading="{{ __('Upgrading to 1.6.0-rc.1') }}">
+            {{ __('Take the backup first. 1.6.0-rc.1 adds 28 migrations and one new data step, which corrects the customer and vendor balances shown in lists; app:upgrade runs them, seven data steps in all. It is a release candidate, so run it on an install you can restore from a backup. No setting has to change: single sign-on and webhooks do nothing until someone sets them up. Your 1.5.8 Docker compose file still works; the new one gives webhooks a queue of their own. No posted document or filed return is changed, but some reports show other figures for past periods, and UPGRADING.md lists which and what to check. Going back to 1.5.8 needs no restore if you have only upgraded and looked around; once you have worked in 1.6.0, restore the backup.') }}
         </x-docs.callout>
 
         <flux:text>
@@ -287,7 +287,7 @@ chmod 700 ~/lineledger-backup.sh
         {{-- ──────────────────── Which version am I running ────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Which version am I running') }}</flux:heading>
         <flux:text>
-            {{ __('The footer answers this from inside the app. At the bottom of the dashboard — and of every documentation page, the sign-in page, and the new-organization wizard — the footer reads the copyright line, then the version — v1.5.2, say — then AGPL-3.0, Source, and Legal. The version is a link: select it to open that release’s page on GitHub in a new tab. The number comes from the VERSION file shipped with the release itself, so it cannot drift from the code you deployed, and the same number is stamped into every organization backup — the Restore from backup screen shows it as the Bundle app version and warns of an App version mismatch when the ZIP came from a different release.') }}
+            {{ __('The footer answers this from inside the app. At the bottom of the dashboard — and of every documentation page, the sign-in page, and the new-organization wizard — the footer reads the copyright line, then the version — v1.6.0-rc.1, say — then AGPL-3.0, Source, and Legal. The version is a link: select it to open that release’s page on GitHub in a new tab. The number comes from the VERSION file shipped with the release itself, so it cannot drift from the code you deployed, and the same number is stamped into every organization backup — the Restore from backup screen shows it as the Bundle app version and warns of an App version mismatch when the ZIP came from a different release.') }}
         </flux:text>
 
         <x-docs.figure

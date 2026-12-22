@@ -20,7 +20,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/inbox/review-queue.png') }}"
-            alt="{{ __('The Inbox review queue with a drag-and-drop zone above a table of staged documents showing their source, vendor, total, and status badges, with Review and Dismiss buttons') }}"
+            alt="{{ __('The Inbox review queue with a drag-and-drop zone above the Active and Dismissed switch and a table of staged documents showing their source, vendor, total, and status badges, with Review, Dismiss, and Delete buttons') }}"
             caption="{{ __('The Inbox review queue. Drop files in the zone at the top; items appear below and update on their own while they are being read. A Promoted row stays listed until you dismiss it.') }}"
         />
 
@@ -55,12 +55,12 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Sign in as the Owner, or as someone whose role can change organization settings (Full Access) — anyone else is refused Settings → Inbox email with a “403” page.') }}</li>
             <li>{{ __('Open Settings → Inbox email. It is not listed in the Settings menu: go to /settings/inbox-email directly, or follow the Open inbox settings link in the Auto-fill is off notice on a review screen — the link appears only when the switch that is off is your organization’s.') }}</li>
-            <li>{{ __('Switch on Read receipts automatically.') }}</li>
+            <li>{{ __('Switch on Read receipts automatically. The switch is only there when the person who runs your server has enabled automatic reading.') }}</li>
             <li>{{ __('Select the Save button beneath the switch — each switch on this page has its own Save.') }}</li>
         </ol>
 
         <x-docs.callout type="note" heading="{{ __('Reading is doubly opt-in') }}">
-            {{ __('Documents are only ever sent for automatic reading when two switches agree: the person who runs your server has to enable the feature there (and supply an AI key), and your organization has to flip its own Read receipts automatically switch. Until both are on, nothing leaves your books for analysis and every document simply waits in Needs review for you to fill in.') }}
+            {{ __('Documents are only ever sent for automatic reading when two switches agree: the person who runs your server has to enable the feature there (and supply an AI key), and your organization has to flip its own Read receipts automatically switch. Your organization’s Allow AI features switch, on by default on its edit page under Settings → Organizations, has to be on too: while it is off, Read receipts automatically has no effect. Until all of them are on, nothing leaves your books for analysis and every document simply waits in Needs review for you to fill in.') }}
         </x-docs.callout>
 
         <flux:text>
@@ -98,7 +98,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('What your operator has to set up') }}">
-            {{ __('Email forwarding depends on two things only the person who runs your server can configure: an inbound mail domain and a signing secret for the mail provider’s webhook. If the domain is missing, Settings → Inbox email says “Inbound email is not configured on this server” the moment you switch Accept documents by email on. If the domain is set but the secret is not, the page still shows an address — but every forwarded email is refused, with no warning on the page. So if forwarded documents never appear in the queue, ask your operator to check both; drag-and-drop uploads keep working regardless. For the operator: these are the INBOUND_DOMAIN and INBOUND_EMAIL_SIGNING_SECRET settings, and automatic reading needs INBOX_OCR_ENABLED and ANTHROPIC_API_KEY — all four are listed under Optional subsystems in the LineLedger README.') }}
+            {{ __('Email forwarding depends on three things only the person who runs your server can configure: inbound email itself, an inbound mail domain, and a signing secret for the mail provider’s webhook. If the domain is missing, Settings → Inbox email says “Inbound email is not configured on this server” the moment you switch Accept documents by email on. If the domain is set but inbound email is off or the secret is missing, the page still shows an address — but every forwarded email is refused, with no warning on the page. So if forwarded documents never appear in the queue, ask your operator to check all three; drag-and-drop uploads keep working regardless. For the operator: these are the INBOUND_EMAIL_ENABLED, INBOUND_DOMAIN and INBOUND_EMAIL_SIGNING_SECRET settings, and automatic reading needs INBOX_OCR_ENABLED and ANTHROPIC_API_KEY — all five are listed under Optional subsystems in the LineLedger README.') }}
         </x-docs.callout>
 
         {{-- ───────────────────── Review and promote an item ───────────────────── --}}
@@ -109,7 +109,7 @@ new #[Title('Documentation — Inbox')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/inbox/item-review.png') }}"
-            alt="{{ __('The review screen with the receipt preview on the left, the Create as, Vendor / payee, Contact, and Date fields on the right, a Category suggestion line, and the line grid with Category account, Description, Amount, Tax, and Total columns') }}"
+            alt="{{ __('The review screen with the receipt preview on the left, the Create as, Vendor / payee, Contact, Currency, and Date fields on the right, a Category suggestion line, and the line grid with Category account, Description, Amount, Tax, and Total columns') }}"
             caption="{{ __('The review screen. Check the figures we read against the document, fill in anything missing, then create the draft.') }}"
         />
 

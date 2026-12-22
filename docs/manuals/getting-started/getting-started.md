@@ -2,7 +2,7 @@
 
 This guide walks you through your first month of bookkeeping in LineLedger, from a brand-new account to a reconciled bank statement and a clean set of month-end reports.
 
-*Written for LineLedger 1.5.2 (December 2026).*
+*Written for LineLedger 1.6.0-rc.1 (December 2026).*
 
 We follow a small, real-world story: the **Edgemont Photo Club**, an unincorporated association in North Vancouver, British Columbia. Riley Park, the club's volunteer treasurer, sets the club up in LineLedger on January 1, 2026. During January the club:
 
@@ -29,7 +29,7 @@ Everything starts at the registration page. If your club is self-hosting LineLed
 
 On the login page, click **Sign up** next to *Don't have an account?* (or browse to `/register`). On *Create an account*, fill in your name, email address, and a password (twice, to confirm it). Tick the box agreeing to the Terms of Service and Privacy Policy and click **Create account**.
 
-Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.5.2 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running.
+Under the form, **English · Français** switches these pages between English and French. The small print at the foot of the page — *© 2026 Local Foundry Inc. · v1.6.0-rc.1 · AGPL-3.0 · Source · Legal* — tells you which LineLedger version you're running.
 
 > **Note.** On the hosted LineLedger service, which runs a separate site for each country, a banner along the bottom of the sign-in pages may offer to take you to another country's site. A Canadian club belongs on the Canada site, so accept the offer only if it's pointing you there. A self-hosted server, like the one in these screenshots, never shows the banner.
 
@@ -47,6 +47,8 @@ Before you can set up an organization, LineLedger checks that the email address 
 ## The setup wizard
 
 Once your email is verified, a new account with no organizations lands directly in the eight-step setup wizard, *Setup your organization*. The steps are listed down the left side — Organization info, Organization, Industry & accounts, Features, Sales tax, How to start, Review accounts, and Confirm — and the headings below use the same names. Each one is a quick decision, and the wizard tells you when something can be changed later.
+
+A line under the heading is for people an organization has already invited: open the **Accept invitation** link in the email they sent you instead of setting up an organization of your own. Riley is starting the club's books, so it doesn't apply here.
 
 ![The setup wizard](images/02-wizard-welcome.png)
 *Figure 2 — The setup wizard. Eight small steps, most with sensible defaults.*
@@ -265,6 +267,8 @@ Two things to set, because the club is backdating to the day Alex actually joine
 
 1. **Date**: 2026-01-05
 2. **Due date**: 2026-01-05 *(the level's terms are "due on receipt")*
+
+Leave **Amounts include tax**, above the lines, unticked. It is for prices that already have sales tax in them, and the club charges none.
 
 ![Draft dues invoice](images/19-invoice-draft.png)
 *Figure 19 — The drafted invoice: one line, "Membership dues: Founding Member", $10.00 to account 4200. The totals read Tax 0.00 — the club charges no GST or PST.*
@@ -489,12 +493,13 @@ January is closed: invoiced, collected, deposited, reconciled, and reported. A f
 - **Invite the executive.** *Settings → Users and roles* → **Invite user** brings in the president or a co-signer with a role that matches what they should see — *View-only* for the board, *Bookkeeper* for a co-treasurer.
   From then on, only one person edits a record at a time: open an invoice a colleague already
   has open and LineLedger shows who is editing it instead of the form, until they're done (an
-  Owner or Admin can take over if they've walked away) — so two treasurers can never overwrite
+  Owner, or anyone whose role allows it, can take over if they've walked away) — so two treasurers can never overwrite
   each other's work.
 - **Close the month.** Once January is reconciled, the owner can lock it: open the organization
   under *Settings → Organizations* and click **Close the books**. Set the lock date to
   January 31 and choose a mode. **Block** refuses any new, edited or voided transaction dated on
-  or before it, though an Owner or Admin can override a single transaction with their password.
+  or before it, though an Owner, or anyone whose role allows changes in a closed period, can override it
+  for a single transaction with their password.
   **Warn** lets the person entering it go ahead after confirming.
 - **Import the bank statement.** *Actions → Import statement* on the bank register accepts
   CSV, Excel, OFX/QFX/QBO and PDF statement files, matches each line against the books, and
@@ -573,4 +578,4 @@ Four documents touched the books in January. Here is each one's journal entry �
 
 Every entry above is also visible inside LineLedger — each posted document links to its GL entry (you saw *JE-000001* on the invoice page), and every posting is recorded in a tamper-evident audit log. The books don't just balance; they can prove it.
 
-*This guide was produced against LineLedger 1.5.2 in December 2026 using a live organization; all figures are real output. To regenerate it, see `docs/manuals/README.md` in the LineLedger repository.*
+*This guide was produced against LineLedger 1.6.0-rc.1 in December 2026 using a live organization; all figures are real output. To regenerate it, see `docs/manuals/README.md` in the LineLedger repository.*

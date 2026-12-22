@@ -31,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of rates, not the latest 25; Show older rates at its foot adds more. Fetched rates for
   currencies you haven't enabled are no longer listed. A manual rate from before those dates
   still shows, under Older manual rates, and can still be removed. No migration.
+- **The documentation and the getting-started manual are brought up to 1.6.0.** Every page
+  under Documentation, the API guide (`docs/api-v1.md`) and the PDF manual were checked
+  against the app. New sections cover Settings → Webhooks, approving an app's connect
+  request, single sign-on, invitations, deadlines that no longer fit the returns you file,
+  recognizing a deferred donation, and Subtotal, Discount and Payment lines on sales forms.
+  The AI assistants page says which addresses may sign in (`MCP_REDIRECT_DOMAINS`) and how
+  Claude Code connects with an API key. Screenshots that no longer matched the app were
+  retaken, and the manual's January was run again on 1.6.0-rc.1. No migration.
 
 ### Fixed
 
@@ -45,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vendors.** The box was named and labelled like a bank account number, so one of them could
   offer or enter the number typed for the last customer, and saving would have kept it on the
   wrong one. No migration. (#495)
+- **Documentation shows "&" and apostrophes as they are.** Picture captions printed `&amp;`,
+  and note headings, mostly in French, printed `&#039;`. No migration.
 
 ### Security
 

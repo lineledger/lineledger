@@ -26,7 +26,7 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         {{-- ─────────────────────── Areas, activities, actions ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Areas, activities, and actions') }}</flux:heading>
         <flux:text>
-            {{ __('Permissions follow the layout of the app. There are 13 areas — Customers, Vendors, Employees, Payroll, Inventory, Accounting, Banking, Inbox, Fundraising, Reports, Lists, Documents, and Settings — and each area holds a handful of activities, 67 in all: Invoices and Receive payments under Customers, Bills and Bill payments under Vendors, Pay runs under Payroll, Chart of accounts and Journal entries under Accounting, and so on.') }}
+            {{ __('Permissions follow the layout of the app. There are 13 areas — Customers, Vendors, Employees, Payroll, Inventory, Accounting, Banking, Inbox, Fundraising, Reports, Lists, Documents, and Settings — and each area holds a handful of activities, 68 in all: Invoices and Receive payments under Customers, Bills and Bill payments under Vendors, Pay runs under Payroll, Chart of accounts and Journal entries under Accounting, and so on.') }}
         </flux:text>
 
         <p><strong>{{ __('For each activity, a role grants one of three levels of access:') }}</strong></p>
@@ -145,6 +145,12 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
             {{ __('The invitation emails them an Accept invitation link. Following it, someone new is asked to create an account and someone who has one to log in, with the invited address already filled in; once they are signed in with that address, they are in your organization. They never have to set up an organization of their own: someone who signs up without the link and confirms their email address finds the invitation waiting, with a Join button. An invitation only works for the address it was sent to, so if they would rather use another address, cancel it and invite that one.') }}
         </flux:text>
 
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/users-and-roles/users.png') }}"
+            alt="{{ __('The Users tab of Settings → Users and roles with an Invite user button, a table of users with their role badges, Roles and remove buttons, and a pending invitation for sam@example.com') }}"
+            caption="{{ __('The Users tab. The Owner has no Roles or remove button; everyone else shows the roles they hold.') }}"
+        />
+
         <flux:heading size="lg" class="mt-8">{{ __('Changing someone’s roles') }}</flux:heading>
         <p><strong>{{ __('To change the roles a user holds:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
@@ -169,6 +175,12 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
             <li>{{ __('Under Role access, open each area and choose None, Full, or Partial in the Access column for each activity. For Partial, tick the actions the role should have. None for all and Full for all set a whole area at once.') }}</li>
             <li>{{ __('Select Save role.') }}</li>
         </ol>
+
+        <x-docs.figure
+            src="{{ asset('docs/screenshots/users-and-roles/role-editor.png') }}"
+            alt="{{ __('The role editor for a custom Front desk role, with its name and description and the Customers area open: each activity has an Access list and View, Create, Modify, Delete, Print and View balance checkboxes') }}"
+            caption="{{ __('The role editor. This Front desk role takes payments and looks up customers, but cannot create or change invoices.') }}"
+        />
 
         <p><strong>{{ __('To edit a role or reset it:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
@@ -224,7 +236,7 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         {{-- ─────────────────────── API keys and AI ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('API keys and the AI assistant') }}</flux:heading>
         <flux:text>
-            {{ __('An API key can do no more than the person who created it may do now, and when that person loses access, the keys they made for the organization stop working. An AI assistant connection is held to the permissions of the person who signed in, or of the API key’s creator. See') }}
+            {{ __('An API key can do no more than the person who created it may do now, and when that person loses access, the keys they made for the organization stop working and the webhooks they set up are paused. An AI assistant connection is held to the permissions of the person who signed in, or of the API key’s creator. See') }}
             <a class="underline" href="{{ route('docs.api') }}" wire:navigate>{{ __('API') }}</a>
             {{ __('and the AI assistant section of') }}
             <a class="underline" href="{{ route('docs.settings') }}" wire:navigate>{{ __('Settings') }}</a>{{ __('.') }}

@@ -58,7 +58,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Set a customer’s or vendor’s currency') }}</flux:heading>
         <flux:text>
-            {{ __('The Currency box on the customer form (on the Payment & billing tab, shown once a foreign currency is enabled) and on the vendor form lists your home currency plus every active foreign currency. Leave it on the home currency unless that contact bills or pays in another one. Once the contact has an invoice, bill, receipt, or payment — draft or posted — the box is greyed out. The customer form explains “Currency is locked once the customer has transactions.”; the vendor form’s note reads “Currency is locked once a vendor has posted transactions.”, though a draft locks it just the same. Two customers, or two vendors, can only be merged when they share a currency. See') }}
+            {{ __('The Currency box on the customer form (on the Payment & billing tab, shown once a foreign currency is enabled) and on the vendor form lists your home currency plus every active foreign currency. Leave it on the home currency unless that contact bills or pays in another one. Once the contact has an invoice, bill, credit memo, vendor credit, receipt, or payment — draft or posted — the box is greyed out. The customer form explains “Currency is locked once the customer has transactions.”; the vendor form’s note reads “Currency is locked once a vendor has posted transactions.”, though a draft locks it just the same. Two customers, or two vendors, can only be merged when they share a currency. See') }}
             <a class="underline" href="{{ route('docs.customers') }}" wire:navigate>{{ __('Customers') }}</a>
             {{ __('and') }}
             <a class="underline" href="{{ route('docs.vendors') }}" wire:navigate>{{ __('Vendors') }}</a>{{ __('.') }}
@@ -257,7 +257,7 @@ new #[Title('Documentation — Multi-currency')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('The API takes the same rate as fx_rate on invoices, bills, credit memos, cheques and deposits. Left out of an update, the saved rate is kept, even when the date changes.') }}
+            {{ __('The API takes the same rate as fx_rate on invoices, sales receipts, bills, credit memos, cheques and deposits. Left out of an update, the saved rate is kept, even when the date changes.') }}
         </flux:text>
 
         <x-docs.callout type="tip" heading="{{ __('Saved a rate in Settings and nothing changed?') }}">

@@ -79,7 +79,7 @@ new #[Title('Documentation — Budgets')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="note">
-            {{ __('Budgets are a planning tool. They do not post to the general ledger and they never affect your reports outside the Budget reports — your actuals stay completely untouched. They are also not included in an organization backup, so a restored organization comes back without its budgets; plan to re-enter or re-seed them after a restore.') }}
+            {{ __('Budgets are a planning tool. They do not post to the general ledger and they never affect your reports outside the Budget reports — your actuals stay completely untouched. An organization backup includes them, so a restored organization keeps its budgets.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note" heading="{{ __('One person edits a budget at a time') }}">

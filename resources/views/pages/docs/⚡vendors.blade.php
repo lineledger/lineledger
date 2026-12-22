@@ -52,9 +52,9 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Fields worth setting') }}</flux:heading>
         <ul class="list-disc ps-6 space-y-1">
-            <li>{{ __('Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or cheque, and the Memo prints in the memo line of a printed cheque, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead.') }}</li>
+            <li>{{ __('Account no. — your account number with this supplier. It prefills the Memo when you choose the vendor on the Pay bills form, or pick them as the payee on an expense or cheque, and the Memo prints in the memo line of a printed cheque, so the supplier can match your payment to your account. Payments made with Pay multiple suppliers carry the batch’s own Memo instead. A vendor who is also a customer has one number for both, so changing it here changes their customer number.') }}</li>
             <li>{{ __('Default terms and Default tax codes — prefill the due date and each line’s tax on new bills (up to two codes, such as GST and QST), so a recurring supplier takes two clicks instead of ten. Default expense account — fills in the account on any line that has none when you pick this vendor on a bill, expense, cheque, purchase order, vendor credit or recurring bill, along with the vendor’s default taxes. It never replaces an account already on a line. The app also proposes it when an imported bank statement line is matched to this vendor.') }}</li>
-            <li>{{ __('Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has posted transactions. See') }}
+            <li>{{ __('Currency — leave it on your home currency unless the supplier bills you in another one. It locks once the vendor has a bill, vendor credit or payment, drafts included. See') }}
                 <a class="underline" href="{{ route('docs.multi-currency') }}" wire:navigate>{{ __('Multi-currency') }}</a>{{ __('.') }}</li>
             <li>{{ __('Attachments — the vendor dialog has its own Attachments panel for paperwork that belongs to the supplier rather than to one bill: contracts, insurance certificates, W-8 or W-9 forms.') }}</li>
         </ul>
@@ -62,7 +62,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         <x-docs.figure
             src="{{ asset('docs/screenshots/vendors/vendor-form-details.png') }}"
             alt="{{ __('The Edit vendor dialog scrolled to Account no., Default expense account, Currency, and the Track for T4A switch with the Business number / SIN field revealed') }}"
-            caption="{{ __('The vendor dialog. Account no. prefills payment memos; Currency locks once the vendor has posted transactions; Track for T4A reveals the Business number / SIN field.') }}"
+            caption="{{ __('The vendor dialog. Account no. prefills payment memos; Currency locks once the vendor has a bill, vendor credit or payment; Track for T4A reveals the Business number / SIN field.') }}"
         />
 
         <x-docs.callout type="note" heading="{{ __('Contractor tax tracking (T4A and 1099)') }}">
@@ -166,7 +166,7 @@ new #[Title('Documentation — Vendors')] class extends Component {}; ?>
         />
 
         <x-docs.callout type="warning">
-            {{ __('To cancel a posted bill but keep it on file, void it: the app reverses the ledger entry (and any stock it received) and keeps the voided bill for your audit trail. A voided bill cannot be edited. If it should never have been entered, delete it instead (see Deleting a transaction in the Accounting guide); a bill with payments applied has to lose those first.') }}
+            {{ __('To cancel a posted bill but keep it on file, void it: the app reverses the ledger entry (and any stock it received) and keeps the voided bill for your audit trail. A voided bill cannot be edited. If it should never have been entered, delete it instead (see Deleting a transaction in the Accounting guide); a bill with payments applied can be neither voided nor deleted until you void those payments or take the bill off them. A bill that brought in stock can’t be voided once too little of it is left.') }}
         </x-docs.callout>
 
         <x-docs.callout type="note">

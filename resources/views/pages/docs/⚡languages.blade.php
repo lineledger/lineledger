@@ -47,6 +47,7 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
         </flux:text>
         <flux:text>
             {{ __('Reports you download, print or email as a PDF — the income statement, balance sheet, trial balance, agings, sales tax, payroll summaries and the rest — print in the document language too, whatever language you use LineLedger in, so a French organization’s financial statements come out in French. The report on screen stays in your own language. Combined reports across several organizations print in your own language, since each organization has its own.') }}
+            {{ __('Pay statements are the exception: the one you open from a pay run is in your own language, and the one an employee opens is in the language of their portal.') }}
         </flux:text>
         <flux:text>
             {{ __('Amounts follow the organization’s Money format, set on the same page. Left on Automatic, each document uses the format of its own language: 1 234,56 $ in French and $1,234.56 in English, so a French invoice and an English one from the same organization each read the way their reader expects. Pick a format to use it on every document, whatever its language. It covers invoices and the other forms, statements, report PDFs and the amounts in customer emails. Screens keep 1,234.56, and cheques and slips printed on the official CRA and Revenu Québec forms keep those forms’ layout.') }}
@@ -64,8 +65,8 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/languages/invoice-french.png') }}"
-            alt="{{ __('An invoice PDF printed in French, headed FACTURE, with Facturer à, the dates, and the totals labelled in French') }}"
-            caption="{{ __('The same invoice for a customer whose document language is Français. Only the printed wording changes — the amounts, accounts, and numbers are identical.') }}"
+            alt="{{ __('An invoice PDF printed in French, headed FACTURE, with Facturer à, the dates, the totals labelled in French, and a total of 378,00 $') }}"
+            caption="{{ __('The same invoice for a customer whose document language is Français. With Money format on Automatic, amounts are written the French way too (378,00 $); the figures, accounts, and numbers are identical.') }}"
         />
 
         <x-docs.callout type="note" heading="{{ __('Dates on French documents') }}">
@@ -111,7 +112,7 @@ new #[Title('Documentation — Languages')] class extends Component {}; ?>
         <ul class="list-disc ps-6 space-y-1">
             <li>{{ __('The official donation receipt.') }}</li>
             <li>{{ __('Slips printed on the government’s own form: the CRA’s T4 is bilingual, and the RL-1 slip and summary are in French, as Revenu Québec publishes them.') }}</li>
-            <li>{{ __('The way most amounts are written. Totals on screen and on printed documents keep the 1,234.56 style in French too, with the currency symbol in front.') }}</li>
+            <li>{{ __('Amounts on screen, which keep the 1,234.56 style in French too. Printed documents and customer emails follow the organization’s Money format instead.') }}</li>
             <li>{{ __('Most headings in Excel and CSV exports. The report PDFs are translated.') }}</li>
             <li>{{ __('The screenshots on these documentation pages, which were taken in English.') }}</li>
         </ul>
