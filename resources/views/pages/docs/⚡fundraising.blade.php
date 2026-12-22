@@ -153,7 +153,7 @@ new #[Title('Documentation — Fundraising')] class extends Component {}; ?>
         <x-docs.figure
             src="{{ asset('docs/screenshots/fundraising/grant-recognize.png') }}"
             alt="{{ __('A posted restricted grant under the Deferral method with the Recognize revenue button, and the Recognize grant revenue dialog open showing the pre-filled Amount and the Date') }}"
-            caption="{{ __('The Recognize grant revenue dialog on a Deferral-method grant. The Amount arrives pre-filled with an even monthly slice; change it to release more or less.') }}"
+            caption="{{ __('The Recognize grant revenue dialog on a grant under the Deferral method, which Demo Community Society was switched to for this picture. The Amount arrives pre-filled with an even monthly slice; change it to release more or less.') }}"
         />
 
         <x-docs.callout type="note" heading="{{ __('What recognizing does to your books') }}">
