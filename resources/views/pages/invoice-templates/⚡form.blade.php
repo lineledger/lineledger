@@ -483,25 +483,25 @@ new #[Title('Invoice template')] class extends Component {
                 </tbody>
                 <tfoot class="hidden bg-muted lg:table-footer-group">
                     <tr>
-                        <td class="px-2 py-2 text-right font-medium" colspan="{{ 7 + (int) $this->tracksClasses + (int) $this->tracksLocations }}">{{ __('Subtotal') }}</td>
+                        <td class="px-2 py-2 text-right font-medium" colspan="{{ 8 + (int) $this->tracksClasses + (int) $this->tracksLocations }}">{{ __('Subtotal') }}</td>
                         <td class="px-2 py-2 text-right font-mono" data-test="invoice-template-subtotal">{{ number_format($this->totals['subtotal'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
                     @forelse ($this->taxBreakdown as $taxRow)
                         <tr data-test="invoice-template-tax-row">
-                            <td class="px-2 py-2 text-right font-medium" colspan="{{ 7 + (int) $this->tracksClasses + (int) $this->tracksLocations }}">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
+                            <td class="px-2 py-2 text-right font-medium" colspan="{{ 8 + (int) $this->tracksClasses + (int) $this->tracksLocations }}">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
                             <td class="px-2 py-2 text-right font-mono">{{ number_format($taxRow['tax_cents'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @empty
                         <tr>
-                            <td class="px-2 py-2 text-right font-medium" colspan="{{ 7 + (int) $this->tracksClasses + (int) $this->tracksLocations }}">{{ __('Tax') }}</td>
+                            <td class="px-2 py-2 text-right font-medium" colspan="{{ 8 + (int) $this->tracksClasses + (int) $this->tracksLocations }}">{{ __('Tax') }}</td>
                             <td class="px-2 py-2 text-right font-mono" data-test="invoice-template-tax">{{ number_format($this->totals['tax'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @endforelse
                     <tr class="text-base">
-                        <td class="px-2 py-2 text-right font-semibold" colspan="{{ 7 + (int) $this->tracksClasses + (int) $this->tracksLocations }}">{{ __('Total') }}</td>
+                        <td class="px-2 py-2 text-right font-semibold" colspan="{{ 8 + (int) $this->tracksClasses + (int) $this->tracksLocations }}">{{ __('Total') }}</td>
                         <td class="px-2 py-2 text-right font-mono font-semibold" data-test="invoice-template-total">{{ number_format($this->totals['total'] / 100, 2) }}</td>
                         <td></td>
                     </tr>

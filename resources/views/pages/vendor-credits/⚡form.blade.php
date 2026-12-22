@@ -744,25 +744,25 @@ new #[Title('Vendor credit')] class extends NumberedDocumentForm
                 </tbody>
                 <tfoot class="hidden bg-muted lg:table-footer-group">
                     <tr>
-                        <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
+                        <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Subtotal') }}</td>
                         <td class="px-2 py-2 text-right font-mono" data-test="vendor-credit-subtotal">{{ number_format($this->totals['subtotal'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
                     @forelse ($this->taxBreakdown as $taxRow)
                         <tr data-test="vendor-credit-tax-row">
-                            <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
+                            <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ LineTaxBreakdown::labelWithRate($taxRow['label'], $taxRow['rate']) }}</td>
                             <td class="px-2 py-2 text-right font-mono">{{ number_format($taxRow['tax_cents'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
+                            <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-medium">{{ __('Tax') }}</td>
                             <td class="px-2 py-2 text-right font-mono" data-test="vendor-credit-tax">{{ number_format($this->totals['tax'] / 100, 2) }}</td>
                             <td></td>
                         </tr>
                     @endforelse
                     <tr class="text-base">
-                        <td colspan="{{ 6 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
+                        <td colspan="{{ 7 + $this->dimensionColumns }}" class="px-2 py-2 text-right font-semibold">{{ __('Total') }}</td>
                         <td class="px-2 py-2 text-right font-mono font-semibold" data-test="vendor-credit-total">{{ number_format($this->totals['total'] / 100, 2) }}</td>
                         <td></td>
                     </tr>
