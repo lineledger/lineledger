@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **league/commonmark updated to 2.11.1** for an advisory published on 2026-12-22
+  (GHSA-3jp3-hwvj-8g9p, rated medium): about 32 KB of crafted Markdown could use up PHP's
+  memory. LineLedger uses it to render its emails. Lock file only.
 - **phpseclib updated to 4.0.5 and jmespath to 2.11.0.** Both had advisories published on
   2026-12-21. `phpseclib/phpseclib` moves from 4.0.4; the new version fixes 13 advisories, 4
   rated high. Passport uses it for the OAuth signing keys. `mtdowling/jmespath.php` moves from
