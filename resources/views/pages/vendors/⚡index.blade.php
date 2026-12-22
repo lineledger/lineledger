@@ -732,7 +732,7 @@ new #[Title('Vendors')] class extends Component
                 </div>
                 <flux:input wire:model="f_company_name" :label="__('Company name')" />
                 <div>
-                    <flux:input wire:model="f_account_no" :label="__('Account no.')" :description="__('Your account number with this supplier; prints on payment cheque memos.')" data-test="vendor-account-no" />
+                    <flux:input wire:model="f_account_no" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore :label="__('Account no.')" :description="__('Your account number with this supplier; prints on payment cheque memos.')" data-test="vendor-account-no" />
                     @if ($editingAlsoCustomer)
                         <flux:text class="mt-1 text-xs text-muted-foreground" data-test="vendor-account-no-shared">{{ __('This vendor is also a customer. The two share one account number, so a change here also changes their customer number.') }}</flux:text>
                     @endif

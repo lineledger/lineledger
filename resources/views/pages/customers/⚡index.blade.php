@@ -932,7 +932,7 @@ new #[Title('Customers')] class extends Component {
                         <flux:input wire:model="f_last_name" :label="__('Last name')" data-test="customer-last-name" />
                         <flux:input wire:model="f_job_title" :label="__('Job title')" data-test="customer-job-title" />
                         <div>
-                            <flux:input wire:model="f_account_no" :label="__('Account no.')" :description="__('Your own reference for this customer, such as their ID in your online store.')" maxlength="100" data-test="customer-account-no" />
+                            <flux:input wire:model="f_account_no" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore :label="__('Account no.')" :description="__('Your own reference for this customer, such as their ID in your online store.')" maxlength="100" data-test="customer-account-no" />
                             @if ($editingAlsoVendor)
                                 <flux:text class="mt-1 text-xs text-muted-foreground" data-test="customer-account-no-shared">{{ __('This customer is also a vendor. The two share one account number, which prefills the memo on payments to them.') }}</flux:text>
                             @endif

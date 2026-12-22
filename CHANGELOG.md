@@ -41,9 +41,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor balances, every time it ran; on Docker, where it runs at start-up, the app
   container didn't start. The step now skips a deleted organization and says so. If the
   organization is restored, the next `app:upgrade` finishes its deletes. No migration.
+- **Browsers and password managers are asked not to fill Account no. on customers and
+  vendors.** The box was named and labelled like a bank account number, so one of them could
+  offer or enter the number typed for the last customer, and saving would have kept it on the
+  wrong one. No migration. (#495)
 
 ### Security
 
+- **league/commonmark updated to 2.11.1** for an advisory published on 2026-12-22
+  (GHSA-3jp3-hwvj-8g9p, rated medium): about 32 KB of crafted Markdown could use up PHP's
+  memory. LineLedger uses it to render its emails. Lock file only.
 - **phpseclib updated to 4.0.5 and jmespath to 2.11.0.** Both had advisories published on
   2026-12-21. `phpseclib/phpseclib` moves from 4.0.4; the new version fixes 13 advisories, 4
   rated high. Passport uses it for the OAuth signing keys. `mtdowling/jmespath.php` moves from

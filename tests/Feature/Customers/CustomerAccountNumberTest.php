@@ -87,6 +87,45 @@ it('keeps the account number when another field is edited, and starts the next n
         ->and($customer->fresh()->phone)->toBe('604-555-0142');
 });
 
+it('opens each customer with their own number when several are edited in one visit', function () {
+    [$acme, $blank, $cascade] = collect([['Acme Studios', null], ['Borealis Outfitters', null], ['Cascade Cycles', 'WC-3']])
+        ->map(fn (array $row) => Contact::create(['display_name' => $row[0], 'is_customer' => true, 'account_no' => $row[1]]))->all();
+
+    ($this->page)()
+        ->call('openEdit', $acme->id)
+        ->set('f_account_no', 'WC-1042')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->call('openEdit', $blank->id)
+        ->assertSet('f_account_no', '')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->call('openEdit', $cascade->id)
+        ->assertSet('f_account_no', 'WC-3')
+        // Closed without saving: what was typed goes no further.
+        ->set('f_account_no', 'TYPED')
+        ->call('openEdit', $blank->id)
+        ->assertSet('f_account_no', '');
+
+    expect($acme->fresh()->account_no)->toBe('WC-1042')
+        ->and($blank->fresh()->account_no)->toBeNull()
+        ->and($cascade->fresh()->account_no)->toBe('WC-3');
+});
+
+it('asks browsers and password managers not to fill the account number', function (string $page, string $field) {
+    $html = Livewire::actingAs($this->owner)->test($page, ['company' => $this->company])->call('openCreate')->html();
+
+    preg_match('/<input[^>]*data-test="'.$field.'"[^>]*>/', $html, $input);
+
+    expect($input[0] ?? '')->toContain('autocomplete="off"')
+        ->toContain('data-1p-ignore')
+        ->toContain('data-lpignore="true"')
+        ->toContain('data-bwignore');
+})->with([
+    'customers' => ['pages::customers.index', 'customer-account-no'],
+    'vendors' => ['pages::vendors.index', 'vendor-account-no'],
+]);
+
 it('refuses an account number longer than the column', function () {
     ($this->page)()
         ->call('openCreate')
