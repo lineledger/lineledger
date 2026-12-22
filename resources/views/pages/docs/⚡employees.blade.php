@@ -15,7 +15,7 @@ new #[Title('Documentation — Employees')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('Open Employees from the sidebar to see the list. Each row shows the employee’s name, email, and phone, plus an Owed to employee column. Use the search box to find someone by name or email, or switch on “Show inactive” to include people who have left the team.') }}
+            {{ __('Open Employees from the sidebar to see the list. Each row shows the employee’s name, email, and phone, plus an Owed to employee column: their unpaid reimbursements, together with any unpaid bills if they are also a vendor. Pay is not part of it. Use the search box to find someone by name or email, or switch on “Show inactive” to include people who have left the team.') }}
         </flux:text>
 
         <x-docs.figure
