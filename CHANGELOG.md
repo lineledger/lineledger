@@ -488,8 +488,9 @@ migrations and one new `app:upgrade` step, `contacts:recompute-balances`. See
   loaded, so pay runs dated in 2027 calculate and post instead of being refused. The
   base CPP rate drops from 4.95% to 4.75% (5.75% in all) on maximum pensionable
   earnings of $76,700, with CPP2 up to $87,400; EI is 1.64% on up to $70,800. Federal
-  and provincial brackets and amounts are indexed, except in British Columbia, which
-  paused indexing for 2027 to 2030 and now applies its 5.60% lowest rate all year.
+  and provincial brackets and amounts are indexed, except in Manitoba and Prince Edward
+  Island, which do not index theirs, and in British Columbia, which paused indexing for
+  2027 to 2030 and now applies its 5.60% lowest rate all year.
   Newfoundland and Labrador's basic personal amount is $15,495, Saskatchewan's
   $21,411 and PEI's top rate 20%. In Quebec, QPP stays 6.30%, Quebec EI is 1.29% and
   QPIP 0.430% on up to $106,000; Quebec's brackets are $56,055, $112,105 and
