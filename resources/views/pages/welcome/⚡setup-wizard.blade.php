@@ -974,6 +974,12 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
             pendingChartAccounts: $rows,
         );
 
+        // A chart copied from an organization without Employees has no account
+        // for reimbursements.
+        if ($company->features_employees) {
+            app(\App\Actions\Payroll\EnsureReimbursementAccount::class)->handle($company);
+        }
+
         // Guarantee the system payroll accounts exist when payroll is enabled,
         // regardless of which chart template the owner chose.
         if ($company->usesPayroll()) {

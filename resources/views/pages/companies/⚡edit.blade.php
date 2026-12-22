@@ -4,6 +4,7 @@ use App\Actions\Fundraising\EnsureFundraisingAccounts;
 use App\Actions\Inventory\EnsureInventoryAccounts;
 use App\Actions\MasterData\EnsureDefaultFund;
 use App\Actions\Payroll\EnsurePayrollAccounts;
+use App\Actions\Payroll\EnsureReimbursementAccount;
 use App\Enums\Activity;
 use App\Enums\AuditAction;
 use App\Enums\ContributionMethod;
@@ -465,6 +466,12 @@ new class extends Component
         // fundraising module is enabled on a company that lacks them.
         if ($company->tracksFundraising()) {
             app(EnsureFundraisingAccounts::class)->handle($company);
+        }
+
+        // The setup wizard leaves out the account reimbursements are owed on
+        // while Employees is off.
+        if ($company->features_employees) {
+            app(EnsureReimbursementAccount::class)->handle($company);
         }
 
         // Backfill the system payroll accounts when payroll is enabled on a

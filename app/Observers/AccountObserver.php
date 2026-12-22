@@ -24,35 +24,36 @@ class AccountObserver
 
     public function updating(Account $account): void
     {
-        if ($account->isDirty(['name', 'is_system'])) {
+        if ($account->isDirty(['name', 'is_system', 'subtype'])) {
             $this->assignRole($account);
         }
     }
 
     /**
-     * A system account is given its role with its seeded name, and keeps it under
-     * any other. So a seeded or copied chart needs nothing more, and an account
-     * whose role an upgrade couldn't work out gets it once its owner has named it
-     * that again. An account that is no longer a system account loses the role.
+     * An account the app uses is given its role with its seeded name, and keeps it
+     * under any other. So a seeded or copied chart needs nothing more, and an
+     * account whose role an upgrade couldn't work out gets it once its owner has
+     * named it that again. One that is no longer that kind of account loses it.
      */
     private function assignRole(Account $account): void
     {
-        if (! $account->getAttribute('is_system')) {
-            if ($account->getAttribute('system_role') !== null) {
+        $current = $account->getAttribute('system_role');
+
+        if ($current instanceof AccountRole) {
+            if (! $current->fits($account)) {
                 $account->setAttribute('system_role', null);
             }
 
             return;
         }
 
-        if ($account->getAttribute('system_role') !== null || ($role = AccountRole::named($account)) === null) {
+        if (($role = AccountRole::named($account)) === null) {
             return;
         }
 
         $companyId = ! $account->exists && app()->bound('current_company') ? app('current_company')->id : $account->company_id;
         $taken = Account::query()->withoutGlobalScopes()
             ->where('company_id', $companyId)
-            ->where('is_system', true)
             ->where('system_role', $role->value)
             ->exists();
 

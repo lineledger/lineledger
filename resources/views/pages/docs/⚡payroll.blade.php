@@ -28,7 +28,7 @@ new #[Title('Documentation — Payroll')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Settings → Organizations and select your organization to open its edit page.') }}</li>
             <li>{{ __('Scroll to the Features section and turn on Payroll, then tick the box confirming you understand payroll is experimental.') }}</li>
-            <li>{{ __('Select Save. The Payroll section now shows in the sidebar, and the full set of system payroll accounts is created for you: Wages & Salaries Expense and the employer-cost expense accounts, a payable for every deduction (CPP, EI, income tax, the Quebec set, RRSP, garnishments, benefits), Vacation Payable, Banked Time Payable, and Net Pay Clearing — the account that holds each employee’s net pay between posting the run and writing the cheque.') }}</li>
+            <li>{{ __('Select Save. The Payroll section now shows in the sidebar, and the full set of system payroll accounts is created for you: Wages & Salaries Expense and the employer-cost expense accounts, a payable for every deduction (CPP, EI, income tax, the Quebec set, RRSP, garnishments, benefits), Vacation Payable, Banked Time Payable, and Net Pay Clearing — the account that holds each employee’s net pay between posting the run and writing the cheque. You can rename and renumber them. If your chart already uses one of their numbers for something else, payroll’s account gets the next free one.') }}</li>
         </ol>
 
         <x-docs.callout type="note">

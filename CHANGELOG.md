@@ -42,6 +42,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Payroll no longer posts to unrelated accounts that have its numbers.** Payroll looked
+  for its accounts by number, and most of the setup wizard's industry charts use some of
+  those numbers for something else: a contractor's wages went to 6200 Tools & Small
+  Equipment and CPP to 2400 Customer Deposits & Retainage Held. Payroll now finds its
+  accounts by what they are for, and gets its own under the next free number when another
+  account has the usual one. `app:upgrade` adds the missing accounts to organizations that
+  haven't posted payroll there. Where pay runs were already posted to such an account,
+  payroll keeps using it, so that what you owe stays in one place, and the upgrade names
+  it and says how to separate them. No migration.
+- **Pay runs post after a payroll account is renumbered.** Changing the number of a
+  payroll account stopped every pay run with "Missing payroll account", and saving the
+  organization then created a second one. Payroll accounts can now have any number and
+  name. No migration.
+- **Reimbursements work when Employees is turned on after setup.** The setup wizard leaves
+  out the Employee Reimbursements Payable account while Employees is off, and nothing
+  added it later, so no reimbursement could be posted. It is now added when you turn
+  Employees on, and by `app:upgrade` where it is missing. No migration.
 - **`app:upgrade` no longer stops when a deleted organization still has a draft that a
   release before 1.5 only hid.** Since 1.5.0, the step that finishes those deletes looked the
   organization up the way the app does, which doesn't find a deleted one. The upgrade ended
