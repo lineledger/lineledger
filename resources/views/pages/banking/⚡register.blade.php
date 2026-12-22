@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\AccountSubtype;
+use App\Enums\Activity;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\JournalEntry;
@@ -238,6 +239,16 @@ new #[Title('Bank register')] class extends Component {
     }
 
     /**
+     * Whether this member may see bank balances (View balance on Banking).
+     * Without it the balance tiles and the Balance column are left out.
+     */
+    #[Computed]
+    public function seesBalances(): bool
+    {
+        return CurrentViewer::canViewBalances(Activity::Banking);
+    }
+
+    /**
      * The account's balance after each line on the current page, always taken
      * in date order over every posted line — so it stays true whatever the
      * sort, page, or Show cleared setting. In the account's own currency.
@@ -247,6 +258,10 @@ new #[Title('Bank register')] class extends Component {
     #[Computed]
     public function runningBalances(): array
     {
+        if (! $this->seesBalances) {
+            return [];
+        }
+
         $ids = $this->lines->pluck('id')->all();
 
         if ($ids === [] || $this->amounts === null) {
@@ -367,6 +382,7 @@ new #[Title('Bank register')] class extends Component {
         </div>
     </div>
 
+    @if ($this->seesBalances)
     <div class="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div class="rounded-lg border border-border p-3">
             <flux:text class="text-muted-foreground">{{ __('Ledger balance') }}</flux:text>
@@ -380,6 +396,7 @@ new #[Title('Bank register')] class extends Component {
             <div class="text-lg font-mono" data-test="cleared-balance">{{ number_format($this->clearedBalanceCents() / 100, 2) }}</div>
         </div>
     </div>
+    @endif
 
     <div class="mb-4 flex items-center gap-4">
         <flux:switch wire:model.live="showCleared" :label="__('Show cleared')" />
@@ -395,7 +412,9 @@ new #[Title('Bank register')] class extends Component {
                     <th class="px-3 py-2 text-left"><x-sort-header field="memo" :current-field="$sortField" :current-dir="$sortDir" :label="__('Memo')" /></th>
                     <th class="px-3 py-2 text-right"><x-sort-header field="payment" :current-field="$sortField" :current-dir="$sortDir" :label="__('Payment')" align="right" /></th>
                     <th class="px-3 py-2 text-right"><x-sort-header field="deposit" :current-field="$sortField" :current-dir="$sortDir" :label="__('Deposit')" align="right" /></th>
-                    <th class="px-3 py-2 text-right">{{ __('Balance') }}</th>
+                    @if ($this->seesBalances)
+                        <th class="px-3 py-2 text-right">{{ __('Balance') }}</th>
+                    @endif
                 </tr>
             </thead>
             <tbody class="divide-y divide-border">
@@ -435,10 +454,12 @@ new #[Title('Bank register')] class extends Component {
                             <td class="px-3 py-2 text-right font-mono">{{ $line->credit_cents > 0 ? number_format($line->credit_cents / 100, 2) : '' }}</td>
                             <td class="px-3 py-2 text-right font-mono">{{ $line->debit_cents > 0 ? number_format($line->debit_cents / 100, 2) : '' }}</td>
                         @endif
-                        <td class="px-3 py-2 text-right font-mono" data-test="register-balance">{{ number_format(($this->runningBalances[$line->id] ?? 0) / 100, 2) }}</td>
+                        @if ($this->seesBalances)
+                            <td class="px-3 py-2 text-right font-mono" data-test="register-balance">{{ number_format(($this->runningBalances[$line->id] ?? 0) / 100, 2) }}</td>
+                        @endif
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="px-3 py-8 text-center text-muted-foreground">{{ __('No transactions on this account.') }}</td></tr>
+                    <tr><td colspan="{{ $this->seesBalances ? 7 : 6 }}" class="px-3 py-8 text-center text-muted-foreground">{{ __('No transactions on this account.') }}</td></tr>
                 @endforelse
             </tbody>
         </table>

@@ -213,7 +213,9 @@ new #[Title('Documentation — Users and roles')] class extends Component {}; ?>
         {{-- ─────────────────────── Balances and payroll ─────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Balances and payroll details') }}</flux:heading>
         <flux:text>
-            {{ __('Balances need View balance. Without it, the Dashboard leaves out the cash, receivables, and payables cards, the Chart of accounts hides its Balance column, search results show no account balances, and the API and the AI assistant leave balances out of their answers. Net income and the Dashboard charts need access to financial reports, and each daily insight shows only to people who can open the report it links to.') }}
+            {{ __('Balances need View balance, ticked for each activity. Without it, the Dashboard leaves out the cash, receivables, and payables cards; the Customers, Vendors, and Employees lists and the Chart of accounts hide the balance column; the bank register shows its transactions without balances; and Stock on hand shows quantities without unit costs or values. Customer statements can’t be opened, and an invoice still warns when it goes over a customer’s credit limit, but without the amounts. Search results show no account balances, and the API and the AI assistant leave balances out of their answers.') }}
+            {{ __('Reports follow their own permissions: someone who can open Sales and receivables reports sees what customers owe there. Pages for recording payments still show the open balance of the invoices or bills being paid.') }}
+            {{ __('Net income and the Dashboard charts need access to financial reports, and each daily insight shows only to people who can open the report it links to.') }}
         </flux:text>
         <flux:text>
             {{ __('Payroll names and wages are shown only to people who can open pay runs. Everyone else still sees payroll entries on the General Ledger, the Journal, the Transactions report, the bank register, and bank reconciliations, but as “Payroll” with the amount, without the employee’s name.') }}

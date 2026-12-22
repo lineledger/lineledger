@@ -11,6 +11,7 @@ use App\Services\Reporting\ContactStatementBuilder;
 use App\Services\Reporting\CsvExporter;
 use App\Services\Reporting\PdfExporter;
 use App\Services\Reporting\XlsxExporter;
+use App\Support\Access\CurrentViewer;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
@@ -193,7 +194,7 @@ new #[Title('Account Statement')] class extends Component
         </div>
 
         <div class="flex flex-wrap items-end gap-2">
-            @if ($this->isAr() && $this->canManageContact)
+            @if ($this->isAr() && CurrentViewer::reaches('customers.statement'))
                 {{-- The customer-facing statement page on its own default — every
                      open invoice ("All") — rather than this report's period, which
                      would fold older invoices into a Balance forward row. --}}
