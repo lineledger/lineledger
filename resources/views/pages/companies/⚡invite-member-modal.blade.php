@@ -73,7 +73,7 @@ new class extends Component {
     <form wire:submit="createInvitation" class="space-y-6">
         <div>
             <flux:heading size="lg">{{ __('Invite a member') }}</flux:heading>
-            <flux:subheading>{{ __('Send an invitation to join this company.') }}</flux:subheading>
+            <flux:subheading>{{ __('Send an invitation to join this organization.') }}</flux:subheading>
         </div>
 
         <x-two-factor-required :feature="\App\Enums\SensitiveFeature::Invitations" :company="$company" />

@@ -66,8 +66,8 @@ enum Section: string
             self::Fundraising => __('Donations, grants and official donation receipts.'),
             self::Reports => __('Financial reports, tax returns and filing deadlines.'),
             self::Lists => __('Items, tax codes and payment terms.'),
-            self::Documents => __('Company document repository and attachment index.'),
-            self::Settings => __('Company settings and integrations.'),
+            self::Documents => __('Your organization’s document repository and attachment index.'),
+            self::Settings => __('Organization settings and integrations.'),
         };
     }
 

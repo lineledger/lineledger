@@ -17,7 +17,7 @@ By January 31 the club's books show exactly what happened: **$10 of membership r
 
 Nothing in this guide requires an accounting background. Where a bookkeeping idea matters (and only where it matters), a short *Why this matters* note explains it in plain language.
 
-> **Note.** LineLedger's interface says **organization** for what accountants might call the company, entity, or society — though a few screens, such as the last step of the setup wizard, still say *company*. They are the same thing. This guide says organization throughout.
+> **Note.** LineLedger's interface says **organization** for what accountants might call the company, entity, or society. They are the same thing, and this guide says organization throughout.
 
 > **Tip.** Every number, name, and date in this guide comes from a real LineLedger session — the screenshots are unretouched. Follow along with your own club's details and your screens will match. The only dates that won't are the ones LineLedger takes from the real calendar: the months on the dashboard's cash-flow chart and the moment a reconciliation is completed follow the day you do the work — December 2026, for these screenshots.
 
@@ -122,7 +122,7 @@ Under *Review your chart of accounts*, the wizard shows the chart it's about to 
 
 ## Step 8 — Confirm
 
-The last panel, *Ready to create your company*, sums up the choices that shape your books: **Company** Edgemont Photo Club, **Jurisdiction** Canada · CAD, **Organization** Club / Association, **Legal structure** Unincorporated association, **Contribution method** Deferral method, and **Chart of accounts** Non-profit · 28 accounts. Check it over and click **Create organization**.
+The last panel, *Ready to create your organization*, sums up the choices that shape your books: **Organization name** Edgemont Photo Club, **Jurisdiction** Canada · CAD, **Organization type** Club / Association, **Legal structure** Unincorporated association, **Contribution method** Deferral method, and **Chart of accounts** Non-profit · 28 accounts. Check it over and click **Create organization**.
 
 ![Step 8 review](images/10-wizard-review.png)
 *Figure 10 — Ready to create: Canada · CAD, Club / Association, Unincorporated association, Deferral method, Non-profit · 28 accounts.*
@@ -447,7 +447,7 @@ The service charge's ledger entry, which LineLedger posted from the dialog:
 With January reconciled, the reports almost write the treasurer's report for you. Open **Reports → All Reports** in the sidebar to see everything available — type in *Search reports…* to find one by name, or star a report to pin it to the sidebar. The four below are the monthly staples for a membership club.
 
 ![Reports hub](images/34-reports-hub.png)
-*Figure 29 — The reports hub. Company & Financial at the top, then Non-profit; the membership roster is further down the page, under Membership.*
+*Figure 29 — The reports hub. Organization & Financial at the top, then Non-profit; the membership roster is further down the page, under Membership.*
 
 > **Note.** A report's PDF, from **Download** or **Print**, comes out on the organization's paper size — Letter for a Canadian club — and in its document language, so a club that keeps its records in French gets French statements whatever language you use LineLedger in. Both are set under *Settings → Organizations* (*Paper size* and *Document language*); switch to A4 there if your printer or funder wants it. Amounts follow the *Money format* beside them: left on *Automatic*, a French PDF writes 1 234,56 $ and an English one $1,234.56.
 

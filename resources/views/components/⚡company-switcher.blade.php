@@ -45,7 +45,7 @@ new class extends Component {
                     {{ $current['initials'] ?? 'L' }}
                 @endif
             </span>
-            <span class="ms-2 truncate font-semibold in-data-flux-sidebar-collapsed-desktop:hidden">{{ $current['display_name'] ?? __('Select company') }}</span>
+            <span class="ms-2 truncate font-semibold in-data-flux-sidebar-collapsed-desktop:hidden">{{ $current['display_name'] ?? __('Select organization') }}</span>
             <flux:icon
                 name="chevrons-up-down"
                 variant="micro"

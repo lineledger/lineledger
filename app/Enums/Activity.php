@@ -276,7 +276,7 @@ enum Activity: string
             self::Donations => __('Donations'),
             self::DonationReceipts => __('Donation receipts'),
             self::Grants => __('Grants'),
-            self::ReportsFinancial => __('Company and financial reports'),
+            self::ReportsFinancial => __('Organization and financial reports'),
             self::ReportsSales => __('Sales and receivables reports'),
             self::ReportsPurchases => __('Purchases and payables reports'),
             self::ReportsInventory => __('Inventory reports'),

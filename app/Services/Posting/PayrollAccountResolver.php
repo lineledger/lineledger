@@ -33,7 +33,7 @@ class PayrollAccountResolver
 
         if ($model === null) {
             throw new RuntimeException(
-                __('Missing payroll account [:code :account] on company :company. Run `php artisan payroll:backfill-accounts`.', ['code' => $account->code(), 'account' => $account->accountName(), 'company' => $company->id])
+                __('Missing payroll account [:code :account] on organization :company. Run `php artisan payroll:backfill-accounts`.', ['code' => $account->code(), 'account' => $account->accountName(), 'company' => $company->id])
             );
         }
 

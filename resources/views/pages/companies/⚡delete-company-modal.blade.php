@@ -48,7 +48,7 @@ new class extends Component {
         ]);
 
         if ($validated['deleteName'] !== $this->company->name) {
-            $this->addError('deleteName', __('The company name does not match.'));
+            $this->addError('deleteName', __('The organization name does not match.'));
 
             return;
         }
@@ -65,7 +65,7 @@ new class extends Component {
             'purge_at' => $purgeAt->toIso8601String(),
         ], company: $this->company);
 
-        Flux::toast(variant: 'success', text: __('Company deleted. Its data will be permanently erased after :date.', [
+        Flux::toast(variant: 'success', text: __('Organization deleted. Its data will be permanently erased after :date.', [
             'date' => $purgeAt->isoFormat('LL'),
         ]));
 
@@ -103,7 +103,7 @@ new class extends Component {
                 <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
             </flux:modal.close>
             <flux:button variant="danger" type="submit" data-test="delete-company-confirm">
-                {{ __('Delete company') }}
+                {{ __('Delete organization') }}
             </flux:button>
         </div>
     </form>

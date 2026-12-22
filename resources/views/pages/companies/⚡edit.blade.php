@@ -256,6 +256,16 @@ new class extends Component
             && ! $this->companyModel->usesPayroll();
     }
 
+    /**
+     * The property is named after the model; people read "organization".
+     *
+     * @return array<string, string>
+     */
+    protected function validationAttributes(): array
+    {
+        return ['companyName' => __('organization name')];
+    }
+
     public function updateCompany(): void
     {
         Gate::authorize('update', $this->companyModel);
@@ -472,7 +482,7 @@ new class extends Component
 
         $this->populateCompanyData();
 
-        Flux::toast(variant: 'success', text: __('Company updated.'));
+        Flux::toast(variant: 'success', text: __('Organization updated.'));
 
         $this->redirectRoute('companies.edit', ['company' => $this->companyModel->fresh()->slug], navigate: true);
     }
@@ -766,9 +776,9 @@ new class extends Component
 <section class="w-full">
     @include('partials.settings-heading')
 
-    <flux:heading class="sr-only">{{ __('Companies') }}</flux:heading>
+    <flux:heading class="sr-only">{{ __('Organizations') }}</flux:heading>
 
-    <x-pages::settings.layout :heading="__('Companies')" :subheading="__('Manage your company settings')">
+    <x-pages::settings.layout :heading="__('Organizations')" :subheading="__('Manage your organization settings')">
         <div class="space-y-10">
             <div class="space-y-6">
                 @if ($this->permissions->canUpdateCompany)
@@ -779,7 +789,7 @@ new class extends Component
                         @endphp
 
                         <form wire:submit="updateCompany" class="space-y-6">
-                            <flux:input wire:model="companyName" :label="__('Company name')" required data-test="company-name-input" />
+                            <flux:input wire:model="companyName" :label="__('Organization name')" required data-test="company-name-input" />
 
                             <flux:input wire:model="legalName" :label="__('Legal name')" :description="__('Registered legal name. Printed on documents when “Show legal name” is enabled in invoice settings, and used on donation tax receipts.')" data-test="company-legal-name-input" />
 
@@ -1071,7 +1081,7 @@ new class extends Component
                             <flux:switch
                                 wire:model="requireTwoFactor"
                                 :label="__('Require two-factor authentication for the owner and administrators')"
-                                :description="__('The owner, and anyone whose roles include administrative permissions such as organization settings, the closing date, API keys, invitations, users or roles, must enable two-factor authentication before they can use this company. They are prompted to set it up; everyone else is unaffected.')"
+                                :description="__('The owner, and anyone whose roles include administrative permissions such as organization settings, the closing date, API keys, invitations, users or roles, must enable two-factor authentication before they can use this organization. They are prompted to set it up; everyone else is unaffected.')"
                                 data-test="company-require-two-factor-input"
                             />
 
@@ -1312,7 +1322,7 @@ new class extends Component
                             <div class="space-y-4 rounded-lg border border-border p-4">
                                 <div>
                                     <flux:heading size="sm">{{ __('Sidebar branding') }}</flux:heading>
-                                    <flux:subheading>{{ __('Controls the icon and label shown above the company switcher.') }}</flux:subheading>
+                                    <flux:subheading>{{ __('Controls the icon and label shown above the organization switcher.') }}</flux:subheading>
                                 </div>
 
                                 @php
@@ -1339,7 +1349,7 @@ new class extends Component
                                     <div class="text-sm font-semibold">{{ $previewName }}</div>
                                 </div>
 
-                                <flux:input wire:model.live.debounce.400ms="brandName" :label="__('Display name')" :description="__('Shown in the sidebar. Leave blank to use the company name.')" data-test="company-brand-name-input" />
+                                <flux:input wire:model.live.debounce.400ms="brandName" :label="__('Display name')" :description="__('Shown in the sidebar. Leave blank to use the organization name.')" data-test="company-brand-name-input" />
 
                                 <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
                                     <flux:input wire:model.live.debounce.400ms="brandInitials" :label="__('Initials')" maxlength="4" data-test="company-brand-initials-input" />
@@ -1363,7 +1373,7 @@ new class extends Component
                             <div class="space-y-4 rounded-lg border border-border p-4">
                                 <div>
                                     <flux:heading size="sm">{{ __('Document logo') }}</flux:heading>
-                                    <flux:subheading>{{ __('The logo printed on invoices, estimates and other PDF documents, in place of the company name. Falls back to the sidebar logo if left blank.') }}</flux:subheading>
+                                    <flux:subheading>{{ __('The logo printed on invoices, estimates and other PDF documents, in place of the organization name. Falls back to the sidebar logo if left blank.') }}</flux:subheading>
                                 </div>
 
                                 @php
@@ -1519,8 +1529,8 @@ new class extends Component
             @if ($this->permissions->canDeleteCompany && ! $companyData['is_personal'])
                 <div class="space-y-6">
                     <div>
-                        <flux:heading>{{ __('Delete company') }}</flux:heading>
-                        <flux:subheading>{{ __('Permanently delete your company') }}</flux:subheading>
+                        <flux:heading>{{ __('Delete organization') }}</flux:heading>
+                        <flux:subheading>{{ __('Permanently delete your organization') }}</flux:subheading>
                     </div>
 
                     <div class="space-y-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-700 dark:border-red-200/10 dark:bg-red-900/20 dark:text-red-100">
@@ -1531,7 +1541,7 @@ new class extends Component
 
                         <flux:modal.trigger name="delete-company">
                             <flux:button variant="danger" data-test="delete-company-button">
-                                {{ __('Delete company') }}
+                                {{ __('Delete organization') }}
                             </flux:button>
                         </flux:modal.trigger>
                     </div>

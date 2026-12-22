@@ -277,14 +277,14 @@ database restored without it can't read them. Upgrading later? Read
   pickers still close first); a click anywhere in a date field opens the calendar; an
   in-cell amount calculator that understands `+ − × ÷`; line-item columns you can drag
   wider; an account picker you type a GL number or name into; ⌘K search that opens an
-  account's General Ledger; the company switcher opens the chosen organization's
+  account's General Ledger; the organization switcher opens the chosen organization's
   Dashboard in a new tab; and the banking screens remember the last account you
   worked in.
 - **Auth** — Laravel Fortify with passkeys (WebAuthn) and two-factor, with an
   optional organization-wide 2FA requirement (`require_two_factor`) that makes
   owners/admins enrol before they can use the app, an optional Cloudflare Turnstile
   challenge on the public auth forms, and a per-IP registration throttle. Removing a
-  member or downgrading their role immediately tears down their sessions, company API
+  member or downgrading their role immediately tears down their sessions, organization API
   keys, and OAuth tokens (`AccessRevoker`).
 - **REST API v1** — versioned `/api/v1` endpoints with API-key abilities/scopes
   and full audit logging (see [`docs/api-v1.md`](docs/api-v1.md)). 1.2.0 adds overpayment
@@ -501,7 +501,7 @@ A standard Laravel layout; the accounting-specific logic lives in a few places:
 - **`app/Enums/`** — typed domain vocabulary (`AccountType`, `InvoiceStatus`,
   `CompanyRole`, `Section`, `ApiAbility`, `Country`, …).
 - **`routes/`** — `web.php` (tenant-scoped UI under `{company}`, plus a handful of
-  deliberately unscoped routes such as the company switcher and `/health/fx`),
+  deliberately unscoped routes such as the organization switcher and `/health/fx`),
   `api.php` (`/api/v1`), `ai.php` (MCP servers), `admin.php` (the site-admin portal,
   which is deliberately *not* tenant-scoped), `docs.php` (the in-app docs),
   `settings.php`, `console.php` (the scheduler).

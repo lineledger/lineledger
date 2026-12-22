@@ -15,7 +15,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         </flux:text>
 
         <flux:text>
-            {{ __('One naming note before you start. The portal labels organizations as Companies — the Companies page, the Companies tile, the Company filter — because that is what the underlying records are called. They are the same thing the rest of the app calls an organization, and the buttons on the detail page (Restore organization, Permanently delete this organization?) say so.') }}
+            {{ __('One naming note before you start. The portal says organization, like the rest of the app. Commands, server settings, and security event names say company instead — companies:purge-deleted, COMPANY_PURGE_AFTER_DAYS, company_deleted — and mean the same thing.') }}
         </flux:text>
 
         {{-- ───────────────────────── Who can get in ───────────────────────── --}}
@@ -36,7 +36,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         </ol>
 
         <flux:text>
-            {{ __('The portal has its own left-hand navigation with seven pages: Overview, Security, Feature toggles, Email, Users, Support, and Companies. An eighth, Single sign-on, joins them when the server has SSO_ENABLED=true. The Support entry carries an amber badge with the number of tickets waiting for a reply.') }}
+            {{ __('The portal has its own left-hand navigation with seven pages: Overview, Security, Feature toggles, Email, Users, Support, and Organizations. An eighth, Single sign-on, joins them when the server has SSO_ENABLED=true. The Support entry carries an amber badge with the number of tickets waiting for a reply.') }}
         </flux:text>
 
         <x-docs.callout type="note" heading="{{ __('Cross-tenant, and on the record') }}">
@@ -46,12 +46,12 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         {{-- ───────────────────────── Overview ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Overview') }}</flux:heading>
         <flux:text>
-            {{ __('Overview is the landing page. Four tiles count Users, Site admins, Companies, and Deleted companies across the platform. Below them, Site status shows the state of the switches from Feature toggles as badges: Live or Maintenance mode ON, Registrations open or Registrations closed, and either All sections enabled or one amber badge per section you have switched off (Payroll disabled, for example). Manage feature toggles jumps to the page where you change them.') }}
+            {{ __('Overview is the landing page. Four tiles count Users, Site admins, Organizations, and Deleted organizations across the platform. Below them, Site status shows the state of the switches from Feature toggles as badges: Live or Maintenance mode ON, Registrations open or Registrations closed, and either All sections enabled or one amber badge per section you have switched off (Payroll disabled, for example). Manage feature toggles jumps to the page where you change them.') }}
         </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/site-administration/dashboard.png') }}"
-            alt="{{ __('The Site Admin Overview page with four count tiles for Users, Site admins, Companies, and Deleted companies, the Site status badges, and the Manage feature toggles button') }}"
+            alt="{{ __('The Site Admin Overview page with four count tiles for Users, Site admins, Organizations, and Deleted organizations, the Site status badges, and the Manage feature toggles button') }}"
             caption="{{ __('Overview. The tiles count the whole platform; the Site status badges mirror the switches on Feature toggles.') }}"
         />
 
@@ -95,7 +95,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         </flux:text>
 
         <x-docs.callout type="tip">
-            {{ __('A platform-wide switch is a blunt instrument, so Payroll has a per-organization override. Turn the Payroll section off here and then grant it back to the organizations that need it from their Companies detail page (Payroll access, below). That lets you roll payroll out to a few organizations at a time, or keep it off for everyone except the ones you have set up.') }}
+            {{ __('A platform-wide switch is a blunt instrument, so Payroll has a per-organization override. Turn the Payroll section off here and then grant it back to the organizations that need it from their detail page under Organizations (Payroll access, below). That lets you roll payroll out to a few organizations at a time, or keep it off for everyone except the ones you have set up.') }}
         </x-docs.callout>
 
         {{-- ───────────────────────── Email ───────────────────────── --}}
@@ -133,7 +133,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         {{-- ───────────────────────── Users ───────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Users') }}</flux:heading>
         <flux:text>
-            {{ __('Users lists every account on the platform, 25 per page, with columns for Name, Email, Status (Active or Disabled, plus a purple Site admin badge), 2FA (On or Off), Companies (how many organizations they belong to), and Joined. Search by name or email, and use the filter to show All, Active, or Disabled accounts. The Reason for disabling (optional) box above the list is read when you disable someone — fill it in first if you want the reason kept with the account.') }}
+            {{ __('Users lists every account on the platform, 25 per page, with columns for Name, Email, Status (Active or Disabled, plus a purple Site admin badge), 2FA (On or Off), Organizations (how many organizations they belong to), and Joined. Search by name or email, and use the filter to show All, Active, or Disabled accounts. The Reason for disabling (optional) box above the list is read when you disable someone — fill it in first if you want the reason kept with the account.') }}
         </flux:text>
 
         <flux:text>
@@ -142,7 +142,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/site-administration/users.png') }}"
-            alt="{{ __('The Site Admin Users page listing every account with Status, 2FA, Companies, and Joined columns, the Reason for disabling box, and a row menu open showing Edit, Send password reset, Reset 2FA, Revoke site admin, and Disable account') }}"
+            alt="{{ __('The Site Admin Users page listing every account with Status, 2FA, Organizations, and Joined columns, the Reason for disabling box, and a row menu open showing Edit, Send password reset, Reset 2FA, Revoke site admin, and Disable account') }}"
             caption="{{ __('Users. The row menu holds every operator action; Revoke site admin and Disable account both ask you to confirm, and both are guarded so you cannot remove the last working site admin.') }}"
         />
 
@@ -205,19 +205,19 @@ new #[Title('Documentation — Site administration')] class extends Component {}
         </flux:text>
 
         {{-- ───────────────────────── Companies ───────────────────────── --}}
-        <flux:heading size="lg" class="mt-8">{{ __('Companies') }}</flux:heading>
+        <flux:heading size="lg" class="mt-8">{{ __('Organizations') }}</flux:heading>
         <flux:text>
-            {{ __('Companies lists every organization on the platform, including deleted ones, with its Name, Slug (the part of the address after /), Owner, Members count, Created date, and Status — Active, Personal (an organization flagged as someone’s personal one, which its owner cannot delete from inside the app), or Deleted. Search by name or slug, filter by All, Active, or Deleted, and select Manage to open the detail page. This is a directory and lifecycle page: it does not open the organization’s books, and there is no way to browse a tenant’s transactions from the portal.') }}
+            {{ __('Organizations lists every organization on the platform, including deleted ones, with its Name, Slug (the part of the address after /), Owner, Members count, Created date, and Status — Active, Personal (an organization flagged as someone’s personal one, which its owner cannot delete from inside the app), or Deleted. Search by name or slug, filter by All, Active, or Deleted, and select Manage to open the detail page. This is a directory and lifecycle page: it does not open the organization’s books, and there is no way to browse a tenant’s transactions from the portal.') }}
         </flux:text>
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/site-administration/organizations.png') }}"
-            alt="{{ __('The Site Admin Companies page listing Demo Company Inc. and Demo Community Society with Slug, Owner, Members, Created, and Status columns and a Manage link on each row') }}"
-            caption="{{ __('Companies. Every organization on the server, deleted ones included. Manage opens the detail page with the payroll override and the danger zone.') }}"
+            alt="{{ __('The Site Admin Organizations page listing Demo Company Inc. and Demo Community Society with Slug, Owner, Members, Created, and Status columns and a Manage link on each row') }}"
+            caption="{{ __('Organizations. Every organization on the server, deleted ones included. Manage opens the detail page with the payroll override and the danger zone.') }}"
         />
 
         <flux:text>
-            {{ __('The detail page opens with an Identity card — Slug, Owner, Created, and Country — followed by Payroll access and the Danger zone. All companies takes you back to the list.') }}
+            {{ __('The detail page opens with an Identity card — Slug, Owner, Created, and Country — followed by Payroll access and the Danger zone. All organizations takes you back to the list.') }}
         </flux:text>
 
         <flux:heading size="md" class="mt-6">{{ __('Payroll access') }}</flux:heading>
@@ -241,17 +241,17 @@ new #[Title('Documentation — Site administration')] class extends Component {}
 
         <p><strong>{{ __('To mark an organization as deleted:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open Site Admin → Companies, find the organization, and select Manage.') }}</li>
+            <li>{{ __('Open Site Admin → Organizations, find the organization, and select Manage.') }}</li>
             <li>{{ __('In the Danger zone, select Mark as deleted and confirm. Members lose access immediately: the organization vanishes from their switcher, and any page they still have open in it is refused. Anyone who was working in it is switched to their personal organization if they have one; otherwise LineLedger simply forgets where they were, and the next time they sign in they land on Select an organization — or, if this was their only organization, on the setup wizard to create a new one.') }}</li>
         </ol>
 
         <flux:text>
-            {{ __('Nothing is destroyed at this stage. The ledger, documents, files, memberships, and roles all stay put, the organization is counted under Deleted companies on Overview, and a red Deleted banner with the date appears at the top of its detail page.') }}
+            {{ __('Nothing is destroyed at this stage. The ledger, documents, files, memberships, and roles all stay put, the organization is counted under Deleted organizations on Overview, and a red Deleted banner with the date appears at the top of its detail page.') }}
         </flux:text>
 
         <p><strong>{{ __('To restore a deleted organization:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
-            <li>{{ __('Open Site Admin → Companies, set the filter to Deleted, and select Manage on the organization.') }}</li>
+            <li>{{ __('Open Site Admin → Organizations, set the filter to Deleted, and select Manage on the organization.') }}</li>
             <li>{{ __('Select Restore organization and confirm. Every member gets their access back exactly as it was, with the same owner and roles.') }}</li>
         </ol>
 
@@ -264,7 +264,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
             <li>{{ __('Mark it as deleted first. Delete permanently is only offered on a deleted organization; there is no way to purge a live one.') }}</li>
             <li>{{ __('In the Danger zone, select Delete permanently.') }}</li>
             <li>{{ __('In the dialog, type the organization’s exact name in the Type “…” to confirm box. A mismatch is refused with “The organization name does not match.”') }}</li>
-            <li>{{ __('Select Delete permanently. You are returned to the Companies list, and the organization is gone.') }}</li>
+            <li>{{ __('Select Delete permanently. You are returned to the Organizations list, and the organization is gone.') }}</li>
         </ol>
 
         <x-docs.callout type="warning" heading="{{ __('Permanent means permanent') }}">
@@ -283,12 +283,12 @@ new #[Title('Documentation — Site administration')] class extends Component {}
 
         <x-docs.figure
             src="{{ asset('docs/screenshots/site-administration/security.png') }}"
-            alt="{{ __('The Site Admin Security page with four count tiles, the Failed logins 14-day bar chart, the Event, Company, and IP or email filters, and the log table with When, Event, User / email, Company, and IP columns') }}"
+            alt="{{ __('The Site Admin Security page with four count tiles, the Failed logins 14-day bar chart, the Event, Organization, and IP or email filters, and the log table with When, Event, User / email, Organization, and IP columns') }}"
             caption="{{ __('Security. Filter the platform-wide log by event, organization (deleted ones included), or an IP address or email, newest first.') }}"
         />
 
         <flux:text>
-            {{ __('The log table lists When, Event, User / email, Company, and IP, newest first, 50 per page. Narrow it with the Event list (every event name the app records, such as login_failed or user_disabled), the Company list (which includes deleted organizations, so you can still investigate one after it is gone), or the IP or email box, which matches the address or the email that was typed at a failed sign-in. The operator actions read differently. For user_disabled, user_enabled, and user_updated_by_admin, the User / email column is the person the action was taken on. For company_deleted, company_restored, and company_purged, it is the admin who did it, and the Company column shows that admin’s own current organization, not the one acted on. The acting admin’s email (and, for the company events, the organization acted on) is stored with the row, but this page does not display it.') }}
+            {{ __('The log table lists When, Event, User / email, Organization, and IP, newest first, 50 per page. Narrow it with the Event list (every event name the app records, such as login_failed or user_disabled), the Organization list (which includes deleted organizations, so you can still investigate one after it is gone), or the IP or email box, which matches the address or the email that was typed at a failed sign-in. The operator actions read differently. For user_disabled, user_enabled, and user_updated_by_admin, the User / email column is the person the action was taken on. For company_deleted, company_restored, and company_purged, it is the admin who did it, and the Organization column shows that admin’s own current organization, not the one acted on. The acting admin’s email (and, for the organization events, the organization acted on) is stored with the row, but this page does not display it.') }}
         </flux:text>
 
         <x-docs.callout type="tip">
@@ -308,7 +308,7 @@ new #[Title('Documentation — Site administration')] class extends Component {}
             </li>
             <li>
                 <a class="underline" href="{{ route('docs.creating-a-company') }}" wire:navigate>{{ __('Create an organization') }}</a>
-                {{ __('— the setup wizard a new user goes through after registering, which is where every organization in the Companies list starts.') }}
+                {{ __('— the setup wizard a new user goes through after registering, which is where every organization in the Organizations list starts.') }}
             </li>
         </ul>
     </x-pages::docs.layout>

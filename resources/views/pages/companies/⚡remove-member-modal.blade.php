@@ -62,7 +62,7 @@ new class extends Component {
         <div>
             <flux:heading size="lg">{{ __('Remove member') }}</flux:heading>
             <flux:subheading>
-                {{ __('Are you sure you want to remove :name from this company?', ['name' => $memberName]) }}
+                {{ __('Are you sure you want to remove :name from this organization?', ['name' => $memberName]) }}
             </flux:subheading>
         </div>
         <div class="flex justify-end space-x-2 rtl:space-x-reverse">

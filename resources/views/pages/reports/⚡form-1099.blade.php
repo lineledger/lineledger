@@ -31,7 +31,7 @@ new #[Title('1099 Summary')] class extends Component {
     public function mount(Company $company): void
     {
         // 1099 is a US federal form — the report has no meaning for other jurisdictions.
-        abort_unless($company->supports(JurisdictionCapability::Form1099), 403, __('1099 reporting is only available for US companies.'));
+        abort_unless($company->supports(JurisdictionCapability::Form1099), 403, __('1099 reporting is only available for US organizations.'));
 
         $this->company = $company;
 

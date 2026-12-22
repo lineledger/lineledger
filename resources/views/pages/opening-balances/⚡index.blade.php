@@ -307,7 +307,7 @@ new #[Title('Opening balances')] class extends Component {
                     </flux:text>
                     <flux:button size="sm" variant="ghost" :href="route('payroll.employees.index', ['company' => $company->slug])" wire:navigate>{{ __('Employee setup') }}</flux:button>
                 @else
-                    <flux:text>{{ __('Payroll is not enabled for this company.') }}</flux:text>
+                    <flux:text>{{ __('Payroll is not enabled for this organization.') }}</flux:text>
                 @endif
             </div>
         </div>

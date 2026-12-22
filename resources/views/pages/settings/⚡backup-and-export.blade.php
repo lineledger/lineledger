@@ -179,12 +179,12 @@ new #[Title('Backup & Export')] class extends Component {
 
     <x-pages::settings.layout
         :heading="__('Backup & Export')"
-        :subheading="__('Download a full ZIP of this company\'s data — for archival or self-host migration.')"
+        :subheading="__('Download a full ZIP of this organization\'s data — for archival or self-host migration.')"
         contentClass="max-w-4xl"
     >
         <div class="space-y-6 text-sm">
             <flux:text>
-                {{ __('Backups include every record scoped to this company: chart of accounts, transactions, attachments, settings, and API keys. Only owners can create or download backups. Each download link is valid for one hour.') }}
+                {{ __('Backups include every record scoped to this organization: chart of accounts, transactions, attachments, settings, and API keys. Only owners can create or download backups. Each download link is valid for one hour.') }}
             </flux:text>
 
             <div class="flex justify-start">
@@ -266,7 +266,7 @@ new #[Title('Backup & Export')] class extends Component {
                             <flux:icon.archive-box class="size-7 text-muted-foreground" />
                         </div>
                         <p class="font-medium">{{ __('No backups yet') }}</p>
-                        <flux:text class="mt-1">{{ __('Create a backup to download a ZIP of every record in this company.') }}</flux:text>
+                        <flux:text class="mt-1">{{ __('Create a backup to download a ZIP of every record in this organization.') }}</flux:text>
                     </div>
                 @endforelse
             </div>

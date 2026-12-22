@@ -99,7 +99,7 @@ new #[Title('Documentation — Insights')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Cash-flow forecast') }}</flux:heading>
         <flux:text>
-            {{ __('The two cash insights — “Cash may run short around …” and “Cash is set to dip about …% this quarter” — come from the same engine as the Cash Flow Forecast report, and they never fire on the same day: the urgent runway alarm wins. Select View forecast to open Reports → Company & Financial → Cash Flow Forecast, where the period-by-period table shows exactly which invoices, bills, and post-dated entries drive the projection. The') }}
+            {{ __('The two cash insights — “Cash may run short around …” and “Cash is set to dip about …% this quarter” — come from the same engine as the Cash Flow Forecast report, and they never fire on the same day: the urgent runway alarm wins. Select View forecast to open Reports → Organization & Financial → Cash Flow Forecast, where the period-by-period table shows exactly which invoices, bills, and post-dated entries drive the projection. The') }}
             <a class="underline" href="{{ route('docs.reports') }}" wire:navigate>{{ __('Reports') }}</a>
             {{ __('page explains the forecast in full — its committed and with-run-rate tracks, the low-cash alert, and the doubtful-receivables cut-off.') }}
         </flux:text>

@@ -764,6 +764,16 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
         ];
     }
 
+    /**
+     * The property is named after the model; people read "organization".
+     *
+     * @return array<string, string>
+     */
+    protected function validationAttributes(): array
+    {
+        return ['companyName' => __('organization name')];
+    }
+
     protected function rulesForStep(int $step): array
     {
         return match ($step) {
@@ -979,7 +989,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
 
         $this->applyTaxRegistrationNumbers($company);
 
-        Flux::toast(variant: 'success', text: __('Company created.'));
+        Flux::toast(variant: 'success', text: __('Organization created.'));
 
         $this->redirectRoute('dashboard', ['company' => $company->slug], navigate: true);
     }
@@ -1082,7 +1092,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
     @if ($this->createdCompanyId)
         <div class="mb-6">
             <flux:heading size="xl" level="1">{{ __('Import from QuickBooks') }}</flux:heading>
-            <flux:text>{{ __('Your company is ready. Bring in your QuickBooks data below, or choose “Finish later” to do it from the dashboard anytime.') }}</flux:text>
+            <flux:text>{{ __('Your organization is ready. Bring in your QuickBooks data below, or choose “Finish later” to do it from the dashboard anytime.') }}</flux:text>
         </div>
 
         @livewire('pages::migration.import', ['company' => $this->company, 'embedded' => true, 'presetMode' => $importMode], 'qb-import-'.$this->createdCompanyId)
@@ -1334,7 +1344,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
                 {{-- Step 4 — Features --}}
                 @if ($this->step === 4)
                     <flux:heading size="lg" class="mb-4">{{ __('What do you want to track?') }}</flux:heading>
-                    <flux:text class="mb-6">{{ __('Turn on the modules you need. You can change these anytime in company settings.') }}</flux:text>
+                    <flux:text class="mb-6">{{ __('Turn on the modules you need. You can change these anytime in organization settings.') }}</flux:text>
                     <div class="space-y-6" data-test="wizard-features">
                         {{-- Sales & Income --}}
                         <div>
@@ -1436,7 +1446,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
                     <flux:radio.group wire:model.live="startMode" class="mb-4" data-test="wizard-start-mode">
                         <flux:radio value="fresh" :label="__('Start fresh')" :description="__('Begin from a start date with the chart of accounts you just chose.')" />
                         <flux:radio value="import" :label="__('Import from QuickBooks')" :description="__('Bring your existing QuickBooks data in. We seed only the required accounts, then import the rest.')" />
-                        <flux:radio value="restore-backup" :label="__('Restore from a backup')" :description="__('Upload a backup ZIP from another LineLedger instance to rebuild a company here.')" />
+                        <flux:radio value="restore-backup" :label="__('Restore from a backup')" :description="__('Upload a backup ZIP from another LineLedger instance to rebuild an organization here.')" />
                     </flux:radio.group>
 
                     @if ($this->startMode === 'fresh')
@@ -1498,7 +1508,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
                     @php $selectedCount = count(array_filter($this->selectedAccounts, fn ($v) => $v === true)); @endphp
                     <dl class="space-y-2 text-sm">
                         <div class="flex justify-between border-b border-border pb-2">
-                            <dt class="text-muted-foreground">{{ __('Company') }}</dt>
+                            <dt class="text-muted-foreground">{{ __('Organization name') }}</dt>
                             <dd class="font-medium">{{ $companyName ?: '—' }}</dd>
                         </div>
                         <div class="flex justify-between border-b border-border pb-2">
@@ -1506,7 +1516,7 @@ new #[Layout('layouts.onboarding'), Title('Setup your organization')] class exte
                             <dd class="font-medium">{{ $this->countryEnum()?->label() }} · {{ $currency }}</dd>
                         </div>
                         <div class="flex justify-between border-b border-border pb-2">
-                            <dt class="text-muted-foreground">{{ __('Organization') }}</dt>
+                            <dt class="text-muted-foreground">{{ __('Organization type') }}</dt>
                             <dd class="font-medium">{{ \App\Enums\OrganizationType::tryFrom($organizationType)?->label($this->countryEnum()) }}</dd>
                         </div>
                         @if (\App\Enums\OrganizationType::tryFrom($organizationType)?->isNonProfit())

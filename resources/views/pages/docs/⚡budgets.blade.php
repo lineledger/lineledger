@@ -38,7 +38,7 @@ new #[Title('Documentation — Budgets')] class extends Component {}; ?>
         </ol>
 
         <flux:text>
-            {{ __('Turning the feature off hides only the sidebar link. Your saved budgets stay in place, and the three budget reports remain listed on the All Reports page under Company & Financial, so anyone who opens one still sees the budgets you saved.') }}
+            {{ __('Turning the feature off hides only the sidebar link. Your saved budgets stay in place, and the three budget reports remain listed on the All Reports page under Organization & Financial, so anyone who opens one still sees the budgets you saved.') }}
         </flux:text>
 
         {{-- ──────────────────────── Create a budget ──────────────────────── --}}
@@ -91,7 +91,7 @@ new #[Title('Documentation — Budgets')] class extends Component {}; ?>
         {{-- ────────────────────────── Budget reports ────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Compare budget to actual') }}</flux:heading>
         <flux:text>
-            {{ __('Once a budget is saved, three reports use it to show how you are tracking. Find them on the All Reports page under Company & Financial, or open Budget vs. Actual straight from the Actions menu on a budget row — that link opens the report with the row’s budget already selected. On the All Reports page, star any of the three to pin it to your sidebar. If your organization has no budget yet, each report shows a No budget selected notice with a link to create one.') }}
+            {{ __('Once a budget is saved, three reports use it to show how you are tracking. Find them on the All Reports page under Organization & Financial, or open Budget vs. Actual straight from the Actions menu on a budget row — that link opens the report with the row’s budget already selected. On the All Reports page, star any of the three to pin it to your sidebar. If your organization has no budget yet, each report shows a No budget selected notice with a link to create one.') }}
         </flux:text>
 
         <p><strong>{{ __('To run Budget vs. Actual:') }}</strong></p>

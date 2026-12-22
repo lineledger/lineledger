@@ -37,28 +37,28 @@ it('shows the resume banner when an import is in progress', function () {
     makeImportRun($this->company, DataMigrationStatus::InProgress);
 
     Livewire::test('pages::dashboard.index', ['company' => $this->company])
-        ->assertSee('Finish setting up your company');
+        ->assertSee('Finish setting up your organization');
 });
 
 it('does not show the banner when there is no in-progress import', function () {
     Livewire::test('pages::dashboard.index', ['company' => $this->company])
-        ->assertDontSee('Finish setting up your company');
+        ->assertDontSee('Finish setting up your organization');
 });
 
 it('hides the banner once the import is completed', function () {
     makeImportRun($this->company, DataMigrationStatus::Completed);
 
     Livewire::test('pages::dashboard.index', ['company' => $this->company])
-        ->assertDontSee('Finish setting up your company');
+        ->assertDontSee('Finish setting up your organization');
 });
 
 it('dismisses the banner for good and persists the choice', function () {
     makeImportRun($this->company, DataMigrationStatus::InProgress);
 
     Livewire::test('pages::dashboard.index', ['company' => $this->company])
-        ->assertSee('Finish setting up your company')
+        ->assertSee('Finish setting up your organization')
         ->call('dismissSetupBanner')
-        ->assertDontSee('Finish setting up your company');
+        ->assertDontSee('Finish setting up your organization');
 
     expect(data_get($this->company->fresh()->settings, 'setup.migration_banner_dismissed'))->toBeTrue();
 });

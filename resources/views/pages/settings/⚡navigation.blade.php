@@ -150,7 +150,7 @@ new #[Title('Sidebar settings')] class extends Component
         contentClass="max-w-xl"
     >
         @if ($this->company === null)
-            <flux:text class="my-6">{{ __('Select a company to customize its sidebar.') }}</flux:text>
+            <flux:text class="my-6">{{ __('Select an organization to customize its sidebar.') }}</flux:text>
         @else
             <form wire:submit="save" class="my-6 w-full space-y-8" data-test="sidebar-settings-form">
                 @foreach ($this->groups as $group)

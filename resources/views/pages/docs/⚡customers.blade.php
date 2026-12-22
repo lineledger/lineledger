@@ -378,7 +378,7 @@ new #[Title('Documentation — Customers')] class extends Component {}; ?>
         </ol>
 
         <x-docs.callout type="tip" heading="{{ __('Make your columns the default') }}">
-            {{ __('Column choices apply to the statement in front of you. When the selection differs from the company default, a Save as default columns button appears — select it and every statement of that type starts with those columns, including the PDF and the emailed copy. Saving the default takes the same access as Settings → Invoices. The sales rep is never offered: it is internal, and stays off everything the customer receives.') }}
+            {{ __('Column choices apply to the statement in front of you. When the selection differs from the organization default, a Save as default columns button appears — select it and every statement of that type starts with those columns, including the PDF and the emailed copy. Saving the default takes the same access as Settings → Invoices. The sales rep is never offered: it is internal, and stays off everything the customer receives.') }}
         </x-docs.callout>
 
         <flux:text>

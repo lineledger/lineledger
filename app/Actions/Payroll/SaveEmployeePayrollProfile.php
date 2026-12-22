@@ -165,7 +165,7 @@ final class SaveEmployeePayrollProfile
                 $approverId = (int) ($data['approver_user_id'] ?: 0);
 
                 if ($approverId > 0 && ! app('current_company')->members()->whereKey($approverId)->exists()) {
-                    throw ValidationException::withMessages(['approver_user_id' => __('The approver must be a member of this company.')]);
+                    throw ValidationException::withMessages(['approver_user_id' => __('The approver must be a member of this organization.')]);
                 }
 
                 $attributes['approver_user_id'] = $approverId ?: null;

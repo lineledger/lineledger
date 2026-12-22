@@ -307,7 +307,7 @@ new #[Title('Payroll settings')] class extends Component {
             {{-- Payroll defaults --}}
             <div class="rounded-lg border border-border p-5">
                 <flux:heading size="lg" class="mb-1">{{ __('Defaults') }}</flux:heading>
-                <flux:text class="mb-4 text-sm text-muted-foreground">{{ __('Company-wide payroll defaults.') }}</flux:text>
+                <flux:text class="mb-4 text-sm text-muted-foreground">{{ __('Organization-wide payroll defaults.') }}</flux:text>
                 <flux:input type="number" step="1" min="1" wire:model="f_standard_annual_hours" :label="__('Standard annual hours')" :description="__('Used to derive a salaried employee’s hourly rate for overtime. Default 2080 (52 weeks × 40h).')" class="max-w-xs" />
 
                 <flux:input type="number" step="0.5" min="0" wire:model="f_overtime_threshold" :label="__('Weekly overtime threshold (hours)')" :description="__('When pulling time entries into a pay run, weekly hours past this are paid at 1.5×. Blank = no auto-split. Typical: 44. A single-threshold approximation, not per-province rules.')" class="max-w-xs" />

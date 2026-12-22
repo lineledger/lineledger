@@ -102,7 +102,7 @@ new #[Title('Site Admin — Feature toggles')] class extends Component {
         <div class="space-y-3">
             <flux:heading size="sm">{{ __('Main sections') }}</flux:heading>
             <flux:text class="text-sm text-muted-foreground">
-                {{ __('Turn a section off to hide it from the sidebar and block its pages across every company.') }}
+                {{ __('Turn a section off to hide it from the sidebar and block its pages across every organization.') }}
             </flux:text>
 
             @foreach ($this->toggleableSections() as $section)

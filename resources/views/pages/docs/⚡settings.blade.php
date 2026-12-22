@@ -15,7 +15,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         </flux:text>
 
         <flux:text>
-            {{ __('The menu on the left of every Settings page lists your personal pages first — Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a Company group for the organization you are working in (Users and roles, Invoices, Tax & filing, Payroll, Currencies, Inventory, Webhooks for people who can see API keys, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:') }}
+            {{ __('The menu on the left of every Settings page lists your personal pages first — Profile, Security, Organizations, Combined reports, Appearance, Sidebar, and Legal — then a group named This organization for the one you are working in (Users and roles, Invoices, Tax & filing, Payroll, Currencies, Inventory, Webhooks for people who can see API keys, and, for Owners, Backup & Export) and a Lists group. Combined reports, Tax & filing, Payroll, and the lists have their own pages:') }}
             <a class="underline" href="{{ route('docs.reports') }}" wire:navigate>{{ __('Reports') }}</a>{{ __(',') }} <a class="underline" href="{{ route('docs.tax-returns') }}" wire:navigate>{{ __('Tax returns') }}</a>{{ __(',') }} <a class="underline" href="{{ route('docs.payroll') }}" wire:navigate>{{ __('Payroll') }}</a>{{ __(', and') }} <a class="underline" href="{{ route('docs.lists') }}" wire:navigate>{{ __('Lists') }}</a>{{ __('.') }}
         </flux:text>
 
@@ -126,11 +126,11 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         <flux:heading size="lg" class="mt-8">{{ __('Organizations') }}</flux:heading>
         <flux:text>
             {{ __('Settings → Organizations lists every organization you belong to, and a New organization button that asks for an Organization name, Country, province or state, Base currency, and Timezone. Each organization keeps its own books, contacts, and reports; organizations never share data. The button at the end of each row opens the edit page: Edit organization for the Owner and anyone whose role can change organization settings, View organization (read-only) for everyone else. See') }}
-            <a class="underline" href="{{ route('docs.creating-a-company') }}" wire:navigate>{{ __('Creating a company') }}</a>
+            <a class="underline" href="{{ route('docs.creating-a-company') }}" wire:navigate>{{ __('Creating an organization') }}</a>
             {{ __('for the full setup wizard and for restoring an organization from a backup.') }}
         </flux:text>
         <flux:text>
-            {{ __('The top of the edit page holds the details that print on documents and drive the books: Company name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below.') }}
+            {{ __('The top of the edit page holds the details that print on documents and drive the books: Organization name, Legal name (printed when “Show legal name” is on in invoice settings, and used on donation tax receipts), Address, City, province or state, Country (set at creation and cannot be changed), Telephone number, Website, Email address, Currency (your home currency — leave it as it was set when the organization was created; see Currencies below), Fiscal year start month, and Timezone — transaction dates default to today in this timezone, so a late-evening entry posts on the correct local day. The Save button at the bottom of the form saves this block along with the preferences, features, and branding described below.') }}
         </flux:text>
         <flux:text>
             {{ __('The same block holds the Document language: the language of the organization’s invoices, reports, invoice emails, and customer payment portal for every customer who has no language of their own (see') }}
@@ -155,9 +155,9 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
             caption="{{ __('The organization switcher. Each other organization opens in a new tab, marked by the trailing icon; the current one is checked.') }}"
         />
 
-        <flux:heading size="md" class="mt-6">{{ __('Delete company') }}</flux:heading>
+        <flux:heading size="md" class="mt-6">{{ __('Delete organization') }}</flux:heading>
         <flux:text>
-            {{ __('At the bottom of the edit page, Owners see a Delete company section. Select Delete company and type the organization’s name to confirm. It disappears for every member at once and, after a 30-day grace period, is permanently erased with all of its data — the general ledger, documents, attachments and backups — so download a backup from Backup & export first if you may ever need it again. Until the grace period ends, a site administrator can still restore it (see') }}
+            {{ __('At the bottom of the edit page, Owners see a Delete organization section. Select Delete organization and type the organization’s name to confirm. It disappears for every member at once and, after a 30-day grace period, is permanently erased with all of its data — the general ledger, documents, attachments and backups — so download a backup from Backup & export first if you may ever need it again. Until the grace period ends, a site administrator can still restore it (see') }}
             <a class="underline" href="{{ route('docs.site-administration') }}" wire:navigate>{{ __('Site administration') }}</a>{{ __('). An organization badged Personal on the Organizations list cannot be deleted.') }}
         </flux:text>
 
@@ -287,7 +287,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         {{-- ──────────────────────────── Branding ──────────────────────────── --}}
         <flux:heading size="lg" class="mt-8">{{ __('Branding') }}</flux:heading>
         <flux:text>
-            {{ __('The edit page carries two branding controls. The Sidebar branding section sets the badge shown above the organization switcher: a Display name (leave it blank to use the Company name), Initials with your own Text color and Background color, or a Logo (PNG, JPG, or SVG up to 2 MB) that replaces the initials.') }}
+            {{ __('The edit page carries two branding controls. The Sidebar branding section sets the badge shown above the organization switcher: a Display name (leave it blank to use the Organization name), Initials with your own Text color and Background color, or a Logo (PNG, JPG, or SVG up to 2 MB) that replaces the initials.') }}
         </flux:text>
         <flux:text>
             {{ __('The Document logo section is a separate Logo image for your printed and PDF documents — invoices, estimates, and the rest — where it prints in place of the organization name. Logo height on documents (px) controls how large it appears (48–80 px is recommended), and if you leave the image blank the sidebar logo is used instead.') }}
@@ -310,7 +310,7 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         <p><strong>{{ __('To customize your invoices:') }}</strong></p>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Open Settings → Invoices.') }}</li>
-            <li>{{ __('Under Header, choose whether to show your logo, company name, legal name, address, phone, email, and website.') }}</li>
+            <li>{{ __('Under Header, choose whether to show your logo, organization name, legal name, address, phone, email, and website.') }}</li>
             <li>{{ __('Under Defaults, set a default sales account — lines with no account (including when the Account column is hidden) fall back to it automatically.') }}</li>
             <li>{{ __('Under Numbering, choose how new invoices are numbered. “Continue from the last invoice number” counts on from your latest invoice in its own format. “Counter with a fixed suffix” puts text you set, such as /026 for the year, after a counter: 876/026, then 877/027 once you change the suffix to /027. The counter keeps counting when the suffix changes, and invoices already issued keep their numbers.') }}</li>
             <li>{{ __('Under Line columns, toggle the optional columns (Item, Quantity, Tax, Service date). Description, price, and amount always show. Turn on “Hide zero-quantity lines” to leave line items with a quantity of 0 and no amount off the printed invoice.') }}</li>
@@ -447,13 +447,13 @@ new #[Title('Documentation — Settings')] class extends Component {}; ?>
         <ol class="list-decimal ps-6 space-y-1">
             <li>{{ __('Select Restore from backup on the organization picker, or choose Restore from a backup in the new-organization wizard.') }}</li>
             <li>{{ __('Drop the backup ZIP onto the upload area, or click to choose it (up to 100 MB), then select Inspect bundle.') }}</li>
-            <li>{{ __('Under Bundle ready to restore, check the Source company, the Records to restore, and the User attribution summary.') }}</li>
+            <li>{{ __('Under Bundle ready to restore, check the Source organization, the Records to restore, and the User attribution summary.') }}</li>
             <li>{{ __('Select Confirm and restore. The page updates as it works and takes you to the new organization’s dashboard when it is done. If there is something to know first, such as schedules that are paused, it says so and waits for you to open the organization.') }}</li>
         </ol>
 
         <flux:text>
             {{ __('See') }}
-            <a class="underline" href="{{ route('docs.creating-a-company') }}" wire:navigate>{{ __('Creating a company') }}</a>
+            <a class="underline" href="{{ route('docs.creating-a-company') }}" wire:navigate>{{ __('Creating an organization') }}</a>
             {{ __('for the new-organization wizard.') }}
         </flux:text>
 
