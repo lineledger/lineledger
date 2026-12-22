@@ -84,9 +84,9 @@ new #[Title('Recurring')] class extends Component {
                     <span class="font-medium">{{ $schedule->name ?: __('Untitled schedule') }}</span>
                     @if ($schedule->needsAttention())
                         <flux:badge size="sm" color="red">{{ __('Needs attention') }}</flux:badge>
-                    @elseif (! $schedule->is_active)
+                    @elseif ($schedule->hasEnded())
                         <flux:badge size="sm" color="zinc">{{ __('Ended') }}</flux:badge>
-                    @elseif ($company->pausesScheduledWork(ScheduledWork::RecurringDocuments))
+                    @elseif (! $schedule->is_active || $company->pausesScheduledWork(ScheduledWork::RecurringDocuments))
                         <flux:badge size="sm" color="amber">{{ __('Paused') }}</flux:badge>
                     @else
                         <flux:badge size="sm" color="green">{{ __('Active') }}</flux:badge>
@@ -145,9 +145,9 @@ new #[Title('Recurring')] class extends Component {
                         <td class="px-4 py-2">
                             @if ($schedule->needsAttention())
                                 <flux:badge color="red">{{ __('Needs attention') }}</flux:badge>
-                            @elseif (! $schedule->is_active)
+                            @elseif ($schedule->hasEnded())
                                 <flux:badge color="zinc">{{ __('Ended') }}</flux:badge>
-                            @elseif ($company->pausesScheduledWork(ScheduledWork::RecurringDocuments))
+                            @elseif (! $schedule->is_active || $company->pausesScheduledWork(ScheduledWork::RecurringDocuments))
                                 <flux:badge color="amber">{{ __('Paused') }}</flux:badge>
                             @else
                                 <flux:badge color="green">{{ __('Active') }}</flux:badge>

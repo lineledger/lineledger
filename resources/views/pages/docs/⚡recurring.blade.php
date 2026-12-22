@@ -181,7 +181,7 @@ new #[Title('Documentation — Recurring')] class extends Component {}; ?>
 
         <flux:heading size="md" class="mt-6">{{ __('Pausing and auto-pause') }}</flux:heading>
         <flux:text>
-            {{ __('Choose Actions → Pause to stop a schedule generating until you choose Actions → Resume; its Status tile reads Paused in the meantime, and its Next run date is kept so it picks up exactly where it left off. One quirk worth knowing: the Recurring list badges a hand-paused schedule as Ended, because the list only distinguishes active, stopped, and needs-attention — open the schedule to see Paused.') }}
+            {{ __('Choose Actions → Pause to stop a schedule generating until you choose Actions → Resume; its Status tile reads Paused in the meantime, and its Next run date is kept so it picks up exactly where it left off. The Recurring list badges it Paused too.') }}
         </flux:text>
 
         <flux:text>

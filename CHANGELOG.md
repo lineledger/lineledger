@@ -62,8 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lock finalizing set, and puts back the earlier one it replaced. If you finalized opening
   balances or an import after closing a later period, check your closing date under
   Organization settings. No migration.
-- **A paused recurring journal entry shows Paused in the list.** It showed Ended, although
-  it could still be resumed. No migration.
+- **A paused recurring invoice, bill or journal entry shows Paused in its list.** It
+  showed Ended, although it could still be resumed. No migration.
 - **A draft of a fixed asset's monthly depreciation can be deleted.** Delete was offered
   and then refused. The month opens again, so the nightly run drafts it afresh for any
   asset that still depreciates automatically; the dialog says so. Posted depreciation is
