@@ -11,6 +11,7 @@ use App\Scopes\CompanyScope;
 use App\Services\Deletion\DeletionBlocker;
 use App\Services\Deletion\DeletionWork;
 use App\Services\Deletion\SnapshotValue;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -148,7 +149,7 @@ final class JournalEntryDeletionHandler extends DocumentDeletionHandler
             ->where('auto_depreciate', true)
             ->where('is_active', true)
             ->exists()
-            && ! $entry->company->isLockedFor($entry->entry_date);
+            && ! $entry->company->isLockedFor(CarbonImmutable::parse($entry->entry_date));
     }
 
     private function entry(Model $document): JournalEntry

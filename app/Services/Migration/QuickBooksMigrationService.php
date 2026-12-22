@@ -112,9 +112,9 @@ class QuickBooksMigrationService
     public function finalize(DataMigrationRun $run, bool $lockBooks = false): DataMigrationRun
     {
         if ($run->modeEnum() === DataMigrationMode::OpeningBalance) {
-            app(LockBooksThrough::class)->handle($run->company, $run->conversion_date, 'migration_finalized');
+            app(LockBooksThrough::class)->handle($run->company, CarbonImmutable::parse($run->conversion_date), 'migration_finalized');
         } elseif ($lockBooks && $run->history_start_date !== null) {
-            app(LockBooksThrough::class)->handle($run->company, $run->history_start_date, 'migration_finalized');
+            app(LockBooksThrough::class)->handle($run->company, CarbonImmutable::parse($run->history_start_date), 'migration_finalized');
         }
 
         $run->forceFill([

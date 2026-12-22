@@ -151,3 +151,17 @@ describe('a revaluation dated in a closed period', function () {
             ->and(AccountingAuditLog::withoutGlobalScopes()->where('action', AuditAction::PeriodLockOverridden)->sole()->payload['dates'])->toBe(['2026-03-31']);
     });
 });
+
+it('says where rates come from: fetched, or entered by hand when fetching is off', function () {
+    app(EnableCompanyCurrency::class)->handle($this->company, 'USD');
+    config()->set('services.exchange_rates.driver', 'frankfurter');
+
+    Livewire::test('pages::settings.currencies', ['company' => $this->company])
+        ->assertSee('Daily rates are fetched automatically');
+
+    config()->set('services.exchange_rates.driver', null);
+
+    Livewire::test('pages::settings.currencies', ['company' => $this->company])
+        ->assertDontSee('Daily rates are fetched automatically')
+        ->assertSee('Automatic rates are turned off on this server');
+});

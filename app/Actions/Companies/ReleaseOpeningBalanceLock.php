@@ -6,6 +6,7 @@ use App\Enums\AuditAction;
 use App\Models\AccountingAuditLog;
 use App\Models\Company;
 use App\Services\Audit\AccountingAuditRecorder;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -30,7 +31,7 @@ class ReleaseOpeningBalanceLock
     {
         return DB::transaction(function () use ($company): ?string {
             $locked = Company::query()->whereKey($company->id)->lockForUpdate()->firstOrFail();
-            $current = $locked->lock_date?->toDateString();
+            $current = $locked->lock_date !== null ? CarbonImmutable::parse($locked->lock_date)->toDateString() : null;
 
             $payload = AccountingAuditLog::query()
                 ->withoutGlobalScopes()
@@ -38,7 +39,7 @@ class ReleaseOpeningBalanceLock
                 ->where('action', AuditAction::PeriodLockChanged->value)
                 ->orderByDesc('sequence')
                 ->get(['id', 'payload'])
-                ->map(fn (AccountingAuditLog $row): array => $row->payload ?? [])
+                ->map(fn (AccountingAuditLog $row): array => (array) $row->getAttribute('payload'))
                 ->first(fn (array $payload): bool => ($payload['from'] ?? null) !== ($payload['to'] ?? null)) ?? [];
 
             $previous = $payload['from'] ?? null;

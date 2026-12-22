@@ -55,6 +55,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrong one. No migration. (#495)
 - **Documentation shows "&" and apostrophes as they are.** Picture captions printed `&amp;`,
   and note headings, mostly in French, printed `&#039;`. No migration.
+- **Finalizing opening balances no longer reopens a closed period.** Finalize & lock set
+  the closing date to the opening date even when the books were already closed through a
+  later one, and so did finishing a QuickBooks import. A later closing date now stays, and
+  the message and the audit log state the date that applies. Un-finalize releases only the
+  lock finalizing set, and puts back the earlier one it replaced. If you finalized opening
+  balances or an import after closing a later period, check your closing date under
+  Organization settings. No migration.
+- **A paused recurring journal entry shows Paused in the list.** It showed Ended, although
+  it could still be resumed. No migration.
+- **A draft of a fixed asset's monthly depreciation can be deleted.** Delete was offered
+  and then refused. The month opens again, so the nightly run drafts it afresh for any
+  asset that still depreciates automatically; the dialog says so. Posted depreciation is
+  voided instead, and the message now says that. No migration.
+- **A journal entry names the entry it reverses, or was reversed by, by its number.** The
+  badges showed an internal record number that matched nothing else on screen. No
+  migration.
+- **A gift in kind worth exactly $1,000 no longer needs an appraisal.** The form asked for
+  one over $1,000, as the CRA recommends, but issuing the receipt refused at exactly
+  $1,000 too. No migration.
+- **The Employees list shows what each employee is owed.** Owed to employee stayed at 0.00
+  after a reimbursement was posted, because reimbursements are owed on their own payable
+  account and the column only read Accounts Payable. It now shows unpaid reimbursements,
+  plus any ordinary bills if the person is also a vendor. The column appears only for
+  members with View balance on employees. No migration.
+- **Pay bills no longer shows a credit an employee doesn't have.** With an employee
+  chosen, the form compared their open reimbursements with Accounts Payable and offered
+  the whole amount as available credit. It now compares them with the reimbursements
+  account, so credit appears only when there is some, such as an overpayment. No
+  migration.
+- **A pay run with Quebec employees now shows what was withheld from them.** The pay run
+  page had no column for QPP, QPIP or Quebec income tax, so CPP and provincial tax read
+  $0.00 and the row didn't add up to net pay, and Adjust had no fields for them. A run
+  that pays someone in Quebec now has those columns and a Total row, and Adjust offers
+  QPP, QPP2, QPIP and Quebec tax. The amounts posted, remitted and put on slips were
+  already right. No migration.
+- **Payroll cheques for Quebec employees list every deduction.** The stub printed with the
+  cheque left out QPP, QPIP and Quebec income tax, so it didn't add up to the net pay on
+  the cheque. No migration.
+- **Pay statements opened from a pay run print in the organization's document language.**
+  They came out in the language of whoever opened them, unlike every other document.
+  Regular pay, vacation pay and other standard earnings are now translated on the
+  statement and the cheque stub too, whoever calculated the run. No migration.
+- **The employee payroll form says where time-off policies really are:** Settings →
+  Payroll → Time-off policies, not Payroll. No migration.
+- **AI assistants connected with an API key work again on servers without Passport keys.**
+  Every tool answered "Invalid key supplied" on an installation that never ran
+  `passport:keys`, which only OAuth connections need. A request signed in with an API key
+  now goes by that key alone and what its creator may do, and an OAuth connection by its
+  own user alone. No migration.
+- **The screen that authorizes an AI assistant is in French for people who use LineLedger
+  in French.** It was in English whatever the person's language. No migration.
+- **`EXCHANGE_RATE_DRIVER=null` really turns off automatic exchange rates.** The setting
+  was ignored and rates were still fetched. `null`, `none` and an empty value now all mean
+  off, and while it is off `rates:health` and `/health/fx` no longer expect fresh rates.
+  An installation with the variable left empty was fetching rates before: remove the line,
+  or set `frankfurter`, to keep that. No migration.
+- **The buttons for an API key stay in view when the key belongs to a connected app.** On
+  Settings → Security, the app's address pushed Edit, Rotate and Revoke out of the box,
+  even on a wide screen. The badges now wrap, and on a phone the buttons sit below the
+  key. The text shown when there are no API keys was also reworded. No migration.
+- **An organization whose name ends in a period no longer gets two.** Settings → Security
+  and the Connect an app screen said "Demo Company Inc..". No migration.
+- **The statement import's "flip the sign" checkbox looked ticked when signs were not
+  being flipped.** When the app had already worked out a file's columns and asked you to
+  check them, the checkbox could show ticked while the amounts were read as they are. It
+  now shows the setting the import will use. No migration.
+- **Undo last reconciliation could be refused after reconciling an older statement.** With
+  an older statement reconciled after a newer one, the Reconcile page picked the newest
+  statement, which can't be undone first, and showed that statement's ending balance as
+  the next beginning balance. The page now uses the reconciliation completed last, as the
+  undo itself and the next reconciliation always did. The suggested statement date and
+  "Last reconciled on" follow it too. No migration.
+- **A receipt that could not be read automatically gave no reason.** When the reading
+  service could not be reached or returned an error, the review page opened with empty
+  fields and no notice. It now says the document could not be read and to enter the
+  details by hand. No migration.
+- **Negative amounts on charts had the minus after the dollar sign.** Report and dashboard
+  charts showed "$-2K"; they now show "-$2K", in the tooltips as well and in any currency.
+  No migration.
+- **On purchase orders, vendor credits, sales receipts and invoice templates, the totals
+  under the lines were one column to the left of the Amount column.** Subtotal, Tax and
+  Total now sit under Amount, whichever optional columns such as Class and Location are
+  on. No migration.
+- **A Subtotal line on an invoice, estimate or credit memo page showed tax of 0.00 beside
+  a total that included tax.** It now shows the tax of the lines it adds up, so the row
+  adds up. Only the page changed: saved amounts, printed documents and the ledger are the
+  same. No migration.
+- **The setup wizard's last step and Settings → Combined reports said "company" where the
+  rest of the app says "organization".** Both now say organization, in English and French.
+  No migration.
+- **The demo organization's Branded Mug tracked stock but was listed as a Service item.**
+  The demo data now creates it as an Inventory item; its stock and every balance are the
+  same as before. No migration.
 
 ### Security
 

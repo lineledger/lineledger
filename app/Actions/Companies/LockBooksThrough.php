@@ -5,6 +5,7 @@ namespace App\Actions\Companies;
 use App\Enums\AuditAction;
 use App\Models\Company;
 use App\Services\Audit\AccountingAuditRecorder;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
@@ -30,7 +31,7 @@ class LockBooksThrough
     {
         return DB::transaction(function () use ($company, $through, $reason): string {
             $locked = Company::query()->whereKey($company->id)->lockForUpdate()->firstOrFail();
-            $previous = $locked->lock_date?->toDateString();
+            $previous = $locked->lock_date !== null ? CarbonImmutable::parse($locked->lock_date)->toDateString() : null;
             $lock = max($previous ?? '', $through->toDateString());
 
             if ($lock !== $previous) {

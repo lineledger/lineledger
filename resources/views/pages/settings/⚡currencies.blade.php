@@ -13,6 +13,7 @@ use App\Models\CurrencyRevaluation;
 use App\Models\ExchangeRate;
 use App\Services\Currency\ExchangeRateService;
 use App\Services\Currency\MissingExchangeRateException;
+use App\Services\Currency\ExchangeRateDriver;
 use App\Support\Currency;
 use Carbon\CarbonImmutable;
 use Flux\Flux;
@@ -418,7 +419,9 @@ new #[Title('Currencies')] class extends Component {
 
                 <div>
                     <flux:heading size="sm">{{ __('Exchange rates') }}</flux:heading>
-                    <flux:text class="mt-1 text-xs text-muted-foreground">{{ __('Rates are :home per 1 foreign unit. Daily rates are fetched automatically; enter a manual rate to override.', ['home' => $company->currency_code]) }}</flux:text>
+                    <flux:text class="mt-1 text-xs text-muted-foreground">{{ ExchangeRateDriver::fetches()
+                        ? __('Rates are :home per 1 foreign unit. Daily rates are fetched automatically; enter a manual rate to override.', ['home' => $company->currency_code])
+                        : __('Rates are :home per 1 foreign unit. Automatic rates are turned off on this server, so enter each rate here.', ['home' => $company->currency_code]) }}</flux:text>
 
                     <form wire:submit="saveRate" class="mt-3 flex items-end gap-3">
                         <flux:select wire:model="r_currency_code" :label="__('Currency')" class="max-w-[10rem]">
