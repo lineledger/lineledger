@@ -130,6 +130,22 @@ class BankReconciliation extends Model
         return $query->where('account_id', $accountId);
     }
 
+    /**
+     * The account's last reconciliation: the one completed last, whatever its
+     * statement date. Each one begins at the ending balance of the one completed
+     * before it, so this is the only one that can be undone without leaving a later
+     * one starting from a balance that no longer exists.
+     */
+    public static function latestCompletedFor(int $accountId): ?self
+    {
+        return self::query()
+            ->forAccount($accountId)
+            ->completed()
+            ->orderByDesc('completed_at')
+            ->orderByDesc('id')
+            ->first();
+    }
+
     public function isCompleted(): bool
     {
         return $this->status === BankReconciliationStatus::Completed;

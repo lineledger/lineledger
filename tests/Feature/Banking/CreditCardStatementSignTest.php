@@ -53,7 +53,7 @@ it('asks how a card file signs charges, suggesting positive when most amounts ar
 
     $component->assertSee('How does this file show card charges?')
         ->assertSet('mapping.amountColumn', 'Amount')
-        ->assertSet('mapping.flipSign', '1')
+        ->assertSetStrict('mapping.flipSign', '1')
         ->assertSet('saveProfile', true)
         ->call('applyMapping');
 
@@ -81,7 +81,7 @@ it('remembers the answer, so the next file with the same columns imports straigh
 
 it('suggests negative charges when most amounts in the file are negative', function () {
     uploadCardStatement($this->card, "Date,Description,Amount\n2026-12-01,COFFEE,-38.00\n2026-12-02,GROCER,-52.10\n2026-12-03,PAYMENT,400.00\n")
-        ->assertSet('mapping.flipSign', '0')
+        ->assertSetStrict('mapping.flipSign', '0')
         ->call('applyMapping');
 
     expect(BankStatementImport::query()->latest('id')->firstOrFail()->lines()->where('description', 'COFFEE')->value('amount_cents'))->toBe(-3800);
@@ -89,7 +89,7 @@ it('suggests negative charges when most amounts in the file are negative', funct
 
 it('asks for a card file with a running balance too, since it usually shows the amount owed', function () {
     uploadCardStatement($this->card, "Date,Description,Amount,Balance\n2026-12-01,COFFEE,38.00,38.00\n2026-12-02,BOOKS,12.00,50.00\n")
-        ->assertSet('mapping.flipSign', '1')
+        ->assertSetStrict('mapping.flipSign', '1')
         ->call('applyMapping');
 
     expect(BankStatementImport::query()->latest('id')->firstOrFail()->lines()->where('description', 'COFFEE')->value('amount_cents'))->toBe(-3800);
@@ -103,3 +103,22 @@ it('does not ask for a bank account or for separate charge and payment columns',
     'bank account' => ['bank', "Date,Description,Amount\n2026-12-01,COFFEE,-38.00\n2026-12-02,PAY,1000.00\n"],
     'card with debit and credit columns' => ['card', "Date,Description,Debit,Credit\n2026-12-01,COFFEE,38.00,\n2026-12-02,PAYMENT,,400.00\n"],
 ]);
+
+it('hands the flip-the-sign checkbox a boolean, since it shows the text "0" as ticked', function (bool $flipSign) {
+    BankStatementImport::create([
+        'account_id' => $this->bank->id,
+        'source_format' => 'csv',
+        'original_filename' => 'activity.csv',
+        'status' => BankStatementImportStatus::NeedsMapping,
+        'parse_meta' => [
+            'headers' => ['Date', 'Description', 'Amount'],
+            'sample_rows' => [],
+            'suggested_mapping' => ['amountMode' => 'single', 'dateColumn' => 'Date', 'descriptionColumns' => ['Description'], 'amountColumn' => 'Amount', 'flipSign' => $flipSign],
+        ],
+    ]);
+
+    Livewire::test('pages::banking.import', ['company' => $this->company])
+        ->set('account_id', $this->bank->id)
+        ->assertSee('This column is positive for withdrawals (flip the sign)')
+        ->assertSetStrict('mapping.flipSign', $flipSign);
+})->with(['flipped' => true, 'not flipped' => false]);

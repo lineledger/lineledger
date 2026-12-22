@@ -334,10 +334,14 @@ new #[Title('Reconcile')] class extends Component {
             ->get();
     }
 
+    /**
+     * The one Undo takes back and the next one starts from, which isn't the top of
+     * the history when an older statement was reconciled after a newer one.
+     */
     #[Computed]
     public function lastCompleted(): ?BankReconciliation
     {
-        return $this->history->first();
+        return $this->account_id ? BankReconciliation::latestCompletedFor($this->account_id) : null;
     }
 
     public function beginningBalanceCents(): int
