@@ -23,6 +23,7 @@ use App\Rules\MoneyString;
 use App\Services\Posting\BillPaymentPoster;
 use App\Services\Posting\DocumentCurrencyGuard;
 use App\Services\Posting\DocumentNumberGenerator;
+use App\Support\Accounting\ControlAccountBalances;
 use App\Support\Accounting\HomeCurrency;
 use App\Support\Money;
 use Flux\Flux;
@@ -456,11 +457,12 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
     }
 
     /**
-     * Outstanding credit for the selected vendor, with the open-bill total and net
+     * Outstanding credit for the selected payee, with the open-bill total and net
      * balance, so the user can see why a bill's own balance differs from what is
-     * actually owed the vendor. The mirror of the Receive payment credit summary:
+     * actually owed them. The mirror of the Receive payment credit summary:
      * vendor credits (and overpayments) net through the AP control account rather
-     * than against a single bill. Null when no contact or no credit.
+     * than against a single bill. An employee's nets through the reimbursements
+     * payable account, like the claims listed. Null when no contact or no credit.
      *
      * All three are home-currency cents, as the ledger is: the apply table shows a
      * foreign vendor's bills in their own currency, at whatever rates.
@@ -481,24 +483,9 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
             $openBills = HomeCurrency::applyTableTotal($this->company, Bill::query()->whereKey(array_keys($shown))->get(), $shown);
         }
 
-        // The vendor's existing on-account credit = the gap between their open bills
-        // and their true GL AP balance (vendor credits + unapplied payments + GL credits).
-        // AP is credit-normal, so the balance is summed credit − debit (opposite of AR).
-        // Same figure AP Aging uses; floored so a net-credit vendor reads $0 owing.
-        $apAccountIds = Account::query()
-            ->where('company_id', $this->company->id)
-            ->where('subtype', AccountSubtype::AccountsPayable->value)
-            ->pluck('id');
-
-        $glAp = $apAccountIds->isEmpty() ? 0 : (int) DB::table('journal_lines as jl')
-            ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
-            ->where('je.company_id', $this->company->id)
-            ->where('je.is_posted', true)
-            ->whereIn('jl.account_id', $apAccountIds)
-            ->where('jl.contact_id', $this->contact_id)
-            ->sum(DB::raw('jl.credit_cents - jl.debit_cents'));
-
-        $credit = max(0, $openBills - max(0, $glAp));
+        // The payee's existing on-account credit = the gap between their open bills and
+        // what the ledger says they are owed; floored so a net-credit payee reads $0 owing.
+        $credit = max(0, $openBills - max(0, $this->owedOnLedger()));
 
         if ($credit <= 0) {
             return null;
@@ -509,6 +496,39 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
             'open_bills' => $openBills,
             'net' => $openBills - $credit,
         ];
+    }
+
+    /**
+     * What the ledger says the payee is owed on the account this kind of payment
+     * settles: reimbursements payable for an employee, Accounts Payable for a vendor.
+     */
+    private function owedOnLedger(): int
+    {
+        if ($this->contactRole === 'employee') {
+            // The apply table counts what the payment being edited already pays as
+            // still open, so its own entry is left out here too.
+            return ControlAccountBalances::reimbursements(
+                $this->company->id,
+                [$this->contact_id],
+                $this->payment?->journal_entry_id,
+            )[$this->contact_id] ?? 0;
+        }
+
+        // The vendor's GL AP balance (bills less vendor credits, payments and GL credits),
+        // the same figure AP Aging uses. AP is credit-normal, so it is summed
+        // credit − debit (opposite of AR).
+        $apAccountIds = Account::query()
+            ->where('company_id', $this->company->id)
+            ->where('subtype', AccountSubtype::AccountsPayable->value)
+            ->pluck('id');
+
+        return $apAccountIds->isEmpty() ? 0 : (int) DB::table('journal_lines as jl')
+            ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
+            ->where('je.company_id', $this->company->id)
+            ->where('je.is_posted', true)
+            ->whereIn('jl.account_id', $apAccountIds)
+            ->where('jl.contact_id', $this->contact_id)
+            ->sum(DB::raw('jl.credit_cents - jl.debit_cents'));
     }
 }; ?>
 
@@ -580,11 +600,14 @@ new #[Title('Pay bills')] class extends NumberedDocumentForm {
                     <div class="flex-1">
                         <flux:text class="font-medium text-emerald-800 dark:text-emerald-200">
                             {{ __('This :who has :amount in available credit.', ['who' => $creditNoun, 'amount' => number_format($this->creditSummary['credit'] / 100, 2).$homeUnit]) }}
-                            <flux:link
-                                :href="route('reports.contact-statement', ['company' => $company->slug, 'contact' => $contact_id, 'kind' => 'ap'])"
-                                wire:navigate
-                                data-test="payment-credit-statement-link"
-                            >{{ __('See AP Statement') }}</flux:link>
+                            {{-- The statement covers Accounts Payable only, so it has none of an employee's reimbursements. --}}
+                            @if ($contactRole !== 'employee')
+                                <flux:link
+                                    :href="route('reports.contact-statement', ['company' => $company->slug, 'contact' => $contact_id, 'kind' => 'ap'])"
+                                    wire:navigate
+                                    data-test="payment-credit-statement-link"
+                                >{{ __('See AP Statement') }}</flux:link>
+                            @endif
                         </flux:text>
                         <flux:text class="mt-1 text-sm text-emerald-700/90 dark:text-emerald-300/90">
                             {{ __('Credits reduce the :who\'s overall balance, not a single bill — so a bill can still show its full amount.', ['who' => $creditNoun]) }}

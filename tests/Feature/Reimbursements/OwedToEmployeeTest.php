@@ -64,6 +64,11 @@ beforeEach(function () {
 
     $this->owed = fn (?Contact $contact = null): int => Livewire::test('pages::employees.index', ['company' => $this->company])
         ->instance()->owedCents[($contact ?? $this->employee)->id];
+
+    $this->credit = fn (string $role, Contact $contact): ?array => Livewire::test('pages::bill-payments.form', ['company' => $this->company])
+        ->set('contactRole', $role)
+        ->set('contact_id', $contact->id)
+        ->instance()->creditSummary;
 });
 
 afterEach(fn () => app()->forgetInstance('current_company'));
@@ -105,7 +110,9 @@ it('adds the ordinary bills of an employee who is a vendor too, and leaves accou
 
     expect(($this->owed)($both))->toBe(10000)
         ->and((int) $both->fresh()->ap_balance_cents)->toBe(7000)
-        ->and(($this->owed)())->toBe(0);
+        ->and(($this->owed)())->toBe(0)
+        ->and(($this->credit)('vendor', $both))->toBeNull()
+        ->and(($this->credit)('employee', $both))->toBeNull();
 });
 
 it('leaves other liabilities to the employee, such as pay, out of what is owed', function () {
@@ -139,4 +146,32 @@ it('works out what a page of employees is owed without a query per employee', fu
     }
 
     expect($count())->toBe($one);
+});
+
+it('shows no credit on Pay bills for an employee who has none', function () {
+    $claim = ($this->owe)($this->employee, 5000);
+    expect(($this->credit)('employee', $this->employee))->toBeNull();
+
+    ($this->pay)($claim, 2000);
+    expect(($this->credit)('employee', $this->employee))->toBeNull();
+});
+
+it('shows an employee the credit an overpayment left, without the accounts payable statement', function () {
+    ($this->pay)(($this->owe)($this->employee, 5000), 5000, 6000);
+    ($this->owe)($this->employee, 4000);
+
+    expect(($this->owed)())->toBe(3000)
+        ->and(($this->credit)('employee', $this->employee))->toBe(['credit' => 1000, 'open_bills' => 4000, 'net' => 3000]);
+
+    Livewire::test('pages::bill-payments.form', ['company' => $this->company])
+        ->set('contactRole', 'employee')
+        ->set('contact_id', $this->employee->id)
+        ->assertSeeHtml('data-test="payment-credit-summary"')
+        ->assertDontSeeHtml('data-test="payment-credit-statement-link"');
+});
+
+it('does not take the payment being edited for credit the employee has', function () {
+    $payment = ($this->pay)(($this->owe)($this->employee, 5000), 5000);
+
+    expect(Livewire::test('pages::bill-payments.form', ['company' => $this->company, 'payment' => $payment])->instance()->creditSummary)->toBeNull();
 });
